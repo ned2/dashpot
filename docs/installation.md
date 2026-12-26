@@ -225,8 +225,9 @@ call it. Raw command output and credential values are withheld. A failed
 or timed-out sandbox probe is a failed check; it is never treated as a
 passing profile.
 
-The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0. Another release or
-platform needs renewed qualification. The result predicts a fresh launch
+The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0.
+Another release or platform needs renewed qualification. The result
+predicts a fresh launch
 with the checked profile. Its Worktree Root comes from the invoking
 Dashpot's resolution; keep its settings and environment consistent with
 the intended Lead. It cannot inspect a resumed thread's saved
@@ -242,7 +243,7 @@ including SSH known-hosts/control-socket state and credential-helper storage.
 The command discloses these effects and withholds their output. Codex may
 also refresh its helper binaries under `$CODEX_HOME/tmp/arg0-linux/`, as the
 [launch qualification experiment](spikes/codex-lead-launch-qualification-spike.md)
-measured. The ordinary Event Log remains ignored local Dashpot state.
+measured, [on 0.180.0 too](agent-harness-server-client-reference.md#codex-lead-launches-at-01800). The ordinary Event Log remains ignored local Dashpot state.
 The operator still chooses credential loading, snapshot filtering and
 permissions. See
 [ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)

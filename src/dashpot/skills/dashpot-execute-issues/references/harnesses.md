@@ -399,25 +399,30 @@ options, still takes `--add-dir <Worktree Root> --add-dir <Git directory>`
 Codex configuration sets, where `--add-dir` added to it (source, not
 measured), so ask them to include any directory of theirs the session still
 needs. `--sandbox workspace-write` matters, since the
-`sandbox_workspace_write` options grant only under it. Tell the user that
-Codex's background app-server may hold this thread for about a minute after
-this client exits. Until then the resumed client shows the conversation
-read-only, says it is open in another app, and retries when they press `r`.
+`sandbox_workspace_write` options grant only under it (inference).
+
+Tell the user that Codex's background app-server may hold this thread for
+about a minute after this client exits, so to wait that long before they run
+either resume command here. A client started sooner shows the conversation
+read-only and says it is open in another app. They must not press `r` there:
+on Codex 0.180.0 that retry reopens the thread with its saved permissions,
+without the directories or the network the command names, for the profile
+launch too (measured). They exit that client and run the same command again.
 If the resumed session does not start on a prompt given on the command line,
 they type it again.
 
 Granting `~/.cache`, by its absolute path in `writable_roots`, in place of
-the two cache options also completes a worker's cycle (measured on Codex
-0.160.0 as `--add-dir ~/.cache`), but it lets every agent of the session
-write every tool's cache, and code planted in one runs the next time that
-tool runs outside the sandbox. Tell the user, as you ask, what the Git
-directory costs: every agent of the session can then write its hooks and its
-configuration, and code planted there runs the next time anything runs `git`
-outside the sandbox, Dashpot's dashboard included. They may run the session
-without the sandbox (`--sandbox danger-full-access`) instead, where nothing
-is refused and every check passes. Your checkout is your session's
-workspace, so your workers, under your sandbox, can write it, and their
-files in your arc's ledger need nothing more.
+the two cache options should also complete a worker's cycle, as
+`--add-dir ~/.cache` did on Codex 0.160.0 (inference), but it lets every
+agent of the session write every tool's cache, and code planted in one runs
+the next time that tool runs outside the sandbox. Tell the user, as you ask,
+what the Git directory costs: every agent of the session can then write its
+hooks and its configuration, and code planted there runs the next time
+anything runs `git` outside the sandbox, Dashpot's dashboard included. They
+may run the session without the sandbox (`--sandbox danger-full-access`)
+instead, where nothing is refused and every check passes. Your checkout is
+your session's workspace, so your workers, under your sandbox, can write it,
+and their files in your arc's ledger need nothing more.
 
 The resume command's `--sandbox` puts the session under Codex's legacy
 sandbox, outside every named permissions profile. If the user's Codex
@@ -477,20 +482,21 @@ On Codex 0.166.0 and 0.180.0 on Linux, the new session, with either file,
 and the pinned resume, with the first, passed the four checks, and a worker
 of each completed its whole cycle. Keep the `-c` on the resume: a resumed
 thread keeps the permissions profile it last ran under, and a session
-started without options runs under the built-in `:workspace`, so `codex
-resume --profile` alone kept that profile and refused all three grants. Name
-the Git directory as the file does: with only the Worktree Root, the Git
-directory stayed read-only and `git worktree add` failed. Never add
-`--sandbox` or `--approve-for-me` to either launch. Beside `--profile` on a
-resume without the pin, each put back a legacy sandbox with no added
-directory and no network, and `--approve-for-me` also set the automatic
-reviewer and `on-request` on the thread, which its later resumes kept
-(measured). With the pin, Codex refuses to start, since `sandbox_mode` and
-`default_permissions` cannot both be overrides, and a new session falls back
-to the legacy sandbox as that resume did (both source, not measured). A user
-who wants the automatic reviewer can set `approvals_reviewer =
-"auto_review"` in the file instead, which is not measured. Run the four
-checks in the new session as after the resume command.
+started without options runs under the built-in `:workspace`, so
+`codex resume --profile` alone kept that profile and refused all three
+grants. Name the Git directory as the file does: with only the Worktree
+Root, the Git directory stayed read-only and `git worktree add` failed.
+Never add `--sandbox` or `--approve-for-me` to either launch. Beside
+`--profile` on a resume without the pin, each put back a legacy sandbox with
+no added directory and no network, and `--approve-for-me` also set the
+automatic reviewer and `on-request` on the thread, which its later resumes
+kept (measured). With the pin, Codex refuses to start, since `sandbox_mode`
+and `default_permissions` cannot both be overrides, and a new session falls
+back to the legacy sandbox as that resume did (both source, not measured). A
+user who wants the automatic reviewer can set
+`approvals_reviewer = "auto_review"` in the file instead, which is not
+measured. Run the four checks in the new session as after the resume
+command.
 
 Before a new session, the user can check the operator-written file with
 `dashpot preflight codex --profile arc-sandbox`, using the repository's

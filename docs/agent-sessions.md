@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-03
+date: 2026-12-27
 ---
 
 # Agent sessions
@@ -526,7 +526,10 @@ In the dashboard, a Codex session's state means:
   deferred end still ended the run, leaving the resumed session unbound,
   and the resumed turn's `work show`, inside those 10 s, still reported the
   old run. Only a declared `work relocate` carried the run to the resumed
-  client ([agent-facing skill](#agent-facing-issue-work-skill)).
+  client ([agent-facing skill](#agent-facing-issue-work-skill)). At 0.180.0
+  such a retry resumes the thread without the launch's permissions, so the
+  skills have the user run the command again instead
+  ([Codex Lead launches at 0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800)).
   `SessionEnd` marks the start of the unload: a shutdown slowed by
   writer-lock contention kept the thread loaded, and a resume refused, for
   up to about 30 s more, after Dashpot had ended the run; one slowed by

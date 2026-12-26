@@ -196,8 +196,8 @@ Build `<launch-options>` from the session's original launch:
   even when the launch used `--add-dir`: Codex 0.180.0 refuses a resume with
   `--add-dir` beside `--sandbox` (measured). The execute-issues resume
   command with these grants qualified on Codex 0.180.0 on Linux (measured).
-- **Profile launch:** carry `--profile <name>` and pin it with `-c
-  'default_permissions="<name>"'`. On 0.166.0 and 0.180.0 on Linux,
+- **Profile launch:** carry `--profile <name>` and pin it with
+  `-c 'default_permissions="<name>"'`. On 0.166.0 and 0.180.0 on Linux,
   `--profile` alone kept a resumed thread's saved `:workspace` permissions;
   adding the pin applied the intended profile (measured). Keep approval
   settings in the chosen profile. Beside `--profile` without the pin,
@@ -205,7 +205,9 @@ Build `<launch-options>` from the session's original launch:
   permissions (measured). Keep both legacy options off the profile launch.
 
 These results are in the
-[launch qualification](https://github.com/ned2/dashpot/blob/main/docs/spikes/codex-lead-launch-qualification-spike.md).
+[launch qualification at 0.180.0](https://github.com/ned2/dashpot/blob/main/docs/agent-harness-server-client-reference.md#codex-lead-launches-at-01800)
+and the
+[one at 0.166.0](https://github.com/ned2/dashpot/blob/main/docs/spikes/codex-lead-launch-qualification-spike.md).
 Losing grants or cache settings when moving with a bare resume is an
 inference: a bare resume after legacy `-c sandbox_*` options remains
 unmeasured. Use a bare resume only for a session with no extra launch
@@ -229,19 +231,21 @@ session before Issue work.
    codex resume <session-id> -C <worktree-path> <launch-options> 'Continue Issue <reference>. Verify destination identity with <dashpot> integrate codex --status, run <dashpot> work show, and recheck launch capabilities before Issue work. If show reports this session already working on Issue <reference>, retain that Agent Run; otherwise run <dashpot> work start <reference> and verify it with <dashpot> work show. Then follow the repository workflow through green CI.'
    ```
 
-5. Tell the user to exit this client and then run the command. If they run
-   it first, the target client stays read-only until they exit this client
-   and press `R`. On Codex 0.166.0 on Linux, a resume with launch options
-   runs in its own client. While the managed daemon still holds the thread,
-   that client stays read-only and says the conversation is open in another
-   app, even when it starts after this client exits. Unhindered, the daemon
-   releases the thread about 60 s after this client exits, and a retry
-   before then is refused again. After the retry that resumes it, the
-   client does not send the command's prompt, so the user types the prompt
+5. Tell the user to exit this client, wait about a minute, and then run the
+   command. A client started while this one is open, or while the managed
+   daemon still holds the thread, stays read-only and says the conversation
+   is open in another app. Unhindered, the daemon releases the thread about
+   60 s after this client exits (measured on Codex 0.166.0 on Linux). With
+   launch options, the user must not press `R` there: on Codex 0.180.0 that
+   retry resumes the thread with its saved permissions, without the ones the
+   command names (measured). They exit that client and run the command
+   again. With no launch options, `R` after the release resumes it. A client
+   resumed by `R` does not send the command's prompt, so the user types it
    again (measured). Do not continue in the old client after handing over
-   the command. The resumed client's first turn publishes the hook that completes
-   a declared relocation once it proves the same Agent Session Identity at the
-   intended Worktree with no live or unobservable client elsewhere.
+   the command. The resumed client's first turn publishes the hook that
+   completes a declared relocation once it proves the same Agent Session
+   Identity at the intended Worktree with no live or unobservable client
+   elsewhere.
 
 If session identity cannot be confirmed or this Codex version lacks compatible
 resume support, explain the limitation and give the same quoted instruction to

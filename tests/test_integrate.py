@@ -143,6 +143,7 @@ def test_install_distributes_the_versioned_issue_work_skill(tmp_path: Path) -> N
     launch_options = flowed(dispatch.split("### Preserve launch options", 1)[1])
     assert "carry its `--sandbox`, writable directories, network" in launch_options
     assert "even when the launch used `--add-dir`" in launch_options
+    assert "the user must not press `R` there" in launch_options
     assert "`shell_environment_policy.set` cache/transport settings" in launch_options
     assert "`-c 'default_permissions=\"<name>\"'`" in launch_options
     assert "Use the same approved paths and values" in launch_options

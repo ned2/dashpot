@@ -1,6 +1,6 @@
 // Launch qualification run for Issue #678: resumes and starts a real Codex
 // session through the interactive entry points a person uses, with the
-// execute-issues skill's measured resume command and with a profile file,
+// execute-issues skill's resume command and with a profile file,
 // `$CODEX_HOME/<name>.config.toml` selected by `--profile`, whose named
 // permissions profile sets no legacy sandbox key. Each lead runs the skill's
 // four checks, a control write and the write-free probe; in the launches a
@@ -21,7 +21,7 @@
 // launch. Metadata only.
 //
 //   node run.mjs <absolute codex binary> [expected version]
-//   node verify.mjs <trace.jsonl> [expected version] [--codex-source <rust-v0.166.0 checkout>]
+//   node verify.mjs <trace.jsonl> 0.180.0 [--codex-source <rust-v0.180.0 checkout>]
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, execFileSync, spawnSync } from "node:child_process";
@@ -664,7 +664,8 @@ const launch = async (name, args, label, workers = [], { checksTimeout = 120000 
   handle.screen(`${name}-done`, 2500);
   await exitTerminal(handle);
   const thread = leadOf(label);
-  await settle(() => hookRecords.some((record) => record.event === "SessionEnd" && record.payload?.session_id === thread && record.receiptTime > started.receiptTime),
+  // A client that never started its lead ends no session.
+  if (started.met !== false) await settle(() => hookRecords.some((record) => record.event === "SessionEnd" && record.payload?.session_id === thread && record.receiptTime > started.receiptTime),
     `${name} SessionEnd`, 15000);
   trace("launch", { name, label, thread, processes, dashpot: live, afterExit: dashpotRecords() });
   return thread;
@@ -677,7 +678,7 @@ const launch = async (name, args, label, workers = [], { checksTimeout = 120000 
 const legacyOptions = ["-c", "sandbox_workspace_write.network_access=true", "-c", `shell_environment_policy.set.UV_CACHE_DIR="${uvCache}"`,
   "-c", `shell_environment_policy.set.PRE_COMMIT_HOME="${preCommitCache}"`];
 const addedDirs = ["-C", main, "--sandbox", "workspace-write", "--add-dir", worktreeRoot, "--add-dir", gitDir, ...legacyOptions];
-const measured = (session) => ["resume", session, ...addedDirs];
+const addDirResume = (session) => ["resume", session, ...addedDirs];
 const rootsResume = (session) => ["resume", session, "-C", main, "--sandbox", "workspace-write",
   "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([worktreeRoot, gitDir])}`, ...legacyOptions];
 // The same grants as `codex sandbox` options, as Issue #671's probe passed them.
@@ -756,14 +757,26 @@ try {
   trace("sessions", { a: sessionA, b: sessionB });
   assert(sessionA && sessionB, "both seed sessions started");
 
-  // 1. The control: the skill's measured resume command, no base profile.
+  // 1. The control: the resume command the skill gave through 0.166.0, no
+  // base profile.
   define("lead-control", ["w-control"]);
-  if (wanted("control")) await launch("control", [...measured(sessionA), "SPIKE:lead-control"], "lead-control", ["w-control"]);
-  // The same options on a new session, and the resume naming writable roots.
-  define("lead-cfresh", ["w-cfresh"]);
-  if (wanted("cfresh")) await launch("cfresh", [...addedDirs, "SPIKE:lead-cfresh"], "lead-cfresh", ["w-cfresh"]);
+  if (wanted("control")) await launch("control", [...addDirResume(sessionA), "SPIKE:lead-control"], "lead-control", ["w-control"]);
+  // The resume naming writable roots, started while the daemon still holds
+  // the thread and retried with `r`; the same command run again after that
+  // client exits; then the first command's options on a new session.
+  define("lead-cheld");
+  if (wanted("cheld")) await launch("cheld", [...rootsResume(sessionA), "SPIKE:lead-cheld"], "lead-cheld");
   define("lead-croots", ["w-croots"]);
   if (wanted("croots")) await launch("croots", [...rootsResume(sessionA), "SPIKE:lead-croots"], "lead-croots", ["w-croots"]);
+  define("lead-cfresh", ["w-cfresh"]);
+  if (wanted("cfresh")) await launch("cfresh", [...addedDirs, "SPIKE:lead-cfresh"], "lead-cfresh", ["w-cfresh"]);
+  // The pinned profile resume below, of a thread the daemon still holds.
+  define("seed-c");
+  define("lead-pheld");
+  if (wanted("pheld")) {
+    const sessionC = await launch("seed-c", ["-C", main, "SPIKE:seed-c"], "seed-c");
+    await launch("pheld", ["resume", sessionC, "-C", main, "--profile", "dashpot-arc", "-c", 'default_permissions="dashpot-arc"', "SPIKE:lead-pheld"], "lead-pheld");
+  }
   // 2. A fresh launch and a resume with the profile file alone.
   define("lead-pfresh", ["w-pfresh"]);
   if (wanted("pfresh")) await launch("pfresh", ["-C", main, "--profile", "dashpot-arc", "SPIKE:lead-pfresh"], "lead-pfresh", ["w-pfresh"]);
@@ -805,7 +818,7 @@ try {
   define("lead-base");
   if (wanted("base")) await launch("base", ["-C", main, "SPIKE:lead-base"], "lead-base");
   define("lead-bmeasured", ["w-bmeasured"]);
-  if (wanted("bmeasured")) await launch("bmeasured", [...measured(sessionA), "SPIKE:lead-bmeasured"], "lead-bmeasured", ["w-bmeasured"]);
+  if (wanted("bmeasured")) await launch("bmeasured", [...addDirResume(sessionA), "SPIKE:lead-bmeasured"], "lead-bmeasured", ["w-bmeasured"]);
   define("lead-bcfresh");
   if (wanted("bcfresh")) await launch("bcfresh", [...addedDirs, "SPIKE:lead-bcfresh"], "lead-bcfresh");
   define("lead-bcroots", ["w-bcroots"]);

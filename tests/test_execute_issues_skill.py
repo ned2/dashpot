@@ -955,6 +955,9 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert (
         "Codex's background app-server may hold this thread for about a minute"
     ) in codex
+    # Issue #738: on 0.180.0 the retry key drops the launch's permissions.
+    assert "They must not press `r` there" in codex
+    assert "exit that client and run the same command again" in codex
     assert "in `writable_roots`, in place of the two cache options" in codex
     # Decline is measured with the Lead's turn ended and while it waits.
     assert (

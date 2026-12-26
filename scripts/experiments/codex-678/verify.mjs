@@ -68,7 +68,7 @@ const resumeRefused = expectedVersion !== "0.166.0";
 const legacyResume = resumeRefused ? "croots" : "control";
 const baseLegacyResume = resumeRefused ? "bcroots" : "bmeasured";
 const since = (...names) => resumeRefused ? names : [];
-assert.deepEqual(of("scenario").map((record) => record.name), ["hook-trust", "seed-a", "seed-b", "control", ...since("cfresh", "croots"), "pfresh", "presume", "ppin", "nogit",
+assert.deepEqual(of("scenario").map((record) => record.name), ["hook-trust", "seed-a", "seed-b", "control", ...since("cheld", "croots", "cfresh", "seed-c", "pheld"), "pfresh", "presume", "ppin", "nogit",
   "approve", "psandbox", "sandbox-probes", "base-profile-probes", "base", "bmeasured", ...since("bcfresh", "bcroots"), "bpfresh", "bpextends", "bpresume"]);
 
 const hooks = of("hook");
@@ -146,7 +146,7 @@ check("Every hook reached Dashpot's real publisher, which exited 0 and recorded 
 });
 
 check("A plain launch, `codex -C <checkout>` on a trusted project, runs on the managed daemon under the built-in `:workspace` profile: no Worktree Root, no Git directory, no network, no cache variables; its commands and hooks carry the environment of the terminal that started the daemon, and its SessionEnd comes from the daemon when it unloads the thread, after the client has exited", () => {
-  for (const name of ["seed-a", "seed-b"]) {
+  for (const name of ["seed-a", "seed-b", ...since("seed-c")]) {
     const report = leadChecks(name);
     assert.deepEqual(outcomes(report), { worktreeRoot: false, gitDir: false, network: false, caches: false, outside: false });
     const turn = leadTurn(name);
@@ -169,7 +169,7 @@ check("A plain launch, `codex -C <checkout>` on a trusted project, runs on the m
 // The daemon's own end of a thread it hosted.
 const daemonEnd = (thread) => one("hook", (record) => record.event === "SessionEnd" && record.payload.session_id === thread
   && /app-server-daemon\//.test(record.ancestry[0].cmdline));
-const optioned = [legacyResume, ...since("cfresh", "bcfresh"), "pfresh", "presume", "ppin", "nogit", "approve", "psandbox", baseLegacyResume, "bpfresh", "bpextends", "bpresume"];
+const optioned = [legacyResume, ...since("cheld", "cfresh", "pheld", "bcfresh"), "pfresh", "presume", "ppin", "nogit", "approve", "psandbox", baseLegacyResume, "bpfresh", "bpextends", "bpresume"];
 check("Every launch that passes `--profile` or a `-c` override runs in its own TUI client, the Host Process: Dashpot's record names that client, each of its hooks runs under it with its terminal's environment, and its SessionEnd comes from it as it exits", () => {
   for (const name of optioned) {
     const thread = launch(name).thread;
@@ -205,7 +205,7 @@ if (resumeRefused) {
     assert(one("terminal.exit", (record) => record.name === "control").receipt < unloaded.receipt, "control: the daemon still held the thread");
     assert(one("terminal.start", (record) => record.name === "bmeasured").receipt > unloaded.receipt, "bmeasured: the thread was unloaded");
   });
-  check("The same resume with the two directories in `-c sandbox_workspace_write.writable_roots=[...]` in place of `--add-dir`, and a new session with `--sandbox workspace-write` and both `--add-dir` options, each pass: the lead's four checks pass and its control write is refused, a fresh v2 worker completes its whole cycle with both cache variables in its shell and its commit hook, and Codex records a legacy `workspace-write` turn with the two writable roots, the network on, and no named permissions profile. The daemon had unloaded each seed thread before its first resume, so no client found one open in another app", () => {
+  check("The same resume with the two directories in `-c sandbox_workspace_write.writable_roots=[...]` in place of `--add-dir`, of a thread nothing holds, and a new session with `--sandbox workspace-write` and both `--add-dir` options, each pass: the lead's four checks pass and its control write is refused, a fresh v2 worker completes its whole cycle with both cache variables in its shell and its commit hook, and Codex records a legacy `workspace-write` turn with the two writable roots, the network on, and no named permissions profile", () => {
     for (const name of ["croots", "cfresh"]) {
       pass(name, [`w-${name}`]);
       fullCycle(name, `w-${name}`);
@@ -214,10 +214,23 @@ if (resumeRefused) {
     const { args } = one("terminal.start", (record) => record.name === "croots");
     assert.equal(args[1], launch("seed-a").thread);
     assert(args.includes(`sandbox_workspace_write.writable_roots=${JSON.stringify([worktreeRoot, gitDir])}`) && !args.includes("--add-dir"));
-    for (const [seed, name] of [["seed-a", "croots"], ["seed-b", "presume"]]) {
-      assert(daemonEnd(launch(seed).thread).receipt < one("terminal.start", (record) => record.name === name).receipt, `${name}: resumed after the unload`);
+  });
+  check("A resume with launch permissions started while the daemon still holds the thread, whether they are those writable roots or the pinned `--profile dashpot-arc`, shows it open in another app; the `r` retry after the unload resumes it under its saved `:workspace` without them, so the Worktree Root, the Git directory and the network are refused, while the cache variables reach the shell, and the prompt has to be typed again. The writable-roots command run again after that client exits passes, as above", () => {
+    for (const [seed, name, again] of [["seed-a", "cheld", "croots"], ["seed-c", "pheld", "ppin"]]) {
+      const start = one("terminal.start", (record) => record.name === name);
+      const started = one("lead.started", (record) => record.name === name);
+      const unloaded = daemonEnd(launch(seed).thread);
+      assert.equal(start.args[1], launch(seed).thread);
+      // The command that passes on a thread nothing holds.
+      const passing = one("terminal.start", (record) => record.name === again).args;
+      assert.deepEqual(start.args.slice(2, -1), passing.slice(2, -1), `${name}: the options of ${again}`);
+      assert(start.receipt < unloaded.receipt && started.receipt > unloaded.receipt, `${name}: started before the unload, resumed after it`);
+      assert(started.conflicts >= 1 && started.retries >= 1 && started.typed, `${name}: open in another app, retried, prompt typed again`);
+      assert.deepEqual(outcomes(leadChecks(name)), { worktreeRoot: false, gitDir: false, network: false, caches: true, outside: false }, name);
+      assert.equal(named(leadTurn(name)), ":workspace", name);
     }
-    for (const record of of("lead.started")) assert.equal(record.conflicts, 0, record.name);
+    assert(one("terminal.start", (record) => record.name === "croots").receipt > one("terminal.exit", (record) => record.name === "cheld").receipt);
+    for (const record of of("lead.started").filter(({ name }) => !["cheld", "pheld"].includes(name))) assert.equal(record.conflicts, 0, record.name);
   });
 } else {
   check("The measured resume command passes: the lead's four checks pass and its control write is refused, a fresh v2 worker completes its whole cycle with both cache variables in its shell and its commit hook, and Codex records a legacy `workspace-write` turn with the two writable roots, the network on, and no named permissions profile; the resumed client first finds the thread open in another app, as the first resume of B does, while no later resume of a thread last hosted by a client does", () => {
@@ -363,6 +376,9 @@ check("Where the sandbox restricts the network, a Node child of Node exits 0 but
 // the refused resume and what counts as a permission override there.
 const sourceFacts = { "0.180.0": [
   ["tui/src/app/startup.rs", 1009, 1031, ["additional_writable_roots", "!confirmed || permissions.workspace_roots || permissions.profile", "Cannot confirm --add-dir in the current workspace before resuming."]],
+  ["tui/src/app/input.rs", 760, 766, ["archived_thread::resume_displayed_thread"]],
+  ["tui/src/app/thread_attachment.rs", 226, 227, [".resume_thread(local_settings, resume_config, thread_id, resume_settings)"]],
+  ["tui/src/app_server_session/rollout_history.rs", 179, 194, ["resume_thread_with_permission_overrides", "ResumePermissions::default()"]],
   ["tui/src/resume_permissions.rs", 41, 53, ["profile: overrides.sandbox_mode.is_some()", "A resume root list replaces every saved root", "has(\"sandbox_workspace_write.writable_roots\")"]],
 ], "0.166.0": [
   ["tui/src/daemon_startup.rs", 78, 79, ["cli.config_profile_v2.is_some()", "Some(\"--profile\")"]],

@@ -140,7 +140,8 @@ and keeping both sides' entries resolves it
 - The #161 acceptance run and the
   [#678 launch qualification](#codex-lead-launches-at-01800) rerun on `0.180.0`
   (2026-12-27) for [#738](https://github.com/ned2/dashpot/issues/738), the
-  second with the launches that replace a resume command 0.180.0 refuses.
+  second with the launches that replace a resume command 0.180.0 refuses, and
+  resumes started while the managed daemon still holds the thread.
 
 ### Claude Code evidence
 
@@ -491,7 +492,9 @@ resumed it sent no prompt within the 5 s the run waited, so the prompt the
 command line carried had to be typed again. While the
 daemon is shutting the thread down, its own `thread/resume` is refused with
 `-32600` `thread <id> is closing; retry thread/resume after the thread is
-closed` ([unload and resume at 0.166.0](#unload-and-resume-at-01660)).
+closed` ([unload and resume at 0.166.0](#unload-and-resume-at-01660)). At
+0.180.0 that retry also drops the permissions the command line gave
+([Codex Lead launches at 0.180.0](#codex-lead-launches-at-01800)).
 
 Hook consequences follow from where hooks live. Every Codex hook is dispatched
 from a core `Session` (the `codex_hooks` feature must be enabled): the lock is
@@ -725,8 +728,8 @@ that run's trace is retained at commit `d0a0a52`.
 **At 0.166.0**: the flag beside a daemon, and the autostarted daemon's
 command line. The 0.166.0
 [trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) verifies with
-the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside it and verifies with the runner
-and verifier at commit `10b049b`. The runner reads the daemon's whole
+the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside
+it and verifies with the runner and verifier at commit `10b049b`. The runner reads the daemon's whole
 argument list, opens the terminal it launches beside the daemon with a
 screen size so its chooser can be read, and reads `dashpot events --json`
 as JSON Lines; its verifier also follows two Dashpot changes made after the
@@ -736,8 +739,10 @@ wording names a stopped sub-agent
 ([#429](https://github.com/ned2/dashpot/issues/429)).
 
 [#738](https://github.com/ned2/dashpot/issues/738) reran it on 0.180.0
-(2026-12-27). Every claim below held there as it did on 0.166.0, so
-**At 0.166.0** marks behavior 0.180.0 keeps. The 0.180.0
+(2026-12-27). Every claim below that the verifier checks held there as it did
+on 0.166.0, the two marked **At 0.166.0** included. The updater-on
+observation, the unretained #356 rerun and the `rust-v0.166.0` source facts
+keep their releases. The 0.180.0
 [trace](spikes/measurements/issue-161-codex-0.180.0-trace.jsonl) is the
 current one. The runner now gives Dashpot's `PostToolUse` hook, which selects
 only the follow-up tools, its own matcher
@@ -1160,7 +1165,7 @@ path that aborts a child's own turn strands it in Dashpot's view.
 
 [#738](https://github.com/ned2/dashpot/issues/738) reran the
 [Codex Lead launch qualification](spikes/codex-lead-launch-qualification-spike.md)
-on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and four
+on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and further
 launches added. The metadata-only
 [trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl) records every
 row, and the runner's verifier checks each, with the source facts, by:
@@ -1176,7 +1181,8 @@ Ledger file.
 | Launch | At 0.180.0 |
 | --- | --- |
 | `codex resume <id> --sandbox workspace-write` with two `--add-dir` options, the execute-issues command through 0.166.0 | **Refused.** The client exits 1 with `Cannot confirm --add-dir in the current workspace before resuming.`, whether the daemon still holds the thread or has unloaded it. No hook runs |
-| The same resume with both directories in `-c sandbox_workspace_write.writable_roots=[…]` | Passes. Codex records the legacy sandbox the refused command gave: both roots writable, the network on, no named profile |
+| The same resume with both directories in `-c sandbox_workspace_write.writable_roots=[…]`, once nothing holds the thread | Passes. Codex records the legacy sandbox the refused command gave: both roots writable, the network on, no named profile |
+| That resume, or the pinned `--profile` one below, started while the daemon still holds the thread and retried with `r` | **Loses the launch's permissions.** The client shows the thread open in another app until a retry after the unload, then runs it under its saved `:workspace`: neither directory writable, no network, though the cache variables arrive. The prompt has to be typed again. The `writable_roots` command run again after that client exited passed |
 | A new session with `--sandbox workspace-write` and both `--add-dir` options | Passes |
 | `--profile <name>` on a new session, or on a resume pinned with `-c 'default_permissions="<name>"'` | Passes, as on 0.166.0 |
 | `--profile <name>` alone on a resume of a `:workspace` thread | Keeps `:workspace` and refuses every grant, as on 0.166.0 |
@@ -1188,6 +1194,14 @@ permissions, `--sandbox` included. So on a resume `--add-dir` grants nothing
 new. A resume's `writable_roots` list replaces every saved root
 (`tui/src/resume_permissions.rs:49-52`), and as a `-c` override it also
 replaces a list in the user's configuration (source, not measured).
+
+The `r` retry goes through the call an ordinary thread switch uses, which
+passes no launch permission (`tui/src/app/input.rs:760-766`,
+`tui/src/app/thread_attachment.rs:226-227`,
+`tui/src/app_server_session/rollout_history.rs:179-194`), so the server restores the
+thread's saved ones. At 0.166.0 the same retry kept the launch's grants: the
+[0.166.0 run](spikes/codex-lead-launch-qualification-spike.md)'s resume command
+passed after one.
 
 Both legacy launches still replace a base `default_permissions` profile, deny
 rule included. `codex sandbox` probes still matched a fresh session with the

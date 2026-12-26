@@ -25,6 +25,13 @@ The same command with both directories in
 gave, and a Worker completes its whole cycle under it. The profile-file
 launches still pass.
 
+The run also found that a resume's permissions no longer survive a retry.
+When the managed daemon still holds the thread, the client shows it open in
+another app. On 0.166.0, pressing `r` once the daemon let go kept the launch's
+grants. On 0.180.0 it resumes the thread with its saved permissions, for this
+command and for the pinned profile alike. The same command run again after
+that client exits passes.
+
 ## Decision
 
 **The Lead's resume command names the directories as `writable_roots`:**
@@ -38,6 +45,11 @@ codex resume <session-id> -C <checkout> --sandbox workspace-write \
 The cache options ADR 0148 adds are unchanged. An issue-work handoff that
 resumes a session elsewhere carries its directories the same way, whichever
 option first granted them. The profile-file launch stays the second offer.
+
+**A resume that carries permissions is run again, never retried.** The skills
+have the user wait about a minute after the old client exits. If the new
+client still says the conversation is open in another app, they exit it and
+run the command again rather than press `r`.
 
 ## Considered options
 
@@ -55,4 +67,6 @@ option first granted them. The profile-file launch stays the second offer.
   to include any directory of theirs the session still needs.
 - The resumed session still runs in the legacy sandbox, without the user's
   own `default_permissions` profile or its deny rules, as ADR 0149 records.
+- A user who presses `r` anyway gets a session without the grants. The Lead's
+  four checks in the resumed session catch it before it binds.
 - Not measured: this form on a release before 0.180.0, and macOS.
