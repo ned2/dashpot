@@ -752,6 +752,17 @@ its sub-agents' follow-up turns are not observed
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md))
 until `dashpot integrate codex` runs again.
 
+A Claude Code integration installed before Dashpot subscribed `Interrupt` and
+`StopFailure` lists both as missing, and is partial in the same way: a turn
+that is interrupted, or that an API error ends, leaves its session reading
+running
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md))
+until `dashpot integrate claude-code` runs again. `Interrupt` needs Claude
+Code 2.1.335 or later. The supported 2.1.317 ignores that one subscription,
+but opens a warning about it at every interactive start and runs no hook
+until it is answered
+([diagnosis](#diagnose-an-installation)).
+
 ### Integrate several harnesses
 
 `dashpot integrate` takes several harnesses at once, and `dashpot integrate
@@ -806,6 +817,7 @@ integrated harnesses have an update available, its last line names
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
+| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported 2.1.317 is one. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |
 | `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.2.5, check that `opencode --version` prints `opencode v2.2.5`, and run `dashpot integrate opencode` again. |
 | `--status` warns that an OpenCode release is not the accepted release | The plugin observes it, but it was measured on 2.2.5 only. When the warning names the service release, a client of that release replaced the service; run a 2.2.5 client, or restart the service with `opencode service stop` and a 2.2.5 client. |

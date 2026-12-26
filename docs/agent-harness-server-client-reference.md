@@ -173,6 +173,10 @@ and keeping both sides' entries resolves it
   and the dispatching session's `cd`.
 - The sixth experiment's run repeated on `2.1.317` (2026-11-03) for
   [#701](https://github.com/ned2/dashpot/issues/701).
+- The [#736 run](#turns-cut-short-at-21358) on `2.1.358` (2026-12-27): turns
+  ended by an interrupt or an API error in a headless client, a terminal and
+  an attached background worker, and what `2.1.317` makes of a subscription
+  to `Interrupt`.
 
 ### OpenCode evidence
 
@@ -1882,6 +1886,32 @@ By the executable's source, `EnterWorktree` outside `.claude/worktrees/`
 asks the person for permission in a mode that does not bypass permissions.
 That prompt, interactive terminals, and supervised workers were not
 measured here.
+
+### Turns cut short at 2.1.358
+
+The [#736 experiment](spikes/claude-code-cut-short-turns-spike.md) measured
+how a turn ends without a `Stop`, through Dashpot's real publisher:
+
+- **An interrupt** publishes `Interrupt`, with `source`, `reason` and `via`,
+  whether it is an SDK client's request or Esc in a terminal. One that comes
+  while the prompt's `UserPromptSubmit` hooks run publishes nothing, and
+  those still running do not complete.
+- **An API error** publishes `StopFailure`, with `error`.
+- **Neither hook is waited for**, as a `Stop` hook is. The next prompt's
+  `UserPromptSubmit` hook can run beside it and finish first. Each payload's
+  `prompt_id` says which turn it belongs to.
+- **A prompt queued in a terminal** publishes `UserPromptSubmit` when it is
+  queued, under the working turn's `prompt_id`. If that turn takes it in, the
+  `prompt_id` stays the same. If the turn ends first, however it ends, the
+  queued prompt runs under a new `prompt_id` and publishes no hook until its
+  `Stop`.
+- **A background sub-agent** works on after its session's API error or a
+  terminal's Esc. An SDK client's interrupt kills it with no `SubagentStop`.
+  An API error of its own publishes `StopFailure` with its `agent_id`, and no
+  `SubagentStop`.
+- **An unknown event.** `Interrupt` was added in 2.1.335. 2.1.317 ignores a
+  subscription to it alone, with a Settings Warning at each interactive start
+  and a warning on stderr when headless.
 
 ### The Agent SDK normally owns a CLI subprocess
 

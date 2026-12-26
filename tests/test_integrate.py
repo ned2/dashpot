@@ -758,7 +758,10 @@ def test_claude_code_install_merges_into_settings(tmp_path: Path) -> None:
     assert document["model"] == "opus"
     assert document["permissions"] == {"allow": ["Bash(ls:*)"]}
     assert set(document["hooks"]) >= set(integration("claude-code").events)
-    assert "Interrupt" not in document["hooks"]
+    # Claude Code publishes no ``Stop`` for a turn cut short (#736).
+    for event in ("Interrupt", "StopFailure"):
+        (entry,) = document["hooks"][event]
+        assert entry["hooks"][0]["command"] == str(command)
     assert document["hooks"]["Stop"][0]["hooks"][0]["command"] == "notify-send x"
     assert document["hooks"]["Stop"][1]["hooks"][0]["command"] == str(command)
     assert any("Claude Code lifecycle hooks" in message for message in messages)

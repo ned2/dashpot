@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-27
 ---
 
 # Design
@@ -260,7 +260,10 @@ The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose
 location it keeps, and any other event is routed by its own `cwd`. The
 store ([`hook_records.py`](../src/dashpot/sessions/hook_records.py)) derives
-the live sub-agents, the turn clock, and a compaction's turn state
+the live sub-agents, the turn clock with the prompts that tell an overtaken
+turn's late end
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)),
+and a compaction's turn state
 ([ADR 0100](adr/0100-keep-a-compacted-sessions-turn-state.md)) from its own
 previous record, or from the session's fresher record in another store when
 the same Host Process moved it here, so a move never forgets a live

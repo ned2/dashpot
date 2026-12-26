@@ -57,12 +57,15 @@ worktree and whether they are running or waiting. Codex registers
 a sub-agent's follow-up turn, which publishes no `SubagentStart`, is listed
 from the accepted call that starts it — one hook invocation per follow-up
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md));
-Claude Code the same set without
-`Interrupt`, plus `PostToolUse` matched to its `EnterWorktree` and
+Claude Code the same set and
+`StopFailure`, plus `PostToolUse` matched to its `EnterWorktree` and
 `ExitWorktree` tools alone, so a session that moves to another Worktree, or
 back, is placed there as soon as it arrives — one hook invocation per
 relocation, never per tool call
 ([ADR 0009](adr/0009-hold-one-agent-run-per-session-across-worktrees.md)).
+Claude Code publishes `Interrupt` or `StopFailure`, not `Stop`, for a turn
+that an interrupt or an API error ends
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
 A session whose main turn has stopped stays running while a sub-agent it
 delegated to is still working, since sub-agents share the session's Agent Run
 ([ADR 0016](adr/0016-hold-a-session-running-while-its-sub-agents-work.md)).
@@ -72,7 +75,9 @@ it never places, binds, ends or moves the parent
 ([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)).
 An installation made before Codex sub-agents were subscribed reports
 `SubagentStart` and `SubagentStop` missing until `dashpot integrate codex`
-runs again.
+runs again, and one made before Claude Code's `Interrupt` and `StopFailure`
+were subscribed reports those missing until `dashpot integrate claude-code`
+does.
 A session that has not
 declared an Issue is not listed as Work; it is listed in the Sessions pane
 with `no active Issue work` until it opts in with `dashpot work start`. Codex
@@ -167,7 +172,9 @@ interrupted through its own thread reports no stop
 ([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
 SDK interrupt kills ([#419](https://github.com/ned2/dashpot/issues/419)).
-The blocker clears when the last sub-agent's `SubagentStop` arrives, when a
+The blocker clears when the last sub-agent's `SubagentStop` arrives, or the
+`StopFailure` a Claude Code sub-agent publishes when an API error ends it
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)), when a
 live session starts again, or when the session's process is gone, save a
 sub-agent another, live Host Process runs (below). A sub-agent
 dispatched before its session entered another Worktree is listed both in
@@ -644,7 +651,16 @@ In the dashboard, a Claude Code session's state means:
 
 - **Running or waiting.** Its Host Process is live, and the state is that of
   its current turn; a sub-agent still working holds it running after the
-  main turn stops. Claude Code publishes no `SubagentStop` for a sub-agent
+  main turn stops. A Claude Code turn that is interrupted, or that an API
+  error ends, stops as any other does, and so does such a sub-agent
+  ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
+  Claude Code leaves two cases reading wrong until a later turn ends
+  ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A
+  prompt queued in the terminal, unless the working turn takes it in, runs
+  without announcing itself and reads waiting. An interrupt that comes while
+  a `UserPromptSubmit` hook of the person's own still runs publishes nothing
+  and can read running.
+  Claude Code publishes no `SubagentStop` for a sub-agent
   its session stops with `TaskStop`, or for one a headless SDK interrupt
   kills, so a sub-agent stopped either way holds the session running, and
   blocks Cleanup across the Repository, until the session ends or starts

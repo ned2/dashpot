@@ -257,11 +257,15 @@ _CLAUDE_CODE = HarnessIntegration(
     command_name="dashpot-claude-code-hook",
     skills_home=Path("skills"),
     # A sub-agent's boundaries keep the session running while it works after
-    # the main turn has stopped (ADR 0016).
+    # the main turn has stopped (ADR 0016). A turn an interrupt or an API
+    # error ends publishes no ``Stop``, only the event named for how it ended
+    # (ADR 0162).
     events=(
         "SessionStart",
         "UserPromptSubmit",
         "Stop",
+        "Interrupt",
+        "StopFailure",
         "SubagentStart",
         "SubagentStop",
         "SessionEnd",

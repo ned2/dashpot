@@ -43,7 +43,10 @@ EVENT_STATES: dict[str, ActiveState] = {
     # ``session.moved``; a move always falls inside an execution (ADR 0090).
     "SessionMoved": "running",
     "Stop": "waiting",
+    # A turn an interrupt or, in Claude Code, an API error ends publishes one
+    # of these in place of ``Stop`` (ADR 0162).
     "Interrupt": "waiting",
+    "StopFailure": "waiting",
     "SessionEnd": "ended",
     # A sub-agent's boundaries are the session's too: the store reconciles
     # these base states against the sub-agents it knows to be alive.
@@ -51,6 +54,9 @@ EVENT_STATES: dict[str, ActiveState] = {
     "SubagentStop": "waiting",
 }
 SUBAGENT_EVENTS = frozenset({"SubagentStart", "SubagentStop"})
+# The events of a turn cut short. Claude Code runs their hooks beside those of
+# the prompt that follows, so one may be stored after it (ADR 0162).
+CUT_SHORT_EVENTS = frozenset({"Interrupt", "StopFailure"})
 # The ``source`` Claude Code and Codex give the ``SessionStart`` they publish
 # when they compact a live session, which goes on in the same turn, or goes on
 # waiting (ADR 0100).
@@ -121,9 +127,9 @@ class HookRecord(PersistedRecord):
     Only the fields in ``HOOK_RECORD_FATAL`` fail the record; every other
     field degrades to its default with a message, so a session whose record
     is partly malformed stays visible-but-degraded rather than lost.
-    ``source``, ``reason``, ``turnId``, and ``model`` are harness payload
-    copied through unvalidated: a surprising payload must never make the hook
-    itself fail.
+    ``source``, ``reason``, ``turnId``, ``promptId`` and ``model`` are harness
+    payload copied through unvalidated: a surprising payload must never make
+    the hook itself fail.
     """
 
     version: Literal[2]
@@ -137,6 +143,11 @@ class HookRecord(PersistedRecord):
     source: Any = None
     reason: Any = None
     turn_id: Any = None
+    # The prompt Claude Code says the session's latest turn began with, and,
+    # while that turn runs, the prompt of the one it began before the end of,
+    # whose end may still arrive (ADR 0162).
+    prompt_id: Any = None
+    overtaken_prompt_id: Any = None
     model: Any = None
     agent_id: Any = None
     last_activity_at: OptionalText = None
@@ -231,9 +242,9 @@ def build_hook_record(
 ) -> HookRecord:
     """The hook record one harness event publishes, before the store derives its rest.
 
-    ``turnStartedAt``, ``liveSubagents``, ``subagentProcesses`` and
-    ``lastSessionStartAt`` are the store's to derive against the previous
-    record, so they are left at their defaults here.
+    ``turnStartedAt``, ``overtakenPromptId``, ``liveSubagents``,
+    ``subagentProcesses`` and ``lastSessionStartAt`` are the store's to derive
+    against the previous record, so they are left at their defaults here.
     """
     session_id = require_string(event.get("session_id"), "session_id")
     if not SESSION_ID.fullmatch(session_id):
@@ -268,6 +279,7 @@ def build_hook_record(
         source=event.get("source"),
         reason=event.get("reason"),
         turn_id=event.get("turn_id"),
+        prompt_id=event.get("prompt_id"),
         model=event.get("model"),
         agent_id=event.get("agent_id"),
         follow_up=followed_up_subagent(harness, event),
@@ -282,20 +294,36 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
 
     ``subagentProcesses`` is left out while no listed sub-agent runs in
     another process, so a record of one Host Process keeps the shape it had
-    before ADR 0107, and ``lastSessionStartAt`` while the store has seen no
-    ``SessionStart``.
+    before ADR 0107, ``lastSessionStartAt`` while the store has seen no
+    ``SessionStart``, and ``promptId`` and ``overtakenPromptId`` while there
+    is no such prompt.
     """
     omitted: set[str] = set()
     if not record.subagent_processes:
         omitted.add("subagent_processes")
     if record.last_session_start_at is None:
         omitted.add("last_session_start_at")
+    if record.prompt_id is None:
+        omitted.add("prompt_id")
+    if record.overtaken_prompt_id is None:
+        omitted.add("overtaken_prompt_id")
     return record.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
 def is_child_record(record: HookRecord) -> bool:
     """Whether a hook record was published for a Sub-agent's event, not its session's."""
     return record.delegate is not None
+
+
+def ends_subagent(record: HookRecord) -> bool:
+    """Whether a hook record reports a Sub-agent's end.
+
+    A Claude Code sub-agent that an API error ends publishes a ``StopFailure``
+    of its own and no ``SubagentStop`` (ADR 0162).
+    """
+    return record.event == "SubagentStop" or (
+        record.event == "StopFailure" and is_child_record(record)
+    )
 
 
 # Each listed sub-agent with the Host Process recorded as running it. None is
@@ -355,10 +383,10 @@ def _crossing_boundary(current: HookRecord, hosts: SubagentHosts) -> SubagentHos
     """``hosts`` after ``current``'s sub-agent boundary, if it is one.
 
     ``SubagentStart`` adds the agent, run by the event's Host Process, and
-    ``SubagentStop`` removes it; an event that names no agent changes
-    nothing rather than guessing. An accepted follow-up call adds the
-    Sub-agent it gave a new turn, whichever thread made it, since that turn
-    publishes no start; one already listed keeps its entry (ADR 0161).
+    its end removes it; an event that names no agent changes nothing rather
+    than guessing. An accepted follow-up call adds the Sub-agent it gave a new
+    turn, whichever thread made it, since that turn publishes no start; one
+    already listed keeps its entry (ADR 0161).
     """
     if current.follow_up is not None:
         hosts.setdefault(current.follow_up, current.session_process)
@@ -367,7 +395,7 @@ def _crossing_boundary(current: HookRecord, hosts: SubagentHosts) -> SubagentHos
         return hosts
     if current.event == "SubagentStart":
         hosts[agent] = current.session_process
-    elif current.event == "SubagentStop":
+    elif ends_subagent(current):
         hosts.pop(agent, None)
     return hosts
 
@@ -562,6 +590,49 @@ def switched_from(current: HookRecord, ended: HookRecord) -> bool:
     )
 
 
+def ends_overtaken_turn(current: HookRecord, previous: HookRecord) -> bool:
+    """Whether a cut-short turn's event arrives after the turn that overtook it began.
+
+    Claude Code goes on to the next prompt without waiting for the
+    ``Interrupt`` or ``StopFailure`` hook of the turn before it, so the
+    prompt's record can be stored first. Only an event naming the prompt that
+    was overtaken is late: any other, or one naming none as Codex's does,
+    ends the turn it finds, so no session is left running by a prompt
+    Dashpot never saw (ADR 0162).
+    """
+    return (
+        current.event in CUT_SHORT_EVENTS
+        and current.prompt_id is not None
+        and current.prompt_id == previous.overtaken_prompt_id
+    )
+
+
+def _prompts(
+    current: HookRecord, previous: HookRecord | None, turn_started_at: str | None
+) -> dict[str, object]:
+    """The prompt that began the session's latest turn, and the one it overtook.
+
+    Only the session's own ``UserPromptSubmit`` begins a turn Dashpot sees,
+    whether or not it names its prompt. It overtakes the turn it finds
+    running under another prompt, whose end may still arrive while the new
+    turn runs. A prompt queued behind a running turn names that turn's own.
+    """
+    began = None if previous is None else previous.prompt_id
+    overtaken = None if previous is None else previous.overtaken_prompt_id
+    if current.event == "UserPromptSubmit" and not is_child_record(current):
+        if (
+            previous is not None
+            and previous.turn_started_at is not None
+            and began != current.prompt_id
+        ):
+            overtaken = began
+        began = current.prompt_id
+    return {
+        "prompt_id": began,
+        "overtaken_prompt_id": None if turn_started_at is None else overtaken,
+    }
+
+
 def carried_state(current: HookRecord, previous: HookRecord | None) -> ActiveState:
     """The base state a record starts from before its sub-agents are reconciled.
 
@@ -573,15 +644,22 @@ def carried_state(current: HookRecord, previous: HookRecord | None) -> ActiveSta
     compaction's. That keeps the main turn's state: running while the
     previous record's turn clock runs, and waiting otherwise. A compaction
     with no live record of its Host Process to follow reads running, as an
-    automatic one inside a turn would (ADR 0100).
+    automatic one inside a turn would (ADR 0100). The late end of a turn cut
+    short leaves the turn that overtook it running (ADR 0162).
     """
+    if previous is not None and ends_overtaken_turn(current, previous):
+        return "running"
     if previous is not None and continues_turn(current, previous):
         # The recorded state counts the sub-agents too; only the turn clock
         # says whether the main turn itself was in flight.
         return "running" if previous.turn_started_at is not None else "waiting"
     if session_start_kind(current) == "compaction":
         return "running"
-    if not is_child_record(current) or current.event in SUBAGENT_EVENTS:
+    if (
+        not is_child_record(current)
+        or current.event in SUBAGENT_EVENTS
+        or ends_subagent(current)
+    ):
         return current.state
     # A parent record whose state cannot be read is taken as busy: its
     # Sub-agent is evidently at work.
@@ -598,7 +676,7 @@ def observed_state(current: HookRecord) -> ActiveState:
     """
     if current.state == "waiting" and current.live_subagents:
         return "running"
-    if current.event == "SubagentStop" and current.turn_started_at:
+    if ends_subagent(current) and current.turn_started_at:
         return "running"
     return current.state
 
@@ -886,9 +964,11 @@ class HookRecordStore(LockedRecordStore):
                 # process its session's own events named (ADR 0107).
                 current = _speaking_for(current, previous)
             current = _with_listing(current, hosts)
+            started = turn_started_at(current, origin)
             current = current.model_copy(
                 update={
-                    "turn_started_at": turn_started_at(current, origin),
+                    "turn_started_at": started,
+                    **_prompts(current, origin, started),
                     "last_session_start_at": last_session_start_at(current, previous),
                 }
             )

@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-27
 ---
 
 # Domain language
@@ -536,6 +536,9 @@ accepted `followup_task` or `send_input` call that names the Sub-agent by
 thread ID adds it to the live Sub-agents
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md)).
 A follow-up addressed by path stays unobserved.
+A Claude Code Sub-agent that an API error ends publishes a `StopFailure`
+rather than a `SubagentStop`, and that is its stop
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
 A child-scoped event is written to the store of its parent's freshest record,
 with that record's location; it never binds, ends, places or moves the
 parent, and a Sub-agent's own claim never authorizes Issue work
