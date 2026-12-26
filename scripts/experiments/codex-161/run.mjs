@@ -13,7 +13,7 @@
 //   TMPDIR=<private dir> setsid -f node run.mjs <absolute codex binary> [expected version] [dashpot bin dir]
 //   node verify.mjs <trace.jsonl> [expected version]
 //
-// Re-pinned to 0.166.0 by #701. The pinned release runs read-only through a
+// Re-pinned to 0.180.0 by #738. The pinned release runs read-only through a
 // fixture-local `codex` link on PATH, and the trace names the fixture root,
 // this directory, the checkout and the operator's home by placeholder.
 import assert from "node:assert/strict";
@@ -33,7 +33,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const checkout = path.resolve(here, "..", "..", "..");
 const pinnedBinary = process.argv[2];
 assert(pinnedBinary && path.isAbsolute(pinnedBinary), "Pass the absolute path to the Codex binary");
-const expectedVersion = process.argv[3] ?? "0.166.0";
+const expectedVersion = process.argv[3] ?? "0.180.0";
 // Dashpot attributes a fixture process it does not recognise to the first
 // harness process above it, so the runner refuses to start below one.
 const harnessAbove = ancestry(process.ppid, 64, 1).find((entry) => entry.comm.startsWith("codex") || entry.comm === "claude"
@@ -44,6 +44,9 @@ const dashpotCommand = path.join(dashpotBin, "dashpot");
 const publisher = path.join(dashpotBin, "dashpot-codex-hook");
 assert(existsSync(dashpotCommand) && existsSync(publisher), `Dashpot's commands are installed in ${dashpotBin}`);
 
+// The trace scrubs the fixture's parent directory, and its truncated forms,
+// by name, which a shared temporary directory's short path would garble (#721).
+assert(process.env.TMPDIR && !["/tmp", "/var/tmp", "/dev/shm"].includes(path.resolve(process.env.TMPDIR)), "Set TMPDIR to a private directory, not a system temporary directory itself");
 const root = mkdtempSync(path.join(os.tmpdir(), "dashpot-codex-161-"));
 console.log(`Isolated fixture: ${root}`);
 const fixture = path.join(root, "repository");
@@ -212,11 +215,16 @@ const model = await listen(async (req, res) => {
 });
 
 // The hook events `dashpot integrate codex` subscribes, each routed through
-// the metadata wrapper to Dashpot's real publisher.
-const hookEvents = Object.keys(JSON.parse(readFileSync(path.join(checkout, "examples", "codex-hooks.json"), "utf8")).hooks);
+// the metadata wrapper to Dashpot's real publisher: the lifecycle events
+// without a matcher, and each matched group with its own (#709), since an
+// unmatched `PostToolUse` would run after every tool call.
+const dashpotHooks = JSON.parse(readFileSync(path.join(checkout, "examples", "codex-hooks.json"), "utf8")).hooks;
+const hookEvents = Object.keys(dashpotHooks).filter((event) => dashpotHooks[event].every((group) => !group.matcher));
+const matchedHooks = Object.entries(dashpotHooks).flatMap(([event, groups]) => groups.filter((group) => group.matcher).map((group) => [event, group.matcher]));
 const hookCommand = `${process.execPath} ${path.join(here, "hook.mjs")}`;
 writeFileSync(path.join(env.CODEX_HOME, "hooks.json"), JSON.stringify({
-  hooks: Object.fromEntries(hookEvents.map((event) => [event, [{ hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]])),
+  hooks: Object.fromEntries([...hookEvents.map((event) => [event, [{ hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]]),
+    ...matchedHooks.map(([event, matcher]) => [event, [{ matcher, hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]])]),
 }, null, 2));
 const configPath = path.join(env.CODEX_HOME, "config.toml");
 // No `packages/standalone` release is linked into the fixture home: daemon
@@ -467,7 +475,7 @@ try {
   const dirty = execFileSync("git", ["-C", checkout, "status", "--porcelain"], { encoding: "utf8" }).trim() !== "";
   trace("environment", { version, platform: os.platform(), release: os.release(), arch: os.arch(), node: process.version,
     binaryTarget: execFileSync("readlink", ["-f", binary], { encoding: "utf8" }).trim().replace(os.homedir(), "~"),
-    dashpot: { version: dashpot(["--version"]).stdout.trim(), head, dirty }, worktrees, socketPath, hookEvents,
+    dashpot: { version: dashpot(["--version"]).stdout.trim(), head, dirty }, worktrees, socketPath, hookEvents, matchedHooks,
     // The runner's own scripts by name, and the lifecycle modules it
     // exercised by repository path.
     sourceSHA256: Object.fromEntries([...scripts.map((file) => [file, path.join(here, file)]), ...modules.map((file) => [file, path.join(checkout, file)])]
@@ -484,7 +492,7 @@ try {
   const trust = await tcpClient("trust", port);
   const listed = await trust.call("hooks/list", { cwds: [fixture] });
   const entries = listed.result?.data?.[0]?.hooks ?? [];
-  assert.equal(entries.length, hookEvents.length, `fixture hooks listed: ${JSON.stringify(listed.error ?? listed.result)}`);
+  assert.equal(entries.length, hookEvents.length + matchedHooks.length, `fixture hooks listed: ${JSON.stringify(listed.error ?? listed.result)}`);
   appendFileSync(configPath, "\n" + entries.map((entry) => `[hooks.state.${JSON.stringify(entry.key)}]\ntrusted_hash = ${JSON.stringify(entry.currentHash)}\n`).join("\n"));
   const relisted = (await trust.call("hooks/list", { cwds: [fixture] })).result?.data?.[0]?.hooks ?? [];
   trace("hooks.list", { after: relisted.map((entry) => [entry.eventName, entry.trustStatus, entry.enabled]) });

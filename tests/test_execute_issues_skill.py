@@ -424,12 +424,12 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     raw_codex = harnesses.split("## Codex\n", 1)[1].split("\n## ", 1)[0]
     assert "\n\nA directory your session can write" in raw_codex
     assert "\n\n`gh auth status` shows" in raw_codex
-    assert "\n\n`--add-dir ~/.cache` in place" in raw_codex
+    assert "\n\nGranting `~/.cache`, by its absolute path" in raw_codex
     # The note on `--sandbox workspace-write` stays beside the resume command.
     assert (
         codex.index("again in the resumed session before you bind.")
         < (codex.index("`--sandbox workspace-write` matters"))
-        < codex.index("`--add-dir ~/.cache` in place of the two cache options")
+        < codex.index("Granting `~/.cache`, by its absolute path in `writable_roots`")
     )
     opencode = " ".join(section(harnesses, "OpenCode").split())
     assert (
@@ -885,8 +885,9 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     # worker's gate and commit, so every shell gets them in the Worktree Root.
     assert (
         "codex resume <session-id> -C <checkout> --sandbox workspace-write "
-        "--add-dir <Worktree Root> --add-dir <Git directory> "
-        "-c sandbox_workspace_write.network_access=true "
+        "-c 'sandbox_workspace_write.writable_roots="
+        '["<Worktree Root>","<Git directory>"]'
+        "' -c sandbox_workspace_write.network_access=true "
         "-c 'shell_environment_policy.set.UV_CACHE_DIR="
         '"<Worktree Root>/.cache/uv"'
         "' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="
@@ -904,17 +905,22 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     # so the alternatives the lead offers do not fail its own check.
     assert (
         "inside the Worktree Root, or under a directory your session was given "
-        "as writable, as `--add-dir ~/.cache` gives their default locations. "
+        "as writable, as granting `~/.cache` gives their default locations. "
         "Without the sandbox, every check passes."
     ) in codex
     assert "run the four checks again in the resumed session" in codex
-    # The command is no longer offered as documented only, `--add-dir` under
-    # `read-only` stops the client, and a resume may wait for Codex's
-    # background app-server to release the thread.
+    # The command is no longer offered as documented only, and a resume may
+    # wait for Codex's background app-server to release the thread.
     assert "codex --help" not in codex
-    assert "This resume command is measured on Codex 0.160.0 and 0.166.0 on Linux" in (
-        codex
-    )
+    assert "This resume command is measured on Codex 0.180.0 on Linux" in codex
+    # Issue #738: Codex 0.180.0 refuses the earlier form, whose directories
+    # were `--add-dir` options, on a resume but not on a new session.
+    assert "Never give a resume the directories as `--add-dir` beside" in codex
+    assert (
+        "`Cannot confirm --add-dir in the current workspace before resuming.`"
+    ) in codex
+    assert "still takes `--add-dir <Worktree Root> --add-dir <Git directory>`" in codex
+    assert "`writable_roots` list replaces one the user's Codex configuration" in codex
     # Issue #678 offers a profile-file launch beside it: the resume pins the
     # profile, the file names the Git directory and extends the user's own
     # profile, and the legacy options never join it.
@@ -932,7 +938,8 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "Give them the original launch options too" in location
     assert "network, cache/transport settings and chosen approval options" in location
     assert "`-c 'default_permissions=\"<name>\"'`" in location
-    assert "0.166.0 on Linux (measured)" in location
+    assert "as `writable_roots`, never `--add-dir`" in location
+    assert "0.180.0 on Linux (measured)" in location
     assert (
         "bare resume after legacy `-c sandbox_*` options remains unmeasured" in location
     )
@@ -944,11 +951,14 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "`dashpot preflight codex --profile arc-sandbox`" in preflight
     assert "It cannot show a resumed thread's saved permissions" in preflight
     assert "The in-session checks above stay authoritative" in preflight
-    assert "under `read-only`, Codex refuses `--add-dir` and the client exits" in codex
+    assert "`sandbox_workspace_write` options grant only under it" in codex
     assert (
         "Codex's background app-server may hold this thread for about a minute"
     ) in codex
-    assert "`--add-dir ~/.cache` in place of the two cache options" in codex
+    # Issue #738: on 0.180.0 the retry key drops the launch's permissions.
+    assert "They must not press `r` there" in codex
+    assert "exit that client and run the same command again" in codex
+    assert "in `writable_roots`, in place of the two cache options" in codex
     # Decline is measured with the Lead's turn ended and while it waits.
     assert (
         "If they decline a worker's ask while your turn has ended, that worker's "

@@ -1,13 +1,15 @@
 ---
 status: amended
 date: 2026-10-06
-amended-by: 0149-offer-a-profile-file-launch-for-a-codex-lead.md
+amended-by: 0149-offer-a-profile-file-launch-for-a-codex-lead.md, 0163-name-a-resumed-codex-leads-directories-as-writable-roots.md
 ---
 
 # Let Workers write their own Arc Ledger files, and commit under Codex's sandbox
 
 Amended by [ADR 0149](0149-offer-a-profile-file-launch-for-a-codex-lead.md):
 a Lead offers a profile-file launch beside the resume command below.
+Amended by [ADR 0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md):
+that command names its directories as `writable_roots`, not `--add-dir`.
 
 The `dashpot-execute-issues` skill passed mid-flight messages through two
 files in a Worktree's Git directory: `execute-issues-status`, which a Worker

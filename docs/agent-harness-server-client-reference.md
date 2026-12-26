@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-04
+date: 2026-12-27
 ---
 
 # Agent harness server and client reference
@@ -137,6 +137,11 @@ and keeping both sides' entries resolves it
   `0.166.0` (2026-11-03), extending the #356 acceptance run:
   `daemon restart` with one thread's turn running and another idle, and every
   scenario of the 0.160.0 run repeated.
+- The #161 acceptance run and the
+  [#678 launch qualification](#codex-lead-launches-at-01800) rerun on `0.180.0`
+  (2026-12-27) for [#738](https://github.com/ned2/dashpot/issues/738), the
+  second with the launches that replace a resume command 0.180.0 refuses, and
+  resumes started while the managed daemon still holds the thread.
 
 ### Claude Code evidence
 
@@ -487,7 +492,9 @@ resumed it sent no prompt within the 5 s the run waited, so the prompt the
 command line carried had to be typed again. While the
 daemon is shutting the thread down, its own `thread/resume` is refused with
 `-32600` `thread <id> is closing; retry thread/resume after the thread is
-closed` ([unload and resume at 0.166.0](#unload-and-resume-at-01660)).
+closed` ([unload and resume at 0.166.0](#unload-and-resume-at-01660)). At
+0.180.0 that retry also drops the permissions the command line gave
+([Codex Lead launches at 0.180.0](#codex-lead-launches-at-01800)).
 
 Hook consequences follow from where hooks live. Every Codex hook is dispatched
 from a core `Session` (the `codex_hooks` feature must be enabled): the lock is
@@ -717,19 +724,30 @@ each one, timings within a tolerance. Where a claim names the 0.159.3 run,
 that run's trace is retained at commit `d0a0a52`.
 
 [#701](https://github.com/ned2/dashpot/issues/701) reran it on 0.166.0
-(2026-11-03). Every claim below held there except the two marked
-**At 0.166.0**: the flag beside a daemon, and the autostarted daemon's
-command line. The 0.166.0
-[trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) is the
-current one; the 0.160.0 trace stays beside it and verifies with the runner
-and verifier at commit `10b049b`. The runner reads the daemon's whole
-argument list, opens the terminal it launches beside the daemon with a
-screen size so its chooser can be read, and reads `dashpot events --json`
-as JSON Lines; its verifier also follows two Dashpot changes made after the
-0.160.0 run: a process running inside a Worktree blocks its Cleanup
-([#476](https://github.com/ned2/dashpot/issues/476)), and the unreported-stop
-wording names a stopped sub-agent
+(2026-11-03). Every claim below held there except the two marked **At
+0.166.0**: the flag beside a daemon, and the autostarted daemon's command
+line. The 0.166.0
+[trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) verifies with
+the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside it
+and verifies with the runner and verifier at commit `10b049b`. The runner
+reads the daemon's whole argument list, opens the terminal it launches beside
+the daemon with a screen size so its chooser can be read, and reads
+`dashpot events --json` as JSON Lines; its verifier also follows two Dashpot
+changes made after the 0.160.0 run: a process running inside a Worktree blocks
+its Cleanup ([#476](https://github.com/ned2/dashpot/issues/476)), and the
+unreported-stop wording names a stopped sub-agent
 ([#429](https://github.com/ned2/dashpot/issues/429)).
+
+[#738](https://github.com/ned2/dashpot/issues/738) reran it on 0.180.0
+(2026-12-27). Every claim below that the verifier checks held there as it did
+on 0.166.0, the two marked **At 0.166.0** included. The updater-on
+observation, the unretained #356 rerun and the `rust-v0.166.0` source facts
+keep their releases. The 0.180.0
+[trace](spikes/measurements/issue-161-codex-0.180.0-trace.jsonl) is the
+current one. The runner now gives Dashpot's `PostToolUse` hook, which selects
+only the follow-up tools, its own matcher
+([#709](https://github.com/ned2/dashpot/issues/709)); no scenario calls those
+tools, and none ran it.
 
 - **Autostart.** The `daemon_auto_start` feature is on by default: the
   fixture's configuration never sets it. A plain `codex` terminal with no
@@ -1142,6 +1160,58 @@ command, and waited. The metadata-only
 `SubagentStop` is dispatched only from a turn that finishes without a
 follow-up, and the interrupt hooks return at once for a sub-agent, so every
 path that aborts a child's own turn strands it in Dashpot's view.
+
+### Codex Lead launches at 0.180.0
+
+[#738](https://github.com/ned2/dashpot/issues/738) reran the
+[Codex Lead launch qualification](spikes/codex-lead-launch-qualification-spike.md)
+on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and further
+launches added. The metadata-only
+[trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl) records every
+row, and the runner's verifier checks each, with the source facts, by:
+
+```bash
+node scripts/experiments/codex-678/verify.mjs docs/spikes/measurements/issue-678-codex-0.180.0-trace.jsonl 0.180.0 --strict --codex-source <rust-v0.180.0 checkout>
+```
+
+"Passes" means the Lead's four checks passed, its control write was refused,
+and a fresh Worker completed its cycle: gate, commit with hooks, push and Arc
+Ledger file.
+
+| Launch | At 0.180.0 |
+| --- | --- |
+| `codex resume <id> --sandbox workspace-write` with two `--add-dir` options, the execute-issues command through 0.166.0 | **Refused.** The client exits 1 with `Cannot confirm --add-dir in the current workspace before resuming.`, whether the daemon still holds the thread or has unloaded it. No hook runs |
+| The same resume with both directories in `-c sandbox_workspace_write.writable_roots=[…]`, once nothing holds the thread | Passes. Codex records the legacy sandbox the refused command gave: both roots writable, the network on, no named profile |
+| That resume, or the pinned `--profile` one below, started while the daemon still holds the thread and retried with `r` | **Loses the launch's permissions.** The client shows the thread open in another app until a retry after the unload, then runs it under its saved `:workspace`: neither directory writable, no network, though the cache variables arrive. The prompt has to be typed again. The `writable_roots` command run again after that client exited passed |
+| A new session with `--sandbox workspace-write` and both `--add-dir` options | Passes |
+| `--profile <name>` on a new session, or on a resume pinned with `-c 'default_permissions="<name>"'` | Passes, as on 0.166.0 |
+| `--profile <name>` alone on a resume of a `:workspace` thread | Keeps `:workspace` and refuses every grant, as on 0.166.0 |
+
+By the `rust-v0.180.0` source (`tui/src/app/startup.rs:1009-1031`), a resume
+with any `--add-dir` starts only when the thread's saved workspace roots
+already hold every added directory, and never beside an option that sets the
+permissions, `--sandbox` included. So on a resume `--add-dir` grants nothing
+new. A resume's `writable_roots` list replaces every saved root
+(`tui/src/resume_permissions.rs:49-52`), and as a `-c` override it also
+replaces a list in the user's configuration (source, not measured).
+
+The `r` retry goes through the call an ordinary thread switch uses, which
+passes no launch permission (`tui/src/app/input.rs:760-766`,
+`tui/src/app/archived_thread.rs:87-97`,
+`tui/src/app/resume_preparation.rs:1301-1308`,
+`tui/src/app_server_session/rollout_history.rs:179-194`), so the server
+restores the thread's saved ones. At 0.166.0 the same retry kept the launch's
+grants: the [0.166.0 run](spikes/codex-lead-launch-qualification-spike.md)'s
+resume command passed after one.
+
+Both legacy launches still replace a base `default_permissions` profile, deny
+rule included. `codex sandbox` probes still matched a fresh session with the
+same options, and still wrote only helper binaries under
+`$CODEX_HOME/tmp/arg0-linux/`. `dashpot preflight codex` relies on those two
+probe results, so its qualification moved to 0.180.0
+([ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)).
+[ADR 0163](adr/0163-name-a-resumed-codex-leads-directories-as-writable-roots.md)
+records the replacement command.
 
 ### Changes on `main` after `rust-v0.154.0`
 

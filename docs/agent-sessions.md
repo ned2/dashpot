@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-03
+date: 2026-12-27
 ---
 
 # Agent sessions
@@ -450,10 +450,10 @@ to a follow-up, #517.
 
 ### Codex hosting modes
 
-Codex support is pinned to `codex-cli` **0.166.0** on Linux, the release the
+Codex support is pinned to `codex-cli` **0.180.0** on Linux, the release the
 [Codex acceptance run](../README.md#harness-acceptance-runs) last passed on;
 its trace is
-[`issue-161-codex-0.166.0-trace.jsonl`](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl).
+[`issue-161-codex-0.180.0-trace.jsonl`](spikes/measurements/issue-161-codex-0.180.0-trace.jsonl).
 Another release is unsupported until that run passes on it. The
 [harness reference](agent-harness-server-client-reference.md#hosting-modes-and-daemon-autostart-at-01593)
 holds the upstream detail. A Codex thread is one Agent Session wherever it
@@ -475,7 +475,8 @@ started that way. A terminal launched with `--disable daemon_auto_start`
 while a daemon runs stops before its first turn on a Codex chooser that
 names incompatible feature settings; told to run without
 the daemon, it hosts its own thread, and its `/exit` runs `SessionEnd` at
-once (measured at 0.166.0, [#701](https://github.com/ned2/dashpot/issues/701)).
+once (measured at 0.166.0, [#701](https://github.com/ned2/dashpot/issues/701),
+and at 0.180.0, [#738](https://github.com/ned2/dashpot/issues/738)).
 
 In the dashboard, a Codex session's state means:
 
@@ -525,7 +526,10 @@ In the dashboard, a Codex session's state means:
   deferred end still ended the run, leaving the resumed session unbound,
   and the resumed turn's `work show`, inside those 10 s, still reported the
   old run. Only a declared `work relocate` carried the run to the resumed
-  client ([agent-facing skill](#agent-facing-issue-work-skill)).
+  client ([agent-facing skill](#agent-facing-issue-work-skill)). At 0.180.0
+  such a retry resumes the thread without the launch's permissions, so the
+  skills have the user run the command again instead
+  ([Codex Lead launches at 0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800)).
   `SessionEnd` marks the start of the unload: a shutdown slowed by
   writer-lock contention kept the thread loaded, and a resume refused, for
   up to about 30 s more, after Dashpot had ended the run; one slowed by

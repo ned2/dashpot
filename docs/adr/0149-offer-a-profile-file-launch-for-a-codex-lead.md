@@ -1,9 +1,13 @@
 ---
-status: accepted
+status: amended
 date: 2026-11-02
+amended-by: 0163-name-a-resumed-codex-leads-directories-as-writable-roots.md
 ---
 
 # Offer a profile-file launch for a Codex Lead
+
+Amended by [ADR 0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md):
+the resume command names its directories as `writable_roots`, not `--add-dir`.
 
 [ADR 0148](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md)
 decided that a Codex Lead whose sandbox checks fail gives the user one

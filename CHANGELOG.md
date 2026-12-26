@@ -131,8 +131,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   to its lead writes its reports in its own file in the lead's ledger, and
   reads the lead's broadcasts from another there. Under Codex's
   `workspace-write` sandbox, a lead checks before binding that its workers
-  can edit, commit and push, and otherwise gives the user the `codex
-  resume` command with `--add-dir` that lets them, with what it costs.
+  can edit, commit and push, and otherwise gives the user a `codex
+  resume` command that grants the directories, with what it costs.
   The lead also checks where the gates' caches, such as uv's and
   pre-commit's, go, and the command moves them into the Worktree Root, so a
   sandboxed worker can run its gate and commit through its hooks as well as

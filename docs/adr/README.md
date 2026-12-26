@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-03
+date: 2026-12-27
 ---
 
 # Architecture decision records
@@ -128,8 +128,9 @@ of date.
 | 0139 | [Share the Local Issue reader and contain Linked Pull Request completion](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md) | accepted | — |
 | 0146 | [Stream the Event Log by UTC day, and select lines before validating them](0146-stream-the-event-log-by-utc-day-and-select-lines-before-validating-them.md) | accepted | — |
 | 0147 | [Keep an Arc's working record in a local Arc Ledger](0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md) | amended | [0148](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md) |
-| 0148 | [Let Workers write their own Arc Ledger files, and commit under Codex's sandbox](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md) | amended | [0149](0149-offer-a-profile-file-launch-for-a-codex-lead.md) |
-| 0149 | [Offer a profile-file launch for a Codex Lead](0149-offer-a-profile-file-launch-for-a-codex-lead.md) | accepted | — |
+| 0148 | [Let Workers write their own Arc Ledger files, and commit under Codex's sandbox](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md) | amended | [0149](0149-offer-a-profile-file-launch-for-a-codex-lead.md), [0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) |
+| 0149 | [Offer a profile-file launch for a Codex Lead](0149-offer-a-profile-file-launch-for-a-codex-lead.md) | amended | [0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) |
 | 0159 | [Check a Codex Arc launch profile on explicit invocation](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md) | accepted | — |
 | 0160 | [Name the Agent Session a process inside a Worktree descends from](0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md) | accepted | — |
 | 0161 | [Observe a Codex Sub-agent's follow-up turn from the call that starts it](0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md) | accepted | — |
+| 0163 | [Name a resumed Codex Lead's directories as writable roots](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) | accepted | — |
