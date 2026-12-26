@@ -48,6 +48,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   sub-agent it lists still holds it running, and its first prompt starts its
   turn. This covers a Claude Code `/fork` copy and an OpenCode root that is
   created or forked.
+- A Claude Code session whose turn is interrupted, or ends in an API error,
+  reads waiting rather than running until its next turn stops, unless a
+  sub-agent is still working. A sub-agent that ends in an API error no longer
+  holds its session running. Run `dashpot integrate claude-code` again to
+  subscribe the two events this needs. `Interrupt` needs Claude Code 2.1.335
+  or later; the supported 2.1.317 warns about it at every start.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see
   an Agent Session's recent outcomes in `dashpot work show`; and remove old

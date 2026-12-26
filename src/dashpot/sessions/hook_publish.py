@@ -22,6 +22,7 @@ from .hook_records import (
     HookRecord,
     HookRecordStore,
     build_hook_record,
+    ends_subagent,
     hosts_subagent,
     is_child_record,
     project_session_store,
@@ -228,7 +229,7 @@ def publish_hook_event(
             issue_id=None if changed is None else changed.issue_id,
         )
     if child:
-        if record.event == "SubagentStop":
+        if ends_subagent(record):
             _stop_kept_elsewhere(
                 record,
                 identity,

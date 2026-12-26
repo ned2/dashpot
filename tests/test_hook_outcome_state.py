@@ -70,7 +70,9 @@ class Hooks:
         self.monkeypatch = monkeypatch
         self.runs = 0
 
-    def run(self, name: str, agent: str | None = None, **fields: str) -> dict[str, Any]:
+    def run(
+        self, name: str, agent: str | None = None, **fields: object
+    ) -> dict[str, Any]:
         """Run one hook event and return its ``hook.outcome`` Runtime Event."""
         payload: dict[str, Any] = {
             "session_id": SESSION,
@@ -157,6 +159,149 @@ def test_a_stop_while_a_worker_works_reports_the_session_running(
 
     assert hooks.stored() == "waiting"
     assert reported(released) == "waiting"
+
+
+# What Claude Code 2.1.358 publishes in place of `Stop` when a turn ends
+# early: a person's or an SDK client's interrupt, or an API error (#736).
+CUT_SHORT = [
+    pytest.param(
+        "Interrupt",
+        {"source": "user", "reason": "stop", "via": "terminal"},
+        id="interrupted",
+    ),
+    pytest.param("StopFailure", {"error": "unknown"}, id="api-error"),
+]
+
+
+@pytest.mark.parametrize(("event", "fields"), CUT_SHORT)
+def test_a_turn_cut_short_leaves_the_session_waiting(
+    hooks: Hooks, event: str, fields: dict[str, str]
+) -> None:
+    hooks.run("SessionStart", source="startup")
+    hooks.run("UserPromptSubmit")
+    assert hooks.stored() == "running"
+
+    ended = hooks.run(event, **fields)
+
+    assert hooks.stored() == "waiting"
+    assert reported(ended) == "waiting"
+
+    # The next prompt begins a turn as it does after a `Stop`.
+    assert reported(hooks.run("UserPromptSubmit")) == "running"
+    assert hooks.stored() == "running"
+
+
+@pytest.mark.parametrize(("event", "fields"), CUT_SHORT)
+def test_a_turn_cut_short_while_a_worker_works_reports_the_session_running(
+    hooks: Hooks, event: str, fields: dict[str, str]
+) -> None:
+    hooks.run("SessionStart", source="startup")
+    hooks.run("UserPromptSubmit")
+    hooks.run("SubagentStart", WORKER)
+
+    ended = hooks.run(event, **fields)
+
+    assert hooks.stored() == "running"
+    assert reported(ended) == "running"
+
+    released = hooks.run("SubagentStop", WORKER)
+
+    assert hooks.stored() == "waiting"
+    assert reported(released) == "waiting"
+
+
+@pytest.mark.parametrize(("event", "fields"), CUT_SHORT)
+def test_a_cut_short_turns_late_event_leaves_the_turn_after_it_running(
+    hooks: Hooks, event: str, fields: dict[str, str]
+) -> None:
+    # Claude Code does not wait for these hooks: a prompt sent at once starts
+    # the next turn, and its own hook can be stored first (measured at
+    # 2.1.358). Each names the prompt whose turn it belongs to.
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("UserPromptSubmit", prompt_id="second")
+
+    late = hooks.run(event, prompt_id="first", **fields)
+
+    assert hooks.stored() == "running"
+    assert reported(late) == "running"
+
+    # The turn after it is still ended by an event of its own.
+    hooks.run(event, prompt_id="second", **fields)
+    assert hooks.stored() == "waiting"
+
+
+@pytest.mark.parametrize(("event", "fields"), CUT_SHORT)
+@pytest.mark.parametrize("prompt", ["unseen", None, 7])
+def test_a_cut_short_turn_whose_prompt_was_never_seen_still_ends(
+    hooks: Hooks, event: str, fields: dict[str, str], prompt: object
+) -> None:
+    # A prompt queued in a terminal is announced under the running turn's id
+    # and can go on to run under one no hook has named, so an event naming an
+    # unknown prompt, or none, ends the turn rather than strand it running.
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("UserPromptSubmit", prompt_id="first")
+
+    hooks.run(event, **fields, **({} if prompt is None else {"prompt_id": prompt}))
+
+    assert hooks.stored() == "waiting"
+
+
+def test_a_prompt_that_overtakes_nothing_is_ended_by_any_interrupt(
+    hooks: Hooks,
+) -> None:
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("Stop", prompt_id="first")
+    # A prompt that names no id is not taken for the one before it.
+    hooks.run("UserPromptSubmit")
+
+    hooks.run("Interrupt", prompt_id="first", reason="stop")
+
+    assert hooks.stored() == "waiting"
+
+
+def test_an_overtaken_turns_end_after_the_next_turns_stop_changes_nothing(
+    hooks: Hooks,
+) -> None:
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("UserPromptSubmit", prompt_id="second")
+    hooks.run("Stop", prompt_id="second")
+
+    hooks.run("Interrupt", prompt_id="first", reason="stop")
+
+    assert hooks.stored() == "waiting"
+
+
+def test_a_late_event_is_told_past_a_workers_events_and_a_queued_prompt(
+    hooks: Hooks,
+) -> None:
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("SubagentStart", WORKER, prompt_id="first")
+    hooks.run("UserPromptSubmit", prompt_id="second")
+    # Neither a sub-agent's events, nor a prompt queued behind the running
+    # turn, begins a turn.
+    hooks.run("UserPromptSubmit", WORKER, prompt_id="third")
+    hooks.run("SubagentStop", WORKER, prompt_id="third")
+    hooks.run("UserPromptSubmit", prompt_id="second")
+
+    hooks.run("Interrupt", prompt_id="first", reason="stop")
+    assert hooks.stored() == "running"
+
+    hooks.run("Interrupt", prompt_id="second", reason="stop")
+    assert hooks.stored() == "waiting"
+
+
+@pytest.mark.parametrize("prompt", [{}, {"prompt_id": "first"}, {"prompt_id": "new"}])
+def test_an_interrupt_after_a_mid_turn_compaction_ends_the_turn(
+    hooks: Hooks, prompt: dict[str, str]
+) -> None:
+    # Measured in #448, a compaction's SessionStart may carry a prompt id.
+    hooks.run("UserPromptSubmit", prompt_id="first")
+    hooks.run("SessionStart", source="compact", **prompt)
+    assert hooks.stored() == "running"
+
+    hooks.run("Interrupt", prompt_id="first", reason="stop")
+
+    assert hooks.stored() == "waiting"
 
 
 def test_a_sub_agent_event_with_no_record_to_join_reports_no_state(

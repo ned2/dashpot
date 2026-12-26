@@ -144,7 +144,7 @@ def unreported_subagent_stop(harness: Harness) -> str:
     """Why a sub-agent listed as working may not be, and the way out if none is.
 
     A session keeps a sub-agent in its live set until the harness's
-    ``SubagentStop``, or until the session ends, starts again or its Host
+    stop, or until the session ends, starts again or its Host
     Process is gone. Some harnesses end a sub-agent without one: a Codex
     child interrupted through its own thread (#374), and a Claude Code
     sub-agent its session stops with ``TaskStop``, or one a headless SDK
@@ -174,7 +174,7 @@ def ended_session_subagent_stop(harness: Harness, session_id: str) -> str:
     """Why a sub-agent an ended session lists may not be working, and the way out.
 
     An ended record keeps the sub-agents its session left working until each
-    ``SubagentStop`` or until the Host Process is gone (ADR 0095). Some
+    stop or until the Host Process is gone (ADR 0095). Some
     sub-agents never publish one: a Codex worker that ends with its deleted
     lead, a Codex child interrupted through its own thread (#374), and a
     Claude Code sub-agent its session stops with ``TaskStop``, or one a

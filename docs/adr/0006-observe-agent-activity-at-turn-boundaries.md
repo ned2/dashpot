@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-30
-amended-by: 0016-hold-a-session-running-while-its-sub-agents-work.md
+amended-by: 0016-hold-a-session-running-while-its-sub-agents-work.md, 0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md
 ---
 
 # Observe Agent Session activity at turn boundaries
@@ -67,3 +67,6 @@ which age it is showing rather than implying a precision it does not have.
   one invocation per sub-agent, not per tool call, so the cost measured here
   does not arise, and a session stays running while a sub-agent it delegated
   to is alive.
+- [ADR 0162](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)
+  adds Claude Code's `Interrupt` and `StopFailure`, which it publishes in
+  place of `Stop` when a turn is cut short.

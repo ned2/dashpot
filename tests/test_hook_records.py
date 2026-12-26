@@ -1670,6 +1670,100 @@ def test_a_compaction_after_an_ended_record_keeps_a_fresher_records_turn(
     assert record["turnStartedAt"] is None
 
 
+def test_a_late_interrupt_after_a_move_leaves_the_overtaking_turn_and_its_clock(
+    tmp_path: Path,
+) -> None:
+    # The session moved Worktree between the two prompts, so the store that
+    # sees the late event learnt of the overtaken turn from the other's record.
+    before = HookRecordStore(tmp_path / "before")
+    first = before.write(claude_event("UserPromptSubmit", prompt_id="first"))
+    after = HookRecordStore(tmp_path / "after")
+    second = after.write(
+        claude_event("UserPromptSubmit", prompt_id="second"),
+        seed=HookRecord.model_validate_json(first.path.read_text()),
+    )
+    running = json.loads(second.path.read_text())
+
+    late = after.write(claude_event("Interrupt", prompt_id="first"))
+
+    record = json.loads(late.path.read_text())
+    assert (late.state, record["state"]) == ("running", "running")
+    assert record["turnStartedAt"] == running["turnStartedAt"]
+    assert record["promptId"] == "second"
+
+    ended = json.loads(
+        after.write(claude_event("Interrupt", prompt_id="second")).path.read_text()
+    )
+    # Nothing can overtake a turn that has ended, so the mark goes with it.
+    assert (ended["state"], ended["turnStartedAt"]) == ("waiting", None)
+    assert "overtakenPromptId" not in ended
+
+
+def test_a_harness_that_names_no_prompt_has_none_in_its_record(tmp_path: Path) -> None:
+    written = HookRecordStore(tmp_path).write(codex_event("UserPromptSubmit"))
+
+    record = json.loads(written.path.read_text())
+    assert not {"promptId", "overtakenPromptId"} & record.keys()
+
+
+def test_a_stop_ends_the_turn_it_finds_whichever_prompt_it_names(
+    tmp_path: Path,
+) -> None:
+    # Claude Code waits for a turn's `Stop` hook before it goes on, so one is
+    # never late, and reading it as late would leave the session running.
+    store = HookRecordStore(tmp_path)
+    store.write(claude_event("UserPromptSubmit", prompt_id="first"))
+    store.write(claude_event("UserPromptSubmit", prompt_id="second"))
+
+    assert store.write(claude_event("Stop", prompt_id="first")).state == "waiting"
+
+
+def test_a_sub_agent_an_api_error_ends_is_listed_no_longer(tmp_path: Path) -> None:
+    # Measured at 2.1.358: it publishes a `StopFailure` of its own and no
+    # `SubagentStop`, here once its session's turn has stopped.
+    store = HookRecordStore(tmp_path)
+    store.write(claude_event("UserPromptSubmit"))
+    store.write(claude_event("SubagentStart", agent_id="agent-1"))
+    store.write(claude_event("SubagentStart", agent_id="agent-2"))
+    assert store.write(claude_event("Stop")).state == "running"
+
+    assert store.write(claude_event("StopFailure", agent_id="agent-1")).state == (
+        "running"
+    )
+    last = store.write(claude_event("StopFailure", agent_id="agent-2"))
+
+    assert last.state == "waiting"
+    assert json.loads(last.path.read_text())["liveSubagents"] == []
+
+
+def test_a_sub_agents_failure_does_not_end_its_sessions_running_turn(
+    tmp_path: Path,
+) -> None:
+    store = HookRecordStore(tmp_path)
+    store.write(claude_event("UserPromptSubmit"))
+    store.write(claude_event("SubagentStart", agent_id="agent-1"))
+
+    failed = store.write(claude_event("StopFailure", agent_id="agent-1"))
+
+    record = json.loads(failed.path.read_text())
+    assert (failed.state, record["liveSubagents"]) == ("running", [])
+    assert record["turnStartedAt"] is not None
+
+
+def test_a_sub_agents_failure_leaves_the_ended_record_that_kept_it(
+    tmp_path: Path,
+) -> None:
+    store = HookRecordStore(tmp_path)
+    store.write(claude_event("UserPromptSubmit"))
+    store.write(claude_event("SubagentStart", agent_id="agent-1"))
+    kept = store.write(claude_event("SessionEnd"))
+    assert kept.path.exists()
+
+    store.write(claude_event("StopFailure", agent_id="agent-1"))
+
+    assert not kept.path.exists()
+
+
 def codex_event(event_name: str, **fields: str) -> HookRecord:
     """The record a Codex hook event of the session ``compacting`` builds."""
     return build_hook_record(
@@ -2274,8 +2368,9 @@ def test_a_workers_stop_before_the_switchs_start_clears_the_session_it_left(
     assert stored_records(tmp_path)["entered"]["liveSubagents"] == []
 
 
+@pytest.mark.parametrize("end", ["SubagentStop", "StopFailure"])
 def test_a_stop_clears_a_worker_an_ended_record_kept_before_this_rule(
-    tmp_path: Path,
+    tmp_path: Path, end: str
 ) -> None:
     # A record ended before its publisher kept the end's `reason` gives no
     # evidence of a switch, so nothing takes it over; the worker's stop under
@@ -2292,7 +2387,7 @@ def test_a_stop_clears_a_worker_an_ended_record_kept_before_this_rule(
     publish_switch(tmp_path, "entered", "SessionStart", source="clear")
     assert stored_records(tmp_path)["left"]["liveSubagents"] == ["agent-1"]
 
-    publish_switch(tmp_path, "entered", "SubagentStop", agent_id="agent-1")
+    publish_switch(tmp_path, "entered", end, agent_id="agent-1")
 
     assert stored_records(tmp_path).keys() == {"entered"}
 
