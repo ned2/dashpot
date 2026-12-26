@@ -29,8 +29,8 @@ The run also found that a resume's permissions no longer survive a retry.
 When the managed daemon still holds the thread, the client shows it open in
 another app. On 0.166.0, pressing `r` once the daemon let go kept the launch's
 grants. On 0.180.0 it resumes the thread with its saved permissions, for this
-command and for the pinned profile alike. The same command run again after
-that client exits passes.
+command and for the pinned profile alike. This command, run again after that
+client exited, passed.
 
 ## Decision
 

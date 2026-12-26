@@ -377,7 +377,8 @@ check("Where the sandbox restricts the network, a Node child of Node exits 0 but
 const sourceFacts = { "0.180.0": [
   ["tui/src/app/startup.rs", 1009, 1031, ["additional_writable_roots", "!confirmed || permissions.workspace_roots || permissions.profile", "Cannot confirm --add-dir in the current workspace before resuming."]],
   ["tui/src/app/input.rs", 760, 766, ["archived_thread::resume_displayed_thread"]],
-  ["tui/src/app/thread_attachment.rs", 226, 227, [".resume_thread(local_settings, resume_config, thread_id, resume_settings)"]],
+  ["tui/src/app/archived_thread.rs", 87, 97, ["app.resume_target_session(tui, app_server, target)"]],
+  ["tui/src/app/resume_preparation.rs", 1301, 1308, ["self.open_thread_for_navigation(", "ResumeModelSettings::Navigate"]],
   ["tui/src/app_server_session/rollout_history.rs", 179, 194, ["resume_thread_with_permission_overrides", "ResumePermissions::default()"]],
   ["tui/src/resume_permissions.rs", 41, 53, ["profile: overrides.sandbox_mode.is_some()", "A resume root list replaces every saved root", "has(\"sandbox_workspace_write.writable_roots\")"]],
 ], "0.166.0": [

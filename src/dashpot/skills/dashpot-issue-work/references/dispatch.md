@@ -239,13 +239,13 @@ session before Issue work.
    launch options, the user must not press `R` there: on Codex 0.180.0 that
    retry resumes the thread with its saved permissions, without the ones the
    command names (measured). They exit that client and run the command
-   again. With no launch options, `R` after the release resumes it. A client
-   resumed by `R` does not send the command's prompt, so the user types it
-   again (measured). Do not continue in the old client after handing over
-   the command. The resumed client's first turn publishes the hook that
-   completes a declared relocation once it proves the same Agent Session
-   Identity at the intended Worktree with no live or unobservable client
-   elsewhere.
+   again. With no launch options, `R` after the release resumes it
+   (inference). A client resumed by `R` does not send the command's prompt,
+   so the user types it again (measured on 0.166.0 and 0.180.0). Do not
+   continue in the old client after handing over the command. The resumed
+   client's first turn publishes the hook that completes a declared
+   relocation once it proves the same Agent Session Identity at the intended
+   Worktree with no live or unobservable client elsewhere.
 
 If session identity cannot be confirmed or this Codex version lacks compatible
 resume support, explain the limitation and give the same quoted instruction to

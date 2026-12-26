@@ -724,18 +724,18 @@ each one, timings within a tolerance. Where a claim names the 0.159.3 run,
 that run's trace is retained at commit `d0a0a52`.
 
 [#701](https://github.com/ned2/dashpot/issues/701) reran it on 0.166.0
-(2026-11-03). Every claim below held there except the two marked
-**At 0.166.0**: the flag beside a daemon, and the autostarted daemon's
-command line. The 0.166.0
+(2026-11-03). Every claim below held there except the two marked **At
+0.166.0**: the flag beside a daemon, and the autostarted daemon's command
+line. The 0.166.0
 [trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) verifies with
-the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside
-it and verifies with the runner and verifier at commit `10b049b`. The runner reads the daemon's whole
-argument list, opens the terminal it launches beside the daemon with a
-screen size so its chooser can be read, and reads `dashpot events --json`
-as JSON Lines; its verifier also follows two Dashpot changes made after the
-0.160.0 run: a process running inside a Worktree blocks its Cleanup
-([#476](https://github.com/ned2/dashpot/issues/476)), and the unreported-stop
-wording names a stopped sub-agent
+the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside it
+and verifies with the runner and verifier at commit `10b049b`. The runner
+reads the daemon's whole argument list, opens the terminal it launches beside
+the daemon with a screen size so its chooser can be read, and reads
+`dashpot events --json` as JSON Lines; its verifier also follows two Dashpot
+changes made after the 0.160.0 run: a process running inside a Worktree blocks
+its Cleanup ([#476](https://github.com/ned2/dashpot/issues/476)), and the
+unreported-stop wording names a stopped sub-agent
 ([#429](https://github.com/ned2/dashpot/issues/429)).
 
 [#738](https://github.com/ned2/dashpot/issues/738) reran it on 0.180.0
@@ -1197,11 +1197,12 @@ replaces a list in the user's configuration (source, not measured).
 
 The `r` retry goes through the call an ordinary thread switch uses, which
 passes no launch permission (`tui/src/app/input.rs:760-766`,
-`tui/src/app/thread_attachment.rs:226-227`,
-`tui/src/app_server_session/rollout_history.rs:179-194`), so the server restores the
-thread's saved ones. At 0.166.0 the same retry kept the launch's grants: the
-[0.166.0 run](spikes/codex-lead-launch-qualification-spike.md)'s resume command
-passed after one.
+`tui/src/app/archived_thread.rs:87-97`,
+`tui/src/app/resume_preparation.rs:1301-1308`,
+`tui/src/app_server_session/rollout_history.rs:179-194`), so the server
+restores the thread's saved ones. At 0.166.0 the same retry kept the launch's
+grants: the [0.166.0 run](spikes/codex-lead-launch-qualification-spike.md)'s
+resume command passed after one.
 
 Both legacy launches still replace a base `default_permissions` profile, deny
 rule included. `codex sandbox` probes still matched a fresh session with the

@@ -225,27 +225,27 @@ call it. Raw command output and credential values are withheld. A failed
 or timed-out sandbox probe is a failed check; it is never treated as a
 passing profile.
 
-The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0.
-Another release or platform needs renewed qualification. The result
-predicts a fresh launch
-with the checked profile. Its Worktree Root comes from the invoking
-Dashpot's resolution; keep its settings and environment consistent with
-the intended Lead. It cannot inspect a resumed thread's saved
-permissions, a managed daemon's environment or a Worker's environment.
-Keep the skill's in-session checks. Remote reads and authentication status
-do not establish push, Issue/PR write or merge permission.
+The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0. Another
+release or platform needs renewed qualification. The result predicts a fresh
+launch with the checked profile. Its Worktree Root comes from the invoking
+Dashpot's resolution; keep its settings and environment consistent with the
+intended Lead. It cannot inspect a resumed thread's saved permissions, a
+managed daemon's environment or a Worker's environment. Keep the skill's
+in-session checks. Remote reads and authentication status do not establish
+push, Issue/PR write or merge permission.
 
 Filesystem probes create no files, and Dashpot directly changes no profile,
 Repository, credentials, integration, Issue Binding or Cleanup state.
 Operator-configured transport/authentication tools may execute configuration
 commands and update their own state within the profile's existing grants,
 including SSH known-hosts/control-socket state and credential-helper storage.
-The command discloses these effects and withholds their output. Codex may
-also refresh its helper binaries under `$CODEX_HOME/tmp/arg0-linux/`, as the
+The command discloses these effects and withholds their output. Codex may also
+refresh its helper binaries under `$CODEX_HOME/tmp/arg0-linux/`, as the
 [launch qualification experiment](spikes/codex-lead-launch-qualification-spike.md)
-measured, [on 0.180.0 too](agent-harness-server-client-reference.md#codex-lead-launches-at-01800). The ordinary Event Log remains ignored local Dashpot state.
-The operator still chooses credential loading, snapshot filtering and
-permissions. See
+measured,
+[on 0.180.0 too](agent-harness-server-client-reference.md#codex-lead-launches-at-01800).
+The ordinary Event Log remains ignored local Dashpot state. The operator still
+chooses credential loading, snapshot filtering and permissions. See
 [ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)
 for the boundary; ordinary `integrate codex --status` does not run these
 probes or contact the remote.

@@ -506,17 +506,17 @@ failures carry remedies, and any failure exits non-zero. Raw command output
 and credential values are withheld.
 
 The [#678 qualification](../spikes/codex-lead-launch-qualification-spike.md)
-measured the sandbox tool's agreement with a fresh launch on Codex 0.166.0
-on Linux, and [#738](https://github.com/ned2/dashpot/issues/738) on 0.180.0,
-the release the command now accepts. The command refuses to report success for an unqualified release
-or platform. Filesystem probes write nothing; Codex may refresh its helper
-binaries under `$CODEX_HOME/tmp/arg0-linux/`. That is now measured, not
-unknown. Following independent review, the maintainer also approved
-disclosing writes by operator-configured transport/authentication tools:
-they may execute configuration commands and update their own state within
-the profile's existing grants. The command withholds their output and
-does not rewrite those tools or choose credentials. Dashpot's normal Event
-Log remains ignored local state.
+measured the sandbox tool's agreement with a fresh launch on Codex 0.166.0 on
+Linux, and [#738](https://github.com/ned2/dashpot/issues/738) on 0.180.0, the
+release the command now accepts. The command refuses to report success for an
+unqualified release or platform. Filesystem probes write nothing; Codex may
+refresh its helper binaries under `$CODEX_HOME/tmp/arg0-linux/`. That is now
+measured, not unknown. Following independent review, the maintainer also
+approved disclosing writes by operator-configured transport/authentication
+tools: they may execute configuration commands and update their own state
+within the profile's existing grants. The command withholds their output and
+does not rewrite those tools or choose credentials. Dashpot's normal Event Log
+remains ignored local state.
 
 The result cannot show a resumed thread's saved permissions, the environment
 of a managed daemon, or a Worker's environment. In-session checks stay
@@ -672,7 +672,8 @@ What remains:
   than `:workspace`.
 - Qualify the preflight on another platform, and on each later Codex release,
   before extending its 0.180.0/Linux boundary. #679 implements the check and
-  #738 moved it from 0.166.0; in-session checks and its documented limits remain in force.
+  #738 moved it from 0.166.0; in-session checks and its documented limits
+  remain in force.
 - Measure environment inheritance at 0.162.x for a fresh Lead, a resumed
   Lead and a fresh Worker, through `ned2/env#8`.
 - Measure each F9 remedy against a real GitHub remote:
