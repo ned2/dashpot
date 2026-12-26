@@ -171,11 +171,11 @@ environment, and a terminal launched with `--disable daemon_auto_start`
 hosts its session itself with that environment: then suggest running the
 command from a terminal where `gh` works, such as one in the main checkout.
 
-On Codex 0.166.0 on Linux, a launch with `--profile` or the sandbox/cache
-`-c` options below runs in its own client instead (measured). Its commands
-get that terminal's environment. A loaded client environment alone does
-not prove the shell's credential or cache environment; recheck those in
-the resumed session.
+On Codex 0.166.0 and 0.180.0 on Linux, a launch with `--profile` or the
+sandbox/cache `-c` options below runs in its own client instead (measured).
+Its commands get that terminal's environment. A loaded client environment
+alone does not prove the shell's credential or cache environment; recheck
+those in the resumed session.
 
 `-C` places the session, not the client process: Codex never changes its
 own process's directory, so the client keeps the directory of the terminal
@@ -188,18 +188,21 @@ remove, such as one in the main checkout.
 
 Build `<launch-options>` from the session's original launch:
 
-- **Legacy sandbox launch:** carry its `--sandbox`, `--add-dir`, network,
-  `shell_environment_policy.set` cache/transport settings and chosen
-  approval options. Use the same approved paths and values. The
-  execute-issues resume command with these grants qualified on Codex
-  0.166.0 on Linux (measured).
-- **Profile launch:** carry `--profile <name>` and pin it with
-  `-c 'default_permissions="<name>"'`. On 0.166.0 on Linux, `--profile`
-  alone kept a resumed thread's saved `:workspace` permissions; adding the
-  pin applied the intended profile (measured). Keep approval settings in
-  the chosen profile. Beside `--profile` without the pin, `--sandbox` or
-  `--approve-for-me` replaced its grants with legacy sandbox permissions
-  (measured). Keep both legacy options off the profile launch.
+- **Legacy sandbox launch:** carry its `--sandbox`, writable directories,
+  network, `shell_environment_policy.set` cache/transport settings and
+  chosen approval options. Use the same approved paths and values. Give the
+  directories as
+  `-c 'sandbox_workspace_write.writable_roots=["<directory>","<directory>"]'`,
+  even when the launch used `--add-dir`: Codex 0.180.0 refuses a resume with
+  `--add-dir` beside `--sandbox` (measured). The execute-issues resume
+  command with these grants qualified on Codex 0.180.0 on Linux (measured).
+- **Profile launch:** carry `--profile <name>` and pin it with `-c
+  'default_permissions="<name>"'`. On 0.166.0 and 0.180.0 on Linux,
+  `--profile` alone kept a resumed thread's saved `:workspace` permissions;
+  adding the pin applied the intended profile (measured). Keep approval
+  settings in the chosen profile. Beside `--profile` without the pin,
+  `--sandbox` or `--approve-for-me` replaced its grants with legacy sandbox
+  permissions (measured). Keep both legacy options off the profile launch.
 
 These results are in the
 [launch qualification](https://github.com/ned2/dashpot/blob/main/docs/spikes/codex-lead-launch-qualification-spike.md).

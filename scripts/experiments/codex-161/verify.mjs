@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strict = process.argv.includes("--strict");
-const [tracePath, expectedVersion = "0.166.0"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
+const [tracePath, expectedVersion = "0.180.0"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
 assert(tracePath, "Pass the trace.jsonl path");
 const records = readFileSync(tracePath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 const of = (kind) => records.filter((record) => record.kind === kind);
@@ -51,6 +51,11 @@ const drifted = modules.filter((file) => digestOf(path.join(checkout, file)) !==
 assert(!(strict && drifted.length), `Dashpot modules differ from the run's: ${drifted.join(", ")}`);
 const { main, other, third, fourth } = environment.worktrees;
 assert.deepEqual([...environment.hookEvents].sort(), ["Interrupt", "SessionEnd", "SessionStart", "Stop", "SubagentStart", "SubagentStop", "UserPromptSubmit"]);
+// Dashpot's matched `PostToolUse` was subscribed with its own matcher, and no
+// scenario calls a tool it selects, so it never ran (#709).
+assert.deepEqual(environment.matchedHooks, [["PostToolUse", "collaborationfollowup_task|multi_agent_v1send_input"]]);
+assert.equal(of("hooks.list")[0].after.length, environment.hookEvents.length + environment.matchedHooks.length);
+assert(!hooks.some((record) => record.event === "PostToolUse"), "no scenario makes a matched follow-up");
 assert.deepEqual(of("scenario").map((record) => record.name), ["hook-trust", "exec-no-daemon", "remote-control", "standalone-terminal", "terminal-joined-input",
   "standalone-gone", "autostart-terminal", "autostart-disabled-beside-daemon", "standalone-exit", "daemon-roots", "attach-detach", "interrupt", "delegate", "delegate-outlives-parent", "fork",
   "live-relocation", "joined-input", "unload-while-running", "resume-after-unload", "sub-agent-interrupt", "parent-interrupt", "terminal-interrupt", "daemon-gone",
@@ -168,7 +173,7 @@ assert.equal(onlyRun(view("autostart-bound"), 1).processOrSession, hostedBy(daem
 // terminal launched with autostart disabled while the daemon runs stops on
 // Codex's daemon feature chooser before its first turn; run without the
 // daemon, it hosts its own thread and its `/exit` ends that thread at once.
-// Measured at 0.166.0 (#701); at 0.159.3 such a terminal attached to the
+// Measured at 0.166.0 (#701); at 0.160.0 such a terminal attached to the
 // daemon, which hosted its thread, and its `/exit` ran no hook.
 assert(one("standalone.second").hookHosts.every(([, host]) => host === ts2Host));
 assert.equal(one("standalone.second").shell.host, ts2Host);

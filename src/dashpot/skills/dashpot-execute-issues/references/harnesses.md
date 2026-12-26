@@ -306,7 +306,7 @@ echo "UV_CACHE_DIR=$UV_CACHE_DIR PRE_COMMIT_HOME=$PRE_COMMIT_HOME"
 
 The fourth passes when the cache of each of those tools the repository's
 gates use is writable: inside the Worktree Root, or under a directory your
-session was given as writable, as `--add-dir ~/.cache` gives their default
+session was given as writable, as granting `~/.cache` gives their default
 locations. Without the sandbox, every check passes. The first three pass
 under the grant below without the caches, so run the fourth whatever they
 say; the third may still fail over SSH, as below. `git ls-remote` also
@@ -325,19 +325,19 @@ sandbox, as their posture allows, or a transport they choose. Record the
 remedy they choose and do not ask again. Never change a remote yourself.
 
 **A worker's Git transport.** A retained experiment on Codex 0.166.0 on
-Linux measured a worker under the resume command below, against a
-disposable remote. Through the system configuration, its `git ls-remote`
-and push failed as above. Three remedies were measured; offer the user
-these and no other, and leave the choice to them. None changes the
-remote, and none passes a credential. The third, pushing outside the
-sandbox, is the approval policy (`-a on-request`). The first two are
-added to the launch's `shell_environment_policy.set`: to the resume
-command with `-c 'shell_environment_policy.set.<NAME>="<value>"'`, the
-only delivery measured, or to the profile file's
+Linux measured a worker under the resume command below, its directories then
+given as `--add-dir`, against a disposable remote. Through the system
+configuration, its `git ls-remote` and push failed as above. Three remedies
+were measured; offer the user these and no other, and leave the choice to
+them. None changes the remote, and none passes a credential. The third,
+pushing outside the sandbox, is the approval policy (`-a on-request`). The
+first two are added to the launch's `shell_environment_policy.set`: to the
+resume command with `-c 'shell_environment_policy.set.<NAME>="<value>"'`,
+the only delivery measured, or to the profile file's
 `[shell_environment_policy.set]` table below, which by inference delivers
-them the same way but was not measured for them. A variable the user's terminal exports instead, `SSH_AUTH_SOCK`
-included, may not reach a worker, as the paragraph below on a session's
-variables explains.
+them the same way but was not measured for them. A variable the user's
+terminal exports instead, `SSH_AUTH_SOCK` included, may not reach a worker,
+as the paragraph below on a session's variables explains.
 
 - **HTTPS for this session.** Set `GIT_CONFIG_COUNT=2`. The first key and
   value set `url.https://<host>/.insteadOf` to the remote's SSH prefix,
@@ -378,45 +378,54 @@ directories writable, the network on, and the caches in the Worktree
 Root:
 
 ```bash
-codex resume <session-id> -C <checkout> --sandbox workspace-write --add-dir <Worktree Root> --add-dir <Git directory> -c sandbox_workspace_write.network_access=true -c 'shell_environment_policy.set.UV_CACHE_DIR="<Worktree Root>/.cache/uv"' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="<Worktree Root>/.cache/pre-commit"'
+codex resume <session-id> -C <checkout> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<Worktree Root>","<Git directory>"]' -c sandbox_workspace_write.network_access=true -c 'shell_environment_policy.set.UV_CACHE_DIR="<Worktree Root>/.cache/uv"' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="<Worktree Root>/.cache/pre-commit"'
 ```
 
 Drop the option for a tool the repository does not use, and add one for
 each other cache its gates write. `<session-id>` is the Agent Session
 identity `<dashpot> integrate codex --status` confirms, and `<checkout>`
-the one you will bind in; a new session takes the same options after
-`codex`. This resume command is measured on Codex 0.160.0 and 0.166.0 on
-Linux: it gives you and every worker these writable directories with the
+the one you will bind in. This resume command is measured on Codex 0.180.0
+on Linux: it gives you and every worker these writable directories with the
 network on, and your shell, your workers' shells and their Git hooks the
 two cache locations, so a worker completes its whole cycle. Still run the
 four checks again in the resumed session before you bind.
-`--sandbox workspace-write` matters: under `read-only`, Codex refuses
-`--add-dir` and the client exits. Tell the user that Codex's background
-app-server may hold this thread for about a minute after this client
-exits. Until then the resumed client shows the conversation read-only,
-says it is open in another app, and retries when they press `r`. If the
-resumed session does not start on a prompt given on the command line,
+
+Never give a resume the directories as `--add-dir` beside `--sandbox`. That
+form was measured on Codex 0.160.0 and 0.166.0, but 0.180.0 exits with
+`Cannot confirm --add-dir in the current workspace before resuming.`
+(measured). A new session, `codex -C <checkout>` with the command's other
+options, still takes `--add-dir <Worktree Root> --add-dir <Git directory>`
+(measured on 0.180.0). The `writable_roots` list replaces one the user's
+Codex configuration sets, where `--add-dir` added to it (source, not
+measured), so ask them to include any directory of theirs the session still
+needs. `--sandbox workspace-write` matters, since the
+`sandbox_workspace_write` options grant only under it. Tell the user that
+Codex's background app-server may hold this thread for about a minute after
+this client exits. Until then the resumed client shows the conversation
+read-only, says it is open in another app, and retries when they press `r`.
+If the resumed session does not start on a prompt given on the command line,
 they type it again.
 
-`--add-dir ~/.cache` in place of the two cache options also completes a
-worker's cycle, but it lets every agent of the session write every tool's
-cache, and code planted in one runs the next time that tool runs outside
-the sandbox. Tell the user, as you ask, what the Git directory
-costs: every agent of the session can then write its hooks and its
-configuration, and code planted there runs the next time anything runs
-`git` outside the sandbox, Dashpot's dashboard included. They may run the
-session without the sandbox (`--sandbox danger-full-access`) instead, where
-nothing is refused and every check passes. Your checkout is your
-session's workspace, so your workers, under your sandbox, can write it,
-and their files in your arc's ledger need nothing more.
+Granting `~/.cache`, by its absolute path in `writable_roots`, in place of
+the two cache options also completes a worker's cycle (measured on Codex
+0.160.0 as `--add-dir ~/.cache`), but it lets every agent of the session
+write every tool's cache, and code planted in one runs the next time that
+tool runs outside the sandbox. Tell the user, as you ask, what the Git
+directory costs: every agent of the session can then write its hooks and its
+configuration, and code planted there runs the next time anything runs `git`
+outside the sandbox, Dashpot's dashboard included. They may run the session
+without the sandbox (`--sandbox danger-full-access`) instead, where nothing
+is refused and every check passes. Your checkout is your session's
+workspace, so your workers, under your sandbox, can write it, and their
+files in your arc's ledger need nothing more.
 
 The resume command's `--sandbox` puts the session under Codex's legacy
 sandbox, outside every named permissions profile. If the user's Codex
 configuration sets `default_permissions`, a profile of their own, the
-resumed session runs without it, its deny rules included: on Codex
-0.166.0 on Linux, a file their profile denied became readable, though the
-four checks passed and a worker completed its cycle (measured). Tell them
-so as you ask, and offer the profile launch below in its place.
+resumed session runs without it, its deny rules included: on Codex 0.166.0
+and 0.180.0 on Linux, a file their profile denied became readable, though
+the four checks passed and a worker completed its cycle (measured). Tell
+them so as you ask, and offer the profile launch below in its place.
 
 **Or launch with a profile file.** Codex reads
 `$CODEX_HOME/<name>.config.toml`, `~/.codex/<name>.config.toml` by
@@ -464,25 +473,24 @@ codex -C <checkout> --profile arc-sandbox
 codex resume <session-id> -C <checkout> --profile arc-sandbox -c 'default_permissions="arc-sandbox"'
 ```
 
-On Codex 0.166.0 on Linux, the new session, with either file, and the
-pinned resume, with the first, passed the four checks, and a worker of
-each completed its whole cycle. Keep the `-c` on the resume: a resumed
+On Codex 0.166.0 and 0.180.0 on Linux, the new session, with either file,
+and the pinned resume, with the first, passed the four checks, and a worker
+of each completed its whole cycle. Keep the `-c` on the resume: a resumed
 thread keeps the permissions profile it last ran under, and a session
-started without options runs under the built-in `:workspace`, so
-`codex resume --profile` alone kept that profile and refused all three
-grants. Name the Git directory as the file does: with only the Worktree
-Root, the Git directory stayed read-only and `git worktree add` failed.
-Never add `--sandbox` or `--approve-for-me` to either launch. Beside
-`--profile` on a resume without the pin, each put back a legacy sandbox
-with no added directory and no network, and `--approve-for-me` also set
-the automatic reviewer and `on-request` on the thread, which its later
-resumes kept (measured). With the pin, Codex refuses to start, since
-`sandbox_mode` and `default_permissions` cannot both be overrides, and a
-new session falls back to the legacy sandbox as that resume did (both
-source, not measured). A user who wants
-the automatic reviewer can set `approvals_reviewer = "auto_review"` in
-the file instead, which is not measured. Run the four checks in the new
-session as after the resume command.
+started without options runs under the built-in `:workspace`, so `codex
+resume --profile` alone kept that profile and refused all three grants. Name
+the Git directory as the file does: with only the Worktree Root, the Git
+directory stayed read-only and `git worktree add` failed. Never add
+`--sandbox` or `--approve-for-me` to either launch. Beside `--profile` on a
+resume without the pin, each put back a legacy sandbox with no added
+directory and no network, and `--approve-for-me` also set the automatic
+reviewer and `on-request` on the thread, which its later resumes kept
+(measured). With the pin, Codex refuses to start, since `sandbox_mode` and
+`default_permissions` cannot both be overrides, and a new session falls back
+to the legacy sandbox as that resume did (both source, not measured). A user
+who wants the automatic reviewer can set `approvals_reviewer =
+"auto_review"` in the file instead, which is not measured. Run the four
+checks in the new session as after the resume command.
 
 Before a new session, the user can check the operator-written file with
 `dashpot preflight codex --profile arc-sandbox`, using the repository's
@@ -495,7 +503,7 @@ Filesystem probes create no files. Codex may refresh its helper binaries;
 operator-configured transport/authentication tools may run configuration
 commands and update their own state within the profile's existing grants.
 
-The preflight is qualified for Codex 0.166.0 on Linux and refuses to report
+The preflight is qualified for Codex 0.180.0 on Linux and refuses to report
 success for another release or platform. Its sandbox probes matched the
 same probes inside a fresh session. It cannot show a resumed thread's
 saved permissions, a managed daemon's environment or a Worker's shell.
@@ -513,7 +521,7 @@ with, whatever this terminal holds (measured on Codex 0.160.0 and
 a `-c` option outside a short list of display and feature switches, as
 both launches above are, runs in its own client, which is then the
 session's Host Process, and its commands and hooks get that terminal's
-environment (measured on Codex 0.166.0). Either
+environment (measured on Codex 0.166.0 and 0.180.0). Either
 launch's `shell_environment_policy.set` reached each worker's shell and
 its Git hook whatever the terminal held, so set the caches there. Never
 pass a credential that way, since a `-c` value shows in the process list.
@@ -680,23 +688,25 @@ asks to end that run instead, run `<dashpot> work stop --session
 <session-key>` in that checkout, where `<dashpot> work show` identifies the
 orphaned run.
 
-**Location.** No tool a worker holds moves your session, and Dashpot
-refuses a Codex worker's `work` commands that would change your Issue work,
-as running in a sub-agent. No tool you hold moves it either, and your
-sandbox hides the app-server's control socket from your commands (measured
-on Codex 0.166.0). The user moves it by resuming it with `-C` after your
-client exits. Give them the original launch options too: the legacy
-command's sandbox, directories, network, cache/transport settings and
-chosen approval options, or `--profile <name>` with
-`-c 'default_permissions="<name>"'`. The launches above qualified on
-0.166.0 on Linux (measured); losing grants or cache settings on a bare
-resume is inference, and a bare resume after legacy `-c sandbox_*` options
-remains unmeasured. Recheck capabilities after resuming. A bare command
-is suitable only when there are no extra launch grants or environment
-settings to preserve. `/cd` does not move it: it forks a new session and leaves
-yours in place until Codex unloads it about a minute later. Neither moves
-the client process: a client whose terminal started inside a Worktree keeps
-it from Cleanup, as a `process` blocker, until that client exits.
+**Location.** No tool a worker holds moves your session, and Dashpot refuses
+a Codex worker's `work` commands that would change your Issue work, as
+running in a sub-agent. No tool you hold moves it either, and your sandbox
+hides the app-server's control socket from your commands (measured on Codex
+0.166.0). The user moves it by resuming it with `-C` after your client
+exits. Give them the original launch options too: the legacy command's
+sandbox, directories, network, cache/transport settings and chosen approval
+options, or `--profile <name>` with `-c 'default_permissions="<name>"'`.
+Give the legacy command's directories as `writable_roots`, never
+`--add-dir`, which Codex 0.180.0 refuses on that resume. The launches above
+qualified on 0.180.0 on Linux (measured); losing grants or cache settings on
+a bare resume is inference, and a bare resume after legacy `-c sandbox_*`
+options remains unmeasured. Recheck capabilities after resuming. A bare
+command is suitable only when there are no extra launch grants or
+environment settings to preserve. `/cd` does not move it: it forks a new
+session and leaves yours in place until Codex unloads it about a minute
+later. Neither moves the client process: a client whose terminal started
+inside a Worktree keeps it from Cleanup, as a `process` blocker, until that
+client exits.
 
 **Reviewer.** A v2 worker can `spawn_agent` its reviewer, but each spawn
 counts against the session's limit. With the default limit and a full

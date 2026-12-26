@@ -39,7 +39,7 @@ def observed(**changes):
     }
 
 
-def runner_for(document, calls, *, version="0.166.0", returncode=0):
+def runner_for(document, calls, *, version="0.180.0", returncode=0):
     def run(args, cwd, timeout):
         calls.append((list(args), cwd, timeout))
         if args == ["codex", "--version"]:
@@ -137,7 +137,7 @@ def test_malformed_probe_output_never_looks_like_a_passing_preflight(
 
 @pytest.mark.parametrize(
     "version,system",
-    [("0.162.0", "Linux"), ("0.166.1", "Linux"), ("0.166.0", "Darwin")],
+    [("0.166.0", "Linux"), ("0.180.1", "Linux"), ("0.180.0", "Darwin")],
 )
 def test_unqualified_releases_and_platforms_never_run_the_sandbox(
     tmp_path, monkeypatch, version, system
@@ -172,7 +172,7 @@ def test_a_failed_sandbox_launch_is_reported_without_its_raw_error(
 
     def run(args, cwd, timeout):
         if args == ["codex", "--version"]:
-            return CommandResult(list(args), 0, "codex-cli 0.166.0", "")
+            return CommandResult(list(args), 0, "codex-cli 0.180.0", "")
         raise failure
 
     report = preflight.check_codex_profile(
@@ -212,7 +212,7 @@ def test_cli_reports_all_checks_and_uses_nonzero_status_on_failure(
 ):
     report = preflight.CodexPreflight(
         profile="arc",
-        version="0.166.0",
+        version="0.180.0",
         worktree_root=str(tmp_path),
         git_directory=str(tmp_path / ".git"),
         remote="origin",

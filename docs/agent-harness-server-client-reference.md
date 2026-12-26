@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-04
+date: 2026-12-27
 ---
 
 # Agent harness server and client reference
@@ -137,6 +137,10 @@ and keeping both sides' entries resolves it
   `0.166.0` (2026-11-03), extending the #356 acceptance run:
   `daemon restart` with one thread's turn running and another idle, and every
   scenario of the 0.160.0 run repeated.
+- The #161 acceptance run and the
+  [#678 launch qualification](#codex-lead-launches-at-01800) rerun on `0.180.0`
+  (2026-12-27) for [#738](https://github.com/ned2/dashpot/issues/738), the
+  second with the launches that replace a resume command 0.180.0 refuses.
 
 ### Claude Code evidence
 
@@ -720,8 +724,8 @@ that run's trace is retained at commit `d0a0a52`.
 (2026-11-03). Every claim below held there except the two marked
 **At 0.166.0**: the flag beside a daemon, and the autostarted daemon's
 command line. The 0.166.0
-[trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) is the
-current one; the 0.160.0 trace stays beside it and verifies with the runner
+[trace](spikes/measurements/issue-161-codex-0.166.0-trace.jsonl) verifies with
+the runner and verifier at commit `ffaa7d0`; the 0.160.0 trace stays beside it and verifies with the runner
 and verifier at commit `10b049b`. The runner reads the daemon's whole
 argument list, opens the terminal it launches beside the daemon with a
 screen size so its chooser can be read, and reads `dashpot events --json`
@@ -730,6 +734,15 @@ as JSON Lines; its verifier also follows two Dashpot changes made after the
 ([#476](https://github.com/ned2/dashpot/issues/476)), and the unreported-stop
 wording names a stopped sub-agent
 ([#429](https://github.com/ned2/dashpot/issues/429)).
+
+[#738](https://github.com/ned2/dashpot/issues/738) reran it on 0.180.0
+(2026-12-27). Every claim below held there as it did on 0.166.0, so
+**At 0.166.0** marks behavior 0.180.0 keeps. The 0.180.0
+[trace](spikes/measurements/issue-161-codex-0.180.0-trace.jsonl) is the
+current one. The runner now gives Dashpot's `PostToolUse` hook, which selects
+only the follow-up tools, its own matcher
+([#709](https://github.com/ned2/dashpot/issues/709)); no scenario calls those
+tools, and none ran it.
 
 - **Autostart.** The `daemon_auto_start` feature is on by default: the
   fixture's configuration never sets it. A plain `codex` terminal with no
@@ -1142,6 +1155,48 @@ command, and waited. The metadata-only
 `SubagentStop` is dispatched only from a turn that finishes without a
 follow-up, and the interrupt hooks return at once for a sub-agent, so every
 path that aborts a child's own turn strands it in Dashpot's view.
+
+### Codex Lead launches at 0.180.0
+
+[#738](https://github.com/ned2/dashpot/issues/738) reran the
+[Codex Lead launch qualification](spikes/codex-lead-launch-qualification-spike.md)
+on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and four
+launches added. The metadata-only
+[trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl) records every
+row, and the runner's verifier checks each, with the source facts, by:
+
+```bash
+node scripts/experiments/codex-678/verify.mjs docs/spikes/measurements/issue-678-codex-0.180.0-trace.jsonl 0.180.0 --strict --codex-source <rust-v0.180.0 checkout>
+```
+
+"Passes" means the Lead's four checks passed, its control write was refused,
+and a fresh Worker completed its cycle: gate, commit with hooks, push and Arc
+Ledger file.
+
+| Launch | At 0.180.0 |
+| --- | --- |
+| `codex resume <id> --sandbox workspace-write` with two `--add-dir` options, the execute-issues command through 0.166.0 | **Refused.** The client exits 1 with `Cannot confirm --add-dir in the current workspace before resuming.`, whether the daemon still holds the thread or has unloaded it. No hook runs |
+| The same resume with both directories in `-c sandbox_workspace_write.writable_roots=[…]` | Passes. Codex records the legacy sandbox the refused command gave: both roots writable, the network on, no named profile |
+| A new session with `--sandbox workspace-write` and both `--add-dir` options | Passes |
+| `--profile <name>` on a new session, or on a resume pinned with `-c 'default_permissions="<name>"'` | Passes, as on 0.166.0 |
+| `--profile <name>` alone on a resume of a `:workspace` thread | Keeps `:workspace` and refuses every grant, as on 0.166.0 |
+
+By the `rust-v0.180.0` source (`tui/src/app/startup.rs:1009-1031`), a resume
+with any `--add-dir` starts only when the thread's saved workspace roots
+already hold every added directory, and never beside an option that sets the
+permissions, `--sandbox` included. So on a resume `--add-dir` grants nothing
+new. A resume's `writable_roots` list replaces every saved root
+(`tui/src/resume_permissions.rs:49-52`), and as a `-c` override it also
+replaces a list in the user's configuration (source, not measured).
+
+Both legacy launches still replace a base `default_permissions` profile, deny
+rule included. `codex sandbox` probes still matched a fresh session with the
+same options, and still wrote only helper binaries under
+`$CODEX_HOME/tmp/arg0-linux/`. `dashpot preflight codex` relies on those two
+probe results, so its qualification moved to 0.180.0
+([ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)).
+[ADR 0163](adr/0163-name-a-resumed-codex-leads-directories-as-writable-roots.md)
+records the replacement command.
 
 ### Changes on `main` after `rust-v0.154.0`
 

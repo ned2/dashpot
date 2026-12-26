@@ -62,8 +62,10 @@ the sandbox tool and the operator's configured transport/authentication
 programs, rather than starting an Agent Session or provisioning one.
 
 Only a qualified release and platform can report a passing preflight.
-The initial boundary is Codex 0.166.0 on Linux. Another release or platform
-requires renewed evidence, including the sandbox tool's writes. Tests use
+The initial boundary was Codex 0.166.0 on Linux;
+[#738](https://github.com/ned2/dashpot/issues/738) renewed the evidence and
+moved it to 0.180.0. Another release or platform requires renewed evidence,
+including the sandbox tool's writes. Tests use
 a fake process seam and never launch Codex.
 
 ## Limits and alternatives

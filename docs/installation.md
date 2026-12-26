@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-11-03
+date: 2026-12-27
 ---
 
 # Install and maintain Dashpot
@@ -19,7 +19,7 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | macOS | Apple Silicon; macOS CI plus real-host acceptance on `omar` in [#5](https://github.com/ned2/dashpot/issues/5). Host acceptance is pending. |
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
-| Codex | `codex-cli` 0.166.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
+| Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
 | Claude Code | 2.1.317 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
 | OpenCode | 2.2.5 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
@@ -225,7 +225,7 @@ call it. Raw command output and credential values are withheld. A failed
 or timed-out sandbox probe is a failed check; it is never treated as a
 passing profile.
 
-The initial qualification is **Codex 0.166.0 on Linux**. Another release or
+The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0. Another release or
 platform needs renewed qualification. The result predicts a fresh launch
 with the checked profile. Its Worktree Root comes from the invoking
 Dashpot's resolution; keep its settings and environment consistent with

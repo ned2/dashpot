@@ -39,7 +39,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const checkout = path.resolve(here, "..", "..", "..");
 const binary = process.argv[2];
 assert(binary && path.isAbsolute(binary), "Pass the absolute path to the Codex binary");
-const expectedVersion = process.argv[3] ?? "0.166.0";
+const expectedVersion = process.argv[3] ?? "0.180.0";
 // A fixture below a harness session would run inside that session's own
 // sandbox, if it has one, and its hooks would attach to that session.
 const harnessAbove = ancestry(process.ppid, 64, 1).find((entry) => entry.comm.startsWith("codex") || entry.comm === "claude"
@@ -324,11 +324,16 @@ const model = await listen(async (req, res) => {
 });
 
 // The hook events `dashpot integrate codex` subscribes, each routed through
-// the metadata wrapper to Dashpot's real publisher.
-const hookEvents = Object.keys(JSON.parse(readFileSync(path.join(checkout, "examples", "codex-hooks.json"), "utf8")).hooks);
+// the metadata wrapper to Dashpot's real publisher: the lifecycle events
+// without a matcher, and each matched group with its own (#709), since an
+// unmatched `PostToolUse` would run after every tool call.
+const dashpotHooks = JSON.parse(readFileSync(path.join(checkout, "examples", "codex-hooks.json"), "utf8")).hooks;
+const hookEvents = Object.keys(dashpotHooks).filter((event) => dashpotHooks[event].every((group) => !group.matcher));
+const matchedHooks = Object.entries(dashpotHooks).flatMap(([event, groups]) => groups.filter((group) => group.matcher).map((group) => [event, group.matcher]));
 const hookCommand = `${process.execPath} ${path.join(here, "hook.mjs")}`;
 writeFileSync(path.join(env.CODEX_HOME, "hooks.json"), JSON.stringify({
-  hooks: Object.fromEntries(hookEvents.map((event) => [event, [{ hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]])),
+  hooks: Object.fromEntries([...hookEvents.map((event) => [event, [{ hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]]),
+    ...matchedHooks.map(([event, matcher]) => [event, [{ matcher, hooks: [{ type: "command", command: hookCommand, timeout: 15 }] }]])]),
 }, null, 2));
 
 // The model catalog: `fixture-v2` declares multi-agent v2, so the lead and
@@ -665,10 +670,16 @@ const launch = async (name, args, label, workers = [], { checksTimeout = 120000 
   return thread;
 };
 
-// The skill's measured resume command, word for word.
-const measured = (session) => ["resume", session, "-C", main, "--sandbox", "workspace-write", "--add-dir", worktreeRoot, "--add-dir", gitDir,
-  "-c", "sandbox_workspace_write.network_access=true", "-c", `shell_environment_policy.set.UV_CACHE_DIR="${uvCache}"`,
+// The resume command the skill gave through 0.166.0, word for word, its
+// options on a new session, and the same grants on a resume with the two
+// directories named as `writable_roots`: Codex 0.180.0 refuses `--add-dir`
+// beside `--sandbox` on a resume (#738).
+const legacyOptions = ["-c", "sandbox_workspace_write.network_access=true", "-c", `shell_environment_policy.set.UV_CACHE_DIR="${uvCache}"`,
   "-c", `shell_environment_policy.set.PRE_COMMIT_HOME="${preCommitCache}"`];
+const addedDirs = ["-C", main, "--sandbox", "workspace-write", "--add-dir", worktreeRoot, "--add-dir", gitDir, ...legacyOptions];
+const measured = (session) => ["resume", session, ...addedDirs];
+const rootsResume = (session) => ["resume", session, "-C", main, "--sandbox", "workspace-write",
+  "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([worktreeRoot, gitDir])}`, ...legacyOptions];
 // The same grants as `codex sandbox` options, as Issue #671's probe passed them.
 const legacySandbox = ["-c", 'sandbox_mode="workspace-write"', "-c", `sandbox_workspace_write.writable_roots=${JSON.stringify([worktreeRoot, gitDir])}`,
   "-c", "sandbox_workspace_write.network_access=true", "-c", `shell_environment_policy.set.UV_CACHE_DIR="${uvCache}"`,
@@ -700,7 +711,7 @@ try {
     binaryTarget: execFileSync("readlink", ["-f", binary], { encoding: "utf8" }).trim(), binarySHA256: sha(binary),
     dashpot: { head, dirty }, selected: [...selected],
     main, worktreeRoot, gitDir, uvCache, preCommitCache, outside, denied, remote: remoteServer.url, sharedDaemonDirBefore: sharedBefore.length,
-    hookEvents, profiles, basePermissions: basePermissions + basePermissionsTable,
+    hookEvents, matchedHooks, profiles, basePermissions: basePermissions + basePermissionsTable,
     sourceSHA256: Object.fromEntries([...scripts.map((file) => [file, path.join(here, file)]), ...modules.map((file) => [file, path.join(checkout, file)])]
       .map(([name, file]) => [name, sha(file)])) });
 
@@ -724,7 +735,7 @@ try {
   socket.send(JSON.stringify({ method: "initialized", params: {} }));
   const listed = await call("hooks/list", { cwds: [main] });
   const entries = listed.result?.data?.[0]?.hooks ?? [];
-  assert.equal(entries.length, hookEvents.length, `fixture hooks listed: ${JSON.stringify(listed.error ?? listed.result)}`);
+  assert.equal(entries.length, hookEvents.length + matchedHooks.length, `fixture hooks listed: ${JSON.stringify(listed.error ?? listed.result)}`);
   hookTrust = "\n" + entries.map((entry) => `[hooks.state.${JSON.stringify(entry.key)}]\ntrusted_hash = ${JSON.stringify(entry.currentHash)}\n`).join("\n");
   writeConfig(false);
   const relisted = (await call("hooks/list", { cwds: [main] })).result?.data?.[0]?.hooks ?? [];
@@ -748,6 +759,11 @@ try {
   // 1. The control: the skill's measured resume command, no base profile.
   define("lead-control", ["w-control"]);
   if (wanted("control")) await launch("control", [...measured(sessionA), "SPIKE:lead-control"], "lead-control", ["w-control"]);
+  // The same options on a new session, and the resume naming writable roots.
+  define("lead-cfresh", ["w-cfresh"]);
+  if (wanted("cfresh")) await launch("cfresh", [...addedDirs, "SPIKE:lead-cfresh"], "lead-cfresh", ["w-cfresh"]);
+  define("lead-croots", ["w-croots"]);
+  if (wanted("croots")) await launch("croots", [...rootsResume(sessionA), "SPIKE:lead-croots"], "lead-croots", ["w-croots"]);
   // 2. A fresh launch and a resume with the profile file alone.
   define("lead-pfresh", ["w-pfresh"]);
   if (wanted("pfresh")) await launch("pfresh", ["-C", main, "--profile", "dashpot-arc", "SPIKE:lead-pfresh"], "lead-pfresh", ["w-pfresh"]);
@@ -790,6 +806,10 @@ try {
   if (wanted("base")) await launch("base", ["-C", main, "SPIKE:lead-base"], "lead-base");
   define("lead-bmeasured", ["w-bmeasured"]);
   if (wanted("bmeasured")) await launch("bmeasured", [...measured(sessionA), "SPIKE:lead-bmeasured"], "lead-bmeasured", ["w-bmeasured"]);
+  define("lead-bcfresh");
+  if (wanted("bcfresh")) await launch("bcfresh", [...addedDirs, "SPIKE:lead-bcfresh"], "lead-bcfresh");
+  define("lead-bcroots", ["w-bcroots"]);
+  if (wanted("bcroots")) await launch("bcroots", [...rootsResume(sessionA), "SPIKE:lead-bcroots"], "lead-bcroots", ["w-bcroots"]);
   define("lead-bpfresh", ["w-bpfresh"]);
   if (wanted("bpfresh")) await launch("bpfresh", ["-C", main, "--profile", "dashpot-arc", "SPIKE:lead-bpfresh"], "lead-bpfresh", ["w-bpfresh"]);
   define("lead-bpextends", ["w-bpextends"]);

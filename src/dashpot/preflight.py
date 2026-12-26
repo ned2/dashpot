@@ -27,7 +27,7 @@ from .core.worktree_paths import main_worktree, worktree_root
 from .project.settings import Settings, load_settings
 from .repository.worktrees.create import resolve_worktree_root
 
-QUALIFIED_VERSION = "0.166.0"
+QUALIFIED_VERSION = "0.180.0"
 _DEFAULT_RUNNER: CommandRunner = partial(run_command, non_interactive=True)
 LIMITS = (
     "Worktree Root uses the invoking Dashpot's settings and environment; keep them consistent with the intended Lead.",
@@ -154,12 +154,12 @@ def check_codex_profile(
         PreflightCheck(
             name="qualification",
             status="passed" if qualified else "failed",
-            detail="Qualified for Codex 0.166.0 on Linux."
+            detail=f"Qualified for Codex {QUALIFIED_VERSION} on Linux."
             if qualified
             else "The installed Codex release/platform could not be qualified; no sandbox probes ran.",
             remedy=None
             if qualified
-            else "Use the retained qualified Codex 0.166.0 on Linux, or qualify the selected release/platform first.",
+            else f"Use the retained qualified Codex {QUALIFIED_VERSION} on Linux, or qualify the selected release/platform first.",
         )
     )
     if qualified:

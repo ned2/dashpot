@@ -141,7 +141,8 @@ def test_install_distributes_the_versioned_issue_work_skill(tmp_path: Path) -> N
     assert "codex resume <session-id> -C <worktree-path> <launch-options>" in dispatch
     assert "codex -C <worktree-path> <launch-options>" in dispatch
     launch_options = flowed(dispatch.split("### Preserve launch options", 1)[1])
-    assert "carry its `--sandbox`, `--add-dir`, network" in launch_options
+    assert "carry its `--sandbox`, writable directories, network" in launch_options
+    assert "even when the launch used `--add-dir`" in launch_options
     assert "`shell_environment_policy.set` cache/transport settings" in launch_options
     assert "`-c 'default_permissions=\"<name>\"'`" in launch_options
     assert "Use the same approved paths and values" in launch_options
