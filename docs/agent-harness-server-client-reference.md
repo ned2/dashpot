@@ -2271,7 +2271,7 @@ obstacle to its removal ([#476](https://github.com/ned2/dashpot/issues/476)).
 The [self-move acceptance run](spikes/opencode-v2-self-relocation-acceptance.md)
 also passed on 2.2.5, every one of its claims holding; its
 [trace](spikes/measurements/issue-423-opencode-2.2.5-trace.jsonl) is
-retained beside the 2.0.22 one. Its runner now requires 2.2.5 and leaves
+retained beside the 2.0.22 one. Its runner required 2.2.5 from then on and leaves
 `.dashpot-manifest.json`, which `integrate` writes into each skill copy since
 [#436](https://github.com/ned2/dashpot/issues/436), out of its check that
 the installed skill matches this checkout's.
@@ -2292,7 +2292,9 @@ OpenCode's release notes; the outcomes were measured at 2.6.7.
 | A plugin's lookup of a deleted session | Fails with `SessionNotFoundError`, where before 2.6.0 it failed with `Session.NotFoundError`; the plugin reads both, and recovers a deletion it missed |
 | `subagent` without `background` | Runs in the background, as every Sub-agent has since 2.3.0 |
 | A model's shell | A descendant of an `opencode-pty` daemon rather than a direct child of the server. The daemon starts as the server's child and outlives a server another release's TUI replaces |
-| A Sub-agent launching its own | Allowed since 2.6.0, two deep: a worker's Sub-agent starts, and has no `subagent` tool itself. It runs under its own agent's permissions, not its parent's ([ADR 0186](adr/0186-let-an-opencode-worker-launch-only-workers.md)) |
+| Moving a session that has Sub-agents | Its Sub-agents at the same location move too, since 2.4.2, each with its own `session.moved` just before the root's; at 2.2.5 only the root moved |
+| A session creating another | `opencode.session.create`, on by default since 2.6.0, is offered unless the agent's permissions deny `*session_create` |
+| A Sub-agent launching its own | Allowed since 2.6.0, two deep: a worker's Sub-agent starts, and has no `subagent` tool itself. It runs under its own agent's permissions, not its parent's ([ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)) |
 | A Sub-agent going idle | Its parent is sent `<background-result kind="subagent" …>` each time, with `state="running"` while background work the Sub-agent started goes on, then `state="completed"` |
 | A Code Mode tool's failure | Reads `Error: ` and the message, then where the program stopped |
 

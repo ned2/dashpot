@@ -676,12 +676,12 @@ configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 `~/.config/opencode`). The `dashpot-worker` agent is the one the
 `dashpot-execute-issues` skill launches each worker Sub-agent as. Its
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
-session, or its own, by mistake, and let it launch no agent but
-`dashpot-worker`, so neither can a Sub-agent of its own. The deny is no
+session, or its own, by mistake, and let it create no session
+and launch no agent but `dashpot-worker`, so neither can an agent it starts. The deny is no
 security boundary, since a
 shell can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
-[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-workers.md)).
+[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
 Codex and Claude Code get no agent definition. A plugin or an agent file of
 that name that Dashpot did not write is refused and left in place.
 `dashpot integrate opencode --status` reports the worker agent as installed,

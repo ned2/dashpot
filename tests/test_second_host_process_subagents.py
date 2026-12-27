@@ -43,7 +43,8 @@ from test_work import CLAUDE_ENVIRON, CLAUDE_SESSION, linked_worktree, repositor
 from test_work import target as observation_target
 
 # The processes as the shell's ancestry walk reads them: the shell is a
-# direct child of the server, which is the walk's last harness process.
+# direct child of the server, as at OpenCode 2.0.22, and the server is the
+# walk's last harness process.
 SERVICE = ProcessIdentity(
     SERVER.pid, 1, SERVER.command, SERVER.started_at, SERVER.arguments
 )

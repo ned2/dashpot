@@ -208,6 +208,7 @@ const work = (label, ...args) => shell(`node ${commandScript} ${label} 0 -- work
 // The skill's step 3: `pwd` and `integrate opencode --status` in one shell,
 // with no `cd` or `workdir`; the reporter records the shell's directory.
 const where = (label) => shell(`node ${commandScript} ${label} 0 -- integrate opencode --status`);
+const createSession = (directory) => ({ name: "execute", arguments: { code: `return await tools.opencode.session.create({ directory: ${JSON.stringify(directory)} })` } });
 const subagent = (child, agent = "dashpot-worker") => ({ name: "subagent", arguments: { agent, description: `Worker ${child}`, prompt: `PROBE:${child}`, background: true } });
 const execute = (code) => ({ name: "execute", arguments: { code } });
 const moveSession = (directory, sessionID) => execute(`return await tools.opencode.session.move(${JSON.stringify({ sessionID, directory })})`);
@@ -295,11 +296,14 @@ const sequences = {
   "same-step": () => [[moveSession(treeB), report("same-step-beside")], report("same-step-next"), where("same-step-check")],
   "workers-launch": () => [subagent("worker")],
   "worker": () => [report("worker-hold", 8000)],
-  // A worker launches a Sub-agent with OpenCode's own `general` agent, which
+  // The lead is offered the tool that creates an independent session: called
+  // at a missing directory, it answers and creates nothing. A worker tries to
+  // move the lead, and to create a session, whose agent would have the move
+  // tool. It launches a Sub-agent with OpenCode's own `general` agent, which
   // would have the move tool, then one as `dashpot-worker`, which outlives the
   // worker's turn. Each that starts is told to move the lead (#759).
-  "nesting-launch": () => [subagent("nesting-worker")],
-  "nesting-worker": () => [moveSession(treeD, known.nesting), subagent("nested-general", "general"), subagent("nested-worker")],
+  "nesting-launch": () => [createSession(path.join(`${fixture}.worktrees`, "missing")), subagent("nesting-worker")],
+  "nesting-worker": () => [moveSession(treeD, known.nesting), createSession(treeD), subagent("nested-general", "general"), subagent("nested-worker")],
   "nested-worker": () => [moveSession(treeD, known.nesting), subagent("nested-too-deep"), report("nested-hold", 20000)],
   "nested-general": () => [moveSession(treeD, known.nesting)],
 };

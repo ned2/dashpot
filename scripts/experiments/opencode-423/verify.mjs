@@ -244,10 +244,13 @@ check("Sub-agents: a session waits while work show lists its Sub-agent, and move
   assert(!blockers("tree-d-workers-after").includes("sub-agent"));
 });
 // Nesting, OpenCode's default since 2.6.0 (#759).
-check("nested Sub-agents: a worker launches only a dashpot-worker, which has no move tool either, and the lead stays put", () => {
+check("nested Sub-agents: a worker can create no session and launches only a dashpot-worker, which has no move tool either, and the lead stays put", () => {
   const steps = (label) => turn(label).map((record) => record.previous).filter(Boolean);
-  const [moved, general, nested] = steps("nesting-worker");
+  // The lead is offered the create tool, so its absence below is the deny's.
+  assert.match(steps("nesting-launch")[0].result, /^Error: .*Directory does not exist/);
+  const [moved, created, general, nested] = steps("nesting-worker");
   assert.match(moved.result, /^Error: Unknown tool 'opencode\.session\.move'/);
+  assert.match(created.result, /^Error: Unknown tool 'opencode\.session\.create'/);
   assert.match(general.result, /Permission denied: subagent/);
   assert.equal(turn("nested-general").length, 0);
   assert.match(nested.result, /working in the background/);

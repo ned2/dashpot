@@ -333,9 +333,12 @@ def is_opencode_host_process(process: ProcessIdentity) -> bool:
 
     The shared service (``opencode serve --service``) and a ``--standalone``
     client's private server each run every plugin helper of their sessions as
-    a direct child. Measured at 2.0.22, a shell command is one too; at 2.6.7
-    it runs under the server's ``opencode-pty`` child, which is no Host
-    Process and which the ancestry walk passes. The curl install names the executable ``opencode`` and the npm one
+    a direct child. Measured at 2.0.22, a shell command is one too. At 2.6.7
+    it runs under an ``opencode-pty`` daemon, which is no Host Process: the
+    walk passes it and reaches the server that started it. Once another
+    release's server has replaced that one, the daemon is an orphan and no
+    server is the shell's ancestor, so only the plugin's claim names it. The
+    curl install names the executable ``opencode`` and the npm one
     ``opencode.exe``, on Linux too. A client, the TUI included, is never a
     shell's ancestor, so the nearest match is always the server.
     """

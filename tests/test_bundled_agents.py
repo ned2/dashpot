@@ -194,6 +194,10 @@ def test_the_worker_agent_denies_the_session_move_to_itself_and_its_sub_agents()
         '- action: "*session_move"',
         'resource: "*"',
         "effect: deny",
+        # A session it created would run under an agent that has the move tool.
+        '- action: "*session_create"',
+        'resource: "*"',
+        "effect: deny",
         # OpenCode applies the last rule that matches: a worker launches only
         # another dashpot-worker, which carries the same deny (ADR 0186).
         "- action: subagent",

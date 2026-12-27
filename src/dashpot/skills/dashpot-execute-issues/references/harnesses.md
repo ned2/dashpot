@@ -770,9 +770,10 @@ the runs you resume, its Issue reads idle.
 
 `dashpot-worker` is the worker agent `<dashpot> integrate opencode` installs.
 It removes the session-move tool, so a worker cannot move your session by
-mistake, and lets a worker launch no agent but `dashpot-worker`, so neither
-can a sub-agent of its own. It does not stop a determined process, which can still move a
-session through OpenCode's HTTP API. If the agent is missing, ask the user
+mistake. It also keeps a worker from creating a session, and lets a worker
+launch no agent but `dashpot-worker`, so neither can a sub-agent of its own.
+It does not stop a determined process, which can still move a session
+through OpenCode's HTTP API. If the agent is missing, ask the user
 to run `<dashpot> integrate opencode` from the environment that holds their
 hooks. Until then, launch workers with the `general` agent, add to each
 brief "Never move any session, your own or the lead's, and launch no
@@ -869,7 +870,8 @@ the OpenCode service stops every session.
 ends its turn and is woken by the reviewer's result. That reviewer can launch
 no sub-agent, since OpenCode's nesting depth defaults to 2, so it reviews
 every axis itself. Before 2.6.0 the depth defaults to 1 and a worker launches
-none; raising it changes every session of the service. There, launch each
+none; raising it changes every session of the service. There, and wherever
+your workers run as `general` for want of `dashpot-worker`, launch each
 worker's reviewer yourself as a separate worker, giving it the worker's base,
 branch and evidence, and forward its findings. If neither can run,
 the worker reviews inline with the same prompt and says so in its PR.

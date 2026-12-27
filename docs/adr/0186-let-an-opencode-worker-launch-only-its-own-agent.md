@@ -3,7 +3,7 @@ status: accepted
 date: 2026-12-28
 ---
 
-# Let an OpenCode worker launch only workers
+# Let an OpenCode worker launch only its own agent
 
 [ADR 0093](0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md)
 installs the `dashpot-worker` agent, whose permissions take OpenCode's
@@ -19,6 +19,10 @@ acceptance run had a `dashpot-worker` launch a Sub-agent as OpenCode's built-in
 `general` agent. The worker had no move tool, and its Sub-agent did: it moved
 the lead's session to another Worktree.
 
+OpenCode 2.6.0 also offers every local session `opencode.session.create`, which
+starts an independent session under a primary agent, the move tool included,
+and passes on none of the calling agent's denies.
+
 ## Decision
 
 `dashpot-worker` also carries two `subagent` rules, a deny of every agent and
@@ -26,15 +30,22 @@ an allow of `dashpot-worker`. OpenCode checks that action against the name of
 the agent being launched, and the last matching rule decides. A worker can
 therefore launch only another `dashpot-worker`, which has the same denies.
 
+A deny of `*session_create` takes the other route away. An independent session
+would also be outside the Arc: the lead would not hear from it, and its work
+would belong to no Agent Run.
+
 Measured on 2.6.7 by the self-move acceptance run
 ([harness reference](../agent-harness-server-client-reference.md#the-shared-service-through-dashpot-at-2022),
 [trace](../spikes/measurements/issue-423-opencode-2.6.7-trace.jsonl)), with
-every other tool allowed: a worker's launch of `general` is refused, its
+every other tool allowed: a worker has neither the move tool nor the create
+tool, its launch of `general` is refused, its
 launch of `dashpot-worker` starts, that Sub-agent has neither the move tool nor
 the `subagent` tool, and the lead stays where it was.
 
-The limit ADR 0093 states is unchanged: this guards against a mistake, not
-against a process determined to move a session.
+The limit ADR 0093 states still stands: this guards against a mistake, not
+against a process determined to move a session. `opencode.session.prompt`, on
+by default since 2.6.0 too, is left alone: like the `opencode run --session`
+a worker reports with, it can ask the lead to act, and cannot act for it.
 
 ## Considered options
 
@@ -50,8 +61,12 @@ against a process determined to move a session.
 
 ## Consequences
 
-- Amends ADR 0093: the agent's `permissions` hold these two rules beside the
+- Amends ADR 0093: the agent's `permissions` hold these three rules beside the
   one deny of `*session_move`.
+- Amends
+  [ADR 0092](0092-ship-a-user-invoked-execute-issues-skill-for-every-harness.md):
+  from OpenCode 2.6.0 a worker launches its own reviewer. The lead still
+  launches it on an earlier release, or where `dashpot-worker` is missing.
 - A worker cannot use `general`, `explore` or an agent of the user's own. It
   gives a `dashpot-worker` the same prompt instead.
 - Rerun `dashpot integrate opencode` to update an installed agent;

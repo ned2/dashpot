@@ -1,5 +1,6 @@
 // Real-harness acceptance run for OpenCode v2, re-pinned to 2.6.7 by Issue
-// #759, to 2.2.5 by #701 and to 2.0.22 by #407 (ADR 0090), first written for 1.18.30 by #163.
+// #759, to 2.2.5 by #701 and to 2.0.22 by #407 (ADR 0090), first written for
+// 1.18.30 by #163.
 // It drives a pinned OpenCode release against a loopback OpenAI-compatible
 // model fixture, in disposable configuration and state, with the background
 // service on a private port, so the operator's own OpenCode service is never

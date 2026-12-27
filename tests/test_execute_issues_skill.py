@@ -1040,6 +1040,7 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "an ask any worker raises is rejected too" in flowed
     assert "what that hour does to a background shell is unmeasured" in flowed
     assert "lets a worker launch no agent but `dashpot-worker`" in flowed
+    assert "wherever your workers run as `general`" in flowed
     assert "A state of `running` is not a hand-back" in flowed
     assert "nesting depth defaults to 2" in flowed
     assert "Before 2.6.0 the depth defaults to 1" in flowed

@@ -769,12 +769,12 @@ the bundled skills to that directory's `skills/`
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
 Sub-agent as, whose permissions deny `*session_move` and let it launch no
-agent but `dashpot-worker`. A worker, or a Sub-agent of its own, can otherwise
-move its lead's session, and Dashpot would relocate the lead's Agent Run with
+agent but `dashpot-worker`, and create no session. A worker, or an agent it
+starts, can otherwise move its lead's session, and Dashpot would relocate the lead's Agent Run with
 it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
-[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-workers.md)).
+[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
 The plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
@@ -821,7 +821,8 @@ A session moves when OpenCode moves it: by the model's move tool or the API.
 By the source, the TUI changing directory moves its session too; that is
 documented, not measured, and the Issue-work skill moves a session with the
 model's own tool instead. Within the Repository its
-hook record and a bound run move with it, as a Live Relocation. A move
+hook record and a bound run move with it, as a Live Relocation, and since
+OpenCode 2.4.2 so do its Sub-agents at the same location. A move
 requested while the session works takes effect when its execution ends. A
 move to another Repository, or outside every Project, leaves the run where
 it was, its state unknown and with no `work-session-elsewhere` Diagnostic: a
@@ -910,7 +911,9 @@ Worktree held by the command alone. OpenCode lists a running command with
 `x-opencode-directory` header, which still names the command's session
 after that session is deleted.
 Interrupting the session leaves the command running; stopping the service,
-or quitting a `--standalone` client, kills it.
+or quitting a `--standalone` client, kills it, as measured at 2.0.22. By
+OpenCode's release notes, a command survives a planned restart of the server
+since 2.3.0, which is not measured.
 
 **`opencode run` and permission asks.** Under OpenCode's default rules,
 which ask before reading `.env` files or a path outside the session's
@@ -979,9 +982,9 @@ command, which does not promise working `gh` credentials there
 ([#274](https://github.com/ned2/dashpot/issues/274)). A root OpenCode
 session on the shared service moves itself with OpenCode's
 session-move tool (`opencode.session.move`, or `opencode.session_move` before
-2.4.0), on the authority of the person's request
-to work on the Issue in that Worktree (ADR 0094). It moves only once every Sub-agent and background command it
-started has ended, calls the tool alone in its step, and runs no `work`
+2.4.0), on the authority of the person's request to work on the Issue in that
+Worktree (ADR 0094). It moves only once every Sub-agent and background
+command it started has ended, calls the tool alone in its step, and runs no `work`
 command and none of the Issue's work in the Worktree until the next step's
 `pwd` and `integrate opencode --status` confirm it arrived: the move takes effect when the step ends, and the tool
 reports it before then. A bound run moves with it as a Live Relocation, so

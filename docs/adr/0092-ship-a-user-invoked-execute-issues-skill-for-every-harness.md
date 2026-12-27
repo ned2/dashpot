@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md, 0108-keep-opencode-self-move-and-leading-workers-on-the-shared-service.md, 0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md, 0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md
+amended-by: 0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md, 0108-keep-opencode-self-move-and-leading-workers-on-the-shared-service.md, 0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md, 0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md, 0186-let-an-opencode-worker-launch-only-its-own-agent.md
 ---
 
 # Ship a user-invoked execute-issues skill for every harness
@@ -229,3 +229,6 @@ release, and a second check that could only agree with the first.
   the Arc's working record moves from Issue comments to a local Arc Ledger
   in the Lead's checkout, and only reviewed outcomes go to GitHub. A list
   Arc opens no tracking Issue.
+- Amended by
+  [ADR 0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md): from
+  OpenCode 2.6.0 a Worker launches its own reviewer, as `dashpot-worker`.
