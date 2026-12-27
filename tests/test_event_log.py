@@ -572,6 +572,23 @@ def test_an_error_is_named_by_its_errno_or_class() -> None:
     assert error_type(ValueError("detail")) == "ValueError"
 
 
+def test_a_span_that_fails_with_a_private_error_class_is_recorded(
+    tmp_path: Path,
+) -> None:
+    class _PrivateError(Exception):
+        pass
+
+    log = make_log(tmp_path, level="full")
+
+    with pytest.raises(_PrivateError), log.start_as_current_span("command"):
+        raise _PrivateError("detail")
+
+    assert (
+        span_lines(tmp_path / "events-2026-09-27.jsonl")[0]["error.type"]
+        == "PrivateError"
+    )
+
+
 def test_a_log_with_no_destination_writes_nothing() -> None:
     log = unrecorded_event_log(keep_recent=5)
 

@@ -167,9 +167,12 @@ def _codex_environment(home: Path) -> Mapping[str, str]:
 
 def _ask(args: Sequence[str], home: Path) -> tuple[_HooksListResult, int]:
     """Run one app-server to its ``hooks/list`` answer, and leave nothing of it running."""
-    with tempfile.TemporaryFile() as errors:
-        try:
-            process = subprocess.Popen(
+    try:
+        # Opening the file fails where no temporary directory is writable, as
+        # in a read-only sandbox.
+        with (
+            tempfile.TemporaryFile() as errors,
+            subprocess.Popen(
                 args,
                 # Not where Dashpot runs, whose project may turn hooks off for
                 # itself: the report is of the person's own configuration.
@@ -180,10 +183,8 @@ def _ask(args: Sequence[str], home: Path) -> tuple[_HooksListResult, int]:
                 stderr=errors,
                 bufsize=0,
                 start_new_session=True,
-            )
-        except OSError as exc:
-            raise _NoAnswer(f"could not run {args[0]}: {exc}") from exc
-        with process:
+            ) as process,
+        ):
             try:
                 result = _Conversation(process, errors).hooks_list(home)
                 assert process.stdin is not None
@@ -193,6 +194,8 @@ def _ask(args: Sequence[str], home: Path) -> tuple[_HooksListResult, int]:
                 await_exit_unreaped(process, EXIT_GRACE_SECONDS)
             finally:
                 stop_command(process, group=True)
+    except OSError as exc:
+        raise _NoAnswer(f"could not run {args[0]}: {exc}") from exc
     return result, process.wait()
 
 

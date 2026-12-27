@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -14,7 +15,9 @@ from typing import Any
 
 import pytest
 
+from dashpot.core.event_log import unrecorded_event_log, use_event_log
 from dashpot.core.model import Harness
+from dashpot.core.runtime_events import SpanEnded
 from dashpot.sessions.integrate import (
     IncompleteIntegrationError,
     IntegrationEnvironment,
@@ -492,8 +495,13 @@ def stand_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> StandIn:
 
 
 def not_listed(home: Path) -> str:
-    answer = codex_hooks.codex_hooks(home)
+    """Why Codex gave no answer, asked with an Event Log current as in a command."""
+    log = unrecorded_event_log(keep_recent=10)
+    with use_event_log(log):
+        answer = codex_hooks.codex_hooks(home)
     assert isinstance(answer, HooksNotListed)
+    [ended] = [event.body for event in log.recent_events()]
+    assert isinstance(ended, SpanEnded) and ended.error_type
     return answer.reason
 
 
@@ -592,7 +600,7 @@ def test_no_codex_on_path_is_no_answer(
 ) -> None:
     monkeypatch.setattr(shutil, "which", lambda name: None)
 
-    assert not_listed(home) == "no codex on PATH"
+    assert codex_hooks.codex_hooks(home) == HooksNotListed("no codex on PATH")
 
 
 def test_a_codex_that_cannot_be_run_is_no_answer(home: Path, stand_in: StandIn) -> None:
@@ -601,6 +609,20 @@ def test_a_codex_that_cannot_be_run_is_no_answer(home: Path, stand_in: StandIn) 
     reason = not_listed(home)
 
     assert reason.startswith(f"could not run {stand_in.directory / 'codex'}: ")
+
+
+def test_no_writable_temporary_directory_is_no_answer(
+    home: Path, stand_in: StandIn, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse() -> None:
+        raise FileNotFoundError(2, "No usable temporary directory found")
+
+    monkeypatch.setattr(tempfile, "TemporaryFile", refuse)
+
+    reason = not_listed(home)
+
+    assert reason.startswith(f"could not run {stand_in.directory / 'codex'}: ")
+    assert reason.endswith("No usable temporary directory found")
 
 
 def test_a_codex_that_exits_is_no_answer_and_its_error_is_quoted_short(
@@ -615,6 +637,26 @@ def test_a_codex_that_exits_is_no_answer_and_its_error_is_quoted_short(
     )
     assert reason.endswith(" …")
     assert len(reason) < 300
+
+
+def test_integrate_and_status_report_in_full_when_a_recorded_check_has_no_answer(
+    tmp_path: Path, home: Path, stand_in: StandIn
+) -> None:
+    stand_in.mode("exits silently")
+    unchecked = (
+        "could not check whether the hooks are approved in Codex: "
+        "codex app-server exited without answering"
+    )
+
+    with use_event_log(unrecorded_event_log()):
+        installed = install_integration("codex", home, command_path=publisher(tmp_path))
+        reported = status(home, IntegrationEnvironment())
+
+    assert installed[-1].startswith(unchecked)
+    assert unchecked in reported
+    assert any(
+        line.startswith("Agent Session identity claimed here") for line in reported
+    )
 
 
 @pytest.mark.parametrize(
