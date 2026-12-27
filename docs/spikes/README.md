@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Spikes
@@ -19,6 +19,7 @@ stays as it was written.
 
 | Document | Status | Date |
 | --- | --- | --- |
+| [Which terminal shows a session on a shared server](shared-server-session-terminal-spike.md) | research | 2026-12-28 |
 | [Claude Code turns cut short experiment](claude-code-cut-short-turns-spike.md) | research | 2026-12-27 |
 | [Codex managed daemon restart with a turn running](codex-daemon-restart-busy-spike.md) | research | 2026-11-03 |
 | [Codex follow-up tool hooks experiment](codex-followup-tool-hooks-spike.md) | research | 2026-11-03 |
