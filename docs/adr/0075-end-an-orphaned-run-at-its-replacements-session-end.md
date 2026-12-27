@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-01
+amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # End an orphaned run at its replacement's SessionEnd
@@ -42,6 +43,11 @@ The hook's `hook.outcome` Runtime Event reports its Work Store change as
 `ended`, not as a continuation followed by an end. The continuation is a
 step of the ending, and nothing reads the agent context a continuation would
 otherwise add to a `SessionEnd`.
+
+[ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+defers the ending step for a Claude Code `--bg` session. The run still names
+the ending process at once, the hook's Work Store change is `deferred`, and a
+settler ends the run 30 s later unless the session has started again.
 
 ## Considered options
 

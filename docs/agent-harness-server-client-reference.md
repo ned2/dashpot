@@ -181,6 +181,10 @@ and keeping both sides' entries resolves it
   ended by an interrupt or an API error in a headless client, a terminal and
   an attached background worker, and what `2.1.317` makes of a subscription
   to `Interrupt`.
+- The [#530 run](#how-a-background-session-ends-at-21358) on `2.1.358`
+  (2026-12-28), through Dashpot's real publisher: a `--bg` session's worker
+  terminated, killed, crashed, stopped and cleared, and when its supervisor
+  starts it again. The sixth experiment's run was repeated with it.
 - The sixth experiment's run repeated on `2.1.358` (2026-12-27) for
   [#737](https://github.com/ned2/dashpot/issues/737).
 - The third experiment's run and the
@@ -1473,7 +1477,8 @@ version-named process as a host only when its vector starts with one of the
 three worker shapes. A worker the supervisor replaces after an abrupt exit,
 measured with the `--resume` shape, therefore continues its Agent Run under
 [ADR 0053](adr/0053-continue-an-orphaned-agent-run-when-its-session-resumes.md),
-while `claude stop` ends it before any `claude respawn`. It continues at the
+while `claude stop` ends it unless `claude respawn` follows
+[within 30 s](#how-a-background-session-ends-at-21358). It continues at the
 first hook the replacement publishes from the run's Worktree, which
 [at 2.1.286 and 2.1.287](#clients-and-supervised-workers-through-dashpot-at-21286)
 is not always its `SessionStart`.
@@ -1490,8 +1495,10 @@ is not always its `SessionStart`.
 | `EnterWorktree` in a worker | Listing `cwd`, later hook `cwd`, and shell cwd move to the managed Worktree; `sessionId`, `pid`, and `CLAUDE_PROJECT_DIR` stay | Ordinary tool hooks; no `CwdChanged` |
 
 `SessionEnd` therefore distinguishes an explicit or supervisor-driven stop from
-a crash, a respawn, or a supervisor replacement, none of which end the
-conversation. Idle eviction of an unattached worker, documented at about an
+a crash or a supervisor replacement, neither of which ends the conversation.
+It does not distinguish a stop from a SIGTERM, after which the supervisor
+starts the session again
+([measured at 2.1.358](#how-a-background-session-ends-at-21358)). Idle eviction of an unattached worker, documented at about an
 hour, publishes no hook either: it was measured at `2.1.286` and `2.1.287`
 ([idle eviction](#clients-and-supervised-workers-through-dashpot-at-21286)).
 
@@ -1877,9 +1884,11 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-16
 - **Supervisor replacement.** `daemon stop --any --keep-workers` followed by a
   new dispatch left every worker's pid, process and run unchanged, and fired
   no hook for them.
-- **Stop and respawn.** `claude stop` published `SessionEnd` (`other`) and
-  ended the worker's run; `claude respawn` published `SessionStart`
-  (`resume`) and found no run.
+- **Stop and respawn.** `claude stop` published `SessionEnd` (`other`), and
+  the worker's run ended 30 s later; `claude respawn` after that published
+  `SessionStart` (`resume`) and found no run. Until
+  [ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+  the run ended at once.
 - **Idle eviction.** A separate run left a bound worker idle with no client
   attached; its supervisor retired it about 61 minutes after its last `Stop`
   (between the polls at 60 and 61 minutes, on 2.1.286, 2.1.287, 2.1.317 and
@@ -1999,6 +2008,60 @@ how a turn ends without a `Stop`, through Dashpot's real publisher:
 - **An unknown event.** `Interrupt` was added in 2.1.335. 2.1.317 ignores a
   subscription to it alone, with a Settings Warning at each interactive start
   and a warning on stderr when headless.
+
+### How a background session ends at 2.1.358
+
+The [Claude Code acceptance runner](../scripts/experiments/claude-162/run.mjs),
+started with `SPIKE_SESSION_ENDS=1` for
+[Issue #530](https://github.com/ned2/dashpot/issues/530), ended bound `--bg`
+sessions in each way below and followed their hooks and runs through Dashpot's
+real publisher. Its verifier checks this section against the
+[trace](spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz):
+
+```bash
+TMPDIR=<private dir> SPIKE_SESSION_ENDS=1 node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
+node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz
+```
+
+| How the worker ends | `SessionEnd` | Session started again |
+| --- | --- | --- |
+| SIGTERM: idle, during a turn, or with a client attached | `other` | Yes |
+| Its PTY host killed with SIGKILL, measured on a claimed spare | `other` | Yes |
+| SIGKILL, SIGABRT or SIGSEGV | None | Yes |
+| SIGTERM with no supervisor running | `other` | No |
+| `claude stop` or `claude daemon stop --any` | `other` | No, until `claude respawn` |
+| `/stop` typed in an attached client | `prompt_input_exit` | No |
+| `/clear` typed in an attached client | `clear` | No: the same process goes on with a new session |
+| `/exit` typed in an attached client | None: it only detaches | The worker never ended |
+| Idle eviction ([measured above](#clients-and-supervised-workers-through-dashpot-at-21286)) | None | At the next `claude attach` |
+
+- **The delay.** The returning session's `SessionStart`, with `source`
+  `resume`, came 10.6 to 11.5 s after its `SessionEnd`, with up to nine workers
+  ending at once. Earlier runs, not retained, reached 14.5 s. A killed worker,
+  which publishes no end, came back 11.9 to 12.3 s after the signal.
+- **Repeated ends.** The delay did not grow over five terminations of a worker
+  that ran for some seconds between them. A worker terminated each time as
+  soon as it was up came back three times and not a fourth: the supervisor's
+  log settles it as crashed, with `exit 143 within 5s of spawn ×3`.
+- **Where it returns.** A worker that had entered another Worktree published
+  its `SessionEnd` there, and its `SessionStart` from the directory it was
+  dispatched from.
+- **Which process is a worker.** Every worker's parent was a PTY host,
+  `claude bg-pty-host --bg-pty-host …`. No other session's was: not a
+  terminal's, a `-p` client's, a versioned executable's run directly with
+  `--session-id` or `--resume`, or a `claude -p` started from a worker's
+  shell. Such a nested client inherits `CLAUDE_JOB_DIR`, and a versioned
+  executable's arguments have a replacement worker's shape, so neither tells
+  a worker apart. A worker whose PTY host was killed had another parent by
+  the time its hook ran, so Dashpot knows a claimed spare by its own arguments.
+  A replacement in that position is taken for a person's client, and its run
+  ends at once; that is inferred, not measured.
+- **Through Dashpot.** The run of every session that came back kept its Issue
+  Binding, and its `startedAt` wherever a later turn read it, also where
+  `claude respawn` followed `claude stop` after 3 s. The run of every other
+  worker that published a `SessionEnd` ended 30 s after it, and a client's
+  ended at once
+  ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
 
 ### The Agent SDK normally owns a CLI subprocess
 

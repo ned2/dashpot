@@ -616,7 +616,9 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
 - **Claude Code 2.1.358**: [runner](scripts/experiments/claude-162/run.mjs) and
   [verifier](scripts/experiments/claude-162/verify.mjs),
   [trace](docs/spikes/measurements/issue-162-claude-2.1.358-trace.jsonl) and
-  [idle-eviction trace](docs/spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl)
+  [idle-eviction trace](docs/spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl),
+  and a [session-ends trace](docs/spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz)
+  of how a `--bg` session ends
   ([supported modes](docs/agent-sessions.md#claude-code-hosting-modes)).
 - **OpenCode 2.6.7**: [runner](scripts/experiments/opencode-163/run.mjs) and
   [verifier](scripts/experiments/opencode-163/verify.mjs),

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-23
-amended-by: 0072-keep-every-codex-host-process-non-exclusive.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md
+amended-by: 0072-keep-every-codex-host-process-non-exclusive.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Continue an Orphaned Agent Run when its session resumes
@@ -100,6 +100,11 @@ directory the worker was first dispatched from, so a worker that had entered
 another Worktree continues its run only at its next turn there; and the
 session's own `SessionEnd` is now a hook that may continue the run, under the
 conditions above, so that a replacement stopped before that turn ends it.
+
+[ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+amends the `claude stop` case. A worker's `SessionEnd` ends its run only once
+the session has not started again for 30 s, so a worker replaced after a
+SIGTERM, or respawned that soon after `claude stop`, has a run to continue.
 
 ## Considered options
 

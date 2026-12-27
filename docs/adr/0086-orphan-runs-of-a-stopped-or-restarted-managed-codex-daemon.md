@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-02
-amended-by: 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
+amended-by: 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Orphan the runs of a stopped or restarted managed Codex daemon
@@ -84,6 +84,10 @@ standalone `/exit`, an unmanaged `codex app-server --listen`, Claude Code, and
 an end whose Host Process was not observed. A run carrying a Relocation Intent
 is still preserved, and an orphan of another Host Process is still continued
 first where ADR 0075 applies, which it never does for Codex.
+
+[ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+later deferred the end of a Claude Code `--bg` session as well, settled by
+whether the session starts again rather than by its Host Process.
 
 Nothing is continued or adopted. The settler only ends or leaves a run, and a
 reloaded thread's next hook binds nothing. Continuing a run across a restart

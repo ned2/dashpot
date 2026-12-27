@@ -146,7 +146,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/hook_records.py`](../src/dashpot/sessions/hook_records.py) | The hook record and its store: what each event writes, under the store's lock. |
 | | [`sessions/hook_scan.py`](../src/dashpot/sessions/hook_scan.py) | Classifies and scans hook records into each session's Session History. |
 | | [`sessions/hook_claims.py`](../src/dashpot/sessions/hook_claims.py) | Validates a claimed Agent Session Identity against hook evidence. |
-| | [`sessions/deferred_end.py`](../src/dashpot/sessions/deferred_end.py) | Settles a deferred `SessionEnd` by the fate of the Host Process that published it, and by whether the session has started again. |
+| | [`sessions/deferred_end.py`](../src/dashpot/sessions/deferred_end.py) | Settles a deferred `SessionEnd`: a managed Codex daemon's by the daemon's fate and whether the session has started again, and a Claude Code `--bg` session's by whether it has started again. |
 | Publisher Generation, Publisher Record | [`sessions/opencode_publish.py`](../src/dashpot/sessions/opencode_publish.py) | Translates an OpenCode plugin publication into the shared hook record rules. |
 | | [`sessions/opencode_publisher_records.py`](../src/dashpot/sessions/opencode_publisher_records.py) | Keeps the Publisher Record of one hook store's OpenCode sessions. |
 | Agent Session labels | [`sessions/session_labels.py`](../src/dashpot/sessions/session_labels.py) | Formats an Agent Session's display label, never its identity. |

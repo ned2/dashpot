@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-01
-amended-by: 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
+amended-by: 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Observe conversations apart from the runtimes that serve them
@@ -61,6 +61,9 @@ therefore ends nothing until the thread's unload publishes `SessionEnd`.
 qualifies the evidence for the managed daemon, whose stop and restart publish
 the same `SessionEnd` as an unload: its run ends only once the daemon is seen
 to outlive the `SessionEnd`, and is left orphaned when the daemon exits.
+[ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+qualifies it for a Claude Code `--bg` session, whose supervisor may start it
+again after a `SessionEnd`: its run ends only once 30 s pass without that.
 
 An Agent Run keeps its identity, `startedAt` and Issue Binding across a
 boundary only through one of four routes: [ADR 0029](0029-preserve-agent-runs-through-declared-codex-relocation.md)'s
@@ -168,7 +171,9 @@ Who may trigger such a move stays #148's decision.
   `--resume` shape; a `respawn` or spare replacement after an abrupt exit is
   unmeasured) and a worker's move can be a Live Relocation. `claude stop`
   publishes the worker's own `SessionEnd` and ends its run, so a later
-  `claude respawn` has no run to continue.
+  `claude respawn` has no run to continue; since
+  [ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md),
+  a respawn within 30 s does.
 - Every unmeasured mode is unsupported until its implementing Issue measures
   it: Claude idle eviction, a Codex terminal launched before the daemon,
   daemon autostart, input joined to a running Codex turn, a sub-agent live

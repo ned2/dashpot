@@ -277,7 +277,12 @@ Reconciliation ([`work_reconciliation.py`](../src/dashpot/sessions/work_reconcil
 then runs in one order: an ended event first continues an orphaned run the
 session holds at its Worktree
 ([ADR 0075](adr/0075-end-an-orphaned-run-at-its-replacements-session-end.md)),
-then ends the session's run before its record is written and afterwards
+then ends the session's run before its record is written, or leaves it to a
+settler when a managed Codex daemon
+([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md))
+or a Claude Code `--bg` session's worker
+([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md))
+published the end, and afterwards
 removes the session's older records elsewhere in the Repository; any other
 session-scoped event takes at most one of declared relocation completion
 (ADR 0029), Live Relocation

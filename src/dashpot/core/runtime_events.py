@@ -250,7 +250,8 @@ DiagnosticCode = Annotated[str, _identifier(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", 12
 # ``failed`` is anything else that stopped the work.
 OutcomeResult = Literal["succeeded", "refused", "failed"]
 # What a hook did to its session's Agent Run in the Work Store. ``deferred``
-# handed the run's end to a settler that waits on its Host Process (ADR 0086).
+# handed the run's end to a settler that waits on its Host Process (ADR 0086) or
+# on its session starting again (ADR 0187).
 WorkStoreChange = Literal["unchanged", "ended", "continued", "relocated", "deferred"]
 # The state a hook wrote to its session's hook record.
 HookRecordState = Literal["running", "waiting", "ended"]

@@ -1,4 +1,4 @@
-"""Settle a deferred ``SessionEnd`` by the fate of the Host Process that published it.
+"""Settle a deferred ``SessionEnd`` by what follows it.
 
 A managed Codex daemon publishes the same ``SessionEnd`` for a thread it
 unloads as for every thread it holds when it is stopped or restarted, and it
@@ -9,6 +9,11 @@ and the run ends as any ``SessionEnd`` ends it; a daemon that exits leaves the
 run an Orphaned Agent Run, recoverable with ``work start`` (ADR 0086). A session
 that starts again at its run's Worktree inside the window keeps the run, under
 whichever Host Process it resumed in (ADR 0164).
+
+Claude Code's background supervisor brings a ``--bg`` session back in a new
+process when its worker is killed, and that worker's ``SessionEnd`` reads as a
+stopped one's does. Its settler watches for the session instead: one that
+starts again keeps its run, and one that does not ends it (ADR 0187).
 """
 
 from __future__ import annotations
@@ -33,7 +38,13 @@ from .hook_scan import (
     stored_session_records,
 )
 from .liveness import session_liveness
-from .processes import ProcessIdentity, ProcessLookup, host_process_lookup
+from .processes import (
+    ProcessIdentity,
+    ProcessLookup,
+    ProcessPresent,
+    host_process_lookup,
+    recorded_process_lookup,
+)
 from .work_reconciliation import continue_run_under
 from .work_store import (
     ActiveWork,
@@ -48,6 +59,10 @@ from .work_store import (
 # configuration names 30 s: a stop or restart ended the daemon well inside
 # this window.
 SETTLE_SECONDS = 10.0
+# At 2.1.358 Claude Code's supervisor starts a terminated worker's session
+# again some 10 to 15 s after its ``SessionEnd`` (ADR 0187); twice that leaves
+# room for a slower machine.
+RETURN_SECONDS = 30.0
 POLL_SECONDS = 0.5
 # How long a settler watches a run it has handed over for an end the client's
 # own SessionEnd hook missed. The hook has only its record left to remove.
@@ -58,14 +73,20 @@ SETTLER_MODULE = "dashpot.hook"
 SETTLE_COMMAND = "settle"
 
 
-class DeferredEnd(PublishedModel):
-    """A ``SessionEnd`` whose runs end only if its Host Process keeps running.
+# What settles a deferred end: whether its Host Process keeps running, or
+# whether its session starts again.
+type Settles = Literal["host-fate", "session-return"]
 
-    It names the session, the Host Process the end came from, when it ended,
-    and every Worktree of its Repository, so the settler can end the same runs
-    the publisher would have ended.
+
+class DeferredEnd(PublishedModel):
+    """A ``SessionEnd`` whose runs end only once what follows it is seen.
+
+    ``settles_by`` says what that is. The end names the session, the Host
+    Process it came from, when it ended, and every Worktree of its Repository,
+    so the settler can end the same runs the publisher would have ended.
     """
 
+    settles_by: Settles
     harness: HarnessName
     session_id: HookSessionIdentity
     host: SessionProcess
@@ -114,18 +135,33 @@ class ResumedRun:
 Settler = Callable[[DeferredEnd], None]
 
 
-def defers_session_end(record: HookRecord, process: ProcessIdentity) -> bool:
-    """Whether this ``SessionEnd``'s Host Process defers its runs' end.
+def session_end_settles_by(
+    record: HookRecord, process: ProcessIdentity, lookup: ProcessLookup
+) -> Settles | None:
+    """What settles this ``SessionEnd``'s runs, or ``None`` when they end at once.
 
-    Only a Host Process its Harness Adapter names does; every other end is
+    Only a Host Process its Harness Adapter names defers; every other end is
     the session's own and ends its run at once (ADR 0015).
     """
-    return adapter(record.harness).defers_session_end(process)
+    harness = adapter(record.harness)
+
+    def parent() -> ProcessIdentity | None:
+        observed = recorded_process_lookup(lookup, process.pid_namespace)(
+            process.parent_pid
+        )
+        return observed.identity if isinstance(observed, ProcessPresent) else None
+
+    if harness.defers_session_end(process):
+        return "host-fate"
+    if harness.is_supervised(process, parent):
+        return "session-return"
+    return None
 
 
 def pending_session_end(
     record: HookRecord,
     process: ProcessIdentity,
+    settles_by: Settles,
     *,
     worktrees: Sequence[Path],
 ) -> tuple[DeferredEnd, list[tuple[Path, ActiveWork]]] | None:
@@ -146,6 +182,7 @@ def pending_session_end(
     if not pending:
         return None
     deferred = DeferredEnd(
+        settles_by=settles_by,
         harness=harness,
         session_id=session_id,
         host=SessionProcess.of(process),
@@ -162,6 +199,74 @@ def settle_session_end(
     *,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+) -> Settlement:
+    """End the deferred runs, or keep them, by what settles this end."""
+    if deferred.settles_by == "session-return":
+        return _settle_by_return(deferred, clock=clock, sleep=sleep)
+    return _settle_by_host_fate(deferred, lookup, clock=clock, sleep=sleep)
+
+
+def _settle_by_return(
+    deferred: DeferredEnd,
+    *,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> Settlement:
+    """End the deferred runs unless the supervisor brings their session back.
+
+    A session that has started again, at any Worktree, keeps its runs exactly
+    as they are: its new Host Process's own hook continues the one at its
+    Worktree (ADR 0053), and one elsewhere waits, orphaned, for the
+    session's next turn there. When it is still unknown at the deadline
+    whether the session has started again, nothing ends.
+    """
+    worktrees = [Path(worktree) for worktree in deferred.worktrees]
+    deadline = clock() + RETURN_SECONDS
+    while True:
+        returned = _session_returned(deferred, worktrees)
+        if returned:
+            return Settlement()
+        if clock() >= deadline:
+            break
+        sleep(POLL_SECONDS)
+    if returned is None:
+        return Settlement()
+    ended = end_session_runs(
+        worktrees,
+        deferred.harness,
+        deferred.session_id,
+        deferred.host.key,
+        ended_at=deferred.ended_at,
+    )
+    return Settlement("ended", tuple(ended)) if ended else Settlement()
+
+
+def _session_returned(deferred: DeferredEnd, worktrees: Sequence[Path]) -> bool | None:
+    """Whether the session has started again since its end; ``None`` when unknown.
+
+    The evidence is a hook record of the session that carries a
+    ``SessionStart`` later than the deferred end, which the record of a
+    session that has ended again no longer does. A record that
+    cannot be read may be that one, and an end with no time orders nothing.
+    """
+    if deferred.ended_at is None:
+        return None
+    ended_at = observed_instant(deferred.ended_at)
+    records, unreadable = _session_records(deferred, worktrees)
+    if any(
+        observed_instant(item.record.last_session_start_at) > ended_at
+        for item in records
+    ):
+        return True
+    return None if unreadable else False
+
+
+def _settle_by_host_fate(
+    deferred: DeferredEnd,
+    lookup: ProcessLookup,
+    *,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
 ) -> Settlement:
     """End the deferred runs, or keep the one whose session has resumed.
 
@@ -333,8 +438,9 @@ def spawn_settler(
     """Start the settler in a session of its own, holding none of the hook's streams.
 
     Codex waits for its hook's output to close and kills the hook's process
-    when it is slow, and the daemon then exits; the settler must outlive all
-    three, so it shares no stream, process group or session with the hook.
+    when it is slow, and the daemon, like an ended Claude Code worker, then
+    exits; the settler must outlive all three, so it shares no stream, process
+    group or session with the hook.
     It runs at the filesystem root rather than in the session's directory:
     every path it needs is in the deferred end, absolute.
     """
