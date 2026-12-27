@@ -43,8 +43,10 @@ class HookInstaller(Protocol):
         ...
 
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
-        """Each of Dashpot's subscriptions not registered; ``None`` when none is.
+        """Each subscription missing; ``None`` when no Dashpot hook is registered.
 
+        One this release adds to an integration that is otherwise whole is
+        not missing: it is an update, which ``has_update`` reports (ADR 0197).
         Raises ``IntegrationError`` when what holds them cannot be read.
         """
         ...

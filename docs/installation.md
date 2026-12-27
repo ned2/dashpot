@@ -747,10 +747,11 @@ A Codex integration installed before Dashpot subscribed Codex's
 hold their parent running nor block Worktree Cleanup:
 `dashpot integrate codex --status` lists both events as missing. Run
 `dashpot integrate codex` again to add them, and
-[approve the new hooks](#approve-codexs-hooks). `dashpot integrate --installed` reports such
-an installation as partial and leaves it unchanged, since some of its hooks
-are missing. One installed before Dashpot subscribed Codex's matched
-`PostToolUse` lists
+[approve the new hooks](#approve-codexs-hooks). `dashpot integrate
+--installed` reports such an installation as partial and leaves it unchanged,
+since it predates the record that would show those hooks to be
+[new rather than removed](#integrate-several-harnesses). One installed before
+Dashpot subscribed Codex's matched `PostToolUse` lists
 `PostToolUse(collaborationfollowup_task|multi_agent_v1send_input)` as
 missing the same way, and `--installed` leaves it unchanged as partial too:
 its sub-agents' follow-up turns are not observed
@@ -818,13 +819,27 @@ instead. The check reads your own Codex configuration: a project whose
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
   for the harness, or for OpenCode its managed plugin is installed.
   `--installed` refreshes such a harness even when a skill, agent, plugin
-  or hook name is behind, and installs a skill or agent a new release adds.
+  or hook name is behind, and installs a skill, agent or hook event a new
+  release adds.
 - **Partial**, with some hooks missing, or a managed skill or agent left
   without any hook, is left unchanged and reported, naming `dashpot
   integrate <harness>` to complete it and `dashpot integrate <harness>
   --remove` to clear it.
 - **Not integrated** gets one line. `--installed` never installs into a
   harness you have not integrated, even one on `PATH`.
+
+To tell a hook event a new release adds from one you removed, `integrate`
+records the events it registers for Codex and Claude Code in
+`.dashpot-hooks.json`, beside `hooks.json` or `settings.json`
+([ADR 0197](adr/0197-record-the-hook-events-integrate-registers.md)). While
+every recorded event is still registered, `--status` reports a new one as
+`hook update available` and `--installed` adds it. When a recorded event is
+missing, or there is no record, as for an installation from before Dashpot
+kept one, a harness lacking any event is partial: run `dashpot integrate
+<harness>` once, which adds what is missing and writes the record.
+`--installed` writes it too for a harness that lacks nothing, and `--remove`
+deletes it. A record that cannot be written, as in a read-only configuration
+directory, is reported and does not stop the installation.
 
 The harnesses run in the order Claude Code, Codex, OpenCode, whatever order
 they are named in, so OpenCode's check of the skill copies it also discovers
@@ -886,7 +901,8 @@ dashpot integrate --installed
 dashpot integrate --status
 ```
 
-`--installed` refreshes only the integrations you installed
+`--installed` refreshes only the integrations you installed, adding any hook
+event the new release subscribes
 ([Integrate several harnesses](#integrate-several-harnesses)); then check
 their `--status` and restart the harnesses. Codex skips a hook the upgrade
 changed until you [approve it in `/hooks`](#approve-codexs-hooks), and both

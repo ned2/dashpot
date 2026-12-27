@@ -129,7 +129,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `dashpot integrate --installed` refreshes every harness already
   integrated, and never installs into another; one command can also name
   several harnesses, each standing alone, and `--status` with no harness
-  reports every harness.
+  reports every harness. `integrate` records the hook events it registers in
+  `.dashpot-hooks.json`, beside the harness's hooks file, so that
+  `--installed` adds an event a later release subscribes, and still leaves
+  alone a harness whose hooks were partly removed.
 - `dashpot integrate opencode` also installs, updates, checks and removes the
   `dashpot-worker` OpenCode agent, whose permissions deny `*session_move` so
   that a worker Sub-agent the `dashpot-execute-issues` skill launches cannot

@@ -479,8 +479,11 @@ managed skill copies and agents, that `dashpot integrate` installs for one
 harness. A harness is **integrated** when every one of Dashpot's lifecycle
 hooks is registered for it, however stale its skills or agents; **partial**
 when only some are, or when a managed skill or agent is left without any;
-and **not integrated** otherwise. `dashpot integrate --installed` refreshes
-only integrated harnesses
+and **not integrated** otherwise. A hook event this release adds does not
+make a harness partial while every event Dashpot recorded registering there
+is still registered
+([ADR 0197](adr/0197-record-the-hook-events-integrate-registers.md)).
+`dashpot integrate --installed` refreshes only integrated harnesses
 ([ADR 0111](adr/0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md)).
 Integrated says that the hooks are registered, not that the harness runs
 them: Codex skips a hook until the person **approves** its exact definition,

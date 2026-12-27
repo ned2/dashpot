@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0197-record-the-hook-events-integrate-registers.md
 ---
 
 # Integrate several harnesses, and every integrated one, in one command
@@ -133,6 +134,11 @@ harness, several, or `--installed` is refused.
   and names `dashpot integrate <harness>`, which adds the missing hooks. A
   release that subscribes another event leaves every earlier installation
   of that harness for its own `integrate` the same way.
+- Amended by [ADR 0197](0197-record-the-hook-events-integrate-registers.md):
+  `integrate` records the hook events it registers, and a harness that still
+  has all of them is integrated though this release subscribes another, which
+  `--installed` adds. The consequence above holds for an installation without
+  that record, or missing an event it names.
 - [ADR 0110](0110-check-every-integrate-destination-before-writing-and-carry-on-past-a-failed-write.md)'s
   single-harness behaviour and its per-harness rule are unchanged, so it is
   not amended; neither is

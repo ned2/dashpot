@@ -69,8 +69,8 @@ def integrate(
             group=_integrate_action,
             show_default=False,
             help=(
-                "remove exactly the Dashpot hooks, managed skills and agents of "
-                "one named harness"
+                "remove exactly the Dashpot hooks, their record, and the managed "
+                "skills and agents of one named harness"
             ),
         ),
     ] = False,

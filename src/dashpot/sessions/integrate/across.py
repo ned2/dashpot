@@ -105,9 +105,10 @@ def refresh_integrations(
 ) -> list[HarnessReport]:
     """Refresh every integrated harness, as ``--installed``, and install into no other.
 
-    Only a harness whose every lifecycle hook is registered is refreshed,
-    however stale its skills or agents; a partial one is left as it is and
-    reported, and one not integrated gets a line. Otherwise it runs as
+    Only a harness missing no lifecycle hook is refreshed,
+    however stale its skills or agents, and gains the hooks this release
+    adds (ADR 0197); a partial one is left as it is and reported, and one
+    not integrated gets a line. Otherwise it runs as
     ``install_integrations`` does (ADR 0111).
     """
     return _install_across(

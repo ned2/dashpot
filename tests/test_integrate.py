@@ -8,7 +8,8 @@ import shutil
 import stat
 import subprocess
 import sysconfig
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any, cast
@@ -23,6 +24,7 @@ from dashpot.sessions.hook_records import HookRecord, HookRecordStore
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
     BUNDLED_SKILLS,
+    INTEGRATIONS,
     ISSUE_WORK_SKILL,
     BundledSkill,
     CombinedStatus,
@@ -58,6 +60,8 @@ from helpers import absent, present, table_lookup, unobservable
 # The matcher `dashpot integrate codex` installs on `PostToolUse` (ADR 0161),
 # spelt out rather than imported, so the test pins the wire value.
 CODEX_FOLLOW_UP_MATCHER = "collaborationfollowup_task|multi_agent_v1send_input"
+# Where `integrate` records the subscriptions it registered (ADR 0197).
+HOOKS_RECORD = ".dashpot-hooks.json"
 
 
 def session_record(session_id: str, state: str = "waiting") -> dict[str, Any]:
@@ -1715,6 +1719,295 @@ def test_installed_leaves_a_harness_missing_some_hooks_unchanged(
     assert every_file(user_home) == before
 
 
+@contextmanager
+def earlier_release(harness: Harness, **earlier: Any) -> Iterator[None]:
+    """Run as a release whose integration of ``harness`` subscribed ``earlier``."""
+    with pytest.MonkeyPatch.context() as patch:
+        spec = dataclasses.replace(integration(harness), **earlier)
+        patch.setitem(INTEGRATIONS, harness, spec)
+        yield
+
+
+def integrate_with_an_earlier_release(
+    harness: Harness, tmp_path: Path, **earlier: Any
+) -> Path:
+    """Integrate as a release that subscribed ``earlier``; returns the hooks file."""
+    with earlier_release(harness, **earlier):
+        integrate_one(harness, tmp_path)
+    return default_home(harness) / integration(harness).hooks_file
+
+
+def without(harness: Harness, *events: str) -> tuple[str, ...]:
+    return tuple(name for name in integration(harness).events if name not in events)
+
+
+def unsubscribe(hooks_file: Path, event: str) -> None:
+    document = json.loads(hooks_file.read_text())
+    del document["hooks"][event]
+    hooks_file.write_text(json.dumps(document))
+
+
+@pytest.mark.parametrize(
+    ("harness", "earlier", "added"),
+    [
+        (
+            "claude-code",
+            {"events": without("claude-code", "Interrupt", "StopFailure")},
+            "Interrupt, StopFailure",
+        ),
+        (
+            "claude-code",
+            {"matched_events": (("PostToolUse", "EnterWorktree"),)},
+            "PostToolUse(ExitWorktree)",
+        ),
+        ("codex", {"matched_events": ()}, f"PostToolUse({CODEX_FOLLOW_UP_MATCHER})"),
+        (
+            "codex",
+            {"matched_events": (("PostToolUse", "an_earlier_tool"),)},
+            f"PostToolUse({CODEX_FOLLOW_UP_MATCHER})",
+        ),
+    ],
+)
+def test_installed_adds_the_events_a_release_introduces_to_a_whole_integration(
+    tmp_path: Path,
+    user_home: Path,
+    harness: Harness,
+    earlier: dict[str, Any],
+    added: str,
+) -> None:
+    integrate_one(harness, tmp_path)
+    hooks_file = default_home(harness) / integration(harness).hooks_file
+    record = hooks_file.with_name(HOOKS_RECORD)
+    current = [json.loads(path.read_text()) for path in (hooks_file, record)]
+    remove_integration(harness)
+    assert not record.exists()
+    integrate_with_an_earlier_release(harness, tmp_path, **earlier)
+    update = (
+        f"hook update available in {hooks_file}, adding {added}; run 'dashpot "
+        f"integrate {harness}' to update"
+    )
+
+    assert integration_presence(harness).state == "integrated"
+    [before] = [
+        report
+        for report in combined_status(tmp_path).harnesses
+        if report.harness == harness
+    ]
+    assert before.outcome == "reported"
+    assert update in before.messages
+    assert not any("missing hook events" in message for message in before.messages)
+
+    reports = refresh(tmp_path)
+
+    assert (harness, "installed") in outcomes(reports)
+    # An added event follows the others in the file, so the order is not compared.
+    assert [json.loads(path.read_text()) for path in (hooks_file, record)] == current
+
+
+def test_combined_status_counts_an_added_event_as_an_update(
+    tmp_path: Path, user_home: Path
+) -> None:
+    for harness in ("claude-code", "codex"):
+        integrate_with_an_earlier_release(
+            harness, tmp_path, events=without(harness, "SubagentStop")
+        )
+
+    assert combined_status(tmp_path).messages[-1] == (
+        "updates available for Claude Code and Codex; run 'dashpot integrate "
+        "--installed' to update them together"
+    )
+
+
+def test_installed_leaves_a_harness_missing_a_recorded_event_unchanged(
+    tmp_path: Path, user_home: Path
+) -> None:
+    hooks_file = integrate_with_an_earlier_release(
+        "claude-code", tmp_path, events=without("claude-code", "StopFailure")
+    )
+    unsubscribe(hooks_file, "Stop")
+    before = every_file(user_home)
+
+    reports = refresh(tmp_path)
+
+    assert outcomes(reports)[0] == ("claude-code", "partial")
+    assert (
+        reports[0]
+        .messages[0]
+        .startswith(
+            f"left unchanged: missing hook events in {hooks_file}: Stop, StopFailure; "
+        )
+    )
+    assert every_file(user_home) == before
+
+
+@pytest.mark.parametrize("record", [None, "", "{}", '{"subscriptions": []}'])
+def test_without_a_readable_record_a_missing_event_is_partial(
+    tmp_path: Path, user_home: Path, record: str | None
+) -> None:
+    """As an installation from before Dashpot kept the record is."""
+    hooks_file = integrate_with_an_earlier_release(
+        "codex", tmp_path, events=without("codex", "Interrupt")
+    )
+    kept = hooks_file.with_name(HOOKS_RECORD)
+    kept.unlink()
+    if record is not None:
+        kept.write_text(record)
+    before = every_file(user_home)
+
+    assert outcomes(refresh(tmp_path))[1] == ("codex", "partial")
+    assert every_file(user_home) == before
+
+
+def test_installed_records_the_events_of_an_integration_that_predates_the_record(
+    tmp_path: Path, user_home: Path
+) -> None:
+    integrate_one("codex", tmp_path)
+    hooks_file = default_home("codex") / "hooks.json"
+    record = hooks_file.with_name(HOOKS_RECORD)
+    recorded = record.read_text()
+    hooks = hooks_file.read_text()
+    record.unlink()
+
+    [codex] = [each for each in refresh(tmp_path) if each.harness == "codex"]
+
+    assert codex.messages[0] == (
+        f"Codex lifecycle hooks already installed in {hooks_file}"
+    )
+    assert record.read_text() == recorded
+    assert json.loads(recorded) == {
+        "subscriptions": list(integration("codex").hook_labels)
+    }
+    assert hooks_file.read_text() == hooks
+
+
+def test_hooks_that_could_not_be_written_are_not_recorded(
+    tmp_path: Path, user_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hooks_file = integrate_with_an_earlier_release(
+        "codex", tmp_path, events=without("codex", "Interrupt")
+    )
+    before = every_file(user_home)
+
+    rename = os.replace
+
+    def full_disk(source: str | os.PathLike[str], destination: Path) -> None:
+        if destination.name == "hooks.json":
+            raise OSError(28, "No space left on device")
+        rename(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", full_disk)
+        [codex] = [each for each in refresh(tmp_path) if each.harness == "codex"]
+
+    assert codex.outcome == "incomplete"
+    assert every_file(user_home) == before
+    assert ("codex", "installed") in outcomes(refresh(tmp_path))
+    assert "Interrupt" in json.loads(hooks_file.read_text())["hooks"]
+
+
+@pytest.mark.parametrize("removed_first", [True, False])
+def test_a_refresh_by_an_older_release_does_not_forget_a_removed_event(
+    tmp_path: Path, user_home: Path, removed_first: bool
+) -> None:
+    integrate_one("claude-code", tmp_path)
+    settings = default_home("claude-code") / "settings.json"
+    older = {"events": without("claude-code", "StopFailure")}
+    if removed_first:
+        unsubscribe(settings, "StopFailure")
+    with earlier_release("claude-code", **older):
+        assert outcomes(refresh(tmp_path))[0] == ("claude-code", "installed")
+    if not removed_first:
+        unsubscribe(settings, "StopFailure")
+    before = every_file(user_home)
+
+    reports = refresh(tmp_path)
+
+    assert outcomes(reports)[0] == ("claude-code", "partial")
+    assert every_file(user_home) == before
+
+
+def test_an_older_release_replaces_the_matchers_of_an_event_it_subscribes(
+    tmp_path: Path, user_home: Path
+) -> None:
+    integrate_one("codex", tmp_path)
+    before = every_file(user_home)
+    with earlier_release("codex", matched_events=(("PostToolUse", "an_earlier_tool"),)):
+        assert ("codex", "installed") in outcomes(refresh(tmp_path))
+        assert integration_presence("codex").state == "integrated"
+    assert every_file(user_home) != before
+
+    assert ("codex", "installed") in outcomes(refresh(tmp_path))
+    assert every_file(user_home) == before
+
+
+def test_a_rewritten_record_keeps_what_a_newer_dashpot_wrote(tmp_path: Path) -> None:
+    home = codex_home(tmp_path)
+    command = publisher(tmp_path)
+    install_integration("codex", home, command_path=command)
+    record = home / HOOKS_RECORD
+    record.write_text(
+        json.dumps({"subscriptions": ["Stop", "AnEventToCome"], "release": "9.0"})
+    )
+
+    install_integration("codex", home, command_path=command)
+
+    assert json.loads(record.read_text()) == {
+        "subscriptions": [*integration("codex").hook_labels, "AnEventToCome"],
+        "release": "9.0",
+    }
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
+@pytest.mark.parametrize("current", [True, False])
+def test_a_record_that_cannot_be_written_does_not_stop_the_installation(
+    tmp_path: Path, current: bool
+) -> None:
+    """A read-only home whose hooks file links into a writable directory."""
+    home = codex_home(tmp_path)
+    managed = tmp_path / "store.json"
+    managed.write_text("{}\n")
+    (home / "hooks.json").symlink_to(managed)
+    command = publisher(tmp_path)
+    if current:
+        install_integration("codex", home, command_path=command)
+        (home / HOOKS_RECORD).unlink()
+    home.chmod(0o555)
+    try:
+        messages = install_integration("codex", home, command_path=command)
+    finally:
+        home.chmod(0o755)
+
+    lead = (
+        f"Codex lifecycle hooks already installed in {home / 'hooks.json'}"
+        if current
+        else f"installed Codex lifecycle hooks in {home / 'hooks.json'}"
+    )
+    assert messages[0].startswith(
+        f"{lead}, but could not record their events in {home / HOOKS_RECORD}, so a "
+        "later '--installed' cannot tell a new hook event from a removed one: "
+    )
+    assert installed_skill(home).is_dir()
+    assert not (home / HOOKS_RECORD).exists()
+    assert integration_presence("codex", home).state == "integrated"
+
+
+def test_remove_names_a_record_it_cannot_remove(tmp_path: Path) -> None:
+    home = codex_home(tmp_path)
+    install_integration("codex", home, command_path=publisher(tmp_path))
+    record = home / HOOKS_RECORD
+    record.unlink()
+    record.mkdir()
+
+    with pytest.raises(IncompleteRemovalError) as incomplete:
+        remove_integration("codex", home)
+
+    assert str(incomplete.value).startswith(
+        f"removed {home / 'hooks.json'}; it contained only the Dashpot hooks, but "
+        f"could not remove Dashpot's record of them, {record}: "
+    )
+    assert not (home / "hooks.json").exists()
+
+
 def test_installed_leaves_a_managed_skill_without_hooks_unchanged(
     tmp_path: Path, user_home: Path
 ) -> None:
@@ -2165,7 +2458,7 @@ def test_a_replaced_hooks_file_keeps_its_mode(tmp_path: Path) -> None:
 
     assert stat.S_IMODE(hooks.stat().st_mode) == 0o640
     assert not hooks.is_symlink()
-    assert [path.name for path in home.iterdir()] == ["hooks.json"]
+    assert {path.name for path in home.iterdir()} == {"hooks.json", HOOKS_RECORD}
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
@@ -2278,7 +2571,7 @@ def test_remove_carries_on_past_a_hooks_file_it_cannot_change(
     assert incomplete.value.messages == removed_skills(home)
     assert not installed_skill(home).exists()
     assert path.read_bytes() == hooks
-    assert [entry.name for entry in home.iterdir()] == ["hooks.json"]
+    assert {entry.name for entry in home.iterdir()} == {"hooks.json", HOOKS_RECORD}
 
 
 def test_each_harness_reads_its_own_configuration_variable() -> None:
