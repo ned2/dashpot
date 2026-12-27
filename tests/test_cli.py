@@ -45,6 +45,7 @@ from dashpot.project.workspace import (
 from dashpot.queries.cached_source import ProjectUnresolvedError, UnresolvedQuerySource
 from dashpot.queries.pages import QUERY_SOURCE_KEYS, QueryRequest
 from dashpot.repository.cleanup import (
+    SUB_AGENT_SCOPE,
     BranchCleanupRequest,
     CleanupBlocker,
     CleanupConfirmation,
@@ -1366,8 +1367,7 @@ def test_worktree_check_without_a_path_reports_every_linked_worktree(
     out = capsys.readouterr().out
     assert (
         "Worktree   /w/a\nBranch     b\nRemovable  yes\n"
-        "           Sub-agents of Agent Sessions outside this Repository are not "
-        "checked.\nRemove with\n" in out
+        f"           {SUB_AGENT_SCOPE}\nRemove with\n" in out
     )
     assert "\n\nWorktree   /w/b\nBranch     b\nRemovable  no\nObstacles\n" in out
     assert out.count("Sub-agents") == 1
@@ -1855,7 +1855,7 @@ def test_worktree_remove_dry_run_says_which_sub_agents_go_unchecked(
         )
 
     lines = capsys.readouterr().out.splitlines()
-    scope = "     Sub-agents of Agent Sessions outside this Repository are not checked."
+    scope = f"     {SUB_AGENT_SCOPE}"
     if parent_in_repository:
         assert code == 2
         assert any(line.startswith("Refused ") for line in lines)
@@ -1900,7 +1900,7 @@ def test_worktree_check_says_which_sub_agents_go_unchecked(
         assert cli.main(["worktree", "check", str(target), "--json"]) == 0
         payload = json.loads(capsys.readouterr().out)
 
-    scope = "           Sub-agents of Agent Sessions outside this Repository are not checked."
+    scope = f"           {SUB_AGENT_SCOPE}"
     if parent_in_repository:
         assert lines[2:4] == ["Removable  no", "Obstacles"]
         assert scope not in lines

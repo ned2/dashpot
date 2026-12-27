@@ -201,6 +201,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `dashpot work show` lists the sub-agents holding a run running, and it and
   the `sub-agent` blocker say one may have been interrupted without Codex
   reporting its stop, and how to end the session if none is still working.
+- Say in the `sub-agent` blocker, `work show`, and every offered Worktree
+  removal that a Claude Code sub-agent waiting on background work of its own
+  is not listed until it resumes: Claude Code reports the same stop for it as
+  for a finished one.
 - Keep a sub-agent listed, holding its session running and blocking
   Worktree Cleanup, while the Host Process that runs it lives, when another
   Host Process takes its session on, as an OpenCode `--standalone` client

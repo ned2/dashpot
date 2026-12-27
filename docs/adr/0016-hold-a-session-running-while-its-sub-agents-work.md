@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md
+amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md, 0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md
 ---
 
 # Hold a session running while its sub-agents work
@@ -142,3 +142,9 @@ hold the session running while any sub-agent it started is alive:
   live set, observed through the calling thread's `PostToolUse`. It leaves
   at its `SubagentStop`, as a started one does. A follow-up addressed by
   path stays unobserved.
+- Amended by [ADR 0188](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)
+  ([#472](https://github.com/ned2/dashpot/issues/472)): a Claude Code
+  `SubagentStop` does not always end a sub-agent. One that waits on its own
+  background work publishes it too, and a second `SubagentStart` when it
+  resumes. The hooks Dashpot subscribes to do not tell the two stops apart
+  in every case, so the sub-agent leaves the live set while it waits.

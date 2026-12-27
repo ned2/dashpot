@@ -554,6 +554,10 @@ A follow-up addressed by path stays unobserved.
 A Claude Code Sub-agent that an API error ends publishes a `StopFailure`
 rather than a `SubagentStop`, and that is its stop
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
+A Claude Code Sub-agent waiting on background work of its own publishes a
+`SubagentStop` too, so it is not a live Sub-agent until the `SubagentStart`
+of its resumption
+([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)).
 A child-scoped event is written to the store of its parent's freshest record,
 with that record's location; it never binds, ends, places or moves the
 parent, and a Sub-agent's own claim never authorizes Issue work

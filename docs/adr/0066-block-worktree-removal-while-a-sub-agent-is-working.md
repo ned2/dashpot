@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-01
-amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md
+amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md
 ---
 
 # Block Worktree removal while a sub-agent is working
@@ -197,3 +197,8 @@ might be working in it.
   acknowledgement. The `sub-agent` blocker names the session and agent IDs
   to acknowledge. Only those blockers are lifted, and only while the
   processes inside the Worktree were all checked and none was found.
+- Amended by [ADR 0188](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)
+  ([#472](https://github.com/ned2/dashpot/issues/472)): a Claude Code
+  sub-agent waiting on its own background work is not in the live set, so it
+  blocks nothing until it resumes. The blocker says so, and a Cleanup preview
+  that offers a removal says that such sub-agents are not checked.

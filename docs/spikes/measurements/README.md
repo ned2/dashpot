@@ -148,8 +148,9 @@ content-preserving
 | [`issue-736-claude-trace.jsonl`](issue-736-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 and 2.1.317 | [#736](https://github.com/ned2/dashpot/issues/736) | [`claude-736`](../../../scripts/experiments/claude-736/) | [Claude Code turns cut short experiment](../claude-code-cut-short-turns-spike.md) |
 | [`issue-717-codex-trace.jsonl`](issue-717-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#717](https://github.com/ned2/dashpot/issues/717), with Dashpot at the base commit and at the fix, rerun with Ended-Run Notices for [#753](https://github.com/ned2/dashpot/issues/753) | [`codex-717`](../../../scripts/experiments/codex-717/) | [Harness reference: resume inside the settler's window at 0.180.0](../../agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800) |
 | [`issue-530-claude-2.1.358-trace.jsonl.gz`](issue-530-claude-2.1.358-trace.jsonl.gz) | Gzipped JSONL trace, Claude Code 2.1.358 | [#530](https://github.com/ned2/dashpot/issues/530) | [`claude-162`](../../../scripts/experiments/claude-162/) with `SPIKE_SESSION_ENDS`, the session-ends run | [Harness reference: how a background session ends at 2.1.358](../../agent-harness-server-client-reference.md#how-a-background-session-ends-at-21358) |
+| [`issue-472-claude-trace.jsonl`](issue-472-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#472](https://github.com/ned2/dashpot/issues/472) | [`claude-472`](../../../scripts/experiments/claude-472/) | [Harness reference: sub-agents waiting on their own background work](../../agent-harness-server-client-reference.md#sub-agents-waiting-on-their-own-background-work-at-21358) |
 
-The #279, #327, #530 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
+The #279, #327, #472, #530 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
 the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or

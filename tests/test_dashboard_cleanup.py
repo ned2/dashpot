@@ -639,7 +639,8 @@ async def test_a_worktree_starts_with_its_branch_and_discloses_ignored_content()
         # dialog discloses it instead.
         assert not screen.query("#cleanup-ignored")
         assert str(screen.query_one("#cleanup-scope", Static).render()) == (
-            "Sub-agents of Agent Sessions outside this Repository are not checked."
+            "Sub-agents of Agent Sessions outside this Repository, and Claude Code "
+            "sub-agents waiting on background work of their own, are not checked."
         )
 
         # The Branch is additional to the fixed Worktree subject, and a

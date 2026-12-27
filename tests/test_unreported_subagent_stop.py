@@ -34,6 +34,8 @@ WORKER = "a014e2c4c1bea3efe"
 
 # What each surface says after the sub-agent's count and identity.
 WAY_OUT = (
+    "A Claude Code sub-agent waiting on background work of its own is not "
+    "listed until it resumes. "
     "Dashpot lists a sub-agent until Claude Code reports that it stopped, "
     "which one that was stopped or interrupted may never do, so if none is "
     "still working, end that session"
@@ -42,6 +44,8 @@ WAY_OUT = (
 # What the blocker says of an ended session's sub-agents after its count and
 # identity.
 ENDED_WAY_OUT = (
+    "A Claude Code sub-agent waiting on background work of its own is not "
+    "listed until it resumes. "
     "Dashpot lists a sub-agent of an ended session until Claude Code reports "
     "that it stopped or the session's process exits, which one that was "
     "stopped, was interrupted or ended with its session may never do, so if "

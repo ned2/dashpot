@@ -192,6 +192,10 @@ and keeping both sides' entries resolves it
   [worker mechanics run](spikes/claude-code-worker-mechanics-spike.md#on-21358)
   repeated on `2.1.358` (2026-12-28) for
   [#755](https://github.com/ned2/dashpot/issues/755).
+- The [#472 run](#sub-agents-waiting-on-their-own-background-work-at-21358) on
+  `2.1.358` (2026-12-28): sub-agents that end a turn with a background
+  command, a monitor or a sub-agent of their own still running, in a
+  terminal, through Dashpot's real publisher.
 
 ### OpenCode evidence
 
@@ -2084,6 +2088,66 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-53
   worker that published a `SessionEnd` ended 30 s after it, and a client's
   ended at once
   ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+
+### Sub-agents waiting on their own background work at 2.1.358
+
+The [#472 experiment](../scripts/experiments/claude-472/run.mjs) ran on Linux
+on 2026-12-28 against 2.1.358, with an isolated configuration and a loopback
+Messages API. An interactive session dispatched background sub-agents that
+each ended a turn with work of their own still running, under
+`--dangerously-skip-permissions` and in auto mode. Every event Dashpot
+subscribes went to its real publisher, and other documented events were
+recorded beside them, save `WorktreeCreate`, `WorktreeRemove`, `FileChanged`
+and `PreSkillShellCommand`. The
+[verifier](../scripts/experiments/claude-472/verify.mjs) checks the claims
+below against the retained
+[trace](spikes/measurements/issue-472-claude-trace.jsonl). To reproduce,
+outside every harness session:
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/claude-472/run.mjs ~/.local/share/claude/versions/2.1.358 2.1.358
+node scripts/experiments/claude-472/verify.mjs <printed trace path>
+node scripts/experiments/claude-472/verify.mjs docs/spikes/measurements/issue-472-claude-trace.jsonl
+```
+
+- **The stop is the one a finished sub-agent publishes.** The `SubagentStop`
+  of a sub-agent waiting on a `run_in_background` command, a command its
+  timeout moved to the background, a `Monitor` or a nested sub-agent has the
+  fields a final one has, with `stop_hook_active` false.
+- **`background_tasks` covers the session**, as the
+  [hooks reference](https://code.claude.com/docs/en/hooks) says. Each stop
+  lists every running task of the session, the stopping sub-agent among them,
+  with `id`, `type`, `status`, `description`, and `command` or `agent_type`.
+  No entry names who started it: a sub-agent's final stop listed the main
+  session's command and another sub-agent's.
+- **The resumption publishes `SubagentStart` again**, under the same
+  `agent_id`, and a second `SubagentStop` follows. So it does when the
+  command is killed, and when the sub-agent had already called
+  `SubagentHandback`.
+- **No hook reports a background command's end.** The next event, save those
+  of a turn the main session was already in, is the resumption's
+  `SubagentStart`. A nested sub-agent's end is its own
+  `SubagentStop`.
+- **`TaskStop` on a waiting sub-agent** ends its command and publishes
+  neither `SubagentStop` nor `SubagentStart`. The session's next `Stop` lists
+  no task.
+- **The launching call names both.** The `PostToolUse` of the call that
+  started the task carries the sub-agent's `agent_id`, and the task's id as
+  `tool_response.backgroundTaskId` for `Bash`, `taskId` for `Monitor`, and
+  `agentId` for `Agent`.
+- **A `PostToolUse` hook's `if` does not take the parameter rule.** The
+  permissions reference documents `Bash(run_in_background:true)` for deny and
+  ask rules, and the hooks reference gives `if` permission rule syntax. A
+  hook with that `if` ran for no call, while one with `Bash(*)` ran for every
+  Bash call.
+- **The notice the main session gets** has status `completed` for a waiting
+  sub-agent as for a finished one.
+- **What Dashpot shows meanwhile.** The waiting sub-agent is not listed. With
+  its command running in the main checkout, no Worktree is blocked; with it
+  running in a linked Worktree, that one is, by the `process` blocker alone.
+  A sub-agent it waits on is listed, and holds the `sub-agent` blocker.
+  [ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)
+  says why this stays so.
 
 ### The Agent SDK normally owns a CLI subprocess
 

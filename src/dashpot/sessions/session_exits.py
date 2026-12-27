@@ -140,6 +140,23 @@ def named_subagents(agents: Sequence[str]) -> str:
     return f"{listed_subagents(len(agents))} ({', '.join(agents)})"
 
 
+# What a harness's reported stop does not say, for one that reports a stop
+# where the sub-agent's work may go on. Claude Code publishes the same
+# ``SubagentStop`` when a sub-agent's turn ends with a background command or
+# sub-agent of its own still running, and resumes it when that work ends
+# (ADR 0188).
+WAITING_SUBAGENTS_UNLISTED: Mapping[Harness, str] = {
+    "claude-code": "A Claude Code sub-agent waiting on background work of its "
+    "own is not listed until it resumes",
+}
+
+
+def _unlisted_first(harness: Harness) -> str:
+    """The sentence of ``WAITING_SUBAGENTS_UNLISTED`` for ``harness``, to put before another."""
+    sentence = WAITING_SUBAGENTS_UNLISTED.get(harness)
+    return "" if sentence is None else f"{sentence}. "
+
+
 def unreported_subagent_stop(harness: Harness) -> str:
     """Why a sub-agent listed as working may not be, and the way out if none is.
 
@@ -151,9 +168,11 @@ def unreported_subagent_stop(harness: Harness) -> str:
     or one a headless SDK interrupt kills (#419). So the sentence names
     neither mechanism, covers a stopped sub-agent as well as an interrupted
     one, and names the harness's way to end the session rather than guessing
-    which sub-agent is still working.
+    which sub-agent is still working. A harness whose sub-agents can go
+    unlisted while they wait says so first.
     """
     return (
+        f"{_unlisted_first(harness)}"
         f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
         f"that it stopped, which one that was stopped or interrupted may "
         f"never do, so if none is still working, "
@@ -166,9 +185,11 @@ def other_host_subagent_stop(harness: Harness) -> str:
 
     Another Host Process, not proved gone, runs it (ADR 0107). That process
     may serve other sessions, so the sentence says its exit clears the
-    listing and does not say to end it.
+    listing and does not say to end it. A sub-agent there can wait on work of
+    its own too, so a harness that stops listing one says so first.
     """
     return (
+        f"{_unlisted_first(harness)}"
         f"The session's own process is gone, but another process may still "
         f"run what it lists: Dashpot lists a sub-agent there until "
         f"{HARNESS_DISPLAY[harness]} reports that it stopped, which one that "
@@ -197,9 +218,11 @@ def ended_session_subagent_stop(harness: Harness, session_id: str) -> str:
     headless SDK interrupt kills (#419). So the sentence names none of those
     mechanisms, covers a stopped sub-agent as well as an interrupted one or
     one that ended with its session, and names the command that forgets them
-    once a person has checked.
+    once a person has checked. A harness whose sub-agents can go unlisted
+    while they wait says so first.
     """
     return (
+        f"{_unlisted_first(harness)}"
         f"Dashpot lists a sub-agent of an ended session until "
         f"{HARNESS_DISPLAY[harness]} reports that it stopped or the "
         f"session's process exits, which one that was stopped, was "
