@@ -421,9 +421,11 @@ if mode == "exits":
     sys.exit(1)
 if mode == "exits silently":
     sys.exit(1)
-if mode == "hangs":
-    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+if mode in ("hangs", "leaves a helper"):
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     (here / "child").write_text(str(child.pid))
+if mode == "hangs":
     time.sleep(60)
 read()
 if mode == "unreadable":
@@ -500,6 +502,16 @@ def has_exited(pid: int) -> bool:
     except ProcessLookupError:
         return True
     return False
+
+
+def helper_exits(stand_in: StandIn) -> bool:
+    """Whether the child the stand-in started soon ends, far short of its minute."""
+    child = int((stand_in.directory / "child").read_text())
+    deadline = time.monotonic() + 5
+    # Its parent is gone, so whichever process adopted it reaps it.
+    while not has_exited(child) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return has_exited(child)
 
 
 def test_the_probe_asks_a_short_lived_app_server_without_plugins(
@@ -639,12 +651,19 @@ def test_a_codex_that_hangs_is_stopped_with_what_it_started(
     assert not_listed(home) == "codex app-server did not answer within 5 seconds"
 
     assert has_exited(stand_in.run["pid"])
-    child = int((stand_in.directory / "child").read_text())
-    deadline = time.monotonic() + 5
-    # Its parent is gone, so whichever process adopted it reaps it.
-    while not has_exited(child) and time.monotonic() < deadline:
-        time.sleep(0.01)
-    assert has_exited(child)
+    assert helper_exits(stand_in)
+
+
+def test_a_helper_codex_leaves_behind_its_answer_is_stopped(
+    home: Path, stand_in: StandIn
+) -> None:
+    stand_in.mode("leaves a helper")
+
+    assert isinstance(codex_hooks.codex_hooks(home), HooksListed)
+
+    # Codex itself was left to exit; only its helper was stopped.
+    assert (stand_in.directory / "exited").exists()
+    assert helper_exits(stand_in)
 
 
 def test_a_codex_that_outlives_its_answer_is_stopped(

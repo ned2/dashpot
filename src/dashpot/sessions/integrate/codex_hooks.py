@@ -24,9 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import IO
 
-from pydantic import Field, JsonValue, ValidationError
+from pydantic import ConfigDict, Field, JsonValue, ValidationError
 
-from ...core.commands import CommandError, recording_command, stop_command
+from ...core.commands import (
+    CommandError,
+    await_exit_unreaped,
+    recording_command,
+    stop_command,
+)
 from ...core.pydantic import LaxSequence, PublishedModel
 from ...core.worktree_paths import same_path
 
@@ -43,7 +48,14 @@ _ANSI_STYLE = re.compile(r"\x1b\[[0-9;]*m")
 _INITIALIZE, _HOOKS_LIST = 1, 2
 
 
-class ListedHook(PublishedModel):
+class _CodexAnswer(PublishedModel):
+    """A part of what ``codex app-server`` writes, as far as Dashpot reads it."""
+
+    # Codex says more than Dashpot reads, and a release may add to it.
+    model_config = ConfigDict(extra="ignore")
+
+
+class ListedHook(_CodexAnswer):
     """One hook Codex loaded, as far as Dashpot reads it."""
 
     event_name: str
@@ -55,11 +67,11 @@ class ListedHook(PublishedModel):
     command: str | None = None
 
 
-class _HookLoadError(PublishedModel):
+class _HookLoadError(_CodexAnswer):
     message: str
 
 
-class _DirectoryHooks(PublishedModel):
+class _DirectoryHooks(_CodexAnswer):
     """The hooks Codex would run in one directory, and what kept others out."""
 
     hooks: LaxSequence[ListedHook]
@@ -67,15 +79,15 @@ class _DirectoryHooks(PublishedModel):
     errors: LaxSequence[_HookLoadError]
 
 
-class _HooksListResult(PublishedModel):
+class _HooksListResult(_CodexAnswer):
     data: LaxSequence[_DirectoryHooks] = Field(min_length=1)
 
 
-class _ResponseError(PublishedModel):
+class _ResponseError(_CodexAnswer):
     message: str
 
 
-class _ServerMessage(PublishedModel):
+class _ServerMessage(_CodexAnswer):
     """A line ``codex app-server`` writes: a response, a notification or a request."""
 
     id: int | str | None = None
@@ -176,8 +188,9 @@ def _ask(args: Sequence[str], home: Path) -> tuple[_HooksListResult, int]:
                 result = _Conversation(process, errors).hooks_list(home)
                 assert process.stdin is not None
                 process.stdin.close()
-                with suppress(subprocess.TimeoutExpired):
-                    process.wait(EXIT_GRACE_SECONDS)
+                # Left unreaped, so a helper Codex leaves behind can still be
+                # stopped through its process group.
+                await_exit_unreaped(process, EXIT_GRACE_SECONDS)
             finally:
                 stop_command(process, group=True)
     return result, process.wait()

@@ -467,7 +467,7 @@ def stop_command(process: subprocess.Popen[bytes], *, group: bool) -> None:
     if group:
         # The leader is left unreaped through the grace, so its pid, and
         # with it the group's id, still names this group when it is killed.
-        _await_exit_unreaped(process, STOP_GRACE)
+        await_exit_unreaped(process, STOP_GRACE)
         _signal(process, signal.SIGKILL, group=True)
         process.wait()
         return
@@ -478,7 +478,7 @@ def stop_command(process: subprocess.Popen[bytes], *, group: bool) -> None:
         process.wait()
 
 
-def _await_exit_unreaped(process: subprocess.Popen[bytes], grace: float) -> None:
+def await_exit_unreaped(process: subprocess.Popen[bytes], grace: float) -> None:
     """Wait up to ``grace`` for ``process`` to exit, without reaping it."""
     deadline = time.monotonic() + grace
     while time.monotonic() < deadline:

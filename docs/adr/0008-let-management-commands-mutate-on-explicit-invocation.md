@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-30
-amended-by: 0014-fetch-remotes-on-explicit-key-press.md, 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0058-record-runtime-events-locally-and-send-none.md, 0059-keep-an-append-only-event-log-in-each-checkout.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md
+amended-by: 0014-fetch-remotes-on-explicit-key-press.md, 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0058-record-runtime-events-locally-and-send-none.md, 0059-keep-an-append-only-event-log-in-each-checkout.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md, 0175-ask-codex-whether-it-runs-the-registered-hooks.md
 ---
 
 # Let named management commands mutate on explicit invocation
@@ -124,3 +124,7 @@ mutation of the targets a person selects.
   an Agent Session. Codex's helper-directory writes and the configured
   transport/authentication tools' possible state writes are disclosed;
   observation and ordinary integration-status checks never run this preflight.
+- [ADR 0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md) lets
+  `dashpot integrate codex`, `--installed` and `--status` ask Codex about the
+  hooks registered for it. Codex writes its own state files as it starts;
+  Dashpot never writes an approval, and observation never runs this check.

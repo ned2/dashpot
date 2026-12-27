@@ -797,12 +797,13 @@ report:
 None of these changes the exit status, or whether Codex counts as integrated.
 
 To ask, Dashpot runs the `codex` on PATH for a moment as `codex app-server
---disable plugins`, and stops waiting after ten seconds. Codex opens its
-databases in its configuration directory as it starts, so the check cannot run
-where `CODEX_HOME`, or `~/.codex`, is read-only, as in some sandboxes; run
-`dashpot integrate codex --status` outside the sandbox instead. The check reads
-your own Codex configuration: a project whose `.codex/config.toml` turns hooks
-off for itself is not reported
+--disable plugins`, and stops waiting after ten seconds. As it starts, Codex
+opens its own databases in its configuration directory, and creates them, an
+`installation_id` and its system skills where they are missing. The check
+therefore cannot run where `CODEX_HOME`, or `~/.codex`, is read-only, as in
+some sandboxes; run `dashpot integrate codex --status` outside the sandbox
+instead. The check reads your own Codex configuration: a project whose
+`.codex/config.toml` turns hooks off for itself is not reported
 ([ADR 0175](adr/0175-ask-codex-whether-it-runs-the-registered-hooks.md)).
 
 ### Integrate several harnesses
