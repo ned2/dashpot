@@ -237,7 +237,8 @@ async def test_footer_distributes_key_bindings_across_its_width() -> None:
         binding_items = [
             child
             for child in footer.children
-            if not child.has_class("-command-palette")
+            # A key the focused pane cannot offer now is composed but hidden.
+            if child.display and not child.has_class("-command-palette")
         ]
         command_palette = next(
             child for child in footer.children if child.has_class("-command-palette")

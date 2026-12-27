@@ -12,6 +12,7 @@ from ..queries.pages import QuerySource
 from ..repository.cleanup import GitCleanupAdapter
 from ..repository.fetch import remote_fetcher
 from ..repository.worktree_launcher import configure_worktree_launcher
+from ..sessions.session_panes import tmux_pane_switcher
 from .app import DashpotApp
 from .attendance import Attendance, tmux_attachment
 
@@ -54,6 +55,7 @@ def run_dashboard(
         fetcher=remote_fetcher(timeout),
         cleaner=GitCleanupAdapter(timeout),
         launcher_configuration=configure_worktree_launcher(timeout),
+        pane_shower=tmux_pane_switcher(os.environ, timeout),
     )
     dashboard.run()
     # Textual prints the traceback of a handler that raised and returns

@@ -483,7 +483,7 @@ key:
 | `/`, `o`, `n`, `p`, `g` | Unavailable | Search, lifecycle and page action of the pane that owns focus, including its controls |
 | `c` | Unavailable | Issue columns, only while the Issues pane owns focus |
 | `y` | Copies the Worktree path from the Worktrees table, and on an Orphaned Agent Run's Sessions row the command that resumes its session | Unavailable |
-| `Enter` | Keeps the Worktree table's existing open action; has no Session-to-Issue action | Opens Issue Detail from an Issue row; unbound for Pull Requests |
+| `Enter` | Opens the Worktree from the Worktrees table, and shows the selected session's tmux pane from the Sessions table; has no Session-to-Issue action | Opens Issue Detail from an Issue row; unbound for Pull Requests |
 
 The Footer exposes the active peer's available actions. The Legend groups
 global keys and each peer's keys rather than implying that a hidden screen's
@@ -572,8 +572,9 @@ on an Issue opens it in the full-screen Issue view (its location on the left
 of the heading line, `opened 3d ago by ned2` on the right, and both panes'
 borders in the Issue's state colour). A refresh updates the open Issue view in
 place, changing only what it renders differently, so each pane keeps the place
-a person scrolled it to. `Enter` is unbound on Sessions and Pull
-Requests. Each list pane is declared once as a spec in
+a person scrolled it to. `Enter` on a session shows its tmux pane
+([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)) and
+is unbound on Pull Requests. Each list pane is declared once as a spec in
 [`panes.py`](../src/dashpot/ui/panes.py) — its columns, empty state, the read
 model it lists, its filtering controls, and how its rows take part in
 relationship emphasis — so each peer composes, refreshes and cycles its own

@@ -15,6 +15,7 @@ from ..core.model import (
     Diagnostic,
     Harness,
     ObservationTarget,
+    RecordedHostProcess,
     RunState,
     WorkerState,
 )
@@ -32,6 +33,7 @@ from .hook_scan import (
 from .liveness import LivenessObservation, LivenessProbe
 from .orphaned_runs import orphaned_process
 from .processes import (
+    ProcessIdentity,
     ProcessKey,
     ProcessLookup,
     host_boot_time,
@@ -653,6 +655,19 @@ def conflicting_run_diagnostic(work: ActiveWork) -> Diagnostic:
     )
 
 
+def recorded_host_process(
+    process: ProcessIdentity | SessionProcess | None,
+) -> RecordedHostProcess | None:
+    """The Host Process a hook or Work Store record names, for an Agent Run to carry."""
+    if process is None:
+        return None
+    return RecordedHostProcess(
+        pid=process.pid,
+        started_at=process.started_at,
+        pid_namespace=process.pid_namespace,
+    )
+
+
 def work_to_run(
     work: ActiveWork,
     target: ObservationTarget,
@@ -666,6 +681,7 @@ def work_to_run(
         harness=work.harness,
         process_or_session=work.session_label,
         session_id=work.session_id,
+        host_process=recorded_host_process(work.session_process),
         state=observed.state,
         observation_target=target.path,
         observation_project_id=project_id,
@@ -835,6 +851,7 @@ def record_to_session(
                 harness=record.harness,
                 process_or_session=f"{record.session_id} hook",
                 session_id=record.session_id,
+                host_process=recorded_host_process(record.process),
                 state=state,
                 observation_target=target.path,
                 observation_project_id=observation_project_id,

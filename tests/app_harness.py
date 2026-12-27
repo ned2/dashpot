@@ -72,6 +72,7 @@ from dashpot.queries.pages import (
 from dashpot.repository.cleanup import CleanupAdapter
 from dashpot.repository.fetch import RemoteFetcher
 from dashpot.repository.worktree_launcher import LauncherConfiguration
+from dashpot.sessions.session_panes import PaneShower
 from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen
 from dashpot.ui.attendance import Attendance
 from dashpot.ui.cleanup_view import CleanupScreen
@@ -584,6 +585,7 @@ def dashboard_app(
     fetcher: RemoteFetcher | None = None,
     cleaner: CleanupAdapter | None = None,
     launcher_configuration: LauncherConfiguration | None = None,
+    pane_shower: PaneShower | None = None,
     release: Event | None = None,
     event_log: EventLog | None = None,
     rate_limit: LatestRateLimit | None = None,
@@ -618,6 +620,7 @@ def dashboard_app(
         fetcher=fetcher,
         cleaner=cleaner,
         launcher_configuration=launcher_configuration,
+        pane_shower=pane_shower,
         event_log=event_log,
         rate_limit=rate_limit,
         attendance=attendance,

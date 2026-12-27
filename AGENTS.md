@@ -37,6 +37,9 @@ The Worktrees pane also supports explicit terminal/clipboard actions: `Enter`
 opens the selected Worktree and `y` copies its path. These actions do not
 establish Issue work or relocate an Agent Session
 ([launcher contract](docs/installation.md#open-worktrees-and-copy-paths)).
+In the Sessions pane, `Enter` shows the tmux pane running the selected
+session and sends it no input
+([what it needs](docs/installation.md#show-a-sessions-tmux-pane)).
 
 ## Issue work lifecycle
 

@@ -149,6 +149,14 @@ class WorktreeLaunched(Message):
 
 
 @dataclass(eq=False)
+class SessionPaneShown(Message):
+    """A request to show a session's tmux pane completed, or was refused."""
+
+    done: None = None
+    error: str | None = None
+
+
+@dataclass(eq=False)
 class BodyResized(Message):
     """The dashboard body was laid out at a new size."""
 

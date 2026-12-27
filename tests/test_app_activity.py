@@ -1,10 +1,12 @@
 from dataclasses import replace
+from threading import Event
 from unittest.mock import Mock
 
 import pytest
 from rich.text import Text
 
 from app_harness import (
+    RELEASE_TIMEOUT,
     SequenceCollector,
     dashboard_app,
     first_load_landed,
@@ -681,6 +683,62 @@ async def test_paged_cursor_survives_observed_hook_session_starting_issue_work(
             lambda: bool(app.dashboard.worktrees_pane().table.related_rows)
         )
         assert not app.query_screen.issue_table().related_rows
+
+
+@pytest.mark.asyncio
+async def test_enter_shows_the_selected_sessions_pane_once_and_a_click_never_does():
+    first = agent_run("work:first", harness="claude-code", state="running")
+    second = agent_run("work:second", harness="claude-code", state="waiting")
+    release = Event()
+    shown = []
+
+    def shower(run):
+        shown.append(run.id)
+        release.wait(timeout=RELEASE_TIMEOUT)
+
+    app = dashboard_app(
+        SequenceCollector(workspace_snapshot(runs=[first, second])),
+        pane_shower=shower,
+    )
+    try:
+        async with app.run_test(size=(150, 55)) as pilot:
+            await wait_until(lambda: first_load_landed(app))
+            table = app.query_one(SessionTable)
+            table.focus()
+            await footer_showing(app, {"enter"})
+            await pilot.click(table, offset=(3, 1))
+            await pilot.click(table, offset=(3, 1))
+            await pilot.pause()
+            assert shown == []
+            await pilot.press("home", "down", "enter")
+            await wait_until(lambda: shown == ["work:second"])
+            # One request at a time, whichever row asks.
+            await pilot.press("up", "enter")
+            assert not app.screen.active_bindings["enter"].enabled
+            release.set()
+            await wait_until(lambda: not table.showing)
+            assert shown == ["work:second"]
+            # A row that left the pane after the key press shows nothing.
+            app.dashboard.post_message(SessionTable.PaneRequested("gone-row"))
+            await pilot.pause()
+            assert shown == ["work:second"] and not toasts(app)
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio
+async def test_a_pane_that_cannot_be_shown_is_a_toast_and_enter_is_offered_again():
+    # Without a switcher of its own the app answers as a dashboard outside tmux.
+    run = agent_run("work:one", harness="claude-code")
+    app = dashboard_app(SequenceCollector(workspace_snapshot(runs=[run])))
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        table = app.query_one(SessionTable)
+        table.focus()
+        await pilot.press("enter")
+        await wait_until(lambda: bool(toasts(app)) and not table.showing)
+        assert "not running inside tmux" in toasts(app)[-1]
+        assert app.screen.active_bindings["enter"].enabled
 
 
 @pytest.mark.asyncio

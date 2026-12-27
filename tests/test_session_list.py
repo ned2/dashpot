@@ -274,6 +274,9 @@ def test_correlated_hook_and_work_records_are_one_session_row() -> None:
         assert result.count == 1
         row = result.rows[0]
         assert row.session.state == "running"
+        host = required(row.session.host_process)
+        assert (host.pid, host.started_at) == process.key
+        assert "hostProcess" not in row.session.model_dump(by_alias=True)
         assert required(row.issue).number == 7
         cells = session_cells(row, dark=True, now=CURRENT, home=root)
         assert cells[3] == "feature"
