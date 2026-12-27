@@ -1,6 +1,6 @@
 ---
 status: research
-date: 2026-10-13
+date: 2026-12-27
 ---
 
 # Harness support for leading an Arc of Issues
@@ -91,7 +91,8 @@ the later releases and the installed version observed on 9 October.
    - Claude Code's interactive fork mode removes the `run_in_background`
      parameter that the skill's launch line names.
    - Codex's `spawn_agent` defaults to a full-history fork. Every v2 Codex
-     runner passed `fork_turns: "none"`, but the skill does not.
+     runner passed `fork_turns: "none"`, but the skill did not until
+     [#644](https://github.com/ned2/dashpot/issues/644).
    - The OpenCode TUI's way to invoke a skill is now documented, and it
      changed in 2.0.23.
 3. **Permission posture is the largest gap.** The skill says nothing about
@@ -342,7 +343,9 @@ the later releases and the installed version observed on 9 October.
     and `reasoning_effort` ([`multi_agents_spec.rs`][codex-spec]).
   - `fork_turns` "Defaults to `all`" ([`spawn.rs`][codex-spawn] falls back
     to `"all"`), so a Worker inherits the Lead's whole history unless the
-    call passes `"none"` or a number.
+    call passes `"none"` or, at 0.160.0 only, a number. From 0.162.0 a number
+    inherits the whole history too
+    ([update](#codex-changelog-since-01600-2026-10-09)).
   - The v2 tool description warns that `"none"` "may cause the agent to lack
     the context it needs to complete its task"
     ([`multi_agents_spec.rs`][codex-spec]). A Worker launched that way
@@ -360,7 +363,8 @@ the later releases and the installed version observed on 9 October.
     [codex-161](../../scripts/experiments/codex-161/run.mjs#L181), pass only
     a `message`. v1 has no `fork_turns`, and its `fork_context` starts a
     Worker with only its prompt when omitted. The skill's v2 launch line
-    does not pass `fork_turns`.
+    passes `fork_turns: "none"` since
+    [#644](https://github.com/ned2/dashpot/issues/644).
 - **Model overrides.**
   - The multi-agent prompt says: "Full-history forks (`fork_turns` omitted
     or `"all"`) inherit the parent model and reasoning effort and do not
@@ -397,7 +401,8 @@ the later releases and the installed version observed on 9 October.
   legacy alias ([`key_aliases.rs`][codex-alias];
   [subagents docs][codex-subagents]). Documented, and recorded in the
   [Codex experiment](../spikes/codex-worker-mechanics-spike.md#1-launch).
-  The skill's "Raise the limit with `[agents] max_threads`" names the alias.
+  The skill named the alias until
+  [#644](https://github.com/ned2/dashpot/issues/644).
 - **Custom agents.**
   - TOML files under `~/.codex/agents/` or `.codex/agents/` declare `name`,
     `description` and `developer_instructions`, and may override `model`,
@@ -480,8 +485,9 @@ the PR.
 ### Gap analysis
 
 - **Launch** ([Codex section](../../src/dashpot/skills/dashpot-execute-issues/references/harnesses.md#codex)):
-  "`spawn_agent` with a `task_name` and a `message`". By default each Worker
-  forks the Lead's whole history.
+  "`spawn_agent` with a `task_name` and a `message`", until
+  [#644](https://github.com/ned2/dashpot/issues/644) added
+  `fork_turns: "none"`. By default each Worker forks the Lead's whole history.
   - That spends each Worker's context on the Lead's.
   - It contradicts the skill's "Spend your context on decisions. Workers
     read the code", and its self-contained briefs.
@@ -489,7 +495,8 @@ the PR.
     instruction the default rules out a per-Worker model. No code enforces
     that ([above](#affordances-and-their-limits-1)).
   - It is not what the v2 Codex runners measured.
-- **Capacity.** The section names the legacy alias `[agents] max_threads`.
+- **Capacity.** The section named the legacy alias `[agents] max_threads`
+  until #644.
 - **Stay in your turn.** A goal was a candidate replacement for the
   wait-loop discipline. The
   [goal experiment](../spikes/goal-driven-lead-spike.md#codex) measured the
@@ -591,8 +598,18 @@ experiment.
   ([schema](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L664),
   [parser](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/tools/handlers/multi_agents_v2/spawn.rs#L286)).
   Use `none` for a self-contained bounded brief; do not offer numeric forks
-  as a way to control context costs. The existing source-reading advice that
-  permits numeric forks for model overrides must be version-qualified.
+  as a way to control context costs. The 0.160.0 advice above that permits
+  numeric forks for model overrides holds for that release only.
+  Read again at 0.180.0 on 2026-12-27, for
+  [#644](https://github.com/ned2/dashpot/issues/644), all of this is
+  unchanged
+  ([schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L710-L714),
+  [parser](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/handlers/multi_agents_v2/spawn.rs#L239-L256)),
+  and so are
+  [the warning about `"none"`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/handlers/multi_agents_spec.rs#L852),
+  [the alias `agents.max_threads`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/config/src/key_aliases.rs#L21-L24),
+  and the model-override prompt, which
+  [names only `"none"`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/prompts/src/multi_agent_instructions.rs#L10).
 - **Fresh V2 children can inherit client dynamic tools, behind an opt-in.**
   [#50082](https://github.com/openai/codex/pull/50082) adds
   `multi_agent_v2_dynamic_tools`, under development and disabled by default.
@@ -909,11 +926,12 @@ answers given mid-run:
 | Harness | What a Worker starts with | Source |
 | --- | --- | --- |
 | Claude Code | A `general-purpose` sub-agent gets only its prompt and the project's CLAUDE.md. The `fork` sub-agent type would inherit the whole conversation | [sub-agents][cc-fork-mode] |
-| Codex | At 0.160.0, the whole history unless `fork_turns` is `"none"` or a number; at 0.162.0, only `"none"` starts fresh, and legacy numbers inherit all history | [`spawn.rs`][codex-spawn]; [0.162.0 update](#codex-changelog-since-01600-2026-10-09) |
+| Codex | At 0.160.0, the whole history unless `fork_turns` is `"none"` or a number; at 0.162.0 and 0.180.0, only `"none"` starts fresh, and legacy numbers inherit all history | [`spawn.rs`][codex-spawn]; [0.162.0 update](#codex-changelog-since-01600-2026-10-09) |
 | OpenCode | Fresh context, always | [`subagent.ts`][oc-subagent] |
 
 Only Codex's default differs from the skill's intent, and only Codex's
-measured configuration differs from the skill's launch instruction. Codex's
+measured configuration differed from the skill's launch instruction, until
+[#644](https://github.com/ned2/dashpot/issues/644) passed `"none"`. Codex's
 own tool description warns that a Worker launched without history "may
 cause the agent to lack the context it needs"
 ([`multi_agents_spec.rs`][codex-spec]). On every harness, then, the brief
@@ -976,8 +994,8 @@ New; documented only.
 | --- | --- | --- |
 | Claude Code launch with `run_in_background: true` | Removed in an interactive Lead by fork mode | Documented; observed |
 | Claude Code "Your final message is your hand-back" | `SubagentHandback` in auto mode | Documented; measured |
-| Codex launch without `fork_turns` | Full-history fork; the v2 runners measured `"none"` | Documented |
-| Codex `[agents] max_threads` | Legacy alias of `max_concurrent_threads_per_session` | Documented; recorded |
+| Codex launch without `fork_turns` | Full-history fork; the v2 runners measured `"none"`, which the skill passes since #644 | Documented |
+| Codex `[agents] max_threads` | Legacy alias of `max_concurrent_threads_per_session`, which the skill names since #644 | Documented; recorded |
 | Codex "never starts a turn for an idle lead" | Holds without a goal; with an active goal, Codex starts a goal turn as soon as the Lead's turn ends ([experiment](../spikes/goal-driven-lead-spike.md#goal-turns-and-a-workers-mail)) | Measured |
 | OpenCode "How the TUI invokes a skill was not measured" | `@skill-id` documented from 2.0.23 | Documented |
 

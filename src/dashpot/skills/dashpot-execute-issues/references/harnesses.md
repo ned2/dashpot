@@ -603,8 +603,18 @@ them, so create each worker's scratch directory inside the Worktree Root
 ([In every harness](#worker-mechanics-by-harness)), which your first check
 proved writable, beside the caches the resume command puts there.
 
-**Launch (v2).** `spawn_agent` with a `task_name` and a `message` pointing
-at the brief. It returns at once with the worker's path, `/root/<task_name>`.
+**Launch (v2).** `spawn_agent` with a `task_name`, `fork_turns: "none"` and
+a `message` pointing at the brief. It returns at once with the worker's path,
+`/root/<task_name>`. Never leave `fork_turns` out. On Codex 0.180.0 it takes
+`all` or `none` and defaults to `all`, a full-history fork: the worker starts
+with your conversation, which spends its context on yours. Never pass a
+number to limit that: Codex accepts a positive integer but forks the full
+history for it too (all source, not measured). The launch, reports and
+completion described here were measured on Codex 0.160.0 with workers
+launched with `"none"`, and a worker's whole cycle again on 0.180.0. A
+full-history fork is not what those runs measured. A worker launched with
+`"none"` sees nothing of your conversation, so its brief must carry
+everything it needs.
 
 **Worker ID (v2).** The path is not the ID Dashpot's hooks know. A worker's
 shell holds its own thread ID in `CODEX_THREAD_ID`, and the worker's first
@@ -617,8 +627,9 @@ that worker.
 room, even one holding unread mail. A launch with 3 workers running fails
 with "agent thread limit reached", and so does a `followup_task` to an
 unloaded worker while 3 run. Raise the limit with
-`[agents] max_threads` in the user's Codex configuration, with their
-agreement; otherwise queue.
+`max_concurrent_threads_per_session` under `[agents]` in the user's Codex
+configuration, with their agreement; otherwise queue. `max_threads` there is
+a legacy alias of the same key (source, Codex 0.180.0).
 
 **Wait loop (v2).** Call `wait_agent` with a `timeout_ms` of up to
 3 600 000. It returns on any mail: a worker's message or a worker
@@ -662,7 +673,7 @@ from a follow-up that names its ID
 **Fallback: v1.** On a model without v2, `spawn_agent` returns an
 `agent_id`, which is the worker's ID to assign, and `wait_agent` takes `targets` and `timeout_ms` and returns
 each finished worker's final text. A v1 session holds 6 workers by default,
-through the same `[agents] max_threads`. Workers have no tool to message
+through the same `[agents]` key. Workers have no tool to message
 you, so they report in their files in your arc's ledger
 ([Worker files](arc-ledger.md#worker-files)). `{REPORTING}`: "You cannot
 message the lead. To tell it something mid-flight, append an entry to

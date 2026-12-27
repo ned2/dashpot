@@ -828,6 +828,25 @@ def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
     assert "`followup_task` it, by its thread ID" in stopping
 
 
+def test_a_codex_worker_is_launched_without_the_leads_history() -> None:
+    # Codex forks the lead's whole history unless `fork_turns` is "none", which
+    # the measured launches passed, and it accepts a number but bounds nothing.
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    launch = codex.split("**Launch (v2).**", 1)[1].split("**", 1)[0]
+    call = launch.split(". ", 1)[0]
+    assert call.strip() == (
+        '`spawn_agent` with a `task_name`, `fork_turns: "none"` and a `message` '
+        "pointing at the brief"
+    )
+    assert "Never leave `fork_turns` out." in launch
+    assert "Never pass a number to limit that" in launch
+    assert "A full-history fork is not what those runs measured." in launch
+    # With no history, whatever the brief leaves out never reaches the worker.
+    assert "so its brief must carry everything it needs" in launch
+    template = " ".join(shipped("references/brief-template.md").split())
+    assert "A brief must carry everything its worker needs." in template
+
+
 def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     text = shipped("references/harnesses.md")
     headings = re.findall(r"^## (.+)$", text, re.M)
@@ -846,7 +865,8 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "Codex never starts a turn for an idle lead" in codex
     assert "Keep a client attached." in codex
     assert "3 open workers by default" in codex
-    assert "`[agents] max_threads`" in codex
+    assert "`max_concurrent_threads_per_session` under `[agents]`" in codex
+    assert "`max_threads` there is a legacy alias" in codex
     assert "`wait_agent`" in codex and "`list_agents`" in codex
     assert "`followup_task`" in codex
     assert "**Fallback: v1.**" in codex
