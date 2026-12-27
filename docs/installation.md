@@ -779,8 +779,8 @@ until it is answered
 
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
   for the harness, or for OpenCode its managed plugin is installed.
-  `--installed` refreshes such a harness even when a skill, agent or plugin
-  is behind, and installs a skill or agent a new release adds.
+  `--installed` refreshes such a harness even when a skill, agent, plugin
+  or hook name is behind, and installs a skill or agent a new release adds.
 - **Partial**, with some hooks missing, or a managed skill or agent left
   without any hook, is left unchanged and reported, naming `dashpot
   integrate <harness>` to complete it and `dashpot integrate <harness>
