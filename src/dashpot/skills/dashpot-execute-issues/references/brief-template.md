@@ -4,6 +4,11 @@ Reference for [dashpot-execute-issues](../SKILL.md). Copy the template below
 into the arc's ledger directory ([arc-ledger.md](arc-ledger.md#opening-an-arc))
 and fill it once per arc, then render one brief per Issue from it.
 
+A brief must carry everything its worker needs. A worker starts with its
+prompt and the repository's instructions, and sees nothing of your
+conversation, so write what the user told you, and each decision the Issue
+does not record, into the brief.
+
 **Per-arc placeholders**, filled at setup:
 
 - `{REPO}`: the repository's name and a few words on what it is.
