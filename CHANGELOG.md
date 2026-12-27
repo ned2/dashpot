@@ -12,6 +12,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   open Issue waits on in the `WAITING ON` column, with waiting rows dimmed.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
+- List a ref under `refs/remotes/` as a Remote-Tracking Branch only when it
+  belongs to a configured remote, taking the longest remote name that fits, so
+  a remote whose name contains `/` is named whole. A ref such as
+  `refs/remotes/pr/511` with no `pr` remote is no longer a Branches row that
+  Cleanup cannot delete, is never the Integration Branch, and does not keep a
+  detached Worktree's commit. A Cleanup that still names it is refused because
+  the ref belongs to no configured remote, not as an unknown Branch.
 - Refuse to remove a Worktree while a process the person can see has its
   working directory inside it, such as a sub-agent's command, a background
   command, or a shell. The `process` blocker names each process. The host

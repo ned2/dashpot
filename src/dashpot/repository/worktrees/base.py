@@ -50,7 +50,7 @@ def resolve_base(git: Git, option: str | None) -> BaseResolution:
         None,
         None,
         (
-            "no base Branch could be chosen: origin/HEAD is not set and there is "
+            "no base Branch could be chosen: origin/HEAD names no observed Branch and there is "
             + ("no" if not local else "more than one")
             + " local main or master Branch; pass --base REF",
         ),

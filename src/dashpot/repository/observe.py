@@ -25,8 +25,9 @@ from ..sessions.processes import ProcessLiveness
 from .refs import (
     LOCAL_REF_PREFIX,
     ORIGIN_HEAD_REF,
-    REMOTE_REF_PREFIX,
     choose_integration_ref,
+    remotes_for,
+    tracked_branch,
 )
 
 # The fields `git for-each-ref` reports per ref; the Git adapter's records()
@@ -410,13 +411,14 @@ def observe_branches(
             listed = scoped.records(
                 "refs/heads", "refs/remotes", fields=BRANCH_REF_FIELDS
             )
+            remotes = remotes_for(scoped, (record[0] for record in listed))
         except GitError as exc:
             diagnostics.append(_branch_diagnostic(anchor, exc.detail))
             continue
         branches = [
             branch
             for record in listed
-            if (branch := _parse_branch_record(record)) is not None
+            if (branch := _parse_branch_record(record, remotes)) is not None
         ]
         integration_ref = _integration_ref(listed, branches)
         if integration_ref is not None:
@@ -444,22 +446,25 @@ def _branch_diagnostic(anchor: Path, detail: str) -> Diagnostic:
     )
 
 
-def _parse_branch_record(record: tuple[str, ...]) -> Branch | None:
-    """One `for-each-ref` record, or None for a symbolic alias like origin/HEAD."""
+def _parse_branch_record(
+    record: tuple[str, ...], remotes: Sequence[str]
+) -> Branch | None:
+    """One `for-each-ref` record, or None when it is not a Branch.
+
+    A symbolic alias like origin/HEAD is not one, nor is a ref under
+    ``refs/remotes/`` that belongs to none of the configured ``remotes``.
+    """
     refname, head, upstream, track, committed_at, worktree_path, symref = record
     if symref:
         return None
     if refname.startswith(LOCAL_REF_PREFIX):
         name = refname.removeprefix(LOCAL_REF_PREFIX)
         remote = None
-    elif refname.startswith(REMOTE_REF_PREFIX):
-        remote, _separator, name = refname.removeprefix(REMOTE_REF_PREFIX).partition(
-            "/"
-        )
-        if not name:
-            return None
     else:
-        return None
+        tracked = tracked_branch(refname, remotes)
+        if tracked is None:
+            return None
+        remote, name = tracked.remote, tracked.name
     ahead, behind, gone = (
         _parse_upstream_track(track) if upstream else (None, None, False)
     )

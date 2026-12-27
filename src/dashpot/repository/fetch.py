@@ -30,6 +30,7 @@ from ..core.git import (
     last_stderr_line,
     mutation_timeout,
 )
+from .refs import configured_remotes
 
 FETCH_ENVIRONMENT: dict[str, str] = {"GIT_TERMINAL_PROMPT": "0"}
 
@@ -94,10 +95,9 @@ def fetch_remotes(anchor: Path, *, git: Git) -> FetchReport:
     """
     scoped = git.at(anchor)
     try:
-        listed = scoped.text("remote")
+        remotes = configured_remotes(scoped)
     except GitError as exc:
         return FetchReport(str(anchor), refusal=f"cannot list remotes: {exc.detail}")
-    remotes = [name for name in listed.splitlines() if name.strip()]
     if not remotes:
         return FetchReport(str(anchor), refusal="no remote is configured")
     results: list[RemoteFetch] = []

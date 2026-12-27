@@ -350,6 +350,92 @@ def test_an_unknown_branch_is_a_refusal(tmp_path: Path) -> None:
     assert preview.selectable == ()
 
 
+def test_a_ref_of_no_configured_remote_is_refused_by_its_cause(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    track(root, "511", "main", remote="pr")
+    track(root, "511", "main", remote="old")
+    track(root, "1511", "main", remote="pr")
+
+    preview = preview_branch(root, "511")
+
+    assert preview.targets == ()
+    assert preview.refusals == (
+        "refs/remotes/old/511 belongs to no configured remote",
+        "refs/remotes/pr/511 belongs to no configured remote",
+    )
+
+
+def test_a_ref_of_no_configured_remote_leaves_the_branch_its_targets(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    tip = branch(root, "feat")
+    integrate(root, "feat")
+    track(root, "feat", tip, remote="pr")
+
+    preview = preview_branch(root, "feat")
+
+    assert [target.identity for target in preview.targets] == ["local:refs/heads/feat"]
+    assert preview.refusals == ()
+
+
+def test_overlapping_remote_names_give_a_ref_to_the_longest(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    tip = branch(root, "feat")
+    integrate(root, "feat")
+    git(root, "branch", "-D", "feat")
+    for remote in ("team", "team/fork"):
+        # ``git remote add`` refuses a name inside another's.
+        git(root, "config", f"remote.{remote}.url", str(tmp_path / "team.git"))
+        git(
+            root,
+            "config",
+            f"remote.{remote}.fetch",
+            f"+refs/heads/*:refs/remotes/{remote}/*",
+        )
+    track(root, "feat", tip, remote="team/fork")
+
+    (target,) = preview_branch(root, "feat").targets
+
+    assert target.identity == "remote:team/fork:refs/heads/feat"
+    assert target.available is True
+    # The same ref is not also a Branch ``fork/feat`` at ``team``.
+    assert preview_branch(root, "fork/feat").refusals == (
+        f"no Branch named fork/feat at {root.resolve()}",
+    )
+
+
+def test_the_integration_branchs_name_is_read_past_a_slash_in_its_remote(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    git(root, "remote", "add", "team/fork", str(tmp_path / "team.git"))
+    track(root, "main", "main", remote="team/fork")
+    git(
+        root,
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/team/fork/main",
+    )
+
+    local = by_identity(preview_branch(root, "main"))["local:refs/heads/main"]
+
+    assert "integration-branch" in kinds(local)
+
+
+def test_an_unreadable_remote_list_is_never_read_as_no_remote(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    track(root, "feat", "main")
+
+    def failing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if list(args[1:]) == ["remote"]:
+            return CommandResult(list(args), 128, "", "fatal: bad config line 1")
+        return run_command(args, cwd, timeout)
+
+    with pytest.raises(GitError, match="bad config line 1"):
+        inspect_cleanup(BranchCleanupRequest(root, "feat"), git=Git(root, 5, failing))
+
+
 def test_without_an_integration_branch_the_gate_is_unknown(tmp_path: Path) -> None:
     root = repo(tmp_path, origin=False)
     branch(root, "feat")
@@ -1280,6 +1366,38 @@ def test_detached_worktree_needs_a_durable_ref(tmp_path: Path) -> None:
     assert blocker.command == f"git branch rescue/{lost[:7]} {lost}"
     report = check_worktree(root, worktree)
     assert [obstacle.kind for obstacle in report.obstacles] == ["detached"]
+
+
+def test_a_ref_of_no_configured_remote_does_not_preserve_a_detached_head(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    worktree = tmp_path / "wt"
+    git(root, "worktree", "add", "-q", "--detach", str(worktree), "main")
+    lost = commit(worktree, "reviewed")
+    track(root, "511", lost, remote="pr")
+
+    (tree,) = preview_worktree(root, worktree).targets
+    assert kinds(tree) == {"detached"}
+
+    track(root, "511", lost)
+    (tree,) = preview_worktree(root, worktree).targets
+    assert tree.available is True
+
+    def failing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if list(args[1:]) == ["remote"]:
+            return CommandResult(list(args), 128, "", "fatal: bad config line 1")
+        return run_command(args, cwd, timeout)
+
+    # Remotes Git cannot list say nothing about the commit, so it blocks.
+    (tree,) = inspect_cleanup(
+        WorktreeCleanupRequest(root, worktree),
+        git=Git(root, 5, failing),
+    ).targets
+    (blocker,) = tree.blockers
+    assert blocker.detail == (
+        f"cannot tell whether commit {lost[:7]} is reachable: fatal: bad config line 1"
+    )
 
 
 @pytest.mark.parametrize(
