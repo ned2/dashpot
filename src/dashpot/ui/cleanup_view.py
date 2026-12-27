@@ -31,8 +31,10 @@ from ..repository.cleanup import (
     CleanupReport,
     CleanupRequest,
     CleanupTarget,
+    SubagentExplanation,
     default_choices,
     describe_cleanup_report,
+    explain_sub_agents,
     lifted,
     listed_by,
     listed_in,
@@ -155,9 +157,6 @@ def _blocker_text(blocker: CleanupBlocker, target: CleanupTarget) -> str:
     summaries = {
         "dirty": "Uncommitted changes or untracked files; inspect before removal.",
         "locked": "The Worktree is locked; inspect the lock before removal.",
-        # Claude Code and Codex publish sub-agent boundaries (ADR 0066, ADR 0067).
-        "sub-agent": "A sub-agent may be working here: Dashpot cannot tell "
-        "where one works. Wait for it to finish, or end its session.",
         # The detail names each process and where it runs (ADR 0104).
         "process": "A process is running inside this Worktree; end it or move "
         "it out before removal.",
@@ -242,9 +241,21 @@ def target_facts(target: CleanupTarget, now: datetime) -> list[TargetFact]:
     for blocker in target.blockers:
         # Verbatim: a detail may open with a Branch name, and case is its identity.
         facts.append(("Blocked", blocker.detail))
+        if blocker.kind == "sub-agent":
+            facts.append(("Agents", "\n".join(agent_lines(blocker))))
         if blocker.command:
             facts.append(("Next", blocker.command))
     return facts
+
+
+def agent_lines(blocker: CleanupBlocker) -> list[str]:
+    """Each agent ID a ``sub-agent`` blocker lists, with its assigned Issue, if any."""
+    workers = blocker.listing.workers if blocker.listing is not None else ()
+    issues = {worker.worker_id: worker.issue_reference_hint for worker in workers}
+    return [
+        f"{agent} (Worker assigned to {issues[agent]})" if agent in issues else agent
+        for agent in blocker.agents
+    ]
 
 
 class TargetDetails(Vertical):
@@ -266,11 +277,38 @@ class TargetDetails(Vertical):
                 yield Static(value, markup=False, classes="cleanup-fact-value")
 
 
+class SubagentBlockerView(Vertical):
+    """A ``sub-agent`` blocker beside its target: its session, then one line a group.
+
+    Each assigned Worker, and the count of the rest, wraps in a column
+    beside its bullet, so a narrow terminal keeps the groups apart.
+    """
+
+    def __init__(self, explanation: SubagentExplanation) -> None:
+        super().__init__(classes="cleanup-sub-agents")
+        self.explanation = explanation
+
+    @override
+    def compose(self) -> ComposeResult:
+        explanation = self.explanation
+        yield Static(f"{explanation.opening}:", markup=False, classes="cleanup-blocker")
+        for group in explanation.groups:
+            with Horizontal(classes="cleanup-sub-agent-group"):
+                yield Static("•", classes="cleanup-sub-agent-bullet")
+                yield Static(group, markup=False, classes="cleanup-sub-agent-text")
+        yield Static(
+            f"{explanation.caveat} {explanation.way_out}",
+            markup=False,
+            classes="cleanup-blocker",
+        )
+
+
 def despite_sessions(preview: CleanupPreview) -> list[str]:
     """Name each session whose listed sub-agents an acknowledgement covers, with its count.
 
     One line per session, as the acknowledgement and its callout count them;
-    a harness is named when the session's blockers agree on one.
+    a harness is named when the session's blockers agree on one. The agent
+    IDs are in the Worktree's Details.
     """
     worktree = worktree_target(preview)
     if worktree is None or not override_offer(preview):
@@ -285,10 +323,9 @@ def despite_sessions(preview: CleanupPreview) -> list[str]:
     for listed in sorted(listed_by(worktree.blockers), key=lambda one: one.session_id):
         named = harnesses.get(listed.session_id, set())
         harness = next(iter(named)) if len(named) == 1 else "Agent"
-        agents = sorted(listed.agents)
         lines.append(
             f"{harness} session {listed.session_id}: "
-            f"{counted(len(agents), 'sub-agent')} ({', '.join(agents)})"
+            f"{counted(len(listed.agents), 'sub-agent')}"
         )
     return lines
 
@@ -392,6 +429,10 @@ class CleanupTargetView(Horizontal):
                 disabled=not target.available,
             )
         for blocker in target.blockers:
+            explanation = explain_sub_agents(blocker, target.path, brief=True)
+            if explanation is not None:
+                yield SubagentBlockerView(explanation)
+                continue
             yield Static(
                 blocker_summary(blocker, target),
                 markup=False,

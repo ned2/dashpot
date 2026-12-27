@@ -1,0 +1,341 @@
+"""Explain a ``sub-agent`` blocker by its session, its assigned Workers and the rest.
+
+A live sub-agent blocks every Worktree of its Repository, because no hook
+says where it works (ADR 0066). What blocks is decided in ``obstacles``;
+this module only says what a person needs to judge it: which session lists
+the sub-agents, which Issue and declared Worktree each assigned Worker has,
+and how many sub-agents no Lead assigned. A declared Worktree is quoted as
+the Lead's statement, never as where the Worker is (ADR 0096).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from ...core.model import HARNESS_DISPLAY, Harness
+from ...core.shell import shell_command, then
+from ...core.text import counted
+from ...core.worktree_paths import same_path
+from ...sessions.hook_scan import HookRecordClassification, HookRecordOutcome
+from ...sessions.session_exits import (
+    ended_session_subagent_stop,
+    forget_subagents_command,
+    listed_subagents,
+    other_host_subagent_stop,
+    unreported_subagent_stop,
+)
+from ...sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
+from .targets import CleanupBlocker, ListedWorker, SubagentListing
+
+# The one way past the block that ends no sub-agent. It is a person's
+# assertion, so it is worded as what a person may do and names no flag:
+# an agent reads these lines too (ADR 0112).
+OVERRIDE_POINTER = (
+    "Only a person who has checked that none of these sub-agents works in this "
+    "Worktree may remove it despite them: its Cleanup preview (x in the "
+    "dashboard, or dashpot worktree remove with --dry-run) can offer that once "
+    "nothing else blocks it."
+)
+
+# A session's state, for one that is not said to have ended with its sub-agents.
+_SESSION_STATE: Mapping[HookRecordOutcome, str] = {
+    "live": "live",
+    "unknown": "liveness unknown",
+    "gone": "its process gone",
+}
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedRuns:
+    """Every Agent Run the Repository's Work Stores record.
+
+    ``complete`` is false when some record could not be read, so a session
+    or sub-agent with no run or assignment here may still have one.
+    """
+
+    runs: tuple[ActiveWork, ...]
+    complete: bool
+
+    @classmethod
+    def read(cls, worktrees: Iterable[Path]) -> RecordedRuns:
+        """Read the Work Store of each of ``worktrees``."""
+        runs: list[ActiveWork] = []
+        complete = True
+        for worktree in worktrees:
+            active, diagnostics = WorkStore(worktree).active()
+            runs.extend(active)
+            complete = complete and not diagnostics
+        return cls(tuple(runs), complete)
+
+    def of(self, record: HookRecordClassification) -> tuple[list[ActiveWork], bool]:
+        """The session's Agent Runs, and whether no other run may be its own.
+
+        A run that names no session may be this one's, as `dashpot work`
+        reads it too, unless it names another Host Process.
+        """
+        session = record.evidence
+        own: list[ActiveWork] = []
+        known = self.complete
+        for run in self.runs:
+            relation = session.match(run.evidence)
+            if relation == "same":
+                own.append(run)
+            elif relation == "unresolved" and (
+                session.process_key is None
+                or run.evidence.process_key in (None, session.process_key)
+            ):
+                known = False
+        return own, known
+
+
+def sub_agent_blocker(
+    record: HookRecordClassification, path: Path, recorded: RecordedRuns
+) -> CleanupBlocker:
+    """The ``sub-agent`` blocker of one session, on the Worktree at ``path``.
+
+    An ended session left its sub-agents working and has no client left to
+    end, so its command forgets them instead (ADR 0095).
+    """
+    runs, known = recorded.of(record)
+    # Runs of one session bound to two Issues conflict, which observation
+    # reports, and neither binding can be called the session's.
+    agreed = len({run.issue_id for run in runs}) == 1
+    bound = runs[0] if agreed else None
+    known = known and (agreed or not runs)
+    assignments: dict[str, WorkerAssignment] = {
+        worker.worker_id: worker for run in runs for worker in run.workers
+    }
+    listing = SubagentListing(
+        worktree=str(record.worktree),
+        liveness=record.outcome,
+        issue_id=bound.issue_id if bound else None,
+        issue_reference_hint=bound.issue_reference if bound else None,
+        workers=tuple(
+            ListedWorker(
+                worker_id=agent,
+                issue_id=assignment.issue_id,
+                issue_reference_hint=assignment.issue_reference,
+                declared_worktree=assignment.worktree,
+            )
+            for agent in record.live_subagents
+            if (assignment := assignments.get(agent)) is not None
+        ),
+        run_known=known,
+    )
+    explanation = _explain(
+        listing, record.harness, record.session_id, len(record.live_subagents), path
+    )
+    return CleanupBlocker(
+        kind="sub-agent",
+        detail=explanation.paragraph,
+        command=then(
+            shell_command("cd", path),
+            forget_subagents_command(record.harness, record.session_id),
+        )
+        if record.outcome == "ended"
+        else None,
+        session_id=record.session_id,
+        harness=record.harness,
+        agents=record.live_subagents,
+        listing=listing,
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class SubagentExplanation:
+    """What a ``sub-agent`` blocker says, in the parts each surface lays out.
+
+    ``reason`` is the session and its count, for a refusal that is explained
+    beneath; ``opening`` adds where the session is, its state and its Issue
+    Binding. ``groups`` is each assigned Worker, then the count of the rest.
+    ``caveat`` says what Dashpot cannot tell and ``way_out`` how the block
+    ends.
+    """
+
+    reason: str
+    opening: str
+    groups: tuple[str, ...]
+    caveat: str
+    way_out: str
+
+    @property
+    def paragraph(self) -> str:
+        """The whole explanation as the blocker's one-paragraph ``detail``."""
+        return (
+            f"{self.opening}: {'; '.join(self.groups)}. {self.caveat} "
+            f"{self.way_out} {OVERRIDE_POINTER}"
+        )
+
+    def lines(self, indent: str, *, offered: bool) -> list[str]:
+        """What follows the opening on a terminal, one group a line.
+
+        ``offered`` leaves out the pointer to the override, for a preview
+        that goes on to offer it.
+        """
+        body = [f"- {group}" for group in self.groups]
+        body += [self.caveat, self.way_out]
+        if not offered:
+            body.append(OVERRIDE_POINTER)
+        return [f"{indent}{line}" for line in body]
+
+
+def blocker_lines(
+    blocker: CleanupBlocker,
+    path: str | None,
+    *,
+    head: str,
+    indent: str,
+    offered: bool = False,
+) -> list[str]:
+    """One blocker of the Worktree at ``path`` on a terminal, after ``head``.
+
+    A ``sub-agent`` blocker is explained by its parts, a line each, and any
+    other says its ``detail``. ``offered`` is as in ``SubagentExplanation.lines``.
+    """
+    explanation = explain_sub_agents(blocker, path)
+    if explanation is None:
+        return [f"{head}{blocker.kind}: {blocker.detail}"]
+    return [
+        f"{head}{blocker.kind}: {explanation.opening}:",
+        *explanation.lines(indent, offered=offered),
+    ]
+
+
+def explain_sub_agents(
+    blocker: CleanupBlocker, path: str | Path | None, *, brief: bool = False
+) -> SubagentExplanation | None:
+    """Explain a ``sub-agent`` blocker of the Worktree at ``path``; None for another.
+
+    ``brief`` is the dashboard dialog's: Worktrees by directory name and the
+    way out in a sentence, since the dialog's Details hold the whole.
+    """
+    if blocker.listing is None or blocker.harness is None or blocker.session_id is None:
+        return None
+    return _explain(
+        blocker.listing,
+        blocker.harness,
+        blocker.session_id,
+        len(blocker.agents),
+        path,
+        brief=brief,
+    )
+
+
+def _explain(
+    listing: SubagentListing,
+    harness: Harness,
+    session_id: str,
+    count: int,
+    path: str | Path | None,
+    *,
+    brief: bool = False,
+) -> SubagentExplanation:
+    """Word one session's listing of ``count`` sub-agents for the Worktree at ``path``."""
+    ended = listing.liveness == "ended"
+    subject = f"{HARNESS_DISPLAY[harness]} session {session_id}"
+    place = Path(listing.worktree).name if brief else listing.worktree
+    listed = listed_subagents(count)
+    them = "it" if count == 1 else "them"
+    # A session whose own process is gone still lists what another one runs.
+    outlived = listing.liveness == "gone"
+    if brief:
+        stated = (
+            ", and a declared Worktree is only what its Lead stated"
+            if listing.workers
+            else ""
+        )
+        caveat = (
+            "One may be working here: Dashpot cannot tell where a sub-agent "
+            f"works{stated}."
+        )
+        way_out = f"Wait for {them} to finish, or " + (
+            "run the command under Details once none is still working."
+            if ended
+            else f"for the other process that may run {them} to exit."
+            if outlived
+            else "end that session if none is still working."
+        )
+    else:
+        stated = (
+            "A declared Worktree is what the Lead stated, not where Dashpot "
+            "observed the Worker. "
+            if listing.workers
+            else ""
+        )
+        caveat = (
+            f"{stated}Dashpot cannot tell which Worktree a sub-agent works in, "
+            f"so one may be working here: wait for {them} to finish."
+        )
+        way_out = (
+            ended_session_subagent_stop(harness, session_id)
+            if ended
+            else other_host_subagent_stop(harness)
+            if outlived
+            else unreported_subagent_stop(harness)
+        ) + "."
+    return SubagentExplanation(
+        reason=f"{subject} has {listed}",
+        opening=f"{subject} at {place}{_standing(listing)} {listed}",
+        groups=_groups(listing, count, path, brief=brief),
+        caveat=caveat,
+        way_out=way_out,
+    )
+
+
+def _standing(listing: SubagentListing) -> str:
+    """The session's state and Issue Binding, up to the count of its sub-agents."""
+    if listing.liveness == "ended":
+        # An ended session's run goes with it, save while its end is settled.
+        run = (
+            f" ({_binding(listing)})"
+            if listing.issue_reference_hint is not None or not listing.run_known
+            else ""
+        )
+        return f"{run} ended with"
+    return f" ({_SESSION_STATE[listing.liveness]}, {_binding(listing)}) has"
+
+
+def _binding(listing: SubagentListing) -> str:
+    """The session's Issue Binding, that it has none, or that Dashpot cannot tell."""
+    if listing.issue_reference_hint is not None:
+        return f"bound to {listing.issue_reference_hint}"
+    if not listing.run_known:
+        return "Issue Binding unknown"
+    return "bound to no Issue"
+
+
+def _groups(
+    listing: SubagentListing, count: int, path: str | Path | None, *, brief: bool
+) -> tuple[str, ...]:
+    """Each assigned Worker, one declared here first, then the rest as a count."""
+    here: list[str] = []
+    elsewhere: list[str] = []
+    for worker in listing.workers:
+        declared = Path(worker.declared_worktree)
+        assigned = f"a Worker assigned to {worker.issue_reference_hint}"
+        if path is not None and same_path(declared, Path(path)):
+            here.append(f"{assigned}, declared Worktree: this one")
+        else:
+            shown = declared.name if brief else worker.declared_worktree
+            elsewhere.append(f"{assigned}, declared Worktree: {shown}")
+    unassigned = count - len(listing.workers)
+    rest = (
+        (f"{counted(unassigned, 'sub-agent')} {_unassigned(listing)}",)
+        if unassigned
+        else ()
+    )
+    return (*here, *elsewhere, *rest)
+
+
+def _unassigned(listing: SubagentListing) -> str:
+    """Why a listed sub-agent has no assignment, as far as Dashpot can tell."""
+    if not listing.run_known:
+        return (
+            "with no assignment Dashpot could confirm: an Agent Run record in "
+            "this Repository cannot be read, names no session, or conflicts with another"
+        )
+    if listing.liveness == "ended" and listing.issue_reference_hint is None:
+        return "assigned to no Issue: an assignment ends with its Lead's Agent Run"
+    return "assigned to no Issue"

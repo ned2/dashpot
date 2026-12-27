@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions.hook_scan import (
     reachable_hook_stores,
     sessions_with_live_subagents,
@@ -131,8 +132,10 @@ def test_a_root_moved_to_another_project_takes_its_working_child_there(
     )
 
     # The child blocks the Project the root is in now, and not the one it left.
-    (blocker,) = sub_agent_blockers(there_linked, second, server.lookup)
-    assert f"at {there} has 1 sub-agent listed as working ({CHILD};" in blocker
+    (blocker,) = assess_worktree_occupancy(there_linked, second, server.lookup)
+    assert (blocker.kind, blocker.agents) == ("sub-agent", (CHILD,))
+    assert blocker.listing is not None
+    assert blocker.listing.worktree == str(there)
     assert sub_agent_blockers(linked, first, server.lookup) == []
     assert (
         sessions_with_live_subagents(first, reachable_hook_stores(first), server.lookup)
@@ -180,7 +183,7 @@ def test_a_root_moved_back_takes_its_child_from_the_project_it_left(
     assert record(main, ROOT)["liveSubagents"] == []
     assert sub_agent_blockers(linked, first, server.lookup) == []
     (blocker,) = sub_agent_blockers(there_linked, second, server.lookup)
-    assert f"({CHILD}; session live)" in blocker
+    assert blocker == ((CHILD,), "live")
 
 
 def test_a_project_that_saw_a_later_event_takes_nothing_from_the_move(

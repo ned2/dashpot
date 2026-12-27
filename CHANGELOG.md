@@ -45,6 +45,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `agents`, set on a `sub-agent` blocker and `null`, `null` and `[]` on
   every other. The bundled skills
   forbid an agent from passing the override.
+- Say whose sub-agents hold a Worktree. The `sub-agent` blocker, in the
+  Cleanup preview and dialog, `dashpot worktree check` and a refused
+  `dashpot worktree remove`, names the session with its location, liveness
+  and Issue Binding, then each assigned Worker's Issue and declared
+  Worktree, then how many sub-agents are assigned to no Issue, and points to
+  the Sub-agent Override. Agent IDs move out of its text into the dialog's
+  Details and the JSON's `agents`. The blockers in the Cleanup and
+  `worktree check` JSON gain `listing`, which holds the same facts on a
+  `sub-agent` blocker and is `null` on every other.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
   through an opt-in plugin. OpenCode is supported at 2.0.22 on Linux, the
   release its acceptance run passed on; the plugin warns on another 2.x

@@ -828,6 +828,25 @@ CleanupScreen, CleanupReportScreen {
     margin-left: 4;
 }
 
+/* A sub-agent blocker: its session, then each assigned Worker and the count of
+   the rest, each wrapping in a column beside its bullet. */
+.cleanup-sub-agents, .cleanup-sub-agent-group, .cleanup-sub-agent-text {
+    height: auto;
+}
+
+.cleanup-sub-agent-group {
+    margin-left: 6;
+    color: $warning;
+}
+
+.cleanup-sub-agent-bullet {
+    width: 2;
+}
+
+.cleanup-sub-agent-text {
+    width: 1fr;
+}
+
 #cleanup-help.cleanup-blocker {
     margin-left: 0;
 }

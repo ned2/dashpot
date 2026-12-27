@@ -632,11 +632,11 @@ def test_a_moved_roots_worker_holds_the_repository_until_it_ends_and_then_none(
     server.finish(project)
     assert server.event("moved", project, to=linked).written == ("SessionMoved",)
 
-    def sub_agent_obstacles() -> list[str]:
+    def sub_agent_obstacles() -> list[tuple[str, tuple[str, ...]]]:
         return [
-            blocker.detail
+            (blocker.listing.worktree, tuple(blocker.agents))
             for blocker in assess_worktree_occupancy(spare, worktrees, server.lookup)
-            if blocker.kind == "sub-agent"
+            if blocker.listing is not None
         ]
 
     def shown() -> list[str]:
@@ -653,7 +653,7 @@ def test_a_moved_roots_worker_holds_the_repository_until_it_ends_and_then_none(
         (CHILD,),
     )
     (blocked,) = sub_agent_obstacles()
-    assert f"at {linked} has 1 sub-agent listed as working ({CHILD};" in blocked
+    assert blocked == (str(linked), (CHILD,))
     (working,) = shown()
     assert f"has 1 sub-agent listed as working ({CHILD})" in working
 

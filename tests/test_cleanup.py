@@ -45,6 +45,7 @@ from dashpot.repository.cleanup.obstacles import (
     NO_INTEGRATION_BRANCH,
     assess_worktree_occupancy,
 )
+from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER
 from dashpot.repository.refs import short_ref
 from dashpot.repository.worktrees.removability import (
     check_worktree,
@@ -1013,13 +1014,13 @@ def test_a_live_sub_agent_blocks_every_worktree_it_could_be_working_in(
         (blocker,) = tree.blockers
         assert blocker.kind == "sub-agent"
         assert blocker.detail == (
-            f"Claude Code session {PARENT_SESSION} at {root} has 2 sub-agents "
-            "listed as working (a3932, a686b12; session live). Dashpot cannot "
-            "tell which Worktree a sub-agent works in, so one may be "
-            "working here: wait for it to finish. Dashpot lists a sub-agent "
+            f"Claude Code session {PARENT_SESSION} at {root} (live, bound to no "
+            "Issue) has 2 sub-agents listed as working: 2 sub-agents assigned to "
+            "no Issue. Dashpot cannot tell which Worktree a sub-agent works in, "
+            "so one may be working here: wait for them to finish. Dashpot lists a sub-agent "
             "until Claude Code reports that it stopped, which one that was "
             "stopped or interrupted may never do, so if none is still working, "
-            "end that session."
+            f"end that session. {OVERRIDE_POINTER}"
         )
         assert blocker.session_id == PARENT_SESSION
         assert blocker.harness == "claude-code"
@@ -1060,14 +1061,17 @@ def test_a_live_codex_sub_agent_blocks_like_a_claude_code_one(
     (blocker,) = tree.blockers
     assert blocker.kind == "sub-agent"
     assert blocker.detail == (
-        f"Codex session {thread} at {root.resolve()} has 1 sub-agent listed "
-        "as working (child-thread; session live). Dashpot cannot tell which "
+        f"Codex session {thread} at {root.resolve()} (live, bound to no Issue) "
+        "has 1 sub-agent listed as working: 1 sub-agent assigned to no Issue. "
+        "Dashpot cannot tell which "
         "Worktree a sub-agent works in, so one may be working here: wait "
         "for it to finish. Dashpot lists a sub-agent until Codex reports that "
         "it stopped, which one that was stopped or interrupted may never do, "
         "so if none is still working, end that session's client (a "
-        "daemon-hosted thread ends about 60 s after its last client leaves)."
+        "daemon-hosted thread ends about 60 s after its last client leaves). "
+        f"{OVERRIDE_POINTER}"
     )
+    assert blocker.agents == ("child-thread",)
 
 
 def test_a_stopped_sub_agent_no_longer_blocks(tmp_path: Path) -> None:
@@ -1110,8 +1114,8 @@ def test_a_sub_agent_still_blocks_after_its_parent_moves_to_another_worktree(
     (blocker,) = preview.targets[0].blockers
     assert blocker.kind == "sub-agent"
     assert blocker.detail.startswith(
-        f"Claude Code session {PARENT_SESSION} at {sibling} has 1 sub-agent "
-        "listed as working (a686b12; session live)."
+        f"Claude Code session {PARENT_SESSION} at {sibling} (live, bound to no "
+        "Issue) has 1 sub-agent listed as working:"
     )
 
 
@@ -1153,7 +1157,7 @@ def test_a_parent_of_unknown_liveness_still_blocks(tmp_path: Path) -> None:
 
     (blocker,) = preview.targets[0].blockers
     assert blocker.kind == "sub-agent"
-    assert "session unknown" in blocker.detail
+    assert "(liveness unknown, bound to no Issue)" in blocker.detail
 
 
 def test_a_session_outside_the_repository_does_not_block(tmp_path: Path) -> None:
@@ -1810,6 +1814,7 @@ def test_a_worktree_holding_another_is_blocked_until_that_one_goes(
         "sessionId": None,
         "harness": None,
         "agents": [],
+        "listing": None,
     }
     assert removability_document(checked)["obstacles"] == [published]
     lines = describe_cleanup_preview(preview)

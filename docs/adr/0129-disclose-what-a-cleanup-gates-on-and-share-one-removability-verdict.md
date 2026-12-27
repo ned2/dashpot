@@ -55,7 +55,11 @@ Several of the preview's facts did not hold to that
   gate whose kind counts: a blocked target is never performed), and a
   `sub-agent` blocker's session and agents, which the Sub-agent Override
   compares itself with a refusal that names both sets
-  ([ADR 0112](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)).
+  ([ADR 0112](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)),
+  and, since [#478](https://github.com/ned2/dashpot/issues/478), its
+  `listing`, which narrates that same set: the session's liveness and Issue
+  Binding, and each Worker's assignment, lift and hold nothing while the
+  listed sub-agents stay the same.
   A choice the dashboard keeps across a revised preview is kept by the same
   facts.
 - **Every displayed command is built from an argument vector.** One helper

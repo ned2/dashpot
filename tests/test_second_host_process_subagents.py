@@ -97,12 +97,12 @@ def stored_in(directory: Path, session: str = CLAUDE_SESSION) -> dict[str, Any]:
 
 def sub_agent_blockers(
     path: Path, worktrees: list[Path], lookup: ProcessLookup
-) -> list[str]:
-    """The details of the ``sub-agent`` Cleanup blockers on ``path``."""
+) -> list[tuple[tuple[str, ...], str]]:
+    """Each ``sub-agent`` Cleanup blocker on ``path``: its agents, and its session's liveness."""
     return [
-        blocker.detail
+        (tuple(blocker.agents), blocker.listing.liveness)
         for blocker in assess_worktree_occupancy(path, worktrees, lookup)
-        if blocker.kind == "sub-agent"
+        if blocker.listing is not None
     ]
 
 
@@ -155,14 +155,14 @@ def test_a_standalone_resume_keeps_the_services_child_until_it_stops(
     } == {CHILD: SERVICE.pid}
     both = alive(SERVICE, CLIENT)
     (blocker,) = sub_agent_blockers(linked, worktrees, both)
-    assert f"({CHILD}; session live)" in blocker
+    assert blocker == ((CHILD,), "live")
 
     # Receipts 1124-1128: the client's last instance goes, it marks the root,
     # and it exits while the child still works.
     assert client.unobserved(main) == "accepted"
     exited = alive(SERVICE)
     (blocker,) = sub_agent_blockers(linked, worktrees, exited)
-    assert f"({CHILD}; session gone)" in blocker
+    assert blocker == ((CHILD,), "gone")
     # The gone record gets no run, and observation keeps it for the child.
     assert observed(exited, *worktrees) == []
     assert record(main, ROOT)["liveSubagents"] == [CHILD]
@@ -213,7 +213,7 @@ def test_a_marked_roots_next_publication_keeps_the_other_servers_child(
     assert resumed["sessionProcessUnobservable"] is None
     both = alive(SERVICE, CLIENT)
     (blocker,) = sub_agent_blockers(linked, worktrees, both)
-    assert f"({CHILD}; session live)" in blocker
+    assert blocker == ((CHILD,), "live")
 
     assert service.finish(main, CHILD, root=ROOT) == "accepted"
     assert sub_agent_blockers(linked, worktrees, both) == []
@@ -243,7 +243,7 @@ def test_registration_recovers_only_the_subagents_its_server_hosts(
     assert resumed["subagentProcesses"][own_child]["pid"] == CLIENT.pid
     both = alive(SERVICE, CLIENT)
     (blocker,) = sub_agent_blockers(linked, worktrees, both)
-    assert f"({own_child}; session live)" in blocker
+    assert blocker == ((own_child,), "live")
     assert client.register(main) == {
         "result": "accepted",
         "sessions": [{"id": ROOT, "subagents": [own_child]}],
@@ -382,7 +382,7 @@ def test_a_resumed_session_lists_the_old_processs_worker_as_before(
     (shown,) = show_lines(main, both)
     assert f"({WORKER})" in shown
     (blocker,) = sub_agent_blockers(linked, worktrees, both)
-    assert f"({WORKER}; session live)" in blocker
+    assert blocker == ((WORKER,), "live")
 
     # The worker's stop comes from the Lead's first process.
     publish(main, "SubagentStop", WORKER, lookup=both)
@@ -478,7 +478,7 @@ def test_a_worker_tagged_after_the_probe_stays_listed(
     assert raced["liveSubagents"] == [SECOND]
     assert raced["subagentProcesses"][SECOND]["pid"] == LEAD.pid
     (blocker,) = sub_agent_blockers(linked, worktrees, both)
-    assert f"({SECOND}; session live)" in blocker
+    assert blocker == ((SECOND,), "live")
     publish(main, "Stop", host=RESUMED, lookup=both)
     assert record(main, CLAUDE_SESSION)["state"] == "running"
     assert session_state(both, *worktrees) == "running"
@@ -523,7 +523,7 @@ def test_an_end_keeps_the_other_processs_worker_until_its_stop(
     assert ended["subagentProcesses"][WORKER]["pid"] == LEAD.pid
     gone = alive(LEAD)
     (blocker,) = sub_agent_blockers(linked, worktrees, gone)
-    assert f"ended with 1 sub-agent listed as working ({WORKER})" in blocker
+    assert blocker == ((WORKER,), "ended")
 
     publish(main, "SubagentStop", WORKER, lookup=gone)
 
@@ -548,7 +548,7 @@ def test_the_first_process_takes_its_worker_back_on_its_own_start(
     )
     assert "subagentProcesses" not in back
     (blocker,) = sub_agent_blockers(linked, worktrees, gone)
-    assert f"({WORKER}; session live)" in blocker
+    assert blocker == ((WORKER,), "live")
 
 
 def test_a_start_where_the_old_process_is_gone_lists_none_of_its_workers(

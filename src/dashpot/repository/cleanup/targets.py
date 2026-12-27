@@ -13,6 +13,7 @@ from pydantic import computed_field
 from ...core.errors import DashpotError
 from ...core.model import Harness, IntegrationState, integration_state
 from ...core.pydantic import LaxSequence, PublishedModel
+from ...sessions.hook_scan import HookRecordOutcome
 
 
 # The RuntimeError base predates the DashpotError contract and stays for
@@ -48,12 +49,46 @@ BlockerKind = Literal[
 ]
 
 
+class ListedWorker(PublishedModel):
+    """A sub-agent a ``sub-agent`` blocker lists that its Lead assigned to an Issue.
+
+    ``declared_worktree`` is where the Lead declared the Worker's commands
+    run, never evidence that the Worker is there (ADR 0096).
+    """
+
+    worker_id: str
+    issue_id: str
+    issue_reference_hint: str
+    declared_worktree: str
+
+
+class SubagentListing(PublishedModel):
+    """What Dashpot knows of the Agent Session a ``sub-agent`` blocker names.
+
+    ``worktree`` is the session's own location, never its sub-agents', and
+    ``liveness`` its hook record's outcome. ``issue_id`` is the session's
+    Issue Binding, and ``workers`` the listed sub-agents its Agent Run
+    assigns; the blocker's other ``agents`` are assigned to no Issue.
+    ``run_known`` is false when some Agent Run may be the session's without
+    Dashpot being able to tell, so a missing binding or assignment proves
+    nothing.
+    """
+
+    worktree: str
+    liveness: HookRecordOutcome
+    issue_id: str | None
+    issue_reference_hint: str | None
+    workers: LaxSequence[ListedWorker] = ()
+    run_known: bool = True
+
+
 class CleanupBlocker(PublishedModel):
     """One reason a Cleanup target is unavailable, with the command that acts on it.
 
     A ``sub-agent`` blocker also names its Agent Session and the agent IDs
     it lists as working, the set a person's override acknowledges
-    (ADR 0112); every other blocker leaves them empty.
+    (ADR 0112), with what explains them as ``listing``; every other blocker
+    leaves them empty.
     """
 
     kind: BlockerKind
@@ -62,6 +97,7 @@ class CleanupBlocker(PublishedModel):
     session_id: str | None = None
     harness: Harness | None = None
     agents: LaxSequence[str] = ()
+    listing: SubagentListing | None = None
 
 
 def held_by_blocked_worktree(worktree: str | Path, *, remote: bool) -> CleanupBlocker:
@@ -168,13 +204,23 @@ def disclosed_facts(target: CleanupTarget) -> dict[str, Any]:
     sub-agents a ``sub-agent`` blocker lists (its ``session_id``,
     ``harness``, and ``agents``) are the one gate a confirmation can lift,
     and the acknowledgement it lifts them with is compared with them
-    instead, by a refusal that names both sets (ADR 0112).
+    instead, by a refusal that names both sets (ADR 0112). What explains
+    them, its ``listing``, narrates as ``detail`` does: the session's
+    liveness and Issue Binding, and each Worker's assignment, lift and hold
+    nothing while the listed sub-agents stay the same.
     """
     facts = target.model_dump(mode="json", exclude={"observed_at"})
     facts["blockers"] = [
         blocker.model_dump(
             mode="json",
-            exclude={"detail", "command", "session_id", "harness", "agents"},
+            exclude={
+                "detail",
+                "command",
+                "session_id",
+                "harness",
+                "agents",
+                "listing",
+            },
         )
         for blocker in target.blockers
     ]

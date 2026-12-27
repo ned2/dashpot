@@ -126,6 +126,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |
 | | [`repository/cleanup/obstacles.py`](../src/dashpot/repository/cleanup/obstacles.py) | Assesses what obstructs removing a Worktree or deleting its Branch: the one Worktree verdict. |
+| | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers and its unassigned sub-agents. |
 | | [`repository/cleanup/protection.py`](../src/dashpot/repository/cleanup/protection.py) | Names the checkouts a Cleanup never removes. |
 | | [`repository/cleanup/selection.py`](../src/dashpot/repository/cleanup/selection.py) | Retains a person's Cleanup choices against refreshed evidence. |
 | | [`repository/cleanup/perform.py`](../src/dashpot/repository/cleanup/perform.py) | Performs the confirmed targets after rechecking their evidence, and reports each outcome. |

@@ -29,14 +29,7 @@ from ...sessions.processes import (
     host_process_lookup,
     lock_holder_probe,
 )
-from ...sessions.session_exits import (
-    ended_session_subagent_stop,
-    forget_subagents_command,
-    listed_subagents,
-    named_subagents,
-    session_exit,
-    unreported_subagent_stop,
-)
+from ...sessions.session_exits import session_exit
 from ...sessions.work_store import ActiveWork, WorkStore
 from ...sessions.working_directories import (
     ProcessDirectory,
@@ -47,6 +40,7 @@ from ...sessions.working_directories import (
 from ..observe import assess_content_integration, lock_holder
 from ..refs import REMOTE_REF_PREFIX, RefIndex, remotes_for, short_ref, tracked_branch
 from ..worktrees.records import INITIALIZING_LOCK, registered_at, short_branch
+from .sub_agents import RecordedRuns, sub_agent_blocker
 from .targets import CleanupBlocker, CleanupError, IntegrationFact
 
 # Why a checkout a Cleanup protects is never removable.
@@ -247,49 +241,16 @@ def assess_worktree_occupancy(
         record = location.record
         occupants.add((record.harness, record.session_id))
         obstacles.append(session_blocker(record))
-    for location in sessions_with_live_subagents(worktrees, stores, lookup):
-        record = location.record
-        # A session here already blocks removal, its sub-agents with it.
-        if (record.harness, record.session_id) in occupants:
-            continue
-        harness = HARNESS_DISPLAY[record.harness]
-        agents = ", ".join(record.live_subagents)
-        unplaced = (
-            "Dashpot cannot tell which Worktree a sub-agent works in, so one "
-            "may be working here: wait for it to finish."
-        )
-        if record.outcome == "ended":
-            # The session ended and left these working: no client of it is
-            # left to end, so the way out forgets them (ADR 0095).
-            obstacles.append(
-                CleanupBlocker(
-                    kind="sub-agent",
-                    detail=f"{harness} session {record.session_id} at "
-                    f"{record.worktree} ended with "
-                    f"{named_subagents(record.live_subagents)}. {unplaced} "
-                    f"{ended_session_subagent_stop(record.harness, record.session_id)}.",
-                    command=then(
-                        shell_command("cd", path),
-                        forget_subagents_command(record.harness, record.session_id),
-                    ),
-                    session_id=record.session_id,
-                    harness=record.harness,
-                    agents=record.live_subagents,
-                )
-            )
-            continue
-        obstacles.append(
-            CleanupBlocker(
-                kind="sub-agent",
-                detail=f"{harness} session {record.session_id} at "
-                f"{record.worktree} has "
-                f"{listed_subagents(len(record.live_subagents))} "
-                f"({agents}; session {record.outcome}). {unplaced} "
-                f"{unreported_subagent_stop(record.harness)}.",
-                session_id=record.session_id,
-                harness=record.harness,
-                agents=record.live_subagents,
-            )
+    # A session here already blocks removal, its sub-agents with it.
+    delegating = [
+        location.record
+        for location in sessions_with_live_subagents(worktrees, stores, lookup)
+        if (location.record.harness, location.record.session_id) not in occupants
+    ]
+    if delegating:
+        recorded = RecordedRuns.read(worktrees)
+        obstacles.extend(
+            sub_agent_blocker(record, path, recorded) for record in delegating
         )
     active, work_diagnostics = WorkStore(path).active()
     # A record that cannot be read may still be a live Agent Run; removable

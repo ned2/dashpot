@@ -45,7 +45,11 @@ might be working in it.
   Worktree holds them only in the record it left behind: the live set is the
   union over every record of the session that is not over, and the blocker
   reports the session's freshest location. The blocker names the session,
-  where it is, and the agent IDs. It also says that Dashpot cannot tell
+  where it is, and the agent IDs. (Since
+  [#478](https://github.com/ned2/dashpot/issues/478) it names the session's
+  liveness and Issue Binding, each assigned Worker's Issue and declared
+  Worktree, and the count of the rest, and leaves the agent IDs to the JSON
+  and the dashboard's Details.) It also says that Dashpot cannot tell
   which Worktree a sub-agent works in, so the block is not read as a claim
   that a sub-agent is here. A
   session that is already at the target is reported only as the

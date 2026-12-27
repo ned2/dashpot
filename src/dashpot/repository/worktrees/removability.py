@@ -18,6 +18,7 @@ from ..cleanup.obstacles import (
     locate_worktree,
 )
 from ..cleanup.preview import SUB_AGENT_SCOPE, ignored_consequence
+from ..cleanup.sub_agents import blocker_lines
 from ..cleanup.targets import CleanupBlocker
 
 
@@ -124,7 +125,9 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
     if report.obstacles:
         lines.append("Obstacles")
         for obstacle in report.obstacles:
-            lines.append(f"  - {obstacle.kind}: {obstacle.detail}")
+            lines.extend(
+                blocker_lines(obstacle, report.path, head="  - ", indent=" " * 6)
+            )
             if obstacle.command:
                 lines.append(f"      run: {obstacle.command}")
     if report.removable and report.remove_commands:

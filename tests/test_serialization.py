@@ -256,7 +256,15 @@ REMOVABILITY_KEYS = {
     "uncheckedProcesses",
     "ignored",
 }
-REMOVAL_OBSTACLE_KEYS = {"kind", "detail", "command", "sessionId", "harness", "agents"}
+REMOVAL_OBSTACLE_KEYS = {
+    "kind",
+    "detail",
+    "command",
+    "sessionId",
+    "harness",
+    "agents",
+    "listing",
+}
 LIST_PAGE_KEYS = {"page", "totals"}
 OBSERVATION_FACT_KEYS = {"status", "attemptedAt", "lastGoodAt", "diagnostics"}
 QUERY_PAGE_KEYS = OBSERVATION_FACT_KEYS | {
@@ -523,6 +531,7 @@ def test_the_removability_document_keeps_its_keys_and_nulls() -> None:
     assert obstacle["sessionId"] is None
     assert obstacle["harness"] is None
     assert obstacle["agents"] == []
+    assert obstacle["listing"] is None
     assert document["removeCommands"] == []
 
 
