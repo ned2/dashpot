@@ -6,6 +6,7 @@ import subprocess
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from itertools import count
 from pathlib import Path
 from typing import NoReturn
 
@@ -22,6 +23,13 @@ from dashpot.core.timestamps import utc_stamp
 from dashpot.issues.issue_resolution import IssueResolutionError
 from dashpot.issues.issue_sources import IssueSourceRefreshError
 from dashpot.sessions.agent_runs import observe_agent_runs
+from dashpot.sessions.deferred_end import (
+    RETURN_SECONDS,
+    DeferredEnd,
+    Settler,
+    settle_session_end,
+    spawn_settler,
+)
 from dashpot.sessions.harnesses import SESSION_OVERRIDE_VARIABLE, HarnessError
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import session_directory, state_directory
@@ -1935,13 +1943,17 @@ def shell_below(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ProcessLookup]
 
 
 def worker_hook(
-    root: Path, lookup: ProcessLookup, event: str = "SessionStart"
+    root: Path,
+    lookup: ProcessLookup,
+    event: str = "SessionStart",
+    settle: Settler = spawn_settler,
 ) -> HookPublication:
     """Publish ``event`` as Claude Code's hook command below a worker would."""
     return publish_hook_event(
         {"session_id": CLAUDE_SESSION, "cwd": str(root), "hook_event_name": event},
         harness="claude-code",
         lookup=lookup,
+        settle=settle,
     )
 
 
@@ -2049,6 +2061,15 @@ def test_another_processs_session_end_leaves_a_located_workers_run(
         lookup=table_lookup({DIRECT_WORKER.pid: DIRECT_WORKER}),
     )
     assert [(run.id, run.orphaned) for run in runs] == [(before.run_id, False)]
-    # The worker's own SessionEnd still ends it.
-    worker_hook(root, shell_below(DIRECT_WORKER), "SessionEnd")
+    # The worker's own SessionEnd is the one a settler ends it by (ADR 0187).
+    ends: list[DeferredEnd] = []
+    worker_hook(root, shell_below(DIRECT_WORKER), "SessionEnd", ends.append)
+    (deferred,) = ends
+    ticks = count(0.0, RETURN_SECONDS)
+    settle_session_end(
+        deferred,
+        table_lookup({}),
+        clock=lambda: next(ticks),
+        sleep=lambda _seconds: None,
+    )
     assert WorkStore(root).active() == ([], [])

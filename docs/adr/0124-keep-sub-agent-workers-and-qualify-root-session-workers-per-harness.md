@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Keep sub-agent Workers, and qualify root-session Workers one harness at a time
@@ -37,6 +38,8 @@ reasons are weaker than the design stated, and the cost differs by harness:
   it runs with the environment, credentials included, of whichever shell
   first started the supervisor, and a Worker the supervisor respawns after a
   SIGTERM has lost its Issue Binding.
+  [ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)
+  removes the second: the respawned Worker keeps its Issue Binding.
 - **Codex.** A detached `codex exec` Worker works only under four
   constraints: the Lead launches it from a full-access or escalated shell;
   `codex queue` carries messages Worker to Lead only, and only from an

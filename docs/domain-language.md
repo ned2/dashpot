@@ -376,7 +376,9 @@ even when a new harness process continues it; its Host Process is liveness
 evidence, not the definition of the session. `SessionEnd` normally ends the
 session's Agent Run; when that run carries a Relocation Intent, it instead ends
 the old Codex client while the declared conversation continuation remains
-pending. A session is never permanently bound to an Issue; its lifecycle state
+pending. A Claude Code `--bg` session's `SessionEnd` ends its run only once the
+session has not started again for 30 s
+([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)). A session is never permanently bound to an Issue; its lifecycle state
 (running, waiting, or unknown) and activity age (how long the current turn has
 run, or how long it has been idle) are observations of the session itself,
 taken at turn boundaries.
@@ -687,7 +689,9 @@ any live record however old
 An active Work Store record whose Agent Session's recorded Host Process is
 gone although no graceful `SessionEnd` ended its run, as after a crash, or
 after a managed Codex daemon is stopped or restarted, whose `SessionEnd`
-leaves the run in place ([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md)). It
+leaves the run in place ([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md)),
+or for the 30 s in which a Claude Code `--bg` session whose worker has ended may
+start again ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)). It
 stays listed, marked orphaned, until its Claude Code session resumes at the
 same Worktree and continues it ([ADR 0053](adr/0053-continue-an-orphaned-agent-run-when-its-session-resumes.md)),
 until its session, resumed or reloaded on a new Host Process, runs `dashpot

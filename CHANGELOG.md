@@ -211,6 +211,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   within 10 s of that unload, which comes about 60 s after the last client
   leaves. A session resumed in its own client takes the run over, with its
   `startedAt`, Issue Binding and Worker Assignments.
+- Keep the Agent Run of a Claude Code `--bg` session whose supervisor starts it
+  again after its worker is terminated. The run of a `--bg` session that is
+  stopped or `/clear`ed now ends 30 s later, once the session has not started
+  again; other Claude Code sessions' runs still end at once.
 - Read a Host Process's whole command line when its hooks inherit a narrow
   `COLUMNS`, which had cut a managed Codex daemon's `--managed-daemon` flag
   and could misclassify any Host Process whose adapter reads its arguments.

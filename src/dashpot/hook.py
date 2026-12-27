@@ -316,10 +316,13 @@ def settle_main(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    """Settle one deferred ``SessionEnd`` a managed Codex daemon published.
+    """Settle one deferred ``SessionEnd`` of a managed Codex daemon or a ``--bg`` session.
 
     It runs detached from the hook that started it, and records its own
-    Event Log process as the ``SessionEnd`` hook it completes:
+    Event Log process as the ``SessionEnd`` hook it completes. For a ``--bg``
+    session of Claude Code (ADR 0187) that is ``ended`` when the session did
+    not start again, and ``unchanged`` when it did, or when that could not be
+    told. For a daemon it is:
 
     - ``ended`` when the daemon kept running and the runs ended, or when the
       settler ended a run it had handed over, whose session's own end had
@@ -337,7 +340,7 @@ def settle_main(
         deferred = DeferredEnd.parse(argv[0]) if argv else None
     except HOOK_FAILURES as exc:
         failure = exc
-    # Only the Codex adapter defers an end, so an unreadable one is Codex's.
+    # An unreadable end names no harness, so the first to defer one stands in.
     harness: Harness = "codex" if deferred is None else deferred.harness
     log = open_event_log(
         f"hook:{harness}:SessionEnd",

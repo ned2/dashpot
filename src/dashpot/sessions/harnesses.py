@@ -35,6 +35,10 @@ from ..core.model import Harness, is_harness
 if TYPE_CHECKING:
     from .processes import ProcessIdentity
 
+# Observes the process a Host Process is a child of; ``None`` when it is gone
+# or could not be observed.
+type ParentProbe = Callable[[], ProcessIdentity | None]
+
 SESSION_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
@@ -123,6 +127,10 @@ def _defers_nothing(_process: ProcessIdentity) -> bool:
     return False
 
 
+def _supervises_nothing(_process: ProcessIdentity, _parent: ParentProbe) -> bool:
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class HarnessAdapter:
     """One supported harness's process and session identity contract."""
@@ -145,6 +153,12 @@ class HarnessAdapter:
     # Orphaned Agent Run (ADR 0086), and a session that starts again before
     # its end is settled keeps its run (ADR 0164).
     defers_session_end: Callable[[ProcessIdentity], bool] = _defers_nothing
+    # Whether this Host Process runs its session for a supervisor that may
+    # bring the session back in a new process after a ``SessionEnd``. Such an
+    # end is settled by whether the session starts again (ADR 0187). The
+    # second argument observes the Host Process's parent, and is called only
+    # when the answer depends on it.
+    is_supervised: Callable[[ProcessIdentity, ParentProbe], bool] = _supervises_nothing
     # The Sub-agent whose new turn a hook event says was started, as the
     # ``agent_id`` its hooks carry, when the event is an accepted call that
     # starts one: a turn whose own start the harness does not publish
@@ -221,6 +235,45 @@ def is_claude_code_supervised_worker(process: ProcessIdentity) -> bool:
         return True
     spawned = CLAUDE_CODE_SPAWNED_WORKER_ARGUMENTS.match(arguments)
     return spawned is not None and str(spawned.group(1)) == version
+
+
+CLAUDE_CODE_PTY_HOST_ARGUMENTS = "claude bg-pty-host --bg-pty-host "
+
+
+def is_claude_code_pty_host(process: ProcessIdentity) -> bool:
+    """Whether a process is the PTY host the background supervisor runs a worker in."""
+    return CLAUDE_CODE_VERSION_NAME.fullmatch(
+        Path(process.command).name
+    ) is not None and (process.arguments or "").startswith(
+        CLAUDE_CODE_PTY_HOST_ARGUMENTS
+    )
+
+
+def is_claude_code_background_session(
+    process: ProcessIdentity, parent: ParentProbe
+) -> bool:
+    """Whether a Claude Code Host Process runs a ``--bg`` session for its supervisor.
+
+    Only the supervisor starts a spare, so a claimed one's own argument
+    vector says so, even once its PTY host has been killed. A replacement's
+    does not: a person who runs the versioned executable with ``--resume``
+    or ``--session-id`` starts a process of the same shape, and only the
+    supervisor's is the child of a PTY host. Its hooks' environment settles
+    nothing, since a client started from a worker's shell inherits
+    ``CLAUDE_JOB_DIR``. Measured at 2.1.358 (ADR 0187).
+
+    A parent that cannot be observed leaves it unknown, which is answered as
+    supervised: settling a terminal's end only delays it, while ending a
+    background session's at once loses its Issue Binding. A parent that is
+    observed and is no PTY host settles it the other way, so a replacement
+    whose PTY host was killed first is missed.
+    """
+    if not is_claude_code_supervised_worker(process):
+        return False
+    if (process.arguments or "").startswith(CLAUDE_CODE_SPARE_WORKER_ARGUMENTS):
+        return True
+    host = parent()
+    return host is None or is_claude_code_pty_host(host)
 
 
 def _codex_locates(event: HookEvent) -> bool:
@@ -483,6 +536,7 @@ CLAUDE_CODE = HarnessAdapter(
     claim_session_identity=_claude_code_claim,
     exclusive_session_process=True,
     locates=_claude_code_locates,
+    is_supervised=is_claude_code_background_session,
 )
 
 # One OpenCode server serves every session of every location it has an

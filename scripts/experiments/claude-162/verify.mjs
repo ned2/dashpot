@@ -4,10 +4,12 @@
 // against the recorded hook, shell, listing and observation evidence.
 //
 // Usage: node verify.mjs <trace.jsonl> [<idle trace.jsonl>]
+//        node verify.mjs <session-ends trace.jsonl.gz>
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 
-const load = (file) => readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+const load = (file) => (file.endsWith(".gz") ? gunzipSync(readFileSync(file)) : readFileSync(file)).toString("utf8").trim().split("\n").map((line) => JSON.parse(line));
 const checks = [];
 const check = (claim, test) => { test(); checks.push(claim); };
 const main = "$ROOT/repository";
@@ -177,9 +179,10 @@ const verifyAcceptance = (records) => {
     const listed = records.find((record) => record.kind === "processes" && record.label === "supervisor-replaced").processes.map((entry) => entry.pid);
     assert(listed.includes(w2.pid) && listed.includes(Number(replacementStart.env.CLAUDE_PID)));
   });
-  check("`claude stop` publishes SessionEnd and ends the worker's run; its respawn finds none", () => {
+  check("`claude stop` publishes SessionEnd, whose settler ends the worker's run; its later respawn finds none", () => {
     const stop = records.find((record) => record.kind === "worker.stop" && record.worker === "w2");
     assert.deepEqual(stop.hooks, [["SessionEnd", true, "other"]]);
+    assert.deepEqual(runs("w2-stopping").filter(([issue]) => issue === "I_fixture_4"), [["I_fixture_4", main, true]]);
     assert.deepEqual(runs("w2-stopped").filter(([issue]) => issue === "I_fixture_4"), []);
     assert.deepEqual(runs("w2-respawned").filter(([issue]) => issue === "I_fixture_4"), []);
     assert(observation("w2-respawned").runs.some((run) => run.processOrSession === `${w2.sessionId} hook` && run.issueId === null));
@@ -190,6 +193,7 @@ const verifyAcceptance = (records) => {
     assert.deepEqual(stop.hooks, [["SessionEnd", true, "other"]]);
     const end = hooks.filter((record) => record.event === "SessionEnd" && record.payload.session_id === w1.sessionId).at(-1);
     assert.equal(end.payload.cwd, sibling);
+    assert.deepEqual(runs("w1-stopping").filter(([issue]) => issue === "I_fixture_1"), [["I_fixture_1", sibling, true]]);
     assert.deepEqual(runs("w1-stopped").filter(([issue]) => issue === "I_fixture_1"), []);
   });
   const w5 = worker("fixture-w5");
@@ -248,9 +252,120 @@ const verifyIdle = (records) => {
   });
 };
 
+// The session-ends run (#530): which ends the supervisor answers with a new
+// process, how long that takes, and what the publisher's settler does.
+const verifySessionEnds = (records) => {
+  verifyEnvironment(records, "session ends");
+  const { runs } = evidence(records);
+  const settleWindow = 30000;
+  const ended = (name) => {
+    const found = records.find((record) => record.kind === "end.followed" && record.name === name);
+    assert(found, `end ${name}`);
+    return found;
+  };
+  const hook = (name, event) => ended(name).hooks.find((record) => record.event === event);
+  const changes = (name) => ended(name).endOutcomes.map((outcome) => outcome.change);
+  const last = (name) => ended(name).timeline.at(-1).runs.map((run) => run.orphaned);
+  const shell = (label) => records.find((record) => record.kind === "command" && record.label === label && record.phase === "end");
+  const settled = (name) => {
+    const [deferred, settlement] = ended(name).endOutcomes;
+    assert.notEqual(deferred.process, settlement.process, `${name}: the settler records its own process`);
+    return Date.parse(settlement.time) - Date.parse(deferred.time);
+  };
+  const terminated = ["term", "busy", "moved", "ptyhost", "attached"];
+  const killed = ["kill", "abort", "segv"];
+  check("SIGTERM, and the PTY host's death, publish `SessionEnd` `other`, and the supervisor starts the session again", () => {
+    for (const name of terminated) {
+      assert.equal(hook(name, "SessionEnd").detail, "other", name);
+      assert.equal(hook(name, "SessionStart").detail, "resume", name);
+      assert.notEqual(hook(name, "SessionStart").pid, hook(name, "SessionEnd").pid, name);
+    }
+  });
+  check("SIGKILL and a crash publish no `SessionEnd`, and the supervisor starts the session again", () => {
+    for (const name of killed) {
+      assert.equal(hook(name, "SessionEnd"), undefined, name);
+      assert.equal(hook(name, "SessionStart").detail, "resume", name);
+    }
+  });
+  const rounds = (name) => records.filter((record) => record.kind === "repeated.round" && record.name === name);
+  const gaps = [...terminated.map((name) => hook(name, "SessionStart").ms - hook(name, "SessionEnd").ms),
+    ...["spaced", "quick"].flatMap(rounds).filter((round) => round.came)
+      .map(({ hooks }) => hooks.find((record) => record.event === "SessionStart").ms - hooks.find((record) => record.event === "SessionEnd").ms)];
+  check(`every respawn came ${Math.min(...gaps)} to ${Math.max(...gaps)} ms after its \`SessionEnd\`, at least 10 s inside the settler's window`, () => {
+    assert(Math.min(...gaps) > 5000 && Math.max(...gaps) < settleWindow - 10000, String(gaps));
+  });
+  check("a respawned session's run is deferred, left by the settler, and continued with its Issue Binding", () => {
+    for (const name of terminated) {
+      assert.deepEqual(changes(name), ["deferred", "unchanged"], name);
+      if (name !== "moved") assert.deepEqual(last(name), [false], name);
+    }
+    for (const name of ["term", "busy", "moved", "ptyhost", ...killed, "returned", "spaced"]) {
+      // `work show` lists every run at the Worktree; the worker's own names its process.
+      const since = (label) => shell(label).dashpot.stdout.match(new RegExp(`claude-code pid ${shell(label).env.CLAUDE_PID}: (issue-\\d+) \\((I_fixture_\\d+)\\) since (\\S+)`)).slice(1);
+      assert.deepEqual(since(`${name}-show-after`), since(`${name}-show`), name);
+    }
+  });
+  check("a session respawned away from its run's Worktree leaves it orphaned until its next turn there", () => {
+    assert.equal(hook("moved", "SessionEnd").cwd, sibling);
+    assert.equal(hook("moved", "SessionStart").cwd, main);
+    assert.deepEqual(last("moved"), [true]);
+    const own = ended("moved").issueId;
+    assert.deepEqual(runs("one-end-each-after").filter(([id]) => id === own), [[own, sibling, false]]);
+  });
+  check("a worker signalled as soon as it is up is given up on after its third quick exit, and its run ends", () => {
+    assert.deepEqual(rounds("spaced").map((round) => round.came), [true, true, true, true, true]);
+    const quick = rounds("quick");
+    assert.equal(quick.at(-1).came, false);
+    assert(quick.length < 6);
+    assert.deepEqual(quick.at(-1).runs, []);
+    const { id } = records.find((record) => record.kind === "worker" && record.name === "fixture-quick");
+    const settled = records.find((record) => record.kind === "supervisor.settled").lines.filter((line) => line.includes(` ${id} `));
+    assert.match(settled.at(-1), /\(crashed\): exit 143 within 5s of spawn ×3$/);
+  });
+  const genuine = ["stop", "typedstop", "clear", "unsupervised", "daemon"];
+  check("a stopped, cleared or unsupervised worker does not return, and its settler ends its run one window later", () => {
+    for (const name of genuine) {
+      assert.equal(hook(name, "SessionEnd").detail, ({ clear: "clear", typedstop: "prompt_input_exit" })[name] ?? "other", name);
+      assert.equal(hook(name, "SessionStart"), undefined, name);
+      assert.deepEqual(changes(name), ["deferred", "ended"], name);
+      const waited = settled(name);
+      assert(waited >= settleWindow && waited < settleWindow + 5000, `${name}: ${waited}`);
+      assert.deepEqual(last(name), [], name);
+    }
+  });
+  check("`claude stop` then `claude respawn` inside the window keeps the run", () => {
+    assert.deepEqual(changes("returned"), ["deferred", "unchanged"]);
+    assert.deepEqual(last("returned"), [false]);
+  });
+  check("`/exit` in an attached client ends nothing", () => {
+    assert.deepEqual(ended("exit").hooks, []);
+    assert.deepEqual(last("exit"), [false]);
+  });
+  const clients = ["headless", "versioned", "resumed", "terminal"];
+  check("a terminal, a headless client and the versioned executable a person runs end their run at once", () => {
+    for (const name of clients) {
+      assert.deepEqual(changes(name).slice(-1), ["ended"], name);
+      assert(!changes(name).includes("deferred"), name);
+      assert.deepEqual(last(name), [], name);
+    }
+  });
+  const ancestry = (record) => record.ancestry ?? [];
+  const ofSession = (session, event) => records.findLast((record) => record.kind === "hook" && record.payload.session_id === session && record.event === event);
+  const host = (record) => ancestry(record).findIndex((entry) => entry.pid === Number(record.env.CLAUDE_PID));
+  const hosted = (record) => ancestry(record)[host(record) + 1]?.cmdline.startsWith("claude bg-pty-host --bg-pty-host ");
+  check("only a worker is the child of a PTY host, whatever its arguments or `CLAUDE_JOB_DIR`", () => {
+    for (const name of [...terminated, ...killed, "stop"]) assert.equal(hosted(ofSession(ended(name).session, "SessionStart")), true, name);
+    for (const name of clients) assert.equal(hosted(ofSession(ended(name).session, "SessionStart")), false, name);
+    const nestedSessions = ["ends-nested-launcher", "ends-nested-versioned"].map((label) => records.find((record) => record.kind === "command" && record.label === label).env.CLAUDE_CODE_SESSION_ID);
+    for (const session of nestedSessions) assert.equal(hosted(ofSession(session, "SessionStart")), false, "nested");
+  });
+};
+
 const [trace, idleTrace] = process.argv.slice(2);
-assert(trace, "Pass the acceptance trace, and optionally the idle-eviction trace");
-verifyAcceptance(load(trace));
+assert(trace, "Pass the acceptance trace, and optionally the idle-eviction trace, or the session-ends trace");
+const loaded = load(trace);
+if (loaded.find((record) => record.kind === "environment").sessionEnds) verifySessionEnds(loaded);
+else verifyAcceptance(loaded);
 if (idleTrace) verifyIdle(load(idleTrace));
 for (const claim of checks) console.log(`ok - ${claim}`);
 console.log(`${checks.length} claims verified`);

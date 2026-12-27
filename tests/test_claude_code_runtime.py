@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
+from itertools import count
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,12 @@ from dashpot import hook
 from dashpot.core.event_log import EventLogDestination
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions.agent_runs import observe_agent_runs
+from dashpot.sessions.deferred_end import (
+    RETURN_SECONDS,
+    DeferredEnd,
+    Settlement,
+    settle_session_end,
+)
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import session_directory, state_directory
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
@@ -288,6 +295,27 @@ def worker(
     return claude(at, event, process=None, lookup=lookup, **fields)
 
 
+def worker_end(at: Path, lookup: ProcessLookup) -> tuple[HookPublication, Settlement]:
+    """End the session as ``claude stop`` does, and settle that end (ADR 0187)."""
+    ends: list[DeferredEnd] = []
+    publication = publish_hook_event(
+        {
+            "session_id": CLAUDE_SESSION,
+            "cwd": str(at),
+            "hook_event_name": "SessionEnd",
+            "reason": "other",
+        },
+        harness="claude-code",
+        lookup=lookup,
+        settle=ends.append,
+    )
+    (deferred,) = ends
+    ticks = count(0.0, RETURN_SECONDS)
+    return publication, settle_session_end(
+        deferred, lookup, clock=lambda: next(ticks), sleep=lambda _seconds: None
+    )
+
+
 def worker_run(at: Path, lookup: ProcessLookup) -> None:
     worker(at, lookup, "SessionStart", source="startup")
     start_issue_work(at, "build-observer", lookup=lookup, environ=WORKER_ENVIRON)
@@ -370,13 +398,16 @@ def test_a_replacements_session_end_ends_the_orphaned_run_it_holds(
         "reason": "other",
     }
 
-    publication = publish_hook_event(event, harness="claude-code", lookup=replaced)
+    publication, settled = worker_end(b, replaced)
 
-    assert (publication.work, publication.issue_id) == ("ended", "I_observer")
+    assert (publication.work, publication.issue_id) == ("deferred", "I_observer")
     assert publication.continued is None
+    assert [(worktree, run.issue_id) for worktree, run in settled.runs] == [
+        (b, "I_observer")
+    ]
     assert WorkStore(b).active() == ([], [])
     assert placed(a, b, lookup=replaced) == []
-    # The hook logs one outcome: the end, not a continuation followed by one.
+    # The hook logs one outcome: the deferral, not a continuation before it.
     log = hook.hook_event_log(
         "claude-code", event, destination=EventLogDestination(tmp_path / "events")
     )
@@ -391,7 +422,7 @@ def test_a_replacements_session_end_ends_the_orphaned_run_it_holds(
     assert [
         (line["dashpot.work_store.change"], line["dashpot.issue.id"])
         for line in outcomes
-    ] == [("ended", "I_observer")]
+    ] == [("deferred", "I_observer")]
 
 
 def test_a_replacements_session_end_elsewhere_leaves_the_orphaned_run(
@@ -514,7 +545,7 @@ def test_two_workers_under_one_supervisor_hold_their_runs_independently(
         (str(a), "I_crash", False),
         (str(b), "I_observer", False),
     ]
-    worker(b, first, "SessionEnd", reason="other")
+    assert worker_end(b, first)[1].change == "ended"
 
     assert placed(a, b, lookup=second) == [(str(a), "I_crash", False)]
 
@@ -525,9 +556,7 @@ def test_a_stopped_workers_respawn_finds_no_run(
     a = repository(tmp_path / "repo").resolve()
     worker_run(a, shell_below(DIRECT_WORKER, SUPERVISOR))
     # ``claude stop`` publishes SessionEnd ``other`` from the worker itself.
-    assert worker(a, shell_below(DIRECT_WORKER), "SessionEnd", reason="other").work == (
-        "ended"
-    )
+    assert worker_end(a, shell_below(DIRECT_WORKER))[1].change == "ended"
 
     respawned = shell_below(SPARE_WORKER, SUPERVISOR)
     publication = worker(a, respawned, "SessionStart", source="resume")

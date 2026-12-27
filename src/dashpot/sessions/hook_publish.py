@@ -14,8 +14,8 @@ from ..core.worktree_paths import same_path
 from .deferred_end import (
     DeferredEnd,
     Settler,
-    defers_session_end,
     pending_session_end,
+    session_end_settles_by,
     spawn_settler,
 )
 from .hook_records import (
@@ -109,7 +109,9 @@ def publish_hook_event(
     session's run before its record is removed, and removes its older records
     elsewhere in the Repository; a ``SessionEnd`` from a managed Codex daemon
     instead leaves its runs to a settler ``settle`` starts once the record is
-    written, which ends them only if the daemon keeps running (ADR 0086).
+    written, which ends them only if the daemon keeps running (ADR 0086), and
+    so does one from a worker of Claude Code's supervisor, whose settler ends
+    them only if the session does not start again (ADR 0187).
     Any other event is reconciled by at
     most one route, in order: a declared relocation's completion (ADR 0029),
     a Live Relocation (ADR 0067), or an orphan continuation (ADR 0053).
@@ -153,11 +155,20 @@ def publish_hook_event(
         # new Host Process reaches the Worktree holding its orphaned run, so
         # the end continues that run first and then ends it (ADR 0075).
         continue_session_work(record, identity, lookup)
-        if identity is not None and defers_session_end(record, identity):
-            # A managed daemon ends a thread the same way when it unloads it
-            # and when it is stopped or restarted, and waits for this hook
-            # before it exits; only a settler outliving the hook can tell.
-            pending = pending_session_end(record, identity, worktrees=worktrees)
+        settles_by = (
+            None
+            if identity is None
+            else session_end_settles_by(record, identity, lookup)
+        )
+        if identity is not None and settles_by is not None:
+            # A managed Codex daemon ends a thread the same way when it
+            # unloads it and when it is stopped or restarted, and waits for
+            # this hook before it exits. A Claude Code worker ends the same
+            # way when it is stopped and when its supervisor will bring its
+            # session back. Only a settler outliving the hook can tell.
+            pending = pending_session_end(
+                record, identity, settles_by, worktrees=worktrees
+            )
             if pending is not None:
                 deferred, reconciled = pending
         else:

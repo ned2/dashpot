@@ -652,7 +652,7 @@ a process of its own, which is its Host Process; its sub-agents share it:
 | How the session runs | Host Process | Graceful end |
 | --- | --- | --- |
 | Interactive `claude` terminal, or headless `claude -p` | The `claude` process | `SessionEnd` when it exits |
-| Supervised worker, `claude --bg` | The worker the supervisor runs for the session: a versioned executable with `--session-id` or `--resume`, or a claimed `claude bg-spare` | `SessionEnd` at `claude stop` or `claude daemon stop`; none when the supervisor retires an idle worker |
+| Supervised worker, `claude --bg` | The worker the supervisor runs for the session: a versioned executable with `--session-id` or `--resume`, or a claimed `claude bg-spare` | `SessionEnd` at `claude stop` or `claude daemon stop`, and at a SIGTERM, after which the supervisor starts the session again; none when the supervisor retires an idle worker |
 
 In the dashboard, a Claude Code session's state means:
 
@@ -697,7 +697,7 @@ In the dashboard, a Claude Code session's state means:
   ([ADR 0085](adr/0085-return-a-claude-code-session-before-entering-another-issue-worktree.md)).
 - **Gone.** The Host Process was killed or crashed: no hook says so, and a
   bound run is listed as an [Orphaned Agent Run](domain-language.md) (`◌`).
-  A worker killed under a live supervisor is replaced within seconds by a
+  A worker killed under a live supervisor is replaced within about 15 s by a
   new process for the same session. A worker killed while no supervisor runs
   is listed `failed` until `claude respawn`. A worker left idle with no
   client attached is retired by its supervisor about an hour after its last
@@ -718,8 +718,19 @@ run only at its next turn there; stopped before that turn, its `SessionEnd`
 ends the run
 ([ADR 0075](adr/0075-end-an-orphaned-run-at-its-replacements-session-end.md)).
 Replacing the supervisor with `claude daemon stop --keep-workers` changes
-nothing: workers keep their processes and runs. `claude stop` ends a worker's
-run, so a later `claude respawn` starts unbound.
+nothing: workers keep their processes and runs.
+
+A supervised worker's `SessionEnd` does not say whether its session is over:
+one sent SIGTERM publishes the same end as one stopped with `claude stop`, and
+its supervisor starts the session again within about 15 s. So its run ends only
+when the session has not started again for 30 s
+([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+Until then the run stays listed, orphaned if the worker has exited, and
+blocks Cleanup of its Worktree. After `claude stop`, `/stop`, `/clear` in an
+attached client, or `claude daemon stop`, expect to wait that long. A
+`claude respawn` inside the 30 s keeps the run, and a later one starts
+unbound. `/exit` in an attached client only detaches it. An interactive or
+headless client's run ends at its `SessionEnd`, as before.
 
 `ExitWorktree(remove)` of a Worktree that `EnterWorktree` created by `name`
 is not supported for Issue work: it deletes the Worktree and the run in it.
@@ -1024,8 +1035,8 @@ Each refresh checks that a session's recorded process is still the one that
 published the record. A graceful `SessionEnd` removes the session's record and
 ends the session's Agent Run in the Work Store, wherever in the Repository's
 worktrees it is recorded
-([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). There are two
-exceptions, both for Codex. In the declared resume of
+([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). There are
+three exceptions, two of them for Codex. In the declared resume of
 [ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md),
 `SessionEnd` preserves the pending run before removing the old client's hook
 record. A managed daemon's `SessionEnd` leaves the run to a settler, which
@@ -1033,6 +1044,9 @@ ends it about 10 s later unless the daemon was stopped or restarted
 ([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md))
 or the session has started again at the run's Worktree
 ([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
+A Claude Code supervised worker's `SessionEnd` also leaves the run to a
+settler, which ends it 30 s later unless the session has started again
+([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
 A `SessionEnd` leaves the record as it was
 only when the record is newer, or names a different Host Process from the
 one the end names. Where only one of the two names a process, as when a
