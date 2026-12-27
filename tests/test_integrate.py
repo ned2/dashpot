@@ -900,7 +900,8 @@ def test_issue_work_skill_checks_codex_hook_approval_when_no_hook_published(
     assert "Run `<dashpot> integrate codex --status`" in recovery
     assert "review the hooks it names with `/hooks`" in recovery
     assert "Rerunning `integrate` cannot approve a hook" in recovery
-    assert "Then begin a fresh turn" in recovery
+    assert "every registered hook approved, approval is not the cause" in recovery
+    assert "ask them to send a new prompt" in recovery
     assert "Do not turn off a harness's hook approval" in recovery
     assert "trust" not in recovery
 

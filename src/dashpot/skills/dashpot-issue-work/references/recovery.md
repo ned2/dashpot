@@ -68,13 +68,15 @@ be unable to ask for that approval. Rerunning `integrate` cannot approve a hook.
   review the hooks it names with `/hooks` in an interactive Codex client. When
   it reports hooks not loaded, tell the user the reason it gives. When it could
   not check, as in some sandboxes, the hooks may still be unapproved: ask the
-  user to run the same command in their own terminal.
+  user to run the same command in their own terminal. When it reports every
+  registered hook approved, approval is not the cause: show the user the rest
+  of the status output.
 - **Another harness.** Ask the user to review the installed hook in an
   interactive client, and approve it if the harness asks.
 
-Then begin a fresh turn so `SessionStart` or `UserPromptSubmit` publishes the
-record. Do not turn off a harness's hook approval as an ordinary workflow
-shortcut.
+Once the user has done that, ask them to send a new prompt: the fresh turn lets
+`SessionStart` or `UserPromptSubmit` publish the record. Do not turn off a
+harness's hook approval as an ordinary workflow shortcut.
 
 ## Existing Worktree or Branch collision
 
