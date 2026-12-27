@@ -35,7 +35,8 @@ terminal. A dead pane never matches, since its terminal may be reused.
 Adapter says whether a Host Process serves clients elsewhere: every Codex
 app-server, and every OpenCode server but a `--standalone` client's private
 one. Such a session is refused even when someone started its server in a pane.
-How to find its terminal is
+A `--standalone` client's server has no terminal of its own, so its
+session is refused for that reason. How to find the terminal of both is
 [#770](https://github.com/ned2/dashpot/issues/770).
 
 **The switch names its client, tmux session, window and pane.** The client is

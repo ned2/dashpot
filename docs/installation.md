@@ -452,7 +452,8 @@ It needs Dashpot and the session to run in the same tmux server. When Dashpot
 stays put, the message says why:
 
 - Dashpot is not running inside tmux.
-- The session's Host Process is gone, cannot be observed, or has no terminal.
+- The session's Host Process is gone, cannot be observed, or has no terminal, as
+  with the private server of an OpenCode `--standalone` client.
 - No pane on this tmux server has its terminal, as when it runs in another
   terminal, a nested tmux server or a Claude Code `--bg` worker.
 - The session runs on a shared server: Codex's managed daemon or another
