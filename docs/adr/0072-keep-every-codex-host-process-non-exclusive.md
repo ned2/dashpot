@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-01
+amended-by: 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
 ---
 
 # Keep every Codex Host Process non-exclusive
@@ -71,6 +72,10 @@ there, or someone ends it with `dashpot work stop --session`.
   an edge.
 - Amends ADR 0053's per-harness table: its "Codex, no daemon" row is now
   measured, and Codex does not continue in any mode.
+  [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+  adds one exception: a run is handed to the live Host Process of the same
+  session, resumed in the same Worktree, while its unload is being settled.
+  Every Codex Host Process stays non-exclusive.
 - Recovery for Codex is the same in every mode. After the Host Process is
   gone, the session runs `work start` where it resumed. The acceptance run
   checks that this restores the binding on the new process with a new

@@ -37,7 +37,7 @@ from dashpot.queries.pages import QueryRequest
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.hook_records import session_directory, state_directory
-from dashpot.sessions.processes import ProcessLookup
+from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.session_identity import IssueWorkError
 from dashpot.sessions.work import (
     relocate_issue_work,
@@ -57,11 +57,14 @@ from helpers import (
     wait_until,
 )
 from test_deferred_session_end import (
+    BOTH_LIVE,
+    CLIENT,
     DAEMON,
     REPLACEMENT,
     Settlers,
     bind,
     session_end,
+    session_start,
     settle,
 )
 from test_retained_subagents import SECOND_WORKER, WORKER, publish, sessions, stored
@@ -740,12 +743,32 @@ def test_a_settled_end_of_the_lead_ends_its_assignments(tmp_path: Path) -> None:
     session_end(main, CODEX_SESSION, DAEMON, settlers)
     (deferred,) = settlers.started
 
-    ((_root, ended),) = settle(deferred, present(DAEMON))
+    ((_root, ended),) = settle(deferred, present(DAEMON)).runs
 
     assert [worker.worker_id for worker in ended.workers] == [WORKER]
     assert WorkStore(main).active() == ([], [])
     # The kept record still lists the Worker, but no assignment names it.
     assert all(run.workers == () for run in observed_runs(present(DAEMON), main))
+
+
+@pytest.mark.parametrize("host", [DAEMON, CLIENT], ids=["daemon", "client"])
+def test_a_lead_resumed_in_the_window_keeps_its_working_worker(
+    tmp_path: Path, host: ProcessIdentity
+) -> None:
+    main, first, _second = arc(tmp_path)
+    leading(main, WORKER)
+    assign(main, "first", WORKER, first)
+    settlers = Settlers()
+    session_end(main, CODEX_SESSION, DAEMON, settlers)
+    (deferred,) = settlers.started
+
+    session_start(main, host)
+    settle(deferred, BOTH_LIVE)
+
+    # The Worker's Issue goes on reading ``running`` until the Worker stops.
+    assert states(lead_run(BOTH_LIVE, main)) == {WORKER: "running"}
+    publish(main, "SubagentStop", WORKER)
+    assert states(lead_run(BOTH_LIVE, main)) == {WORKER: None}
 
 
 def test_restarting_the_same_issue_ends_the_assignments_too(tmp_path: Path) -> None:

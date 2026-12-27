@@ -52,8 +52,9 @@ HOOK_FAILURES: tuple[type[Exception], ...] = (
     RuntimeError,
     DashpotError,
 )
-# The Claude Code events whose hook output can add context for the model. Only
-# a Claude Code run is ever continued (ADR 0053), so no other harness reaches
+# The Claude Code events whose hook output can add context for the model. A
+# hook continues only a Claude Code run (ADR 0053): a settler continues a Codex
+# one (ADR 0164) with no hook output to add to, so no other harness reaches
 # this output.
 CONTEXT_EVENTS = frozenset({"SessionStart", "UserPromptSubmit", "PostToolUse"})
 # A hook event name as a process kind may carry it; anything else is left out.
@@ -319,8 +320,10 @@ def settle_main(
 
     It runs detached from the hook that started it, and records its own
     Event Log process as the ``SessionEnd`` hook it completes: ``ended`` when
-    the daemon kept running and the runs ended, ``unchanged`` when they were
-    left as Orphaned Agent Runs (ADR 0086).
+    the daemon kept running and the runs ended, ``continued`` when the
+    session had resumed in another Host Process, which took its run over
+    (ADR 0164), and ``unchanged`` when the runs were left as they were: as
+    Orphaned Agent Runs (ADR 0086), or to a session resumed on the daemon.
     """
     deferred: DeferredEnd | None = None
     failure: Exception | None = None
@@ -343,14 +346,14 @@ def settle_main(
         run.event = {"hook_event_name": "SessionEnd"}
         if deferred is None:
             raise failure or ValueError("no deferred SessionEnd to settle")
-        ended = settle_session_end(deferred, lookup, clock=clock, sleep=sleep)
+        settled = settle_session_end(deferred, lookup, clock=clock, sleep=sleep)
         # The settler writes no hook record; its outcome names the directory
         # the deferred end was published from.
         run.publication = HookPublication(
             Path(deferred.cwd),
             state="ended",
-            work="ended" if ended else "unchanged",
-            issue_id=ended[0][1].issue_id if ended else None,
+            work=settled.change,
+            issue_id=settled.runs[0][1].issue_id if settled.runs else None,
         )
     return run.exit_code
 

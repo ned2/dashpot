@@ -673,7 +673,7 @@ def test_a_settler_ends_runs_only_for_a_daemon_it_can_see(
 
     settled = settle(deferred, present(DAEMON))
 
-    assert bool(settled) is ended
+    assert settled.change == ("ended" if ended else "unchanged")
     assert (WorkStore(root).active()[0] == []) is ended
 
 

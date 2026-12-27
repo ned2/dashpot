@@ -142,6 +142,7 @@ content-preserving
 | [`issue-684-codex-trace.jsonl`](issue-684-codex-trace.jsonl) | JSONL trace, Codex CLI 0.166.0 | [#684](https://github.com/ned2/dashpot/issues/684) | [`codex-684`](../../../scripts/experiments/codex-684/) | [Codex Worker push transport under the sandbox](../codex-worker-push-transport-spike.md) |
 | [`issue-663-codex-trace.jsonl`](issue-663-codex-trace.jsonl) | JSONL trace, Codex CLI 0.166.0 | [#663](https://github.com/ned2/dashpot/issues/663) | [`codex-663`](../../../scripts/experiments/codex-663/) | [Codex unload and resume experiment](../codex-unload-and-resume-spike.md) |
 | [`issue-736-claude-trace.jsonl`](issue-736-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 and 2.1.317 | [#736](https://github.com/ned2/dashpot/issues/736) | [`claude-736`](../../../scripts/experiments/claude-736/) | [Claude Code turns cut short experiment](../claude-code-cut-short-turns-spike.md) |
+| [`issue-717-codex-trace.jsonl`](issue-717-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#717](https://github.com/ned2/dashpot/issues/717), with Dashpot at the base commit and at the fix | [`codex-717`](../../../scripts/experiments/codex-717/) | [Harness reference: resume inside the settler's window at 0.180.0](../../agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800) |
 
 The #279 and #327 traces and the #161, #162, #163 and #356 acceptance traces are
 the ones whose writeups are not spikes: their findings went straight into the

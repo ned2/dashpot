@@ -661,7 +661,14 @@ Dashpot fixes it.
   Codex lead with no client attached is unloaded about 60 s later. Dashpot
   then ends its Issue work while its workers keep running. Their
   assignments end with it, so their Issues stop reading `running`. Keep a
-  client attached to the lead until every worker has finished.
+  client attached to the lead until every worker has finished. If the lead
+  is resumed at the same Worktree, its Issue work and assignments survive
+  only when its first turn starts within about 70 s of the old client's
+  exit: 60 s until the unload, and 10 s more. Opening the client is not
+  enough, since Codex reports the resume only with that turn. "Wait about a
+  minute, then resume" lands on that edge. So first run `dashpot work show`
+  in the resumed session, and if it shows no Issue, bind the arc again with
+  `dashpot work start` and assign each running worker again.
 - **A Codex worker followed up by path is not shown as working.** Codex
   publishes no start for a worker's follow-up turn, only its stop. Dashpot
   lists the worker as working from a `followup_task` or `send_input` that

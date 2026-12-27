@@ -826,6 +826,16 @@ def test_each_known_dashpot_gap_is_named_for_removal() -> None:
     ]
 
 
+def test_the_unloaded_lead_gap_gives_its_deadline_and_recovery() -> None:
+    # The settler keeps a run only for a resume it sees in its window (ADR 0164).
+    gap = section(shipped("SKILL.md"), "Known Dashpot gaps").split("- **")[1]
+    assert "only when its first turn starts within about 70 s" in gap
+    assert "Opening the client is not enough" in gap
+    recovery = gap.split("first run `dashpot work show`", 1)[1]
+    assert "`dashpot work start`" in recovery
+    assert "assign each running worker again" in recovery
+
+
 def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
     # Dashpot lists a followed-up worker only from a follow-up naming its
     # thread ID (ADR 0161), which reached unloaded and restored workers too.

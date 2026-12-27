@@ -395,7 +395,11 @@ hook evidence completes it
 ([ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md)),
 and through a Live Relocation
 ([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)),
-which also carries a Claude Code run through its worktree tools.
+which also carries a Claude Code run through its worktree tools. A Codex run
+also keeps them when the managed daemon unloads its thread and the session
+starts again at the run's Worktree before that end is settled, under the
+resumed session's Host Process if that is another one
+([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
 _Avoid_: Agent Run as a synonym for the whole session; a second run at
 another Worktree for a session that has relocated
 
