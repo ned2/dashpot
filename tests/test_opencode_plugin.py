@@ -7,7 +7,8 @@ activity to its root and a move by where its session was, prepares every
 shell, marks the server unobserved when its last instance goes, recovers a
 deletion no instance received, and bounds its queues and helpers. The fake
 server's events, sessions and errors take the shapes the #405 trace
-recorded at OpenCode 2.0.22.
+recorded at OpenCode 2.0.22; a missing session's error is also given the tag
+OpenCode 2.6.0 renamed it to (#759).
 """
 
 from __future__ import annotations
@@ -99,7 +100,7 @@ const context = (directory, version = "2.0.22") => ({
       if (broken.has(sessionID)) throw new Error("connection reset");
       if (slow.has(sessionID)) await sleep(2000);
       const known = sessions.get(sessionID);
-      if (!known) throw Object.assign(new Error(""), { _tag: "Session.NotFoundError", sessionID });
+      if (!known) throw Object.assign(new Error(""), { _tag: process.env.STUB_NOT_FOUND ?? "Session.NotFoundError", sessionID });
       return { id: sessionID, location: at(known.location), ...(known.parentID ? { parentID: known.parentID } : {}) };
     },
   },
@@ -476,8 +477,10 @@ def test_the_last_instance_marks_what_it_routed_unobserved(tmp_path: Path) -> No
     assert "event" in kinds(requests[marked_at + 1 :])
 
 
+# The tag OpenCode gives a missing session, before and since 2.6.0.
+@pytest.mark.parametrize("not_found", ["Session.NotFoundError", "SessionNotFoundError"])
 def test_registration_recovers_only_what_opencode_says_it_deleted(
-    tmp_path: Path,
+    tmp_path: Path, not_found: str
 ) -> None:
     roots = [
         {"id": "ses_gone", "subagents": ["ses_gone_child"]},
@@ -485,7 +488,12 @@ def test_registration_recovers_only_what_opencode_says_it_deleted(
         {"id": "ses_slow", "subagents": []},
     ]
 
-    _result, requests = drive(tmp_path, "recover", STUB_SESSIONS=json.dumps(roots))
+    _result, requests = drive(
+        tmp_path,
+        "recover",
+        STUB_SESSIONS=json.dumps(roots),
+        STUB_NOT_FOUND=not_found,
+    )
 
     gone = [
         (request["session"]["id"], request["session"]["root"])

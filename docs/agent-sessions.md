@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Agent sessions
@@ -741,10 +741,10 @@ passing the acceptance run.
 
 Dashpot observes OpenCode v2 only, as
 [ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)
-decides. OpenCode support is pinned to **2.2.5** on Linux, the release the
+decides. OpenCode support is pinned to **2.6.7** on Linux, the release the
 [OpenCode acceptance run](../README.md#harness-acceptance-runs) last passed
 on; its trace is
-[`issue-163-opencode-2.2.5-trace.jsonl`](spikes/measurements/issue-163-opencode-2.2.5-trace.jsonl).
+[`issue-163-opencode-2.6.7-trace.jsonl`](spikes/measurements/issue-163-opencode-2.6.7-trace.jsonl).
 Another 2.x release is observed, with a warning from `dashpot integrate
 opencode` and its `--status`, and is unsupported until that run passes on
 it. OpenCode 1.x is refused: `integrate` will not install while it is on
@@ -752,8 +752,8 @@ PATH, and a 1.x server loads the plugin's v1 entry, which publishes nothing
 and makes an agent's `dashpot work start` say that OpenCode v1 is refused
 ([what each release reads as](installation.md#observe-agent-sessions)). The
 acceptance run drives the shared service with the TUI, `opencode run` and
-the API, `--standalone` clients, the npm package's layout, Sub-agents in the
-foreground and the background, forks, moves, plugin edits, repairs and
+the API, `--standalone` clients, the npm package's layout, background
+Sub-agents, forks, moves, plugin edits, repairs and
 reloads, deletion, and the service replaced, stopped and killed. The measured
 detail is in the [OpenCode v2 experiment](spikes/opencode-v2-spike.md) and
 the [plugin protocol experiment](spikes/opencode-v2-plugin-protocol-spike.md).
@@ -768,11 +768,13 @@ the bundled skills to that directory's `skills/`
 ([ADR 0079](adr/0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md)).
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
-Sub-agent as, whose permissions deny `*session_move`. A worker can otherwise
+Sub-agent as, whose permissions deny `*session_move` and let it launch no
+agent but `dashpot-worker`. A worker, or a Sub-agent of its own, can otherwise
 move its lead's session, and Dashpot would relocate the lead's Agent Run with
 it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
-([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md)).
+([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
+[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-workers.md)).
 The plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
@@ -826,7 +828,7 @@ it was, its state unknown and with no `work-session-elsewhere` Diagnostic: a
 session placed outside every Observation Target is not observed at an older
 record's Worktree
 ([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md);
-measured at 2.2.5, [#701](https://github.com/ned2/dashpot/issues/701)). A move to another Project
+measured at 2.6.7, [#759](https://github.com/ned2/dashpot/issues/759)). A move to another Project
 begins the session's record there at once, and takes along the sub-agents
 its server runs that are still working
 ([ADR 0109](adr/0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md)).
@@ -976,7 +978,8 @@ session started in the Worktree with one quoted `cd <worktree> && claude`
 command, which does not promise working `gh` credentials there
 ([#274](https://github.com/ned2/dashpot/issues/274)). A root OpenCode
 session on the shared service moves itself with OpenCode's
-`opencode.session_move` tool, on the authority of the person's request
+session-move tool (`opencode.session.move`, or `opencode.session_move` before
+2.4.0), on the authority of the person's request
 to work on the Issue in that Worktree (ADR 0094). It moves only once every Sub-agent and background command it
 started has ended, calls the tool alone in its step, and runs no `work`
 command and none of the Issue's work in the Worktree until the next step's

@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Architecture decision records
@@ -137,3 +137,4 @@ of date.
 | 0163 | [Name a resumed Codex Lead's directories as writable roots](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) | accepted | — |
 | 0164 | [Keep the run of a Codex session resumed inside the settler's window](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md) | accepted | — |
 | 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | accepted | — |
+| 0186 | [Let an OpenCode worker launch only workers](0186-let-an-opencode-worker-launch-only-workers.md) | accepted | — |

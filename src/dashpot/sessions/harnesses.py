@@ -331,10 +331,11 @@ def _claude_code_claim(environ: Mapping[str, str]) -> SessionIdentityClaim | Non
 def is_opencode_host_process(process: ProcessIdentity) -> bool:
     """Whether a process is an OpenCode server: the ``opencode`` executable.
 
-    Measured at 2.0.22, the shared service (``opencode serve --service``)
-    and a ``--standalone`` client's private server each run every shell
-    command and plugin helper of their sessions as direct children. The
-    curl install names the executable ``opencode`` and the npm one
+    The shared service (``opencode serve --service``) and a ``--standalone``
+    client's private server each run every plugin helper of their sessions as
+    a direct child. Measured at 2.0.22, a shell command is one too; at 2.6.7
+    it runs under the server's ``opencode-pty`` child, which is no Host
+    Process and which the ancestry walk passes. The curl install names the executable ``opencode`` and the npm one
     ``opencode.exe``, on Linux too. A client, the TUI included, is never a
     shell's ancestor, so the nearest match is always the server.
     """
@@ -380,7 +381,7 @@ OPENCODE_PID_VARIABLE = "DASHPOT_OPENCODE_PID"
 # The OpenCode release Dashpot's acceptance run passed on, whose plugin API,
 # events and process shape were measured (ADR 0090). Another 2.x release is
 # observed with a warning; v1 is refused.
-OPENCODE_ACCEPTED_VERSION = "2.2.5"
+OPENCODE_ACCEPTED_VERSION = "2.6.7"
 # The plugin's v1 entry sets this on each shell OpenCode v1's ``shell.env``
 # hook prepares, to the reason it cannot opt in: Dashpot observes OpenCode v2
 # only (ADR 0090).

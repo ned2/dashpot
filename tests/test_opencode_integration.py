@@ -40,7 +40,7 @@ from dashpot.sessions.processes import (
 )
 from test_integrate import environment_publisher, linked_worktree
 
-ACCEPTED = "2.2.5"
+ACCEPTED = "2.6.7"
 
 
 @pytest.fixture(autouse=True)
@@ -141,7 +141,8 @@ def test_install_writes_the_plugin_bound_to_the_helper_and_the_skill(
     # new session there only when the move fails.
     assert "Move the session to the Repository's main Worktree" in text
     dispatch = (skill / "references" / "dispatch.md").read_text()
-    assert 'tools.opencode.session_move({ directory: "<worktree-path>" })' in dispatch
+    assert 'tools.opencode.session.move({ directory: "<worktree-path>" })' in dispatch
+    assert "`tools.opencode.session_move` before OpenCode 2.4.0" in dispatch
     assert "the result is a request, not evidence" in dispatch
     assert "<dashpot> integrate opencode --status" in dispatch
     assert "A Sub-agent moves no session" in dispatch

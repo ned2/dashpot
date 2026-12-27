@@ -760,8 +760,9 @@ the shared service and your client's private server would both run your
 session at once, which has not been measured.
 
 **Launch.** Call `subagent` with `agent: "dashpot-worker"`, a
-`description`, a short `prompt` pointing at the brief, and
-`background: true`. It returns at once with the worker's `sessionID`.
+`description` and a short `prompt` pointing at the brief. Before OpenCode
+2.3.0 add `background: true`; since then every sub-agent runs in the
+background. It returns at once with the worker's `sessionID`.
 
 **Worker ID.** The `sessionID`. Assign the worker by it once the launch
 returns. Dashpot records a worker working only while it runs, so between
@@ -769,11 +770,13 @@ the runs you resume, its Issue reads idle.
 
 `dashpot-worker` is the worker agent `<dashpot> integrate opencode` installs.
 It removes the session-move tool, so a worker cannot move your session by
-mistake. It does not stop a determined process, which can still move a
+mistake, and lets a worker launch no agent but `dashpot-worker`, so neither
+can a sub-agent of its own. It does not stop a determined process, which can still move a
 session through OpenCode's HTTP API. If the agent is missing, ask the user
 to run `<dashpot> integrate opencode` from the environment that holds their
 hooks. Until then, launch workers with the `general` agent, add to each
-brief "Never move any session, your own or the lead's", and run
+brief "Never move any session, your own or the lead's, and launch no
+sub-agent", and run
 `<dashpot> work show` after each worker ends to confirm your session and
 its Issue work are still where you bound.
 
@@ -837,9 +840,14 @@ a rule also answered the lead's asks at the main Worktree and outlived a
 service restart, so tell the user it reaches further than the arc. Where
 a worker's ask appears for the user to answer is not measured.
 
-**Completion.** A `<subagent sessionID="…" state="completed">` message
-carrying the worker's final text wakes you, whether you were idle, busy or
-interrupted. A state of `error` or `cancelled` is a blocker.
+**Completion.** A `<background-result kind="subagent" sessionID="…"
+state="completed">` message carrying the worker's final text wakes you,
+whether you were idle, busy or interrupted; OpenCode 2.0.22 named it
+`<subagent sessionID="…" state="completed">`. You get one each time the
+worker goes idle. A state of `running` is not a hand-back: the worker's turn
+ended while the background work the message lists, its reviewer or a shell,
+goes on, and another message follows. A state of `error` or `cancelled` is a
+blocker.
 
 **Resume.** `subagent` with the worker's `sessionID` continues it with its
 history. Only you, its parent, can. A prompt to a running worker steers it.
@@ -856,8 +864,12 @@ handing back. Add these to the brief's gotchas.
 **Stopping.** Deleting your session deletes its running workers. Stopping
 the OpenCode service stops every session.
 
-**Reviewer.** A worker cannot launch its own sub-agent: OpenCode's nesting
-depth defaults to 1, and raising it changes every session of the service.
-Launch each worker's reviewer yourself as a separate worker, giving it the
-worker's base, branch and evidence, and forward its findings. If you cannot,
+**Reviewer.** Since OpenCode 2.6.0 a worker launches its own reviewer with
+`subagent` and `agent: "dashpot-worker"`, the only agent it may launch, then
+ends its turn and is woken by the reviewer's result. That reviewer can launch
+no sub-agent, since OpenCode's nesting depth defaults to 2, so it reviews
+every axis itself. Before 2.6.0 the depth defaults to 1 and a worker launches
+none; raising it changes every session of the service. There, launch each
+worker's reviewer yourself as a separate worker, giving it the worker's base,
+branch and evidence, and forward its findings. If neither can run,
 the worker reviews inline with the same prompt and says so in its PR.

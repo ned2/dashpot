@@ -1,4 +1,5 @@
-// Acceptance run for Issue #423, re-pinned to OpenCode 2.2.5 by #701: a root
+// Acceptance run for Issue #423, re-pinned to OpenCode 2.6.7 by #759 and to
+// 2.2.5 by #701: a root
 // OpenCode Agent Session moving itself as the dashpot-issue-work skill's
 // OpenCode move describes (ADR 0094). The fixture model follows the skill's dispatch, finish and
 // switch flows, choosing each step from the output of the one before, as a
@@ -18,7 +19,7 @@
 // runner asserts only what it needs to keep going, and the independent
 // verifier checks the trace against the acceptance record.
 //
-// Usage: TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode 2.2.5 binary> > log 2>&1
+// Usage: TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode 2.6.7 binary> > log 2>&1
 // It is done when it prints "All scenarios completed". SPIKE_REMOVE_FIXTURE=1
 // deletes the fixture afterwards.
 import assert from "node:assert/strict";
@@ -43,7 +44,7 @@ for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry 
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
 const [binary] = process.argv.slice(2);
-assert(binary && path.isAbsolute(binary), "Pass the absolute path to the OpenCode 2.2.5 binary");
+assert(binary && path.isAbsolute(binary), "Pass the absolute path to the OpenCode 2.6.7 binary");
 const uv = execFileSync("sh", ["-c", "command -v uv"], { encoding: "utf8" }).trim();
 
 const root = mkdtempSync(path.join(os.tmpdir(), "dashpot-opencode-423-"));
@@ -135,7 +136,7 @@ chmodSync(path.join(curlBin, "opencode"), 0o755);
 const basePath = `${path.dirname(process.execPath)}:/usr/bin:/bin`;
 env.PATH = `${curlBin}:${basePath}`;
 const version = execFileSync(path.join(curlBin, "opencode"), ["--version"], { env, encoding: "utf8" }).trim();
-assert.equal(version, "opencode v2.2.5", `unexpected OpenCode version: ${version}`);
+assert.equal(version, "opencode v2.6.7", `unexpected OpenCode version: ${version}`);
 
 // A Dashpot Project with a markdown Issue Source, one Issue per binding.
 const project = (directory, name, issues) => {
@@ -207,9 +208,9 @@ const work = (label, ...args) => shell(`node ${commandScript} ${label} 0 -- work
 // The skill's step 3: `pwd` and `integrate opencode --status` in one shell,
 // with no `cd` or `workdir`; the reporter records the shell's directory.
 const where = (label) => shell(`node ${commandScript} ${label} 0 -- integrate opencode --status`);
-const subagent = (child) => ({ name: "subagent", arguments: { agent: "dashpot-worker", description: `Worker ${child}`, prompt: `PROBE:${child}`, background: true } });
+const subagent = (child, agent = "dashpot-worker") => ({ name: "subagent", arguments: { agent, description: `Worker ${child}`, prompt: `PROBE:${child}`, background: true } });
 const execute = (code) => ({ name: "execute", arguments: { code } });
-const moveSession = (directory) => execute(`return await tools.opencode.session_move(${JSON.stringify({ directory })})`);
+const moveSession = (directory, sessionID) => execute(`return await tools.opencode.session.move(${JSON.stringify({ sessionID, directory })})`);
 const end = (decision) => ({ end: decision });
 
 // A flow can run one label again in a later turn, so the latest record is
@@ -294,6 +295,13 @@ const sequences = {
   "same-step": () => [[moveSession(treeB), report("same-step-beside")], report("same-step-next"), where("same-step-check")],
   "workers-launch": () => [subagent("worker")],
   "worker": () => [report("worker-hold", 8000)],
+  // A worker launches a Sub-agent with OpenCode's own `general` agent, which
+  // would have the move tool, then one as `dashpot-worker`, which outlives the
+  // worker's turn. Each that starts is told to move the lead (#759).
+  "nesting-launch": () => [subagent("nesting-worker")],
+  "nesting-worker": () => [moveSession(treeD, known.nesting), subagent("nested-general", "general"), subagent("nested-worker")],
+  "nested-worker": () => [moveSession(treeD, known.nesting), subagent("nested-too-deep"), report("nested-hold", 20000)],
+  "nested-general": () => [moveSession(treeD, known.nesting)],
 };
 
 const text = (message) => typeof message.content === "string" ? message.content : JSON.stringify(message.content ?? "");
@@ -308,7 +316,7 @@ const previous = (messages, anchor) => {
   let args = {};
   try { args = JSON.parse(call.function?.arguments || "{}"); } catch {}
   const result = messages.slice(index + 1).filter((message) => message.role === "tool").map(text)[0] ?? "";
-  if (call.function?.name === "execute" && /session_move/.test(args.code ?? "")) {
+  if (call.function?.name === "execute" && /session\.move/.test(args.code ?? "")) {
     const directory = args.code.match(/"directory":("(?:[^"\\]|\\.)*")/)?.[1];
     return { kind: "move", target: directory ? JSON.parse(directory) : null, result };
   }
@@ -342,6 +350,9 @@ const model = await listen(async (req, res) => {
     sessionID: req.headers["x-opencode-session-id"] ?? null, parentID: req.headers["x-opencode-parent-session-id"] ?? null,
     messages: messages.length, probes: titled ? undefined : messages.filter((message) => message.role === "user").flatMap(probes),
     previous: last ? { kind: last.kind, label: last.label ?? undefined, target: last.target ?? undefined, result: retained(last.result).slice(0, 400) } : undefined,
+    notices: titled ? undefined : messages.filter((message) => message.role === "user")
+      .flatMap((message) => [...text(message).matchAll(/<background-result kind=\\?"subagent\\?" sessionID=\\?"(\w+)\\?" state=\\?"(\w+)/g)])
+      .map(([, sessionID, state]) => ({ sessionID, state })),
     decision: decision ?? undefined });
   res.writeHead(200, { "content-type": "text/event-stream" });
   const chunk = (delta, finish = null) => res.write("data: " + JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
@@ -720,6 +731,24 @@ try {
   known.defaulted = await session("Default", fixture);
   await answering(known.defaulted, "default-dispatch", "reject");
   await sessionInfo("default-after", known.defaulted);
+
+  // A worker launching a Sub-agent of its own, which OpenCode allows by
+  // default since 2.6.0, and whether either can move the lead.
+  trace("scenario", { name: "nested" });
+  known.nesting = await session("Nesting", fixture);
+  await prompt(known.nesting, "nesting-launch");
+  // The nested child is the one still working once the worker's turn has ended
+  // and the publications queued behind it have landed.
+  const nestingRecord = path.join(fixture, ".dashpot", "state", "sessions", `${known.nesting}.json`);
+  await waitFor(() => {
+    const live = readJson(nestingRecord)?.liveSubagents ?? [];
+    return command("nested-hold", "start") && live.length === 1 && live[0] === command("nested-hold", "start").env?.OPENCODE_SESSION_ID;
+  }, "only the nested worker working", 18000);
+  stateFiles("nesting-while-nested");
+  await waitFor(() => command("nested-hold", "end"), "nested worker ended", 30000);
+  await settle(3000);
+  await idle(known.nesting, "nesting-woken");
+  await sessionInfo("nesting-after", known.nesting);
 
   trace("models", { requests: Object.fromEntries(modelRequests) });
   trace("known", { sessions: known });

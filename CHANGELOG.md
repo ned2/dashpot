@@ -39,7 +39,7 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   every other. The bundled skills
   forbid an agent from passing the override.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
-  through an opt-in plugin. OpenCode is supported at 2.0.22 on Linux, the
+  through an opt-in plugin. OpenCode is supported at 2.6.7 on Linux, the
   release its acceptance run passed on; the plugin warns on another 2.x
   release and refuses OpenCode v1. Declare Issue work through a
   Project-local Work Store and the bundled Issue-work skill.
@@ -126,7 +126,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - `dashpot integrate opencode` also installs, updates, checks and removes the
   `dashpot-worker` OpenCode agent, whose permissions deny `*session_move` so
   that a worker Sub-agent the `dashpot-execute-issues` skill launches cannot
-  move its lead's session by mistake. An agent file of that name that Dashpot
+  move its lead's session by mistake, and let it launch no other agent, whose
+  Sub-agent could. An agent file of that name that Dashpot
   did not write is reported and never overwritten or removed.
 - Ship the user-invoked `dashpot-execute-issues` skill, which `integrate`
   installs for Claude Code, Codex and OpenCode. A lead session lands an arc
