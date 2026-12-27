@@ -830,7 +830,7 @@ def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
 
 def test_a_codex_worker_is_launched_without_the_leads_history() -> None:
     # Codex forks the lead's whole history unless `fork_turns` is "none", which
-    # the measured launches passed, and it accepts a number but bounds nothing.
+    # the measured launches passed, and a number forks the full history too.
     codex = section(shipped("references/harnesses.md"), "Codex")
     launch = codex.split("**Launch (v2).**", 1)[1].split("**", 1)[0]
     call = launch.split(". ", 1)[0]
@@ -841,6 +841,7 @@ def test_a_codex_worker_is_launched_without_the_leads_history() -> None:
     assert "Never leave `fork_turns` out." in launch
     assert "Never pass a number to limit that" in launch
     assert "A full-history fork is not what those runs measured." in launch
+    assert "their completion were not measured there" in launch
     # With no history, whatever the brief leaves out never reaches the worker.
     assert "so its brief must carry everything it needs" in launch
     template = " ".join(shipped("references/brief-template.md").split())

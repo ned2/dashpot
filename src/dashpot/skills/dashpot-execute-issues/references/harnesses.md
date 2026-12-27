@@ -611,10 +611,11 @@ with your conversation, which spends its context on yours. Never pass a
 number to limit that: Codex accepts a positive integer but forks the full
 history for it too (all source, not measured). The launch, reports and
 completion described here were measured on Codex 0.160.0 with workers
-launched with `"none"`, and a worker's whole cycle again on 0.180.0. A
-full-history fork is not what those runs measured. A worker launched with
-`"none"` sees nothing of your conversation, so its brief must carry
-everything it needs.
+launched with `"none"`. On 0.180.0, workers launched that way ran their gate,
+commit and push (measured); their messages to you and their completion were
+not measured there. A full-history fork is not what those runs measured. A
+worker launched with `"none"` sees nothing of your conversation, so its brief
+must carry everything it needs.
 
 **Worker ID (v2).** The path is not the ID Dashpot's hooks know. A worker's
 shell holds its own thread ID in `CODEX_THREAD_ID`, and the worker's first
@@ -673,7 +674,7 @@ from a follow-up that names its ID
 **Fallback: v1.** On a model without v2, `spawn_agent` returns an
 `agent_id`, which is the worker's ID to assign, and `wait_agent` takes `targets` and `timeout_ms` and returns
 each finished worker's final text. A v1 session holds 6 workers by default,
-through the same `[agents]` key. Workers have no tool to message
+through the same `max_concurrent_threads_per_session` under `[agents]`. Workers have no tool to message
 you, so they report in their files in your arc's ledger
 ([Worker files](arc-ledger.md#worker-files)). `{REPORTING}`: "You cannot
 message the lead. To tell it something mid-flight, append an entry to

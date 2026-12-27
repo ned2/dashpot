@@ -343,7 +343,7 @@ the later releases and the installed version observed on 9 October.
     and `reasoning_effort` ([`multi_agents_spec.rs`][codex-spec]).
   - `fork_turns` "Defaults to `all`" ([`spawn.rs`][codex-spawn] falls back
     to `"all"`), so a Worker inherits the Lead's whole history unless the
-    call passes `"none"` or, at 0.160.0 only, a number. From 0.162.0 a number
+    call passes `"none"` or, before 0.162.0, a number. From 0.162.0 a number
     inherits the whole history too
     ([update](#codex-changelog-since-01600-2026-10-09)).
   - The v2 tool description warns that `"none"` "may cause the agent to lack
@@ -599,7 +599,7 @@ experiment.
   [parser](https://github.com/openai/codex/blob/rust-v0.162.0/codex-rs/core/src/tools/handlers/multi_agents_v2/spawn.rs#L286)).
   Use `none` for a self-contained bounded brief; do not offer numeric forks
   as a way to control context costs. The 0.160.0 advice above that permits
-  numeric forks for model overrides holds for that release only.
+  numeric forks for model overrides holds only before 0.162.0.
   Read again at 0.180.0 on 2026-12-27, for
   [#644](https://github.com/ned2/dashpot/issues/644), all of this is
   unchanged
