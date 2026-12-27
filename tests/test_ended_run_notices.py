@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
@@ -318,6 +319,10 @@ def test_an_unusable_notice_is_dropped(tmp_path: Path, content: bytes | None) ->
     assert waiting(root) == []
 
 
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root removes from any directory",
+)
 def test_a_notice_that_cannot_be_removed_waits(tmp_path: Path) -> None:
     root, _work, deferred = deferred_end(tmp_path)
     settle(deferred, BOTH_LIVE)
