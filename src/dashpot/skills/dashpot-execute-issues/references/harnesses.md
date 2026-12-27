@@ -343,8 +343,15 @@ as the paragraph below on a session's variables explains.
   value set `url.https://<host>/.insteadOf` to the remote's SSH prefix,
   such as `git@github.com:`. The second sets `credential.https://<host>.helper`
   to `!gh auth git-credential`. `gh` reads the token from its own store,
-  which `gh auth login` fills. Codex drops an inherited variable whose name
-  contains `KEY`, `SECRET` or `TOKEN`, in any case, but not one it sets.
+  which `gh auth login` fills, so this remedy needs no token in the
+  environment. Do not count on Codex to keep one out: by default, commands
+  get an inherited variable whose name contains `KEY`, `SECRET` or `TOKEN`.
+  Codex's own patterns for those names, matched in any case, apply only with
+  `ignore_default_excludes = false` in `[shell_environment_policy]`, and it
+  applies `set` afterwards, so they never drop `GIT_CONFIG_KEY_<n>` set as
+  above (source, `openai/codex` at `rust-v0.180.0`:
+  `codex-rs/config/src/shell_environment_policy.rs:136` and
+  `codex-rs/protocol/src/shell_environment.rs:145-165`).
 - **SSH with the user's own configuration.** Set
   `GIT_SSH_COMMAND="ssh -F <user-owned config>"`, which skips the system
   configuration. Set `SSH_AUTH_SOCK` to their agent's socket: the worker

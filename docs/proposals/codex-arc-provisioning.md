@@ -53,8 +53,9 @@ Each claim carries one:
 - **documented** or **source**: Codex's
   [configuration reference](https://learn.chatgpt.com/docs/config-file/config-reference)
   or `--help`, Codex's source at `rust-v0.162.0` (commit c1382380), or at
-  `rust-v0.166.0` (commit 6ff1e1ca) where a claim names it,
-  OpenSSH's source at `V_10_2_P1`, or a Dashpot runner's source.
+  `rust-v0.166.0` (commit 6ff1e1ca) or `rust-v0.180.0` (commit cc8ab2ea)
+  where a claim names it, OpenSSH's source at `V_10_2_P1`, or a Dashpot
+  runner's source.
 - **inference** and **unknown**, as named.
 
 An observed or probed result on a release other than 0.162.0 (0.162.1 or
@@ -370,9 +371,14 @@ as current.
      - The Worker's `git ls-remote`, first push and lease push succeeded
        over HTTPS, and a stale lease was refused. The pre-push hook ran
        inside the sandbox.
-     - `gh` read its token from its own store. Codex's default excludes
-       drop an inherited variable named `*KEY*` or `*TOKEN*`, but `set` is
-       applied after them (source).
+     - `gh` read its token from its own store, so the remedy needs no token
+       in the environment. Codex would not keep one out: it keeps inherited
+       `*KEY*`, `*SECRET*` and `*TOKEN*` variables
+       [by default](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/config/src/shell_environment_policy.rs#L136).
+       Those patterns apply only with `ignore_default_excludes = false`, and
+       `set` is
+       [applied after them](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/shell_environment.rs#L145-L165)
+       (source, rust-v0.180.0).
   3. Inject `GIT_SSH_COMMAND` with an `-F` naming a user-owned
      configuration, through `shell_environment_policy.set`. This skips the
      system configuration, including the systemd proxy fragment.
