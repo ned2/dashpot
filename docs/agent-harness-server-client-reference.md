@@ -177,6 +177,8 @@ and keeping both sides' entries resolves it
   ended by an interrupt or an API error in a headless client, a terminal and
   an attached background worker, and what `2.1.317` makes of a subscription
   to `Interrupt`.
+- The sixth experiment's run repeated on `2.1.358` (2026-12-27) for
+  [#737](https://github.com/ned2/dashpot/issues/737).
 
 ### OpenCode evidence
 
@@ -1701,42 +1703,49 @@ Dashpot acts on this in
 
 The [Claude Code acceptance runner](../scripts/experiments/claude-162/run.mjs)
 for [Issue #162](https://github.com/ned2/dashpot/issues/162) ran on Linux on
-2026-10-01 against 2.1.286,
-[#388](https://github.com/ned2/dashpot/issues/388) reran it on 2.1.287
-(2026-10-02), and [#701](https://github.com/ned2/dashpot/issues/701) on
-2.1.317 (2026-11-03). Every claim below held unchanged on 2.1.287 and on
-2.1.317, and every hook's payload key set matched 2.1.286's; the 2.1.286
-traces are retained at commit `77075e6`, and the 2.1.287 traces beside the
-2.1.317 ones. At 2.1.317 `EnterWorktree` and `ExitWorktree` are deferred
-tools: a session has only their names until a `ToolSearch` `select:` query
-loads them, so the fixture model loads each before its first call, the
-runner's one change for #701 besides scrubbing more of the fixture's paths
-from the trace; the verifier does not check the deferral itself. It drove headless `claude -p` clients, one stream-json turn per
-user message, and `claude --bg` supervised workers, whose later turns it typed
-through `claude attach` on a pseudo-terminal. All of them ran under
-`--dangerously-skip-permissions` with an isolated `CLAUDE_CONFIG_DIR`, the
-autoupdater off (`DISABLE_AUTOUPDATER=1`, which the trace's environment
-records), and a loopback Messages API. The hooks were subscribed exactly as
-`dashpot integrate claude-code` subscribes them, through a wrapper that hands
-each payload to Dashpot's real publisher, and the model's Bash calls ran the
-real `dashpot work` commands. The fixture is a Local Issue Markdown Project
-with a sibling linked Worktree and a nested one inside the main checkout. The
+2026-10-01 against 2.1.286, [#388](https://github.com/ned2/dashpot/issues/388)
+reran it on 2.1.287 (2026-10-02),
+[#701](https://github.com/ned2/dashpot/issues/701) on 2.1.317 (2026-11-03),
+and [#737](https://github.com/ned2/dashpot/issues/737) on 2.1.358
+(2026-12-27). Every claim below held unchanged on each. Every hook's payload
+key set matched 2.1.286's up to 2.1.317; at 2.1.358 `PostToolUse`, `Stop` and
+`SubagentStop` also carry `model`, which Dashpot's hook record keeps and
+nothing reads, and `context_window`, which it ignores, and no hook lost a key.
+The 2.1.286 traces are retained at commit `77075e6`, and the 2.1.287 and
+2.1.317 traces beside the 2.1.358 ones; the 2.1.317 ones verify with the
+verifier at commit `6c1d3c1`. At 2.1.317 and 2.1.358 `EnterWorktree` and
+`ExitWorktree` are deferred tools: a session has only their names until a
+`ToolSearch` `select:` query loads them, so the fixture model loads each
+before its first call; the verifier does not check the deferral itself. Since
+2.1.326 a background session that loses the LLM gateway its shell exported
+stops before any model request, so for #737 the fixture's settings name its
+loopback gateway in their `env` block too. The runner drove headless
+`claude -p` clients, one stream-json turn per user message, and `claude --bg`
+supervised workers, whose later turns it typed through `claude attach` on a
+pseudo-terminal. All of them ran under `--dangerously-skip-permissions` with
+an isolated `CLAUDE_CONFIG_DIR`, the autoupdater off (`DISABLE_AUTOUPDATER=1`,
+which the trace's environment records), and a loopback Messages API. The hooks
+were subscribed exactly as `dashpot integrate claude-code` subscribes them,
+through a wrapper that hands each payload to Dashpot's real publisher, and the
+model's Bash calls ran the real `dashpot work` commands. The fixture is a
+Local Issue Markdown Project with a sibling linked Worktree and a nested one
+inside the main checkout. The
 [verifier](../scripts/experiments/claude-162/verify.mjs) checks the claims
 below against the retained
-[trace](spikes/measurements/issue-162-claude-2.1.317-trace.jsonl), now from 2.1.317,
-which records the SHA-256 of the runner and of the Dashpot session modules it
-exercised. The runner refuses to start inside a Claude Code session, so launch
-it from a plain shell or with `setsid -f`; it creates its own `claude`
-launcher symlink from the executable it is given. `TMPDIR` must name a
-private directory, not `/tmp` itself, because the runner scrubs that
+[trace](spikes/measurements/issue-162-claude-2.1.358-trace.jsonl), now from
+2.1.358, which records the SHA-256 of the runner and of the Dashpot session
+modules it exercised. The runner refuses to start inside a Claude Code
+session, so launch it from a plain shell or with `setsid -f`; it creates its
+own `claude` launcher symlink from the executable it is given. `TMPDIR` must
+name a private directory, not `/tmp` itself, because the runner scrubs that
 directory's path from the trace:
 
 ```bash
-TMPDIR=<private dir> node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.317
-TMPDIR=<private dir> SPIKE_IDLE_MINUTES=80 node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.317
+TMPDIR=<private dir> node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
+TMPDIR=<private dir> SPIKE_IDLE_MINUTES=80 node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
 node scripts/experiments/claude-162/verify.mjs <acceptance trace> [<idle trace>]
-node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-162-claude-2.1.317-trace.jsonl \
-  docs/spikes/measurements/issue-162-claude-2.1.317-idle-trace.jsonl
+node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-162-claude-2.1.358-trace.jsonl \
+  docs/spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl
 ```
 
 - **Worktree tools.** A client's `EnterWorktree` with `path` and its
@@ -1795,16 +1804,16 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-16
   (`resume`) and found no run.
 - **Idle eviction.** A separate run left a bound worker idle with no client
   attached; its supervisor retired it about 61 minutes after its last `Stop`
-  (between the polls at 60 and 61 minutes, on 2.1.286, on 2.1.287 and again
-  on 2.1.317),
+  (between the polls at 60 and 61 minutes, on 2.1.286, 2.1.287, 2.1.317 and
+  2.1.358),
   as in two earlier exploratory runs on 2.1.286. Retirement published no hook,
   not even `SessionEnd`: the job was listed with `state` = `done` and no pid,
   and the run was orphaned. `claude attach` respawned the worker as a new
   process whose `SessionStart` (`resume`) at the Worktree holding the run
   continued it with its `startedAt`. The retained
-  [idle trace](spikes/measurements/issue-162-claude-2.1.317-idle-trace.jsonl),
-  now from 2.1.317, is verified with the acceptance trace; the 2.1.287 one is
-  kept beside it.
+  [idle trace](spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl),
+  now from 2.1.358, is verified with the acceptance trace; the 2.1.287 and
+  2.1.317 ones are kept beside it.
 
 ### Worktree tools between Issue Worktrees at 2.1.286
 

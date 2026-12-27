@@ -166,7 +166,10 @@ env.ANTHROPIC_BASE_URL = model.url;
 
 const hookCommand = `${process.execPath} ${path.join(here, "hook.mjs")}`;
 const hookEvents = ["SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop", "SessionEnd"];
+// The settings name the loopback gateway too: since 2.1.326 a worker respawned
+// from another folder stops with "No LLM gateway" without it (#737).
 writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), JSON.stringify({
+  env: { ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL },
   hooks: Object.fromEntries(hookEvents.map((event) => [event, [{ hooks: [{ type: "command", command: hookCommand, timeout: 10 }] }]])),
 }, null, 2));
 // Pre-accept onboarding and trust so the supervised workers neither prompt nor phone home.

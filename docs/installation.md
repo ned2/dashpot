@@ -20,7 +20,7 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
 | Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
-| Claude Code | 2.1.317 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
+| Claude Code | 2.1.358 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
 | OpenCode | 2.2.5 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
 Windows, Intel macOS, other architectures, and other harness releases are not
@@ -766,9 +766,9 @@ that is interrupted, or that an API error ends, leaves its session reading
 running
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md))
 until `dashpot integrate claude-code` runs again. `Interrupt` needs Claude
-Code 2.1.335 or later. The supported 2.1.317 ignores that one subscription,
-but opens a warning about it at every interactive start and runs no hook
-until it is answered
+Code 2.1.335 or later, as the supported 2.1.358 is. 2.1.317, the release
+supported before it, ignores that one subscription, but opens a warning about
+it at every interactive start and runs no hook until it is answered
 ([diagnosis](#diagnose-an-installation)).
 
 ### Integrate several harnesses
@@ -825,7 +825,7 @@ integrated harnesses have an update available, its last line names
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
-| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported 2.1.317 is one. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
+| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |
 | `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.2.5, check that `opencode --version` prints `opencode v2.2.5`, and run `dashpot integrate opencode` again. |
 | `--status` warns that an OpenCode release is not the accepted release | The plugin observes it, but it was measured on 2.2.5 only. When the warning names the service release, a client of that release replaced the service; run a 2.2.5 client, or restart the service with `opencode service stop` and a 2.2.5 client. |

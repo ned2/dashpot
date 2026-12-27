@@ -631,10 +631,10 @@ say how to stop one.
 
 ### Claude Code hosting modes
 
-Claude Code support is pinned to **2.1.317** on Linux, the release the
+Claude Code support is pinned to **2.1.358** on Linux, the release the
 [Claude Code acceptance run](../README.md#harness-acceptance-runs) last passed
 on; its trace is
-[`issue-162-claude-2.1.317-trace.jsonl`](spikes/measurements/issue-162-claude-2.1.317-trace.jsonl).
+[`issue-162-claude-2.1.358-trace.jsonl`](spikes/measurements/issue-162-claude-2.1.358-trace.jsonl).
 Another release is unsupported until that run passes on it. The
 [harness reference](agent-harness-server-client-reference.md#clients-and-supervised-workers-through-dashpot-at-21286)
 holds the measured detail. The acceptance run drives headless clients and

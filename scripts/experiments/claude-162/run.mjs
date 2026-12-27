@@ -57,7 +57,7 @@ const trace = (kind, fields = {}) => {
 };
 const binary = process.argv[2];
 assert(binary && path.isAbsolute(binary), "Pass the absolute path to the Claude Code binary");
-const expectedVersion = process.argv[3] ?? "2.1.317";
+const expectedVersion = process.argv[3] ?? "2.1.358";
 const idleMinutes = Number(process.env.SPIKE_IDLE_MINUTES ?? 0);
 const dashpot = path.join(checkout, ".venv", "bin", "dashpot");
 const publisher = path.join(checkout, ".venv", "bin", "dashpot-claude-code-hook");
@@ -152,7 +152,7 @@ env.SPIKE_SINK = sink.url;
 
 // The fixture model: a `SPIKE:<label>` text in the latest user turn selects a
 // fixed tool sequence, and the turn ends once every step has a tool result.
-// A step whose tool Claude Code defers, as 2.1.317 defers EnterWorktree and
+// A step whose tool Claude Code defers, as 2.1.358 defers EnterWorktree and
 // ExitWorktree, is preceded by the ToolSearch call that loads it, as a model
 // reading the deferred-tool list makes; that call is not a step.
 const commandScript = path.join(here, "command.mjs");
@@ -256,14 +256,17 @@ env.ANTHROPIC_BASE_URL = model.url;
 
 // Subscribe the hook exactly as `dashpot integrate claude-code` does, read
 // from this checkout's integration, with the wrapper in place of the
-// publisher. Only the timeout is the fixture's: the wrapper adds a hop.
+// publisher. Only the timeout is the fixture's: the wrapper adds a hop. The
+// settings name the loopback gateway too: since 2.1.326 a worker replaced
+// under a supervisor whose environment lacks it stops with "No LLM gateway"
+// instead of starting (#737).
 const integration = JSON.parse(execFileSync(python, ["-c",
   "import json; from dashpot.sessions.integrate import integration; c = integration('claude-code'); print(json.dumps({'events': c.events, 'matched': c.matched_events}))"], { encoding: "utf8" }));
 const handler = { type: "command", command: `${process.execPath} ${path.join(here, "hook.mjs")}`, timeout: 15 };
 const subscriptions = {};
 for (const event of integration.events) (subscriptions[event] ??= []).push({ hooks: [handler] });
 for (const [event, matcher] of integration.matched) (subscriptions[event] ??= []).push({ matcher, hooks: [handler] });
-writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), JSON.stringify({ hooks: subscriptions }, null, 2));
+writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL }, hooks: subscriptions }, null, 2));
 // Pre-accept onboarding and trust so neither clients nor workers prompt.
 writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({
   hasCompletedOnboarding: true, theme: "dark", bypassPermissionsModeAccepted: true,

@@ -93,12 +93,13 @@ Others:
   first but stamped later, since the store refuses an end older than its
   record, it would list the ended conversation as waiting until its Host
   Process exits.
-- **The supported release does not know `Interrupt`.** 2.1.317 skips that
+- **A release before 2.1.335 does not know `Interrupt`.** 2.1.317, the
+  supported release when this was decided, skips that
   subscription and keeps the rest, but opens a Settings Warning at every
   interactive start, and runs no hook until it is answered. Headless, it warns
   on stderr. Updating Claude Code removes it;
-  [#737](https://github.com/ned2/dashpot/issues/737) moves the supported
-  release.
+  [#737](https://github.com/ned2/dashpot/issues/737) has since moved the
+  supported release to 2.1.358.
 - **Re-running `integrate`.** An existing installation reports `Interrupt`
   and `StopFailure` missing, and `--installed` leaves it unchanged as
   partial, until `dashpot integrate claude-code` runs again
