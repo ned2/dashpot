@@ -96,9 +96,10 @@ tell the user what holds the Worktree, as after a failed move back.
    Issue: a run on another Issue ends first, as
    [Finish the engagement](../SKILL.md#finish-the-engagement) requires, which
    returns the session to the main Worktree.
-2. Call `tools.opencode.session_move({ directory: "<worktree-path>" })`
-   through `execute`, with the exact absolute path and no `sessionID`, alone:
-   no other code in that `execute` and no other tool call in the same step.
+2. Call `tools.opencode.session.move({ directory: "<worktree-path>" })`
+   (`tools.opencode.session_move` before OpenCode 2.4.0) through `execute`,
+   with the exact absolute path and no `sessionID`, alone: no other code in
+   that `execute` and no other tool call in the same step.
    Its result already reports the move, but the move takes effect when the
    step ends, so the result is a request, not evidence. If OpenCode asks the
    user to allow the move, the answer is theirs.

@@ -169,7 +169,9 @@ def test_the_worker_agent_is_installed_in_opencodes_agent_directory(
     assert copy.read_bytes() == WORKER_AGENT.source.read_bytes()
 
 
-def test_the_worker_agent_denies_the_session_move_and_nothing_else() -> None:
+def test_the_worker_agent_denies_the_session_move_to_itself_and_its_sub_agents() -> (
+    None
+):
     # The skill launches every OpenCode worker by this name.
     assert WORKER_AGENT.name == "dashpot-worker"
     lines, body = frontmatter(WORKER_AGENT.source.read_text(encoding="utf-8"))
@@ -192,6 +194,18 @@ def test_the_worker_agent_denies_the_session_move_and_nothing_else() -> None:
         '- action: "*session_move"',
         'resource: "*"',
         "effect: deny",
+        # A session it created would run under an agent that has the move tool.
+        '- action: "*session_create"',
+        'resource: "*"',
+        "effect: deny",
+        # OpenCode applies the last rule that matches: a worker launches only
+        # another dashpot-worker, which carries the same deny (ADR 0186).
+        "- action: subagent",
+        'resource: "*"',
+        "effect: deny",
+        "- action: subagent",
+        "resource: dashpot-worker",
+        "effect: allow",
     ]
     # No body, so OpenCode's default system prompt applies; no model is set,
     # so the user's own does.

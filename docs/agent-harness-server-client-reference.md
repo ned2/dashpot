@@ -208,6 +208,9 @@ and keeping both sides' entries resolves it
 - The #407 acceptance run rerun on `2.2.5` with `2.2.4`, and the #423 run
   rerun on `2.2.5`, both on 2026-11-03 for
   [#701](https://github.com/ned2/dashpot/issues/701).
+- The #407 acceptance run rerun on `2.6.7` with `2.6.6`, and the #423 run
+  rerun on `2.6.7` with nested Sub-agents added, both on 2026-12-28 for
+  [#759](https://github.com/ned2/dashpot/issues/759).
 
 ## Shared concepts
 
@@ -2280,10 +2283,32 @@ obstacle to its removal ([#476](https://github.com/ned2/dashpot/issues/476)).
 The [self-move acceptance run](spikes/opencode-v2-self-relocation-acceptance.md)
 also passed on 2.2.5, every one of its claims holding; its
 [trace](spikes/measurements/issue-423-opencode-2.2.5-trace.jsonl) is
-retained beside the 2.0.22 one. Its runner now requires 2.2.5 and leaves
+retained beside the 2.0.22 one. Its runner required 2.2.5 from then on and leaves
 `.dashpot-manifest.json`, which `integrate` writes into each skill copy since
 [#436](https://github.com/ned2/dashpot/issues/436), out of its check that
 the installed skill matches this checkout's.
+
+**At 2.6.7.** [#759](https://github.com/ned2/dashpot/issues/759) reran both
+runs on OpenCode 2.6.7, the acceptance run with 2.6.6 as the older 2.x release
+and 1.18.30 as the 1.x release; the
+[acceptance trace](spikes/measurements/issue-163-opencode-2.6.7-trace.jsonl)
+and the
+[self-move trace](spikes/measurements/issue-423-opencode-2.6.7-trace.jsonl)
+are retained beside the earlier ones. Two changes since 2.2.5 broke Dashpot and
+are repaired: the first two rows. The release each change arrived in is from
+OpenCode's release notes; the outcomes were measured at 2.6.7.
+
+| Boundary | Measured outcome in OpenCode 2.6.7 |
+| --- | --- |
+| The session move in Code Mode | `tools.opencode.session.move`, renamed from `tools.opencode.session_move` in 2.4.0; the old name is an unknown tool. The permission action `*session_move` still matches it |
+| A plugin's lookup of a deleted session | Fails with `SessionNotFoundError`, where before 2.6.0 it failed with `Session.NotFoundError`; the plugin reads both, and recovers a deletion it missed |
+| `subagent` without `background` | Runs in the background, as every Sub-agent has since 2.3.0 |
+| A model's shell | A descendant of an `opencode-pty` daemon rather than a direct child of the server. The daemon starts as the server's child and outlives a server another release's TUI replaces |
+| Moving a session that has Sub-agents | Its Sub-agents at the same location move too, since 2.4.2, each with its own `session.moved` just before the root's; at 2.2.5 only the root moved |
+| A session creating another | `opencode.session.create`, on by default since 2.6.0, is offered unless the agent's permissions deny `*session_create` |
+| A Sub-agent launching its own | Allowed since 2.6.0, two deep: a worker's Sub-agent starts, and has no `subagent` tool itself. It runs under its own agent's permissions, not its parent's ([ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)) |
+| A Sub-agent going idle | Its parent is sent `<background-result kind="subagent" …>` each time, with `state="running"` while background work the Sub-agent started goes on, then `state="completed"` |
+| A Code Mode tool's failure | Reads `Error: ` and the message, then where the program stopped |
 
 ## Identity and lifecycle verification checklist
 

@@ -1,5 +1,6 @@
-// Real-harness acceptance run for OpenCode v2, re-pinned to 2.2.5 by Issue
-// #701 and to 2.0.22 by #407 (ADR 0090), first written for 1.18.30 by #163.
+// Real-harness acceptance run for OpenCode v2, re-pinned to 2.6.7 by Issue
+// #759, to 2.2.5 by #701 and to 2.0.22 by #407 (ADR 0090), first written for
+// 1.18.30 by #163.
 // It drives a pinned OpenCode release against a loopback OpenAI-compatible
 // model fixture, in disposable configuration and state, with the background
 // service on a private port, so the operator's own OpenCode service is never
@@ -15,7 +16,7 @@
 // asserts only what it needs to keep going, and the independent verifier
 // checks the trace against the documented claims.
 //
-// Usage: TMPDIR=<private dir> setsid -f node run.mjs <opencode 2.2.5> <opencode 2.2.4> <opencode 1.18.30> > log 2>&1
+// Usage: TMPDIR=<private dir> setsid -f node run.mjs <opencode 2.6.7> <opencode 2.6.6> <opencode 1.18.30> > log 2>&1
 // Each binary is an absolute path. It is done when it prints "All scenarios
 // completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture afterwards, and
 // SPIKE_STARTED_BY names who started the run in the trace's environment.
@@ -44,7 +45,7 @@ for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry 
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
 const [binary, olderBinary, v1Binary] = process.argv.slice(2);
-for (const [given, what] of [[binary, "OpenCode 2.2.5"], [olderBinary, "an older OpenCode 2.x"], [v1Binary, "OpenCode 1.18.30"]]) {
+for (const [given, what] of [[binary, "OpenCode 2.6.7"], [olderBinary, "an older OpenCode 2.x"], [v1Binary, "OpenCode 1.18.30"]]) {
   assert(given && path.isAbsolute(given), `Pass the absolute path to the ${what} binary`);
 }
 const uv = execFileSync("sh", ["-c", "command -v uv"], { encoding: "utf8" }).trim();
@@ -141,7 +142,7 @@ const basePath = `${path.dirname(process.execPath)}:/usr/bin:/bin`;
 env.PATH = `${curlBin}:${basePath}`;
 const versionOf = (bin) => execFileSync(path.join(bin, "opencode"), ["--version"], { env: { ...env, PATH: `${bin}:${basePath}` }, encoding: "utf8" }).trim();
 const version = versionOf(curlBin);
-assert.equal(version, "opencode v2.2.5", `unexpected OpenCode version: ${version}`);
+assert.equal(version, "opencode v2.6.7", `unexpected OpenCode version: ${version}`);
 const olderVersion = versionOf(olderBin);
 assert.match(olderVersion, /^opencode v2\.\d+\.\d+$/);
 assert.notEqual(olderVersion, version, "the older binary must be another release");
@@ -210,7 +211,7 @@ const work = (label, ...args) => shell(`node ${commandScript} ${label} 0 -- work
 const bind = (prefix, issue) => [work(`${prefix}-start`, "start", issue), work(`${prefix}-show`, "show")];
 const delegate = (child, background = false) => ({ name: "subagent", arguments: { agent: "general", description: `Fixture ${child}`, prompt: `PROBE:${child}`,
   ...(background ? { background: true } : {}) } });
-const moveTo = (directory) => ({ name: "execute", arguments: { code: `return await tools.opencode.session_move({ directory: ${JSON.stringify(directory)} })` } });
+const moveTo = (directory) => ({ name: "execute", arguments: { code: `return await tools.opencode.session.move({ directory: ${JSON.stringify(directory)} })` } });
 const sequences = {
   "tui-bind": () => bind("tui", "issue-1"),
   "a1-bind": () => bind("a1", "issue-2"),
@@ -688,9 +689,9 @@ try {
   stateFiles("tui-resumed-elsewhere");
   observe("tui-resumed-elsewhere");
 
-  // Scenario 3: Sub-agents. A child working in the foreground holds its root
-  // running; a background child holds it running after the root's own
-  // execution has ended; neither child's command can opt in.
+  // Scenario 3: Sub-agents. Since 2.3.0 every child runs in the background,
+  // whether or not the call asks for it: each holds its root running after
+  // the root's own execution has ended, and neither's command can opt in.
   trace("scenario", { name: "subagents" });
   known.p = await session("P", fixture);
   await prompt(known.p, "p-bind");
@@ -700,7 +701,8 @@ try {
   stateFiles("child-working");
   observe("child-working");
   await delegating;
-  await settle();
+  await waitFor(() => command("child-start"), "child ended", 30000);
+  await settle(3000);
   observe("child-finished");
   known.q = await session("Q", treeA);
   await prompt(known.q, "q-bind");
@@ -847,7 +849,7 @@ try {
 
   // Scenario 9: the service replaced and stopped. A TUI of an older 2.x
   // release replaces it, and a session resumed there continues its Issue
-  // work only through `work start`; a 2.2.5 TUI resuming another session
+  // work only through `work start`; a 2.6.7 TUI resuming another session
   // as the skill says to replaces it again; `opencode service stop` leaves
   // every bound run orphaned, and a killed service leaves its registration.
   trace("scenario", { name: "replacement" });

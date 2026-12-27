@@ -176,7 +176,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/diagnostics.py`](../src/dashpot/sessions/integrate/diagnostics.py) | Reports the session record stores and the Agent Session Identity claimed where `--status` runs. |
 | Bundled skills, agent and plugin | [`skills/dashpot-issue-work/`](../src/dashpot/skills/dashpot-issue-work/) | The model-invoked skill for Issue work: opt-in, Worktree dispatch, handoff, recovery and finish. |
 | | [`skills/dashpot-execute-issues/`](../src/dashpot/skills/dashpot-execute-issues/) | The user-invoked skill a Lead runs to land an Arc of Issues through Workers. |
-| | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move. |
+| | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, and every other agent as a Sub-agent. |
 | | [`plugins/opencode.js`](../src/dashpot/plugins/opencode.js) | The OpenCode plugin that hands OpenCode's own session events to the hook publisher, in OpenCode's order. |
 
 ## Presentation

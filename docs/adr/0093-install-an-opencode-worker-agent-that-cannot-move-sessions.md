@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-04
+amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md
 ---
 
 # Install an OpenCode worker agent that cannot move sessions
@@ -155,3 +156,7 @@ misled.
   removed agent, `opencode reload` or a restart drops it.
 - An edit to the managed file is undone by the next `integrate`, and
   `--status` reports it beforehand as an update available.
+- Amended by
+  [ADR 0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md): since
+  OpenCode 2.6.0 a worker can launch Sub-agents and create sessions, so the
+  agent also denies `*session_create` and may launch only `dashpot-worker`.

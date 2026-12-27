@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Domain language
@@ -453,7 +453,7 @@ identity, which is evidence of Session Liveness
 **Harness**:
 The coding-agent product hosting an Agent Session: Codex, Claude Code, or
 OpenCode. Each is supported at the release its acceptance run last passed
-on, OpenCode at 2.0.22; another OpenCode v2 release is observed with a
+on, OpenCode at 2.6.7; another OpenCode v2 release is observed with a
 warning, and OpenCode v1 is refused
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
 The closed `Harness` union in `core/model.py` names each one by its identifier

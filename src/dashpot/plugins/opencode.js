@@ -51,7 +51,9 @@ const PUBLISHED = new Set([
 ]);
 const REASON = /^[a-z][a-z0-9_-]{0,63}$/;
 const SESSION = /^[A-Za-z0-9._:-]+$/;
-const NOT_FOUND = "Session.NotFoundError";
+// How `ctx.session.get` names a session OpenCode does not have: since 2.6.0 by
+// the first, the public error, and before that by the second, its internal tag.
+const NOT_FOUND = new Set(["SessionNotFoundError", "Session.NotFoundError"]);
 
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, Math.max(0, milliseconds)));
 const bounded = (map, limit) => {
@@ -170,7 +172,7 @@ const read = async (shared, sessionID, milliseconds) => {
     const location = directoryOf(info.location);
     return location ? { location, parentID: info.parentID ?? null } : null;
   } catch (error) {
-    return error?._tag === NOT_FOUND || error?.name === NOT_FOUND ? { missing: true } : null;
+    return NOT_FOUND.has(error?._tag) || NOT_FOUND.has(error?.name) ? { missing: true } : null;
   }
 };
 

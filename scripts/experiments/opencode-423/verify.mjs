@@ -86,7 +86,7 @@ check("the trace names no path outside the fixture's placeholders", () => {
   assert.deepEqual(text.match(/(?<![\w$])\/(?:tmp|home)\/[^"\s]*/g) ?? [], []);
 });
 check("the pinned OpenCode release, driving the installed copy of this checkout's plugin, helper and skill", () => {
-  assert.equal(environment.version, "opencode v2.2.5");
+  assert.equal(environment.version, "opencode v2.6.7");
   assert.match(environment.binarySHA256, /^[0-9a-f]{64}$/);
   assert.equal(environment.installedMatchesSource, true);
   assert.equal(labelled("integrate", "install").status, 0);
@@ -97,7 +97,7 @@ check("every scenario completed and no fixture process outlived the run", () => 
   assert.deepEqual(kind("failure"), []);
   assert.deepEqual(kind("server.error"), []);
   assert.deepEqual(kind("scenario").map((record) => record.name), ["installer", "bound", "unbound", "finish", "switch", "same-step",
-    "refused-destination", "unwritable", "denied", "asked", "workers", "default-permissions"]);
+    "refused-destination", "unwritable", "denied", "asked", "workers", "default-permissions", "nested"]);
   assert.equal(kind("done").length, 1);
   assert.deepEqual(one("cleanup.remaining").pids, []);
 });
@@ -190,8 +190,9 @@ check("same step: a call beside the move runs where the session was; the next st
 
 // Failures.
 check("refused destinations: a missing path and a file fail the tool at once, and the session and its run stay put", () => {
-  assert.equal(moves("missing-dispatch")[0].result, `Unable to move session to ${tree("missing")}`);
-  assert.equal(moves("file-dispatch")[0].result, `Unable to move session to ${tree("not-a-directory")}`);
+  // At 2.6.7 Code Mode prefixes a tool's failure and adds where the program stopped.
+  assert.match(moves("missing-dispatch")[0].result, /^Error: Unable to move session to \$ROOT\/repository\.worktrees\/missing\n/);
+  assert.match(moves("file-dispatch")[0].result, /^Error: Unable to move session to \$ROOT\/repository\.worktrees\/not-a-directory\n/);
   assert.deepEqual(decisions("missing-dispatch"), ["missing: handoff, the move failed"]);
   assert.deepEqual(decisions("file-dispatch"), ["file: handoff, the move failed"]);
   assert.equal(info("missing-after").location, main);
@@ -215,7 +216,7 @@ check("missing evidence: a move Dashpot could not record reads elsewhere, so the
   assert.deepEqual(one("events").unsuccessful, [{ kind: "hook:opencode:event", result: "failed", reason: null, error: "EACCES", session: unwritable }]);
 });
 check("a session whose permissions deny the move does not have the tool", () => {
-  assert.match(moves("denied-dispatch")[0].result, /^Unknown tool 'opencode\.session_move'/);
+  assert.match(moves("denied-dispatch")[0].result, /^Error: Unknown tool 'opencode\.session\.move'/);
   assert.deepEqual(decisions("denied-dispatch"), ["denied: handoff, the move failed"]);
   assert.equal(info("denied-after").location, main);
 });
@@ -241,6 +242,35 @@ check("Sub-agents: a session waits while work show lists its Sub-agent, and move
   assert(after.length && after.every(([, record]) => record.subagents.length === 0));
   assert(blockers("tree-d-workers-after").includes("agent-session"));
   assert(!blockers("tree-d-workers-after").includes("sub-agent"));
+});
+// Nesting, OpenCode's default since 2.6.0 (#759).
+check("nested Sub-agents: a worker can create no session and launches only a dashpot-worker, which has no move tool either, and the lead stays put", () => {
+  const steps = (label) => turn(label).map((record) => record.previous).filter(Boolean);
+  // The lead is offered the create tool, so its absence below is the deny's.
+  assert.match(steps("nesting-launch")[0].result, /^Error: .*Directory does not exist/);
+  const [moved, created, general, nested] = steps("nesting-worker");
+  assert.match(moved.result, /^Error: Unknown tool 'opencode\.session\.move'/);
+  assert.match(created.result, /^Error: Unknown tool 'opencode\.session\.create'/);
+  assert.match(general.result, /Permission denied: subagent/);
+  assert.equal(turn("nested-general").length, 0);
+  assert.match(nested.result, /working in the background/);
+  const [nestedMove, tooDeep] = steps("nested-worker");
+  assert.match(nestedMove.result, /^Error: Unknown tool 'opencode\.session\.move'/);
+  assert.match(tooDeep.result, /No tool named \\"subagent\\" is currently available/);
+  assert.equal(info("nesting-after").location, main);
+});
+check("a worker whose turn ends while its own Sub-agent works hands back as running, then again as completed", () => {
+  const lead = sessionOf("Nesting");
+  const worker = turn("nesting-worker")[0].sessionID;
+  const nested = turn("nested-worker")[0].sessionID;
+  const notices = kind("model.request").filter((record) => !record.titled && record.sessionID === lead).at(-1).notices;
+  assert.deepEqual(notices.map((notice) => notice.sessionID), notices.map(() => worker));
+  assert.equal(notices[0].state, "running");
+  assert.equal(notices.at(-1).state, "completed");
+  // Dashpot counts the nested Sub-agent as the root's.
+  const [, record] = Object.entries(labelled("state", "nesting-while-nested").sessions).find(([file]) => file.endsWith(`/${lead}.json`));
+  assert.equal(record.state, "running");
+  assert(record.subagents.some((item) => JSON.stringify(item).includes(nested)));
 });
 
 for (const item of checks) console.log(`ok - ${item}`);

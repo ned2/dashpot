@@ -1019,7 +1019,7 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
 
     opencode = section(text, "OpenCode")
     assert '`agent: "dashpot-worker"`' in opencode
-    assert "`background: true`" in opencode
+    assert "Before OpenCode 2.3.0 add `background: true`" in " ".join(opencode.split())
     assert (
         "If the agent is missing, ask the user to run `<dashpot> integrate opencode`"
         in (opencode)
@@ -1039,7 +1039,11 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "waits for its background shells before handing back" in flowed
     assert "an ask any worker raises is rejected too" in flowed
     assert "what that hour does to a background shell is unmeasured" in flowed
-    assert "nesting depth defaults to 1" in opencode
+    assert "lets a worker launch no agent but `dashpot-worker`" in flowed
+    assert "wherever your workers run as `general`" in flowed
+    assert "A state of `running` is not a hand-back" in flowed
+    assert "nesting depth defaults to 2" in flowed
+    assert "Before 2.6.0 the depth defaults to 1" in flowed
     # A lead off the shared service stops before any worker launches.
     assert "**Lead only on the shared service.**" in opencode
     assert (

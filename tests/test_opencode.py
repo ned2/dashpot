@@ -2,7 +2,8 @@
 
 Each scenario follows what the #393 and #405 experiments measured at
 OpenCode 2.0.22 (``scripts/experiments/opencode-393`` and ``-405``): one
-server runs the plugin's helper and every shell as its direct children,
+server runs the plugin's helper and every shell as its direct children
+(at 2.6.7 a shell runs under the server's ``opencode-pty`` child instead),
 every session event carries the session's durable sequence, a child
 session names its ``parentID`` and a fork names none, and a move keeps a
 session's identity and server. The plugin's requests are driven through
@@ -98,8 +99,8 @@ def _global_hook_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def below(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ProcessLookup]:
     """Build a lookup whose ancestry walk meets ``hosts`` above a shell, nearest first.
 
-    The helper and every shell are direct children of the server; every PID
-    not named is gone.
+    The helper and every shell are direct children of the server, as at
+    2.0.22; every PID not named is gone.
     """
     monkeypatch.setattr("dashpot.sessions.processes.os.getppid", lambda: SHELL_PID)
 
