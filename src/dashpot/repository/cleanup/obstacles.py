@@ -45,7 +45,7 @@ from ...sessions.working_directories import (
     processes_inside,
 )
 from ..observe import assess_content_integration, lock_holder
-from ..refs import RefIndex, short_ref
+from ..refs import REMOTE_REF_PREFIX, RefIndex, remotes_for, short_ref, tracked_branch
 from ..worktrees.records import INITIALIZING_LOCK, registered_at, short_branch
 from .targets import CleanupBlocker, CleanupError, IntegrationFact
 
@@ -545,8 +545,8 @@ def _unrecorded_opencode_session(work: ActiveWork, stores: Sequence[Path]) -> bo
 
 
 NO_INTEGRATION_BRANCH = (
-    "no Integration Branch could be chosen: origin/HEAD is not set and there is "
-    "no unique local main or master Branch"
+    "no Integration Branch could be chosen: origin/HEAD names no observed Branch "
+    "and there is no unique local main or master Branch"
 )
 
 
@@ -650,7 +650,11 @@ def assess_branch_preservation(
 
 
 def durable_refs_containing(git: Git, commit: str) -> list[str]:
-    """Local, Remote-Tracking, and tag refs from which ``commit`` is reachable."""
+    """Local, Remote-Tracking, and tag refs from which ``commit`` is reachable.
+
+    A ref under ``refs/remotes/`` that belongs to no configured remote is not
+    a Remote-Tracking Branch, so it is not counted.
+    """
     records = git.records(
         "--contains",
         commit,
@@ -659,7 +663,14 @@ def durable_refs_containing(git: Git, commit: str) -> list[str]:
         "refs/tags",
         fields=("%(refname)",),
     )
-    return [record[0] for record in records if record[0]]
+    refnames = [record[0] for record in records if record[0]]
+    remotes = remotes_for(git, refnames)
+    return [
+        refname
+        for refname in refnames
+        if not refname.startswith(REMOTE_REF_PREFIX)
+        or tracked_branch(refname, remotes) is not None
+    ]
 
 
 def assess_detached_head_preservation(git: Git, head: str) -> list[CleanupBlocker]:

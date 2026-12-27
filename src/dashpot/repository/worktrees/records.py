@@ -9,7 +9,7 @@ from typing import Literal
 
 from ...core.git import Git
 from ...core.worktree_paths import same_path
-from ..refs import LOCAL_REF_PREFIX, branch_name
+from ..refs import LOCAL_REF_PREFIX
 
 INITIALIZING_LOCK = "initializing"
 
@@ -122,4 +122,4 @@ def short_branch(record: Mapping[str, str]) -> str | None:
     branch = record.get("branch")
     if not branch:
         return None
-    return branch_name(branch)
+    return branch.removeprefix(LOCAL_REF_PREFIX)

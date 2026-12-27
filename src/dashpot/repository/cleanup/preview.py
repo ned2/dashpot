@@ -18,7 +18,7 @@ from ..refs import (
     LOCAL_REF_PREFIX,
     REMOTE_REF_PREFIX,
     RefIndex,
-    branch_name,
+    TrackedBranch,
     short_ref,
 )
 from ..worktrees.records import BranchInUse, branch_in_use
@@ -91,16 +91,28 @@ def _inspect_branch(request: BranchCleanupRequest, git: Git) -> CleanupPreview:
             )
         )
     fetched = last_fetched_at(anchor, scoped)
-    for remote in _remotes(scoped):
-        tracking = f"{REMOTE_REF_PREFIX}{remote}/{name}"
-        if tracking in refs.commits:
-            targets.append(
-                _remote_branch_target(
-                    scoped, name, remote, refs, integration_ref, fetched
-                )
-            )
-    refusals = () if targets else (f"no Branch named {name} at {anchor}",)
+    targets.extend(
+        _remote_branch_target(
+            scoped, name, tracked.remote, refs, integration_ref, fetched
+        )
+        for tracked in refs.tracked.values()
+        if tracked.name == name
+    )
+    refusals = () if targets else _no_target_refusals(name, anchor, refs)
     return _preview("branch", name, anchor, targets, (), refusals)
+
+
+def _no_target_refusals(name: str, anchor: Path, refs: RefIndex) -> tuple[str, ...]:
+    """Why ``name`` has no target: the refs of no configured remote, else no Branch.
+
+    Where the name of a remote that is not configured would end is unknown,
+    so every such ref ending in ``name`` is a cause.
+    """
+    return tuple(
+        f"{refname} belongs to no configured remote"
+        for refname in refs.unconfigured
+        if refname.endswith(f"/{name}")
+    ) or (f"no Branch named {name} at {anchor}",)
 
 
 def _local_branch_target(
@@ -118,7 +130,7 @@ def _local_branch_target(
     fact = integration_fact(
         git, integration_ref, refname, refs.committed_at.get(refname)
     )
-    blockers = _integration_branch_blockers(refname, name, integration_ref, None)
+    blockers = _integration_branch_blockers(refname, name, refs, integration_ref)
     if in_use is not None:
         # ``update-ref -d`` deletes a Branch in use, so the refusal Git's own
         # ``branch -d`` makes is Dashpot's to make (ADR 0019).
@@ -183,9 +195,7 @@ def _remote_branch_target(
     fact = integration_fact(
         git, integration_ref, tracking, refs.committed_at.get(tracking)
     )
-    blockers = _integration_branch_blockers(
-        tracking, name, integration_ref, refs.origin_head
-    )
+    blockers = _integration_branch_blockers(tracking, name, refs, integration_ref)
     if blocked_worktree is not None:
         # Offered from the Worktrees pane only as part of finishing the
         # Worktree, so it goes no further than a Worktree that cannot go.
@@ -247,7 +257,10 @@ def _remote_blockers(git: Git, remote: str) -> list[CleanupBlocker]:
 
 
 def _integration_branch_blockers(
-    refname: str, name: str, integration_ref: str | None, origin_head: str | None
+    refname: str,
+    name: str,
+    refs: RefIndex,
+    integration_ref: str | None,
 ) -> list[CleanupBlocker]:
     """The Integration Branch, and every ref carrying its name, is never a target.
 
@@ -257,14 +270,14 @@ def _integration_branch_blockers(
     """
     if integration_ref is None:
         return []
-    if refname in {integration_ref, origin_head}:
+    if refname == integration_ref:
         return [
             CleanupBlocker(
                 kind="integration-branch",
                 detail=f"{short_ref(refname)} is the Integration Branch",
             )
         ]
-    if name == branch_name(integration_ref):
+    if name == refs.branch_name(integration_ref):
         return [
             CleanupBlocker(
                 kind="integration-branch",
@@ -316,17 +329,13 @@ def _content_consequence(fact: IntegrationFact) -> list[str]:
     ]
 
 
-def _remotes(git: Git) -> list[str]:
-    listed = git.maybe("remote")
-    return [name.strip() for name in (listed or "").splitlines() if name.strip()]
-
-
-def _push_remote(git: Git, name: str) -> str | None:
-    """The configured remote a plain ``git push`` of the Branch ``name`` reaches.
+def _push_remote(git: Git, name: str) -> str:
+    """The name of the remote a plain ``git push`` of the Branch ``name`` reaches.
 
     Git's own order: the Branch's ``pushRemote``, the Repository's
-    ``pushDefault``, the Branch's upstream remote, then ``origin``. A name
-    that is not a configured remote — ``.`` for a local upstream — is none.
+    ``pushDefault``, the Branch's upstream remote, then ``origin``. It
+    may not be a configured remote's — ``.`` for a local upstream — and then
+    no Remote-Tracking Branch is at it.
     """
     for key in (
         f"branch.{name}.pushRemote",
@@ -335,10 +344,8 @@ def _push_remote(git: Git, name: str) -> str | None:
     ):
         configured = (git.maybe("config", "--get", key) or "").strip()
         if configured:
-            break
-    else:
-        configured = "origin"
-    return configured if configured in _remotes(git) else None
+            return configured
+    return "origin"
 
 
 def _inspect_worktree(
@@ -431,7 +438,7 @@ def _attached_branch_targets(
             )
         )
     remote = _push_remote(git, branch)
-    if remote is not None and f"{REMOTE_REF_PREFIX}{remote}/{branch}" in refs.commits:
+    if TrackedBranch(remote, branch) in refs.tracked.values():
         targets.append(
             _remote_branch_target(
                 git,

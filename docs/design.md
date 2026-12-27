@@ -628,7 +628,10 @@ never listed twice and never needs a second pane. `LOCAL` and `REMOTE` show
 and `REMOTE` is a Remote-Tracking Branch as of the last fetch, which can
 outlive the Branch at the remote until a fetch prunes it, so the Legend
 qualifies the check with the fetch age the border carries and the `f` key
-that prunes. `UPSTREAM` is the local ref's
+that prunes. A ref under `refs/remotes/` that lies under no configured remote,
+as an improvised fetch can leave, is not a Remote-Tracking Branch and has no
+row; where configured remote names overlap, the longest one names the remote
+([`refs.py`](../src/dashpot/repository/refs.py)). `UPSTREAM` is the local ref's
 relation to its configured upstream (`=` in sync, `↑2 ↓1`, `∅` no upstream,
 or `✗` upstream gone). `INTEGRATED` is whether the Integration Branch holds
 all the work the row represents — the local Branch and every same-name

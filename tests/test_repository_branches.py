@@ -10,6 +10,7 @@ from dashpot.core.git import Git
 from dashpot.observation.collect import create_project_collector
 from dashpot.project.workspace import ResolvedProject
 from dashpot.repository.observe import IntegrationCache, observe_branches
+from dashpot.repository.refs import RefIndex
 from factories import SequenceRunner, completed, git, ref_stream, write_project_config
 
 
@@ -50,6 +51,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     )
     runner = SequenceRunner(
         completed(listing),
+        completed("origin\nupstream\n"),
         completed(
             ref_stream(
                 ("aaa",),
@@ -84,6 +86,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     # operands that carry the observation's meaning.
     assert [call[0][1] for call in runner.calls] == [
         "for-each-ref",
+        "remote",
         "for-each-ref",
         "rev-list",
         "rev-parse",
@@ -99,14 +102,14 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         "rev-parse",
     ]
     assert runner.calls[0][0][-2:] == ["refs/heads", "refs/remotes"]
-    assert runner.calls[1][0][-2:] == ["refs/heads", "refs/remotes"]
-    assert "--merged=aaa" in runner.calls[1][0]
-    assert "aaa..bbb" in runner.calls[2][0]
-    assert runner.calls[4][0][-2:] == ["aaa", "bbb"]
-    assert "aaa..ddd" in runner.calls[7][0]
-    assert runner.calls[12][0][1:3] == ["log", "--first-parent"]
-    assert "base..aaa" in runner.calls[12][0]
-    assert "--git-common-dir" in runner.calls[13][0]
+    assert runner.calls[2][0][-2:] == ["refs/heads", "refs/remotes"]
+    assert "--merged=aaa" in runner.calls[2][0]
+    assert "aaa..bbb" in runner.calls[3][0]
+    assert runner.calls[5][0][-2:] == ["aaa", "bbb"]
+    assert "aaa..ddd" in runner.calls[8][0]
+    assert runner.calls[13][0][1:3] == ["log", "--first-parent"]
+    assert "base..aaa" in runner.calls[13][0]
+    assert "--git-common-dir" in runner.calls[14][0]
     # Every git call that is made is a listing: nothing fetches.
     assert not any("fetch" in call[0] for call in runner.calls)
     by_ref = {branch.refname: branch for branch in observation.branches}
@@ -221,6 +224,7 @@ def test_a_failing_integration_listing_is_a_diagnostic_not_an_absence() -> None:
     )
     runner = SequenceRunner(
         completed(listing),
+        completed("origin\n"),
         completed("", stderr="fatal: bad object", returncode=128),
         completed(".git\n"),
     )
@@ -245,6 +249,7 @@ def test_a_failing_commit_count_is_a_diagnostic_not_an_absence() -> None:
     )
     runner = SequenceRunner(
         completed(listing),
+        completed("origin\n"),
         completed(ref_stream(("aaa",), ("aaa",))),
         completed("", stderr="fatal: bad revision", returncode=128),
         completed(".git\n"),
@@ -257,6 +262,128 @@ def test_a_failing_commit_count_is_a_diagnostic_not_an_absence() -> None:
     assert by_ref["refs/heads/feature"].unintegrated_commits is None
     assert [item.code for item in observation.diagnostics] == ["branch-integration"]
     assert "refs/heads/feature" in observation.diagnostics[0].message
+
+
+# --- Remote-Tracking Branches lie under a configured remote (#604) -----------
+
+
+def remotes_repository(tmp_path: Path, *remotes: str) -> Path:
+    """``main`` with one commit in a repository configuring ``remotes``."""
+    root = tmp_path / "repo"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    _commit(root, "app.py", "one\n", "seed")
+    for remote in remotes:
+        # ``git remote add`` refuses a name inside another's; configuration
+        # written by hand, or by an older Git, does not.
+        git(root, "config", f"remote.{remote}.url", str(tmp_path / "never-fetched"))
+    return root
+
+
+def remote_branches(root: Path) -> list[tuple[str, str | None, str]]:
+    observation = observe_branches([root])
+    assert observation.diagnostics == []
+    return [
+        (branch.refname, branch.remote, branch.name)
+        for branch in observation.branches
+        if branch.refname.startswith("refs/remotes/")
+    ]
+
+
+def test_a_ref_of_no_configured_remote_is_not_a_branch(tmp_path: Path) -> None:
+    root = remotes_repository(tmp_path, "origin")
+    git(root, "update-ref", "refs/remotes/origin/feat", "main")
+    git(root, "update-ref", "refs/remotes/pr/511", "main")
+    # A remote's name is matched whole, not as a prefix of a longer segment.
+    git(root, "update-ref", "refs/remotes/origin-old/feat", "main")
+
+    assert remote_branches(root) == [("refs/remotes/origin/feat", "origin", "feat")]
+
+
+def test_a_configured_remote_whose_name_contains_a_slash_is_named_whole(
+    tmp_path: Path,
+) -> None:
+    root = remotes_repository(tmp_path, "team/fork")
+    git(root, "update-ref", "refs/remotes/team/fork/fix/typo", "main")
+    git(root, "update-ref", "refs/remotes/team/other", "main")
+
+    assert remote_branches(root) == [
+        ("refs/remotes/team/fork/fix/typo", "team/fork", "fix/typo")
+    ]
+
+
+def test_the_longest_of_overlapping_remote_names_wins(tmp_path: Path) -> None:
+    root = remotes_repository(tmp_path, "team", "team/fork")
+    git(root, "update-ref", "refs/remotes/team/feat", "main")
+    git(root, "update-ref", "refs/remotes/team/fork/feat", "main")
+
+    assert remote_branches(root) == [
+        ("refs/remotes/team/feat", "team", "feat"),
+        ("refs/remotes/team/fork/feat", "team/fork", "feat"),
+    ]
+
+
+def test_origin_head_of_no_configured_origin_is_not_the_integration_branch(
+    tmp_path: Path,
+) -> None:
+    root = remotes_repository(tmp_path)
+    git(root, "update-ref", "refs/remotes/origin/main", "main")
+    git(root, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main")
+
+    assert observe_branches([root]).integration_ref == "refs/heads/main"
+    assert RefIndex.read(Git(root)).integration_ref() == "refs/heads/main"
+
+
+def test_the_remotes_are_listed_once_however_many_refs_there_are(
+    tmp_path: Path,
+) -> None:
+    root = remotes_repository(tmp_path, "origin", "upstream")
+    for remote in ("origin", "upstream", "pr"):
+        for number in range(4):
+            git(root, "update-ref", f"refs/remotes/{remote}/{number}", "main")
+    calls: list[str] = []
+
+    def recording(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        calls.append(args[1])
+        return run_command(args, cwd, timeout)
+
+    observation = observe_branches([root], git=Git(root, runner=recording))
+
+    assert len(observation.branches) == 9
+    assert calls.count("remote") == 1
+
+
+def test_an_unreadable_remote_list_is_a_failed_observation_not_an_absence() -> None:
+    listing = ref_stream(
+        ref("refs/heads/main", "aaa"), ref("refs/remotes/origin/main", "aaa")
+    )
+    runner = SequenceRunner(
+        completed(listing),
+        completed("", stderr="fatal: bad config line 1", returncode=128),
+        completed(listing),
+        completed("origin\n"),
+        completed(ref_stream(("aaa",), ("aaa",))),
+        completed(".git\n"),
+    )
+
+    observation = observe_branches([Path("/a"), Path("/b")], git=over(runner))
+
+    # The anchor that could not name its remotes did not answer, so the next
+    # one is tried, as when the refs themselves cannot be listed.
+    assert observation.anchor == "/b"
+    assert [branch.refname for branch in observation.branches] == [
+        "refs/heads/main",
+        "refs/remotes/origin/main",
+    ]
+    assert [
+        (item.source, item.code, item.message) for item in observation.diagnostics
+    ] == [
+        (
+            "anchor:/a",
+            "branch-discovery",
+            "Cannot list Branches: fatal: bad config line 1",
+        )
+    ]
 
 
 # --- Content integration against real Git (ADR 0017) -------------------------
@@ -274,11 +401,13 @@ def squash_repository(tmp_path: Path) -> Path:
     ``done`` is squash-merged and its file is then edited again on ``main``, so
     merging its tip conflicts and only the squash scan can recognise it.
     ``pending`` is squash-merged with nothing on ``main`` since, so merging
-    its tip changes nothing. ``kept`` holds work that never landed.
+    its tip changes nothing. ``kept`` holds work that never landed. An
+    ``origin`` it never fetches is configured.
     """
     root = tmp_path / "repo"
     root.mkdir()
     git(root, "init", "-q", "-b", "main")
+    git(root, "remote", "add", "origin", str(tmp_path / "never-fetched.git"))
     _commit(root, "app.py", "one\n", "seed")
     git(root, "branch", "done")
     git(root, "branch", "kept")
@@ -463,7 +592,7 @@ def test_a_branch_with_unrelated_history_changes_nothing_and_is_cached(
     second = observe_branches([root], git=adapter, cache=cache)
     assert second.diagnostics == []
     assert second.branches == first.branches
-    assert calls == ["for-each-ref", "for-each-ref", "rev-parse"]
+    assert calls == ["for-each-ref", "remote", "for-each-ref", "rev-parse"]
 
 
 def test_cache_keeps_live_ref_metadata_and_captured_commit_operands() -> None:
@@ -614,8 +743,10 @@ def test_ref_moving_between_listings_cannot_poison_the_captured_head() -> None:
     )
     # feat moved to aaa before --merged ran; no merged object is bbb.
     merged = completed(ref_stream(("aaa",), ("aaa",)))
+    remotes = completed("origin\n")
     runner = SequenceRunner(
         before_move,
+        remotes,
         merged,
         completed("1"),
         completed("tree-a"),
@@ -623,6 +754,7 @@ def test_ref_moving_between_listings_cannot_poison_the_captured_head() -> None:
         completed("tree-b"),
         completed(".git"),
         after_move,
+        remotes,
         merged,
         completed(".git"),
     )
@@ -638,8 +770,8 @@ def test_ref_moving_between_listings_cannot_poison_the_captured_head() -> None:
         (branch.unintegrated_commits, branch.content_integrated)
         for branch in second.branches
     ] == [(0, None), (0, None), (1, False)]
-    assert runner.calls[2][0][-1] == "aaa..bbb"
-    assert len(runner.calls) == 10
+    assert runner.calls[3][0][-1] == "aaa..bbb"
+    assert len(runner.calls) == 12
 
 
 def test_failed_squash_candidate_tree_is_diagnosed_and_retried() -> None:
