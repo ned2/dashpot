@@ -163,6 +163,8 @@ def remove_integration(
 ) -> list[str]:
     """Remove exactly Dashpot's hooks, managed skills and agents for one harness.
 
+    The record kept beside a hooks file goes with the hooks (ADR 0197).
+
     A step that fails, such as a hooks file that cannot be read or a file
     that cannot be unlinked, does not stop the others: every other step
     runs, and ``IncompleteRemovalError`` names each failure once they are
@@ -243,8 +245,9 @@ def integration_status(
 
 
 # How far one harness's integration is installed. Integrated means every
-# lifecycle hook is registered, however stale its skills or agents; partial
-# means some of Dashpot's integration is there without every hook.
+# lifecycle hook is registered, or every one but those this release adds,
+# however stale its skills or agents; partial means some of Dashpot's
+# integration is there without them.
 IntegrationState = Literal["integrated", "partial", "not integrated"]
 
 
@@ -263,11 +266,12 @@ def integration_presence(
     *,
     environment: IntegrationEnvironment = PROCESS_ENVIRONMENT,
 ) -> IntegrationPresence:
-    """Tell whether one harness is integrated: every lifecycle hook registered.
+    """Tell whether one harness is integrated: no lifecycle hook missing.
 
     A stale integration, every hook registered but a skill or agent behind
-    or missing, is integrated, and refreshing it is what ``--installed``
-    does. Some hooks without the others, or a managed skill or agent left
+    or missing, or a hook event this release adds not yet registered, is
+    integrated, and refreshing it is what ``--installed`` does (ADR 0197).
+    Some hooks without the others, or a managed skill or agent left
     with no hook, is partial: the person's opt-in incomplete or half
     removed. Raises ``IntegrationError`` when the hooks file or plugin
     cannot be read to tell.
@@ -285,7 +289,7 @@ def integration_presence(
     missing = hooks.missing(spec, home)
     if missing is not None and not missing:
         return IntegrationPresence(
-            "integrated", f"every lifecycle hook registered in {path}"
+            "integrated", f"every hook Dashpot installed is registered in {path}"
         )
     if missing is not None:
         return IntegrationPresence(

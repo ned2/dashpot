@@ -114,7 +114,7 @@ of date.
 | 0108 | [Keep OpenCode self-move and leading Workers on the shared service](0108-keep-opencode-self-move-and-leading-workers-on-the-shared-service.md) | accepted | — |
 | 0109 | [Move an OpenCode root's working Sub-agents with it to another Project](0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md) | accepted | — |
 | 0110 | [Check every integrate destination before writing, and carry on past a failed write](0110-check-every-integrate-destination-before-writing-and-carry-on-past-a-failed-write.md) | amended | [0130](0130-write-integrates-configuration-where-each-harness-reads-it.md) |
-| 0111 | [Integrate several harnesses, and every integrated one, in one command](0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md) | accepted | — |
+| 0111 | [Integrate several harnesses, and every integrated one, in one command](0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md) | amended | [0197](0197-record-the-hook-events-integrate-registers.md) |
 | 0112 | [Let a person remove a Worktree despite the sub-agents a preview lists](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md) | accepted | — |
 | 0113 | [Name a background command by its process, and show it on a waiting Claude Code session](0113-name-a-background-command-by-its-process-and-show-it-on-a-waiting-claude-code-session.md) | accepted | — |
 | 0124 | [Keep sub-agent Workers, and qualify root-session Workers one harness at a time](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md) | amended | [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) |
@@ -139,3 +139,4 @@ of date.
 | 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | accepted | — |
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | accepted | — |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
+| 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |

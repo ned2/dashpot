@@ -2,7 +2,9 @@
 
 Codex reads them from ``hooks.json`` and Claude Code from ``settings.json``.
 The file is the user's: only Dashpot's handlers are changed, and a file
-reached through a link is written where the link leads (ADR 0130).
+reached through a link is written where the link leads (ADR 0130). Beside it
+Dashpot keeps a record of the subscriptions it registered there, which tells
+one a later release adds from one the person removed (ADR 0197).
 """
 
 from __future__ import annotations
@@ -13,10 +15,14 @@ import re
 import shlex
 import stat
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Container, Sequence
 from pathlib import Path
 from typing import Any, override
 
+from pydantic import Field, ValidationError
+
+from ...core.pydantic import PersistedRecord
+from ...core.record_store import replace_atomically
 from .codex_hooks import RegisteredHook, approval_report
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
@@ -25,10 +31,20 @@ from .registry import HOOK_COMMAND_NAMES, BundledSkill, HarnessIntegration, hook
 from .writes import IntegrationError, PendingWrite, Planned
 
 HOOK_TIMEOUT = 3
+# Dashpot's record of the subscriptions it registered, in the configuration
+# directory whose hooks file holds them.
+HOOKS_RECORD = Path(".dashpot-hooks.json")
 # Inline hook definitions live under ``[hooks]`` or ``[[hooks.<Event>]]``.
 # Codex also keeps its hook trust ledger under ``[hooks.state...]``, which is
 # not a definition and must not trigger the coexistence note.
 CONFIG_HOOKS_TABLE = re.compile(r"^\s*\[+\s*hooks\s*(?:\]|\.(?!state\b))", re.MULTILINE)
+
+
+class HooksRecord(PersistedRecord):
+    """The subscriptions ``integrate`` registered in one configuration directory."""
+
+    # Labels, as ``hook_label`` spells them.
+    subscriptions: tuple[str, ...] = Field(min_length=1)
 
 
 class HooksFile(HookInstaller):
@@ -52,7 +68,16 @@ class HooksFile(HookInstaller):
 
     @override
     def remove(self, spec: HarnessIntegration, home: Path) -> str:
-        return _remove_hooks(spec, home)
+        message = _remove_hooks(spec, home)
+        record = home / HOOKS_RECORD
+        try:
+            record.unlink(missing_ok=True)
+        except OSError as exc:
+            raise IntegrationError(
+                f"{message}, but could not remove Dashpot's record of them, "
+                f"{record}: {exc}"
+            ) from exc
+        return message
 
     @override
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
@@ -62,12 +87,18 @@ class HooksFile(HookInstaller):
         commands = _installed_commands(_load_hooks_document(spec, path))
         if not commands:
             return None
-        return tuple(label for label in spec.hook_labels if label not in commands)
+        _added, missing = _lacking(spec, home, commands)
+        return missing
 
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
-        # Only the title: which publisher a refresh would bind is not known here.
-        hooks = _load_hooks_document(spec, home / spec.hooks_file).get("hooks", {})
+        # Which publisher a refresh would bind is not known here, so only a
+        # subscription to add or a title to write counts.
+        document = _load_hooks_document(spec, home / spec.hooks_file)
+        added, _missing = _lacking(spec, home, _installed_commands(document))
+        if added:
+            return True
+        hooks = document.get("hooks", {})
         events = {*spec.events, *(event for event, _ in spec.matched_events)}
         return any(
             handler.get("statusMessage") != spec.hook_title
@@ -84,9 +115,14 @@ class HooksFile(HookInstaller):
         if not commands:
             return [f"not installed: no Dashpot hooks in {path}"]
         events = sorted(commands)
-        missing = [label for label in spec.hook_labels if label not in commands]
         messages = [f"installed in {path} for: {', '.join(events)}"]
-        if missing:
+        added, missing = _lacking(spec, home, commands)
+        if added:
+            messages.append(
+                f"hook update available in {path}, adding {', '.join(added)}; run "
+                f"'dashpot integrate {spec.harness}' to update"
+            )
+        elif missing:
             messages.append(
                 f"missing hook events (run 'dashpot integrate "
                 f"{spec.harness}' to repair): {', '.join(missing)}"
@@ -138,8 +174,61 @@ class HooksFile(HookInstaller):
 HOOKS_FILE = HooksFile()
 
 
+def _lacking(
+    spec: HarnessIntegration, home: Path, registered: Container[str]
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """This release's subscriptions not registered: those it adds, then those missing.
+
+    One of the two is always empty. They are added while the hooks file
+    still registers every subscription Dashpot recorded there. When it lacks
+    one, or there is no record to tell, they are missing (ADR 0197).
+    """
+    lacking = tuple(label for label in spec.hook_labels if label not in registered)
+    record = _read_record(home)
+    if record is None or any(label not in registered for label in record.subscriptions):
+        return (), lacking
+    return lacking, ()
+
+
+def _read_record(home: Path) -> HooksRecord | None:
+    """The record of the subscriptions registered, or ``None`` without a valid one."""
+    try:
+        return HooksRecord.model_validate_json((home / HOOKS_RECORD).read_bytes())
+    except (OSError, ValidationError):
+        return None
+
+
+def _updated_record(
+    spec: HarnessIntegration, earlier: HooksRecord | None
+) -> HooksRecord:
+    """The record once this release's subscriptions are registered.
+
+    A newer release's subscription to an event this one does not manage stays
+    recorded, since its handler is left as it is: forgetting it would have
+    that release restore one the person removed.
+    """
+    if earlier is None:
+        return HooksRecord(subscriptions=spec.hook_labels)
+    managed = {*spec.events, *(event for event, _ in spec.matched_events)}
+    newer = tuple(
+        label
+        for label in earlier.subscriptions
+        if label.partition("(")[0] not in managed
+    )
+    return HooksRecord(subscriptions=(*spec.hook_labels, *newer)).carrying(
+        earlier.retained
+    )
+
+
 def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
-    """The pending write of the hooks bound to ``command``, unless they are current."""
+    """The pending write of the hooks bound to ``command``, unless they are current.
+
+    The record of their subscriptions is part of the same write, made once
+    the hooks are: a record of hooks that were never written would make the
+    next refresh read them as removed. One that cannot be written is
+    reported, and never refuses or fails the installation, which works
+    without it.
+    """
     path = home / spec.hooks_file
     # A hooks path holding anything but a file would be read as absent and
     # then fail only at the write, after the other destinations are written.
@@ -187,17 +276,40 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
                 group = {"matcher": matcher, **group}
             kept.append(group)
         hooks[event] = kept
-    if json.dumps(document, sort_keys=True) == original:
-        return f"{spec.display} lifecycle hooks already installed in {path}"
+    current = json.dumps(document, sort_keys=True) == original
+    message = (
+        f"{spec.display} lifecycle hooks already installed in {path}"
+        if current
+        else f"installed {spec.display} lifecycle hooks in {path}"
+    )
+    earlier = _read_record(home)
+    updated = _updated_record(spec, earlier)
+    if current and updated == earlier:
+        return message
+    record = home / HOOKS_RECORD
 
     def write() -> str:
+        if not current:
+            try:
+                _write_json(path, document)
+            except OSError as exc:
+                raise IntegrationError(
+                    f"could not install the {spec.display} lifecycle hooks in "
+                    f"{path}: {exc}"
+                ) from exc
         try:
-            _write_json(path, document)
+            replace_atomically(
+                record,
+                updated.model_dump_json(by_alias=True, indent=2) + "\n",
+                temporary_prefix=f"{HOOKS_RECORD}.",
+            )
         except OSError as exc:
-            raise IntegrationError(
-                f"could not install the {spec.display} lifecycle hooks in {path}: {exc}"
-            ) from exc
-        return f"installed {spec.display} lifecycle hooks in {path}"
+            return (
+                f"{message}, but could not record their events in {record}, so a "
+                "later '--installed' cannot tell a new hook event from a removed "
+                f"one: {exc}"
+            )
+        return message
 
     # The hooks are written to the file a link names, so the check is of
     # the directory that file is replaced in.
@@ -205,7 +317,8 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
     subject = f"the {spec.display} lifecycle hooks in {path}"
     if target != path:
         subject += f", a link to {target}"
-    return PendingWrite(subject=subject, directories=(target.parent,), perform=write)
+    directories = () if current else (target.parent,)
+    return PendingWrite(subject=subject, directories=directories, perform=write)
 
 
 def _remove_hooks(spec: HarnessIntegration, home: Path) -> str:

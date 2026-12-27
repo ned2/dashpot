@@ -41,8 +41,8 @@ The same command installs every agent skill Dashpot bundles, among them the
 model-invoked `dashpot-issue-work` skill and the user-invoked
 `dashpot-execute-issues` skill, from that installed version. Each
 copy is Dashpot's to manage only while its `SKILL.md` carries that skill's own
-marker. Removal deletes only the Dashpot handlers and the files of each
-managed skill; a different skill at the same path is reported and left
+marker. Removal deletes only the Dashpot handlers, Dashpot's record of their
+events, and the files of each managed skill; a different skill at the same path is reported and left
 untouched, and installation is refused while one is there. If Codex hooks are also
 defined inline in `~/.codex/config.toml`, Dashpot leaves that file alone and
 points out that Codex merges both layers.
