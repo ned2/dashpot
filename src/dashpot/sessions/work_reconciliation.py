@@ -133,9 +133,9 @@ def continue_session_work(
     Issue Binding (ADR 0053). That holds only where the harness runs each
     session in its own process, the recorded process is proved gone rather
     than unobservable, and the hook arrives at the Worktree holding the run.
-    The replacement compares the complete record under its lock, so of two
-    clients resuming together only the first continues the run. Returns the
-    continued run, or ``None`` when nothing was carried over.
+    Of two clients resuming together only the first continues the run
+    (``continue_run_under``). Returns the continued run, or ``None`` when
+    nothing was carried over.
     """
     harness = record.harness
     if process is None or not adapter(harness).exclusive_session_process:
@@ -167,17 +167,33 @@ def continue_session_work(
             != "gone"
         ):
             continue
-        continued = replace(
-            work,
-            session_label=work_session_label(harness, session_id, pid=process.pid),
-            session_process=SessionProcess.of(process),
-        )
-        try:
-            if store.replace_current(work, continued):
-                return continued
-        except (OSError, RecordKeyError, ValueError):
-            return None
+        continued = continue_run_under(Path(root), work, session_id, process)
+        if continued is not None:
+            return continued
     return None
+
+
+def continue_run_under(
+    worktree: Path, work: ActiveWork, session_id: str, process: ProcessIdentity
+) -> ActiveWork | None:
+    """Record the run under its session's new Host Process, where it already is.
+
+    The run keeps everything else: its identity, ``startedAt``, Issue Binding,
+    Relocation Intent and Worker Assignments. The replacement compares the
+    complete record under its lock, so a run changed since it was read, by a
+    command or by another continuation, is left as it is. Returns the
+    continued run, or ``None`` when nothing was written.
+    """
+    continued = replace(
+        work,
+        session_label=work_session_label(work.harness, session_id, pid=process.pid),
+        session_process=SessionProcess.of(process),
+    )
+    try:
+        replaced = WorkStore(worktree).replace_current(work, continued)
+    except (OSError, RecordKeyError, ValueError):
+        return None
+    return continued if replaced else None
 
 
 def complete_session_work_relocation(

@@ -142,6 +142,10 @@ and keeping both sides' entries resolves it
   (2026-12-27) for [#738](https://github.com/ned2/dashpot/issues/738), the
   second with the launches that replace a resume command 0.180.0 refuses, and
   resumes started while the managed daemon still holds the thread.
+- The [#717 run](#resume-inside-the-settlers-window-at-01800) on `0.180.0`
+  (2026-12-27): sessions with a bound Agent Run resumed as the managed daemon
+  unloads them, in their own client and on the daemon, against Dashpot before
+  and after its fix.
 
 ### Claude Code evidence
 
@@ -753,7 +757,9 @@ keep their releases. The 0.180.0
 current one. The runner now gives Dashpot's `PostToolUse` hook, which selects
 only the follow-up tools, its own matcher
 ([#709](https://github.com/ned2/dashpot/issues/709)); no scenario calls those
-tools, and none ran it.
+tools, and none ran it. [#717](https://github.com/ned2/dashpot/issues/717) reran
+it on 0.180.0 the same day, after changing the settler, and replaced that trace:
+every claim the verifier checks held again.
 
 - **Autostart.** The `daemon_auto_start` feature is on by default: the
   fixture's configuration never sets it. A plain `codex` terminal with no
@@ -1141,7 +1147,9 @@ subscribed to a thread. Measured, in the order a thread meets them:
   to another Worktree, the daemon's `SessionEnd` left the run pending and
   the resumed `SessionStart` there relocated it, same Issue and
   `startedAt`, to the resuming client (ADR 0029). During a slow cleanup the
-  settler ended the run while Codex still held the thread.
+  settler ended the run while Codex still held the thread. Since
+  [#717](#resume-inside-the-settlers-window-at-01800), a resume at the same
+  Worktree inside those 10 s keeps the run.
 
 ### Sub-agent interruption at 0.166.0
 
@@ -1173,7 +1181,9 @@ path that aborts a child's own turn strands it in Dashpot's view.
 [Codex Lead launch qualification](spikes/codex-lead-launch-qualification-spike.md)
 on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and further
 launches added. The metadata-only
-[trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl) records every
+[trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl), which
+[#717](https://github.com/ned2/dashpot/issues/717) replaced with a rerun the same
+day after correcting a comment in a module it hashes, records every
 row, and the runner's verifier checks each, with the source facts, by:
 
 ```bash
@@ -1218,6 +1228,59 @@ probe results, so its qualification moved to 0.180.0
 ([ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)).
 [ADR 0163](adr/0163-name-a-resumed-codex-leads-directories-as-writable-roots.md)
 records the replacement command.
+
+### Resume inside the settler's window at 0.180.0
+
+[#717](https://github.com/ned2/dashpot/issues/717) measured what Dashpot does
+with a bound Agent Run when the managed daemon unloads its thread and the
+session resumes, on `codex-cli` 0.180.0 on Linux (2026-12-27). One run
+compared Dashpot at commit `6c1d3c1` ("before") with the fix of
+[ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+("after"), on the same isolated daemon, with a loopback fixture model and
+Dashpot's real hook publisher. The metadata-only
+[trace](spikes/measurements/issue-717-codex-trace.jsonl) records every row, and
+the runner's verifier checks each:
+
+```bash
+node scripts/experiments/codex-717/verify.mjs docs/spikes/measurements/issue-717-codex-trace.jsonl
+```
+
+In every row the session's only client exits first. The daemon unloaded a
+thread nothing had resumed about 58 s after the runner saw that exit. The
+thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
+
+| Resume | `SessionStart` after `SessionEnd` | Host Process of the resumed session | The run |
+| --- | --- | --- | --- |
+| With launch options, started at once and retried with `r` until the daemon let the thread go | 4.0 s (before), 7.3 s (after) | Its own client | Before: ended, and the live session was left with no Issue. After: handed to the client |
+| With launch options, started once the thread had closed | 1.3 s (before), 0.9 s (after) | Its own client | Before: ended. After: handed to the client |
+| With no launch options, started once the thread had closed | 0.7 s (before), 0.8 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, started at once | 0.3 s | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, at another Worktree without `work relocate` | 0.8 s | The daemon | After: ended |
+| With launch options, started after the window | 14.8 s | Its own client | After: ended |
+| With launch options, opened 0.1 s after the `SessionEnd`, first prompt after the window | 14.5 s | Its own client | After: ended |
+| With launch options, and closed again inside the window | 0.9 s | Its own client | After: handed to the client, then ended by the client's own `SessionEnd` |
+| With launch options, and the daemon stopped inside the window | 0.8 s | Its own client | After: handed to the client, and kept |
+| With no launch options, and the daemon stopped inside the window | 0.7 s | The daemon | After: left as an Orphaned Agent Run |
+
+- **Before the fix** the resumed turn's `work show`, inside the window, still
+  named the Issue in all four cases. A `work show` a turn later found none.
+- **A run handed over** kept its identity, `startedAt` and Issue. Its Host
+  Process became the client's, and the client's exit then ended it.
+- **A retried resume uses up much of the window.** `r` resumes the thread, but
+  the prompt then has to be typed again, and `SessionStart` waits for it. The
+  runner pressed `r` about every 3.5 s and typed the prompt 3 s after the press
+  that worked. The 10 s count from the `SessionEnd`, not from the retry, so a
+  person whose prompt starts later than that loses the run.
+- **`SessionStart` comes with the first turn.** A client opened inside the
+  window published no hook until it was given a prompt.
+- **A resume with no launch options, started at once,** did not join the thread
+  the daemon still held. The daemon published `SessionEnd`, reason `other`,
+  0.6 s after the client started, and then `SessionStart`, source
+  `resume`. By the `rust-v0.180.0` source
+  ([`thread_processor.rs`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L5088)),
+  the daemon shuts down an idle thread with no subscribers and resumes it
+  afresh when the resume's settings differ from the loaded ones. Which setting
+  differed here was not measured.
 
 ### Changes on `main` after `rust-v0.154.0`
 

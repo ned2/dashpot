@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-05
-amended-by: 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md
+amended-by: 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
 ---
 
 # Preserve Agent Runs through declared Codex relocation
@@ -100,3 +100,6 @@ observation remains passive.
 - [ADR 0009](0009-hold-one-agent-run-per-session-across-worktrees.md) and
   [ADR 0015](0015-reconcile-the-agent-run-at-session-end.md) are amended by
   the declared exception; an undeclared `SessionEnd` still ends the run.
+  [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+  excepts a session the managed daemon unloaded that starts again at the run's
+  own Worktree before that end is settled.

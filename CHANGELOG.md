@@ -198,6 +198,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Keep a Codex Agent Run orphaned, recoverable with `dashpot work start`,
   when its managed daemon is stopped or restarted; an idle unload, a `codex
   exec` exit and a standalone `/exit` still end it.
+- Keep a Codex Agent Run when its session is resumed at the same Worktree as
+  its managed daemon unloads it. The resumed session's first turn must start
+  within 10 s of that unload, which comes about 60 s after the last client
+  leaves. A session resumed in its own client takes the run over, with its
+  `startedAt`, Issue Binding and Worker Assignments.
 - Read a Host Process's whole command line when its hooks inherit a narrow
   `COLUMNS`, which had cut a managed Codex daemon's `--managed-daemon` flag
   and could misclassify any Host Process whose adapter reads its arguments.

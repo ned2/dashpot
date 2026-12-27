@@ -524,17 +524,24 @@ In the dashboard, a Codex session's state means:
   later, once Dashpot has seen the daemon keep running
   ([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md)).
   Until the unload the thread still occupies its Worktree for Cleanup. A
-  thread resumed after it unloaded is a new incarnation of the same session
-  with no run, though one resumed on the same daemon within those 10 s can
-  show the old run until it ends. At 0.166.0 a resume with launch options,
-  such as the execute-issues resume command, runs in its own client and is
-  refused while the daemon holds the thread. Started at once, it resumed
-  at the first retry after the unload, yet at the same Worktree Dashpot's
-  deferred end still ended the run, leaving the resumed session unbound,
-  and the resumed turn's `work show`, inside those 10 s, still reported the
-  old run. Only a declared `work relocate` carried the run to the resumed
-  client ([agent-facing skill](#agent-facing-issue-work-skill)). At 0.180.0
-  such a retry resumes the thread without the launch's permissions, so the
+  thread that starts again at its run's Worktree within those 10 s keeps the
+  run ([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
+  On the same daemon the run stays as it was. A resume with launch options,
+  such as the execute-issues resume command, runs in its own client, and
+  Dashpot hands the run to that client's process with its Issue and
+  `startedAt`. "Starts again" means the resumed session's `SessionStart`,
+  which Codex publishes with its first turn and not when the client opens.
+  A thread whose first turn comes later, about 70 s after the last client
+  left, is a new incarnation of the same session with no run, as is one
+  resumed at another Worktree without `work relocate`
+  ([measured at 0.180.0](agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800)).
+  A resume with no launch options opened before the unload makes the daemon end
+  the thread at once, so its 10 s start when that client opens.
+  So check `dashpot work show` in the resumed session, and run `dashpot work
+  start` if it shows no Issue
+  ([agent-facing skill](#agent-facing-issue-work-skill)). A resume with
+  launch options is refused while the daemon holds the thread. At 0.180.0
+  pressing `r` to retry resumes the thread without the launch's permissions, so the
   skills have the user run the command again instead
   ([Codex Lead launches at 0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800)).
   `SessionEnd` marks the start of the unload: a shutdown slowed by
@@ -1011,11 +1018,16 @@ Each refresh checks that a session's recorded process is still the one that
 published the record. A graceful `SessionEnd` removes the session's record and
 ends the session's Agent Run in the Work Store, wherever in the Repository's
 worktrees it is recorded
-([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). The declared
-Codex resume in
-[ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md)
-is the one exception: `SessionEnd` preserves the pending run before removing
-the old client's hook record. A `SessionEnd` leaves the record as it was
+([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). There are two
+exceptions, both for Codex. In the declared resume of
+[ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md),
+`SessionEnd` preserves the pending run before removing the old client's hook
+record. A managed daemon's `SessionEnd` leaves the run to a settler, which
+ends it about 10 s later unless the daemon was stopped or restarted
+([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md))
+or the session has started again at the run's Worktree
+([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
+A `SessionEnd` leaves the record as it was
 only when the record is newer, or names a different Host Process from the
 one the end names. Where only one of the two names a process, as when a
 hook's ancestry probe failed, the end is accepted as that process's
@@ -1216,7 +1228,9 @@ What each harness reports bounds what the cell can claim:
   `TaskStop` and an interrupted Codex child publish no stop, so each still
   reads `running` until the Lead runs `work unassign` or its run ends.
 - **A Codex Lead the daemon unloads.** Its run ends, and its assignments with
-  it, while its Workers may still work.
+  it, while its Workers may still work, unless the Lead starts again at its
+  run's Worktree within about 10 s of the unload
+  ([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
 - **A followed-up Codex Worker** reads as working only when its Lead
   addressed the follow-up by the Worker's thread ID: a follow-up turn
   publishes no start, and one addressed by path is not observed

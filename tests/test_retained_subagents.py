@@ -145,7 +145,7 @@ def test_an_unloaded_lead_keeps_its_working_worker_blocking_until_it_stops(
     settlers = Settlers()
     assert session_end(a, CODEX_SESSION, DAEMON, settlers).work == "deferred"
     (deferred,) = settlers.started
-    assert len(settle(deferred, live)) == 1
+    assert settle(deferred, live).change == "ended"
     assert WorkStore(a).active() == ([], [])
 
     # lead-unload-settled-fourth: no run, but the worker still blocks.

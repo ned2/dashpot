@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-01
-amended-by: 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md
+amended-by: 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
 ---
 
 # Observe conversations apart from the runtimes that serve them
@@ -69,6 +69,9 @@ Relocation below, or no boundary at all. Otherwise it stays where it is or
 ends. The restart policy follows: Claude Code continues through ADR 0053;
 Codex and OpenCode need an explicit `work start` after their Host Process is
 replaced; no route adopts a run from history, a Branch or a path.
+[ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+adds a fifth route: a Codex session that starts again at its run's Worktree
+while its unload is being settled keeps the run.
 
 Delegated work aggregates. An event that carries `agent_id` (Codex, Claude
 Code) or a native `parentID` (OpenCode) updates only its parent's live
