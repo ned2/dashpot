@@ -111,8 +111,8 @@ login:
 - Tests put a fake probe on `IntegrationEnvironment`, and the suite puts a stub
   `codex` first on `PATH`, so no test starts the real one.
 - Amends [ADR 0008](0008-let-management-commands-mutate-on-explicit-invocation.md):
-  `--status` changes nothing of Dashpot's or of the integration, but running
-  Codex writes the state listed above. The option's help and
+  `--status` changes nothing of the integration, but running Codex writes the
+  state listed above. The option's help and
   [Approve Codex's hooks](../installation.md#approve-codexs-hooks) say so.
 - Amends ADR 0159: integration status now runs Codex, for this one question.
   It still contacts no Git remote, and `preflight codex` is unchanged.
