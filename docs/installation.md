@@ -752,6 +752,14 @@ its sub-agents' follow-up turns are not observed
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md))
 until `dashpot integrate codex` runs again.
 
+Codex lists each of Dashpot's hooks in its `/hooks` review as `Dashpot session
+tracking`. A Codex integration installed before Dashpot named them is listed
+there as `Unnamed hook`. It still works and counts as integrated, so
+`dashpot integrate codex` or `dashpot integrate --installed` adds the name.
+The name is part of what Codex approves, and Codex skips a hook that changed
+until it is approved again, so open `/hooks` in Codex and approve Dashpot's
+hooks once after that update.
+
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
 that is interrupted, or that an API error ends, leaves its session reading

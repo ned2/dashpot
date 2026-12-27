@@ -7,7 +7,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -18,7 +19,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -29,7 +31,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -40,7 +43,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -51,7 +55,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -62,7 +67,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -73,7 +79,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }
@@ -85,7 +92,8 @@
           {
             "type": "command",
             "command": "dashpot-codex-hook",
-            "timeout": 3
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
           }
         ]
       }

@@ -129,11 +129,13 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         raise IntegrationError(
             f'{path} has a non-object top-level "hooks" value; fix the file and retry'
         )
-    handler = {
+    handler: dict[str, Any] = {
         "type": "command",
         "command": shlex.quote(str(command)),
         "timeout": HOOK_TIMEOUT,
     }
+    if spec.hook_title is not None:
+        handler["statusMessage"] = spec.hook_title
     # One event may carry several subscriptions (a matcher per relocation
     # tool), so its existing Dashpot handlers are cleared once and every
     # group re-added, rather than each subscription clearing the last.
