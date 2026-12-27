@@ -65,7 +65,14 @@ class HooksFile(HookInstaller):
 
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
-        return False
+        # Only the title: which publisher a refresh would bind is not known here.
+        hooks = _load_hooks_document(spec, home / spec.hooks_file).get("hooks", {})
+        events = {*spec.events, *(event for event, _ in spec.matched_events)}
+        return any(
+            handler.get("statusMessage") != spec.hook_title
+            for event in events
+            for handler in _split_dashpot_handlers(hooks.get(event, []))[1]
+        )
 
     @override
     def status_lines(self, spec: HarnessIntegration, home: Path) -> list[str]:
@@ -129,11 +136,13 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         raise IntegrationError(
             f'{path} has a non-object top-level "hooks" value; fix the file and retry'
         )
-    handler = {
+    handler: dict[str, Any] = {
         "type": "command",
         "command": shlex.quote(str(command)),
         "timeout": HOOK_TIMEOUT,
     }
+    if spec.hook_title is not None:
+        handler["statusMessage"] = spec.hook_title
     # One event may carry several subscriptions (a matcher per relocation
     # tool), so its existing Dashpot handlers are cleared once and every
     # group re-added, rather than each subscription clearing the last.

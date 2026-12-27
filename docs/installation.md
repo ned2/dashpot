@@ -752,6 +752,14 @@ its sub-agents' follow-up turns are not observed
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md))
 until `dashpot integrate codex` runs again.
 
+Codex lists each of Dashpot's hooks in its `/hooks` review as `Dashpot session
+tracking`. A Codex integration installed before Dashpot named them is listed
+there as `Unnamed hook`. It still works, and `dashpot integrate codex` adds the
+name, as does `dashpot integrate --installed` when none of its hooks is missing.
+The name is part of what Codex approves, and Codex skips a hook that changed
+until it is approved again, so open `/hooks` in Codex and approve Dashpot's
+hooks once after that update.
+
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
 that is interrupted, or that an API error ends, leaves its session reading
@@ -771,8 +779,8 @@ until it is answered
 
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
   for the harness, or for OpenCode its managed plugin is installed.
-  `--installed` refreshes such a harness even when a skill, agent or plugin
-  is behind, and installs a skill or agent a new release adds.
+  `--installed` refreshes such a harness even when a skill, agent, plugin
+  or hook name is behind, and installs a skill or agent a new release adds.
 - **Partial**, with some hooks missing, or a managed skill or agent left
   without any hook, is left unchanged and reported, naming `dashpot
   integrate <harness>` to complete it and `dashpot integrate <harness>
@@ -840,7 +848,8 @@ dashpot integrate --status
 
 `--installed` refreshes only the integrations you installed
 ([Integrate several harnesses](#integrate-several-harnesses)); then check
-their `--status` and restart the harnesses. The hooks contain absolute
+their `--status` and restart the harnesses. Codex skips a hook the upgrade
+changed until you approve it in `/hooks`. The hooks contain absolute
 publisher paths, and the managed skill must match the installed version.
 `uv tool upgrade` respects the original version constraint; an installation
 pinned to an exact release must be reinstalled with the desired version. Within `0.1.x`, documented commands,

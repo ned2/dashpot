@@ -101,7 +101,12 @@ def test_fresh_install_registers_every_lifecycle_event(tmp_path: Path) -> None:
     messages = install_integration("codex", home, command_path=command)
 
     document = read_hooks(home)
-    handler = {"type": "command", "command": str(command), "timeout": 3}
+    handler = {
+        "type": "command",
+        "command": str(command),
+        "timeout": 3,
+        "statusMessage": "Dashpot session tracking",
+    }
     assert set(document["hooks"]) == {*integration("codex").events, "PostToolUse"}
     for event in integration("codex").events:
         assert document["hooks"][event] == [{"hooks": [handler]}]
@@ -125,6 +130,51 @@ def test_install_is_idempotent(tmp_path: Path) -> None:
 
     assert (home / "hooks.json").read_text() == before
     assert any("already installed" in message for message in messages)
+
+
+def hook_handlers(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        handler
+        for groups in document["hooks"].values()
+        for group in groups
+        for handler in group["hooks"]
+    ]
+
+
+def drop_hook_titles(hooks_file: Path) -> None:
+    """Rewrite the hooks as a Dashpot that did not yet name them left them."""
+    document = json.loads(hooks_file.read_text())
+    for handler in hook_handlers(document):
+        del handler["statusMessage"]
+    hooks_file.write_text(json.dumps(document))
+
+
+def test_codex_hooks_installed_without_a_title_are_integrated_and_gain_one(
+    tmp_path: Path,
+) -> None:
+    """A user-wide install from before Dashpot named its hooks for ``/hooks``."""
+    home = codex_home(tmp_path)
+    command = publisher(tmp_path)
+    install_integration("codex", home, command_path=command)
+    titled = (home / "hooks.json").read_text()
+    drop_hook_titles(home / "hooks.json")
+
+    assert integration_presence("codex", home).state == "integrated"
+    messages = install_integration("codex", home, command_path=command)
+
+    assert (home / "hooks.json").read_text() == titled
+    assert f"installed Codex lifecycle hooks in {home / 'hooks.json'}" in messages
+
+
+def test_claude_code_hooks_carry_no_title(tmp_path: Path) -> None:
+    """Claude Code would show one as spinner text, and reviews no hooks."""
+    home = claude_home(tmp_path)
+
+    install_integration("claude-code", home, command_path=claude_publisher(tmp_path))
+
+    handlers = hook_handlers(json.loads((home / "settings.json").read_text()))
+    assert handlers
+    assert all("statusMessage" not in handler for handler in handlers)
 
 
 def test_install_distributes_the_versioned_issue_work_skill(tmp_path: Path) -> None:
@@ -669,6 +719,16 @@ def test_an_install_without_sub_agent_events_is_reported_and_upgraded(
     install_integration("codex", home, command_path=command)
 
     assert {"SubagentStart", "SubagentStop"} <= set(read_hooks(home)["hooks"])
+
+
+def test_the_codex_example_names_its_hooks_as_integrate_does() -> None:
+    example = Path(__file__).parents[1] / "examples" / "codex-hooks.json"
+
+    handlers = hook_handlers(json.loads(example.read_text()))
+
+    assert {handler.get("statusMessage") for handler in handlers} == {
+        integration("codex").hook_title
+    }
 
 
 def test_the_codex_example_subscribes_every_event_integrate_installs() -> None:
@@ -1566,6 +1626,20 @@ def test_installed_refreshes_only_the_integrated_harnesses(
     assert not (user_home / ".agents").exists()
 
 
+def test_installed_names_the_hooks_of_a_codex_integration_that_predates_titles(
+    tmp_path: Path, user_home: Path
+) -> None:
+    integrate_one("codex", tmp_path)
+    hooks_file = default_home("codex") / "hooks.json"
+    titled = hooks_file.read_text()
+    drop_hook_titles(hooks_file)
+
+    reports = refresh(tmp_path)
+
+    assert ("codex", "installed") in outcomes(reports)
+    assert hooks_file.read_text() == titled
+
+
 def test_installed_refreshes_a_stale_integration_with_a_skill_this_release_adds(
     tmp_path: Path, user_home: Path
 ) -> None:
@@ -1951,6 +2025,24 @@ def test_an_unreadable_plugin_refuses_opencode_alone_and_is_reported_in_full(
     assert opencode.messages[0].startswith(
         f"plugin conflict: cannot read the plugin at {plugin}: "
     )
+
+
+def test_combined_status_counts_codex_hooks_without_a_title_as_behind(
+    tmp_path: Path, user_home: Path
+) -> None:
+    for harness in ("claude-code", "codex"):
+        integrate_one(harness, tmp_path)
+    skill = user_home / ".claude" / "skills" / ISSUE_WORK_SKILL.name / "SKILL.md"
+    skill.write_text(skill.read_text() + "\nAn earlier release's text.\n")
+    together = (
+        "updates available for Claude Code and Codex; run 'dashpot integrate "
+        "--installed' to update them together"
+    )
+    assert together not in combined_status(tmp_path).messages
+
+    drop_hook_titles(default_home("codex") / "hooks.json")
+
+    assert combined_status(tmp_path).messages[-1] == together
 
 
 def test_a_skill_copy_that_is_not_text_is_no_update(

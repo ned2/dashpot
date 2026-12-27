@@ -153,6 +153,10 @@ class HarnessIntegration:
     # Code's ``CLAUDE_CONFIG_DIR``.
     home_variable: str | None = None
     skills_in_configuration: bool = False
+    # The ``statusMessage`` each handler carries, for a harness that titles
+    # hooks with it; ``None`` writes none, as for Claude Code, which would
+    # show it as spinner text.
+    hook_title: str | None = None
 
     @property
     def hook_labels(self) -> tuple[str, ...]:
@@ -216,6 +220,13 @@ def user_skills_directory(spec: HarnessIntegration, environ: Mapping[str, str]) 
     return Path.home() / spec.skills_home
 
 
+# How Codex's ``/hooks`` review lists each Dashpot hook, which it otherwise
+# calls "Unnamed hook", and what its status row shows while a hook runs
+# longer than 300 ms. Codex hashes it with the rest of the definition a
+# person approves, so changing it makes every user approve the hooks again.
+CODEX_HOOK_TITLE = "Dashpot session tracking"
+
+
 def hook_label(event: str, matcher: str | None) -> str:
     return f"{event}({matcher})" if matcher else event
 
@@ -247,6 +258,7 @@ _CODEX = HarnessIntegration(
     # closed if Codex renames the tools (ADR 0161).
     matched_events=(("PostToolUse", "|".join(sorted(CODEX_FOLLOW_UP_TOOLS))),),
     home_variable="CODEX_HOME",
+    hook_title=CODEX_HOOK_TITLE,
 )
 
 _CLAUDE_CODE = HarnessIntegration(

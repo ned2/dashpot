@@ -43,6 +43,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   release its acceptance run passed on; the plugin warns on another 2.x
   release and refuses OpenCode v1. Declare Issue work through a
   Project-local Work Store and the bundled Issue-work skill.
+- Name Dashpot's hooks `Dashpot session tracking` in Codex's `/hooks` review,
+  which listed each as `Unnamed hook`. Rerun `dashpot integrate codex`, then
+  approve them once more in `/hooks`: Codex skips a changed hook until then.
 - A session that starts, resumes or is cleared and has not been prompted
   reads waiting, not running with a turn clock ticking from its start. A
   sub-agent it lists still holds it running, and its first prompt starts its
