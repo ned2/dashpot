@@ -132,13 +132,20 @@ def test_install_is_idempotent(tmp_path: Path) -> None:
     assert any("already installed" in message for message in messages)
 
 
+def hook_handlers(document: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        handler
+        for groups in document["hooks"].values()
+        for group in groups
+        for handler in group["hooks"]
+    ]
+
+
 def drop_hook_titles(hooks_file: Path) -> None:
     """Rewrite the hooks as a Dashpot that did not yet name them left them."""
     document = json.loads(hooks_file.read_text())
-    for groups in document["hooks"].values():
-        for group in groups:
-            for handler in group["hooks"]:
-                del handler["statusMessage"]
+    for handler in hook_handlers(document):
+        del handler["statusMessage"]
     hooks_file.write_text(json.dumps(document))
 
 
@@ -165,13 +172,7 @@ def test_claude_code_hooks_carry_no_title(tmp_path: Path) -> None:
 
     install_integration("claude-code", home, command_path=claude_publisher(tmp_path))
 
-    document = json.loads((home / "settings.json").read_text())
-    handlers = [
-        handler
-        for groups in document["hooks"].values()
-        for group in groups
-        for handler in group["hooks"]
-    ]
+    handlers = hook_handlers(json.loads((home / "settings.json").read_text()))
     assert handlers
     assert all("statusMessage" not in handler for handler in handlers)
 
@@ -723,14 +724,11 @@ def test_an_install_without_sub_agent_events_is_reported_and_upgraded(
 def test_the_codex_example_names_its_hooks_as_integrate_does() -> None:
     example = Path(__file__).parents[1] / "examples" / "codex-hooks.json"
 
-    hooks = json.loads(example.read_text())["hooks"]
+    handlers = hook_handlers(json.loads(example.read_text()))
 
-    assert {
-        handler.get("statusMessage")
-        for groups in hooks.values()
-        for group in groups
-        for handler in group["hooks"]
-    } == {integration("codex").hook_title}
+    assert {handler.get("statusMessage") for handler in handlers} == {
+        integration("codex").hook_title
+    }
 
 
 def test_the_codex_example_subscribes_every_event_integrate_installs() -> None:
@@ -2027,6 +2025,24 @@ def test_an_unreadable_plugin_refuses_opencode_alone_and_is_reported_in_full(
     assert opencode.messages[0].startswith(
         f"plugin conflict: cannot read the plugin at {plugin}: "
     )
+
+
+def test_combined_status_counts_codex_hooks_without_a_title_as_behind(
+    tmp_path: Path, user_home: Path
+) -> None:
+    for harness in ("claude-code", "codex"):
+        integrate_one(harness, tmp_path)
+    skill = user_home / ".claude" / "skills" / ISSUE_WORK_SKILL.name / "SKILL.md"
+    skill.write_text(skill.read_text() + "\nAn earlier release's text.\n")
+    together = (
+        "updates available for Claude Code and Codex; run 'dashpot integrate "
+        "--installed' to update them together"
+    )
+    assert together not in combined_status(tmp_path).messages
+
+    drop_hook_titles(default_home("codex") / "hooks.json")
+
+    assert combined_status(tmp_path).messages[-1] == together
 
 
 def test_a_skill_copy_that_is_not_text_is_no_update(

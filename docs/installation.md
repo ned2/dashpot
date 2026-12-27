@@ -754,8 +754,8 @@ until `dashpot integrate codex` runs again.
 
 Codex lists each of Dashpot's hooks in its `/hooks` review as `Dashpot session
 tracking`. A Codex integration installed before Dashpot named them is listed
-there as `Unnamed hook`. It still works and counts as integrated, so
-`dashpot integrate codex` or `dashpot integrate --installed` adds the name.
+there as `Unnamed hook`. It still works, and `dashpot integrate codex` adds the
+name, as does `dashpot integrate --installed` when none of its hooks is missing.
 The name is part of what Codex approves, and Codex skips a hook that changed
 until it is approved again, so open `/hooks` in Codex and approve Dashpot's
 hooks once after that update.
@@ -848,7 +848,8 @@ dashpot integrate --status
 
 `--installed` refreshes only the integrations you installed
 ([Integrate several harnesses](#integrate-several-harnesses)); then check
-their `--status` and restart the harnesses. The hooks contain absolute
+their `--status` and restart the harnesses. Codex skips a hook the upgrade
+changed until you approve it in `/hooks`. The hooks contain absolute
 publisher paths, and the managed skill must match the installed version.
 `uv tool upgrade` respects the original version constraint; an installation
 pinned to an exact release must be reinstalled with the desired version. Within `0.1.x`, documented commands,

@@ -65,7 +65,15 @@ class HooksFile(HookInstaller):
 
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
-        return False
+        # Only the title: which publisher a refresh would bind is not known
+        # here. An integrated harness holds every event Dashpot subscribes.
+        hooks = _load_hooks_document(spec, home / spec.hooks_file)["hooks"]
+        events = {*spec.events, *(event for event, _ in spec.matched_events)}
+        return any(
+            handler.get("statusMessage") != spec.hook_title
+            for event in events
+            for handler in _split_dashpot_handlers(hooks[event])[1]
+        )
 
     @override
     def status_lines(self, spec: HarnessIntegration, home: Path) -> list[str]:

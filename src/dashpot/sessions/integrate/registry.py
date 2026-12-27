@@ -221,7 +221,8 @@ def user_skills_directory(spec: HarnessIntegration, environ: Mapping[str, str]) 
 
 
 # How Codex's ``/hooks`` review lists each Dashpot hook, which it otherwise
-# calls "Unnamed hook". Codex hashes it with the rest of the definition a
+# calls "Unnamed hook", and what its status row shows while a hook runs
+# longer than 300 ms. Codex hashes it with the rest of the definition a
 # person approves, so changing it makes every user approve the hooks again.
 CODEX_HOOK_TITLE = "Dashpot session tracking"
 
