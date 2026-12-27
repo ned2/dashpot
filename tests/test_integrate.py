@@ -885,6 +885,26 @@ def test_claude_code_skill_returns_before_entering_and_hands_off_a_refusal(
     assert "Hand the work to a fresh session" in flowed(refusal)
 
 
+def test_issue_work_skill_checks_codex_hook_approval_when_no_hook_published(
+    tmp_path: Path,
+) -> None:
+    home = codex_home(tmp_path)
+    install_integration("codex", home, command_path=publisher(tmp_path))
+
+    recovery = flowed(
+        skill_section(
+            installed_skill(home, "codex") / "references" / "recovery.md",
+            "Installed hooks have not published this session",
+        )
+    )
+    assert "Run `<dashpot> integrate codex --status`" in recovery
+    assert "review the hooks it names with `/hooks`" in recovery
+    assert "Rerunning `integrate` cannot approve a hook" in recovery
+    assert "Then begin a fresh turn" in recovery
+    assert "Do not turn off a harness's hook approval" in recovery
+    assert "trust" not in recovery
+
+
 def test_issue_work_skill_leaves_the_worktree_once_its_run_has_stopped(
     tmp_path: Path,
 ) -> None:
