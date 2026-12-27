@@ -99,16 +99,30 @@ earlier releases.
 - **`shell_environment_policy.set` comes after the excludes** (source). In
   `populate_env` it is applied after the default excludes, `*KEY*`,
   `*SECRET*` and `*TOKEN*`, which match without regard to case
-  (`codex-rs/protocol/src/shell_environment.rs:138-157`). Two later steps
-  can still drop a variable set this way:
+  (`codex-rs/protocol/src/shell_environment.rs:138-157`). Those excludes
+  are skipped by default, and apply only with
+  `ignore_default_excludes = false` (see the correction below). Two later
+  steps can still drop a variable set this way:
   - a non-empty `include_only`;
   - Codex's own short list of non-inheritable launch variables (`:172`).
 
   Neither touches the variables here, so:
-  - `GIT_CONFIG_KEY_n` reaches the shell when it is set this way, and is
-    dropped when it is inherited from the Host Process.
-  - A token in an inherited variable would be dropped too. The HTTPS remedy
-    relies on `gh`'s own store instead.
+  - `GIT_CONFIG_KEY_n` reaches the shell when it is set this way, whether or
+    not the default excludes apply.
+  - A token in an inherited variable is kept by default too. The HTTPS
+    remedy relies on `gh`'s own store, so it needs no token in the
+    environment.
+
+  **Correction, 2026-12-27**
+  ([#699](https://github.com/ned2/dashpot/issues/699), source): this bullet
+  and "How a token reaches commands" below said that Codex would drop an
+  inherited `*KEY*`, `*SECRET*` or `*TOKEN*` variable. By default it keeps
+  them: `ignore_default_excludes`
+  [defaults to `true`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/config/src/shell_environment_policy.rs#L136),
+  and the patterns
+  [apply only when it is `false`, before `set`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/protocol/src/shell_environment.rs#L145-L165).
+  The links are to `rust-v0.180.0`; `rust-v0.166.0`, the release measured
+  here, does the same. No measured result changes.
 - **The rejection under `never`** (source): it comes from
   `codex-rs/core/src/tools/handlers/unified_exec/preparation.rs:280`.
 - **The approval method** (source): `item/commandExecution/requestApproval`
@@ -184,8 +198,10 @@ naming that result to refuse each.
   `GIT_SSL_CAINFO`, which a GitHub remote does not need.
 - **How a token reaches commands.** This is #659's question, still open.
   The HTTPS remedy kept the token in `gh`'s store and out of the environment. A
-  `GH_TOKEN` in the Host Process is not measured here, and the
-  `shell_environment_policy` default excludes would drop it.
+  `GH_TOKEN` in the Host Process is not measured here. By default Codex
+  keeps it: the `shell_environment_policy` default excludes would drop it
+  only with `ignore_default_excludes = false`, and `set` is applied after
+  them (source, [corrected 2026-12-27](#source-at-rust-v01660)).
 - **Escalation scope.** Escalation is measured with the human reviewer only.
   `approvals_reviewer = "auto_review"` and a declined escalation are not
   measured.

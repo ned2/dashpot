@@ -395,6 +395,16 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     assert "offer the user these and no other, and leave the choice to them" in codex
     assert "None changes the remote, and none passes a credential." in codex
     assert "to `!gh auth git-credential`" in codex
+    # Issue #699: Codex passes inherited tokens on unless the user says not to.
+    assert "so this remedy needs no token in the environment" in codex
+    assert "Do not count on Codex to keep one out" in codex
+    assert (
+        "by default, commands get an inherited variable whose name contains "
+        "`KEY`, `SECRET` or `TOKEN`"
+    ) in codex
+    assert "only with `ignore_default_excludes = false`" in codex
+    assert "it applies `set` afterwards" in codex
+    assert "Codex drops an inherited variable" not in codex
     assert '`GIT_SSH_COMMAND="ssh -F <user-owned config>"`' in codex
     assert "first and set `StrictHostKeyChecking yes`" in codex
     assert "Under `-a never`, Codex rejects every escalated command" in codex
