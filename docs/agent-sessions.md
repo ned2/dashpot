@@ -535,6 +535,8 @@ In the dashboard, a Codex session's state means:
   left, is a new incarnation of the same session with no run, as is one
   resumed at another Worktree without `work relocate`
   ([measured at 0.180.0](agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800)).
+  A resume with no launch options opened before the unload makes the daemon end
+  the thread at once, so its 10 s start when that client opens.
   So check `dashpot work show` in the resumed session, and run `dashpot work
   start` if it shows no Issue
   ([agent-facing skill](#agent-facing-issue-work-skill)). A resume with

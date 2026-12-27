@@ -174,6 +174,16 @@ check("These resumed sessions published SessionStart inside the settler's 10 s w
   for (const name of inWindow) interval(`${name} SessionEnd to SessionStart`, resumedStart(name).at - firstEnd(name).at, 0, WINDOW - 500);
 });
 
+check("A resume retried with `r` was refused while the daemon held the thread, then resumed without sending its prompt, and SessionStart came once the prompt was typed", () => {
+  for (const name of ["retry-base", "retry-head"]) {
+    const resume = one("resume.started", (record) => record.name === `${name}-t2`);
+    assert(resume.conflicts > 0 && resume.presses.length > 0 && resume.typed && resume.met);
+    const typed = one("terminal.type", (record) => record.name === `${name}-t2` && record.text === `SPIKE:${name}-resume`).receiptTime;
+    assert(resume.firstConflictAt < firstEnd(name).at && firstEnd(name).at < typed && typed < resume.firstRequestAt);
+    interval(`${name} prompt to SessionStart`, resumedStart(name).at - typed, 0, 10000);
+  }
+});
+
 check("At the base commit the run was lost each way: the resumed turn's `work show` still named the Issue, the settler then ended the run, and the live session was left unbound", () => {
   for (const name of ["retry-base", "client-base", "daemon-base", "attach-base"]) {
     const early = shown(name, "resume");
@@ -226,7 +236,7 @@ check("A resume at another Worktree keeps nothing: the run ends, and the session
 
 check("A resume after the window finds the run ended", () => {
   const name = "late-head";
-  assert(resumedStart(name).at - firstEnd(name).at > WINDOW);
+  interval("late-head SessionEnd to SessionStart", resumedStart(name).at - firstEnd(name).at, WINDOW, 60000);
   interval("late-head exit to SessionStart", resumedStart(name).at - outcome(name).exitedAt, 70000, 100000);
   gone(name, "settled");
   assert.equal(shown(name, "resume"), null);
@@ -239,7 +249,7 @@ check("A client resumed inside the window published nothing until its first prom
   const end = firstEnd(name).at;
   interval("idle-head SessionEnd to client start", opened - end, 0, WINDOW - 1000);
   const start = resumedStart(name);
-  assert(start.at - end > WINDOW);
+  interval("idle-head SessionEnd to SessionStart", start.at - end, WINDOW, 60000);
   const typed = one("terminal.type", (record) => record.name === `${name}-t2` && record.text.startsWith("SPIKE:")).receiptTime;
   assert.deepEqual(outcome(name).hooks.filter((hook) => hook.at >= opened && hook.at < typed), [], "no hook of the session's before its prompt");
   interval("idle-head prompt to SessionStart", start.at - typed, 0, 10000);

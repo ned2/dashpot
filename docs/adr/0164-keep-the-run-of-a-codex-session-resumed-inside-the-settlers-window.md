@@ -81,9 +81,9 @@ run's lock. It loses to a `work start`, `work stop` or `work relocate` that
 changed the run first, and to another settler. A run that carries a Relocation
 Intent is never touched, as before. The settler's `hook.outcome` reports
 `continued` for a hand-over, `unchanged` for a run left as it is, and `ended`
-as before, or when it ended a run it had handed over. ADR 0053's rule for hooks is unchanged: a hook still continues no run
-whose recorded Host Process is live. Only the settler does, on the evidence
-above.
+as before, or when it ended a run it had handed over. ADR 0053's rule for hooks
+is unchanged: a hook still continues no run whose recorded Host Process is
+live. Only the settler does, on the evidence above.
 
 ### Why this is not adopting a run on a reappearing identity
 
@@ -140,10 +140,11 @@ is brought back.
   Host Process is gone is still recovered with `work start`.
 - **A later resume still loses the run.** The daemon unloads a thread about
   60 s after its last client leaves, so the window closes about 70 s after the
-  exit. Because `SessionStart` comes with the first turn, a session resumed in
-  time but prompted later is lost too. The bundled skills tell the user to
-  wait about a minute before resuming, which lands on that edge. The resumed
-  session checks `work show` and runs `work start` when it is unbound. At the
+  exit. A resume with no launch options opened before then makes the daemon end
+  the thread at once, so its window starts when that client opens. Because
+  `SessionStart` comes with the first turn, a session resumed in time but
+  prompted later is lost too. The bundled skills tell the user to wait about a
+  minute before resuming, which lands on that edge. The resumed session checks `work show` and runs `work start` when it is unbound. At the
   run's own Worktree that check no longer names a run about to end, unless the
   `SessionStart` came in the last moments of the window.
 - For up to about half a second after the `SessionStart`, the run still names
