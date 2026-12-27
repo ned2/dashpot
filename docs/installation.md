@@ -617,9 +617,11 @@ codex`, and `dashpot integrate --status` with no harness reports every one.
 
 Register only the harnesses you use, from the environment you mean to keep:
 a tool installation or the Repository's main working tree, never a linked
-Issue Worktree, whose `.venv` is removed with it. Review any hook-trust
-prompt in the harness, and start or resume a session in the configured
-Project. The
+Issue Worktree, whose `.venv` is removed with it. For Codex, then open
+`/hooks` in it and approve each of Dashpot's hooks: Codex runs a hook only once
+you have approved its exact definition, and `codex exec` skips an unapproved
+one without a message ([approve Codex's hooks](#approve-codexs-hooks)). Start
+or resume a session in the configured Project. The
 integration installs lifecycle hooks and every agent skill Dashpot bundles,
 such as `dashpot-issue-work` and the user-invoked `dashpot-execute-issues`,
 each as a managed copy marked as Dashpot's. It
@@ -741,8 +743,8 @@ A Codex integration installed before Dashpot subscribed Codex's
 `SubagentStart` and `SubagentStop` still works, but its sub-agents neither
 hold their parent running nor block Worktree Cleanup:
 `dashpot integrate codex --status` lists both events as missing. Run
-`dashpot integrate codex` again to add them, and accept Codex's trust prompt
-for the new hooks when it asks. `dashpot integrate --installed` reports such
+`dashpot integrate codex` again to add them, and
+[approve the new hooks](#approve-codexs-hooks). `dashpot integrate --installed` reports such
 an installation as partial and leaves it unchanged, since some of its hooks
 are missing. One installed before Dashpot subscribed Codex's matched
 `PostToolUse` lists
@@ -758,7 +760,8 @@ there as `Unnamed hook`. It still works, and `dashpot integrate codex` adds the
 name, as does `dashpot integrate --installed` when none of its hooks is missing.
 The name is part of what Codex approves, and Codex skips a hook that changed
 until it is approved again, so open `/hooks` in Codex and approve Dashpot's
-hooks once after that update.
+hooks once after that update. `--status` reports `hook update available` while
+the name is missing.
 
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
@@ -770,6 +773,37 @@ Code 2.1.335 or later. The supported 2.1.317 ignores that one subscription,
 but opens a warning about it at every interactive start and runs no hook
 until it is answered
 ([diagnosis](#diagnose-an-installation)).
+
+### Approve Codex's hooks
+
+Codex keeps your approval of each hook against its exact definition, so a new
+hook, a new name or a publisher at another path, as after moving from a
+checkout's `.venv` to a tool installation, needs approving again. Dashpot never
+approves a hook for you. `dashpot integrate codex`, `dashpot integrate
+--installed` and `--status` ask Codex how each registered hook stands, and
+report:
+
+- **every registered hook is approved in Codex**;
+- **hooks not approved**, **hooks changed since they were approved** or **hooks
+  disabled**, naming each: Codex skips them. Open `/hooks` in Codex and review
+  them;
+- **hooks not loaded by Codex**, with the warning or error Codex gave. A
+  `config.toml` or `hooks.json` that Codex cannot parse keeps every hook out.
+  So does `hooks = false` under `[features]` in `config.toml`, for which Codex
+  gives no reason;
+- **could not check whether the hooks are approved in Codex**, with why. It
+  does not mean that they are approved: look in `/hooks`.
+
+None of these changes the exit status, or whether Codex counts as integrated.
+
+To ask, Dashpot runs the `codex` on PATH for a moment as `codex app-server
+--disable plugins`, and stops waiting after ten seconds. Codex opens its
+databases in its configuration directory as it starts, so the check cannot run
+where `CODEX_HOME`, or `~/.codex`, is read-only, as in some sandboxes; run
+`dashpot integrate codex --status` outside the sandbox instead. The check reads
+your own Codex configuration: a project whose `.codex/config.toml` turns hooks
+off for itself is not reported
+([ADR 0175](adr/0175-ask-codex-whether-it-runs-the-registered-hooks.md)).
 
 ### Integrate several harnesses
 
@@ -818,8 +852,10 @@ integrated harnesses have an update available, its last line names
 | GitHub Issues or Pull Requests lag a change by up to a minute | GitHub queries refresh on their own period, 60 seconds by default, while Worktrees and Agent Sessions refresh every 15. Press `r`, or lower `github_refresh_seconds`; see [Machine-local settings](#machine-local-settings). |
 | The repository is unconfigured | Run `dashpot init`, or `dashpot init --markdown issues`, and commit `.dashpot/config.json`. |
 | An Issue Source is unavailable | Inspect Diagnostics in the TUI or `dashpot --json`; a bad Markdown file fails the complete collection. |
-| Sessions are missing or Issue opt-in is refused | Run `dashpot integrate <harness> --status` inside the session's Worktree; inspect hook trust, publisher path, skill version, and the confirmed Agent Session Identity. |
+| Sessions are missing or Issue opt-in is refused | Run `dashpot integrate <harness> --status` inside the session's Worktree; inspect hook approval, publisher path, skill version, and the confirmed Agent Session Identity. |
 | `--status` reports the hooks installed, yet the harness's sessions are missing, while `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set where the harness runs | `integrate` writes the configuration directory its own environment names. Run `dashpot integrate <harness>` and `--status` with the same variable the harness runs with: `--status` names the variable when it chose the directory, and shows the default directory when it did not. |
+| Codex sessions are missing, and `--status` reports hooks not approved, changed since they were approved, or disabled in Codex | Codex skips those hooks, silently under `codex exec`. Open `/hooks` in Codex, approve or enable each of Dashpot's hooks, and run `dashpot integrate codex --status` again; see [Approve Codex's hooks](#approve-codexs-hooks). |
+| `--status` reports hooks not loaded by Codex, or could not check whether they are approved | Fix the file Codex names, or remove `hooks = false` under `[features]` in its `config.toml`. A check that could not run says why: no `codex` on PATH, a release without the call, or a configuration directory Codex cannot write, as in some sandboxes; run `--status` outside the sandbox. |
 | Every hook event fails after a Worktree was removed, or `--status` warns that the publisher lives in a linked Worktree | The hooks were bound to a publisher in that Worktree's `.venv`, which the Cleanup removed. Rerun `dashpot integrate <harness>` from the Repository's main working tree or from an installed tool environment; `integrate` refuses to bind a linked Worktree's publisher in the first place. |
 | The dashboard shows an `event-log-unavailable` Diagnostic | It could not write its [Event Log](#event-log); the work carries on and the events are dropped. Check that the checkout's `.dashpot/state/events/`, or the machine-local fallback, is writable and its disk is not full, or set `event_level = 'off'`. |
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
@@ -849,7 +885,8 @@ dashpot integrate --status
 `--installed` refreshes only the integrations you installed
 ([Integrate several harnesses](#integrate-several-harnesses)); then check
 their `--status` and restart the harnesses. Codex skips a hook the upgrade
-changed until you approve it in `/hooks`. The hooks contain absolute
+changed until you [approve it in `/hooks`](#approve-codexs-hooks), and both
+commands name each one. The hooks contain absolute
 publisher paths, and the managed skill must match the installed version.
 `uv tool upgrade` respects the original version constraint; an installation
 pinned to an exact release must be reinstalled with the desired version. Within `0.1.x`, documented commands,

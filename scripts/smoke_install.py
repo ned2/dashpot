@@ -226,6 +226,11 @@ def check_installed(root: Path, expected: str) -> None:
     gh = no_gh / "gh"
     gh.write_text('#!/bin/sh\ntouch "$(dirname "$0")/called"\nexit 127\n')
     gh.chmod(0o755)
+    # ``integrate codex`` asks the ``codex`` on PATH about its hooks (ADR 0175);
+    # the operator's own is not part of what is installed here.
+    codex = no_gh / "codex"
+    codex.write_text("#!/bin/sh\nexit 1\n")
+    codex.chmod(0o755)
     os.environ["PATH"] = str(no_gh) + os.pathsep + os.environ["PATH"]
     os.environ["DASHPOT_STATE_DIR"] = str(root / ".dashpot/state/fallback")
     run(binary, "init", "--markdown", "issues", cwd=root)

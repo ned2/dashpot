@@ -46,7 +46,13 @@ from .skill_copies import (
     skill_refusal,
     skill_status,
 )
-from .writes import IncompleteRemovalError, IntegrationError, Planned, write_planned
+from .writes import (
+    IncompleteIntegrationError,
+    IncompleteRemovalError,
+    IntegrationError,
+    Planned,
+    write_planned,
+)
 
 _INSTALLERS: Mapping[HookInstallerKind, HookInstaller] = {
     "hooks file": HOOKS_FILE,
@@ -83,7 +89,9 @@ def install_integration(
     a destination that needs writing where Dashpot cannot write, refuse the
     whole installation. A write that fails once the checks have passed does
     not stop the others, and raises ``IncompleteIntegrationError`` naming
-    every failure once they are done (ADR 0110).
+    every failure once they are done (ADR 0110). Either way Codex is then
+    asked whether the person has approved the hooks it now has; the answer is
+    reported, and never refuses the installation (ADR 0175).
     """
     spec = integration(harness)
     configuration = configuration_in_use(spec, home, environment.environ)
@@ -113,7 +121,24 @@ def install_integration(
         *(plan_agent(agent, target) for agent, target in agent_destinations),
         *hooks.notes(spec, home, destinations, environment, status=False),
     ]
-    return write_planned(harness, planned)
+    hooks_path = home / spec.hooks_file
+    before = _contents(hooks_path)
+
+    def approval() -> list[str]:
+        changed = _contents(hooks_path) != before
+        return hooks.approval_lines(spec, home, environment, changed=changed)
+
+    try:
+        messages = write_planned(harness, planned)
+    except IncompleteIntegrationError as exc:
+        exc.messages = (*exc.messages, *approval())
+        raise
+    return [*messages, *approval()]
+
+
+def _contents(path: Path) -> bytes | None:
+    """A file's bytes, or ``None`` when no file is there."""
+    return path.read_bytes() if path.is_file() else None
 
 
 def _validate_destinations(
@@ -192,6 +217,9 @@ def integration_status(
     else:
         try:
             messages.extend(hooks.status_lines(spec, home))
+            messages.extend(
+                hooks.approval_lines(spec, home, environment, changed=False)
+            )
         except IntegrationError as exc:
             return [*messages, str(exc)]
     destinations = _skill_copies(spec, home, environment)

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-11-02
+amended-by: 0175-ask-codex-whether-it-runs-the-registered-hooks.md
 ---
 
 # Check a Codex Arc launch profile on explicit invocation

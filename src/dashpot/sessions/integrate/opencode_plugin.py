@@ -121,6 +121,17 @@ class OpenCodePlugin(HookInstaller):
         return _plugin_status(spec, home)
 
     @override
+    def approval_lines(
+        self,
+        spec: HarnessIntegration,
+        home: Path,
+        environment: IntegrationEnvironment,
+        *,
+        changed: bool,
+    ) -> list[str]:
+        return []
+
+    @override
     def notes(
         self,
         spec: HarnessIntegration,

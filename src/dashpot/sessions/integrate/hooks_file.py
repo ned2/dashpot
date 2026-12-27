@@ -17,6 +17,7 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any, override
 
+from .codex_hooks import RegisteredHook, approval_report
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
 from .publisher import publisher_status
@@ -90,11 +91,35 @@ class HooksFile(HookInstaller):
                 f"missing hook events (run 'dashpot integrate "
                 f"{spec.harness}' to repair): {', '.join(missing)}"
             )
+        elif self.has_update(spec, home):
+            messages.append(
+                f"hook update available in {path}; run 'dashpot integrate "
+                f"{spec.harness}' to update"
+            )
         for command in sorted({c for cs in commands.values() for c in cs}):
             messages.extend(
                 publisher_status(spec.harness, command, _hook_executable(command))
             )
         return messages
+
+    @override
+    def approval_lines(
+        self,
+        spec: HarnessIntegration,
+        home: Path,
+        environment: IntegrationEnvironment,
+        *,
+        changed: bool,
+    ) -> list[str]:
+        if not spec.approves_hooks:
+            return []
+        path = home / spec.hooks_file
+        registered = _registered_hooks(_load_hooks_document(spec, path))
+        if not registered:
+            return []
+        return approval_report(
+            registered, path, environment.hook_probe(home), changed=changed
+        )
 
     @override
     def notes(
@@ -307,9 +332,17 @@ def _hook_executable(command: str) -> Path:
 def _installed_commands(document: dict[str, Any]) -> dict[str, list[str]]:
     """Map each subscription label to the Dashpot commands registered for it."""
     commands: dict[str, list[str]] = {}
+    for hook in _registered_hooks(document):
+        commands.setdefault(hook.label, []).append(hook.command)
+    return commands
+
+
+def _registered_hooks(document: dict[str, Any]) -> list[RegisteredHook]:
+    """Every Dashpot handler in the hooks file, with the subscription holding it."""
+    registered: list[RegisteredHook] = []
     hooks = document.get("hooks")
     if not isinstance(hooks, dict):
-        return commands
+        return registered
     for event, groups in hooks.items():
         if not isinstance(groups, list):
             continue
@@ -318,14 +351,19 @@ def _installed_commands(document: dict[str, Any]) -> dict[str, list[str]]:
             if not ours:
                 continue
             matcher = group.get("matcher") if isinstance(group, dict) else None
-            label = hook_label(event, matcher if isinstance(matcher, str) else None)
-            commands.setdefault(label, []).extend(
-                handler["command"]
-                if isinstance(handler.get("command"), str)
-                else handler["command"][0]
+            matcher = matcher if isinstance(matcher, str) else None
+            registered.extend(
+                RegisteredHook(
+                    label=hook_label(event, matcher),
+                    event=event,
+                    matcher=matcher,
+                    command=handler["command"]
+                    if isinstance(handler.get("command"), str)
+                    else handler["command"][0],
+                )
                 for handler in ours
             )
-    return commands
+    return registered
 
 
 def _config_toml_coexistence_warning(spec: HarnessIntegration, home: Path) -> list[str]:

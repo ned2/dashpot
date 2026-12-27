@@ -422,7 +422,7 @@ def _run_command(
         try:
             stdout, stderr = process.communicate(timeout=timeout)
         except subprocess.TimeoutExpired as exc:
-            _stop(process, group=non_interactive)
+            stop_command(process, group=non_interactive)
             raise CommandError(
                 f"command timed out after {timeout:g}s: {args[0]}",
                 code="command-timed-out",
@@ -430,7 +430,7 @@ def _run_command(
         except BaseException:
             # As ``subprocess.run`` does: a child in its own session never
             # saw the terminal's interrupt, so it is not left to finish.
-            _stop(process, group=non_interactive)
+            stop_command(process, group=non_interactive)
             raise
         if registry is not None and registry.interrupted(process):
             raise CommandError(interrupted, code="command-interrupted")
@@ -452,7 +452,7 @@ def _decoded(output: bytes) -> str:
     return output.decode("utf-8", errors="replace")
 
 
-def _stop(process: subprocess.Popen[bytes], *, group: bool) -> None:
+def stop_command(process: subprocess.Popen[bytes], *, group: bool) -> None:
     """Stop a command that is not to finish: ask it to, then kill what is left.
 
     The termination request comes first so Git removes its lock files on the
