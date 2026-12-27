@@ -56,7 +56,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   sub-agent is still working. A sub-agent that ends in an API error no longer
   holds its session running. Run `dashpot integrate claude-code` again to
   subscribe the two events this needs. `Interrupt` needs Claude Code 2.1.335
-  or later; the supported 2.1.317 warns about it at every start.
+  or later; 2.1.317, supported until now, warns about it at every start.
+- The supported Claude Code release is 2.1.358, up from 2.1.317.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see
   an Agent Session's recent outcomes in `dashpot work show`; and remove old

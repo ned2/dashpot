@@ -63,7 +63,7 @@ and finding each harness's real lower bound, is tracked in
 | Harness | Observed through | Accepted release | Other releases |
 | --- | --- | --- | --- |
 | [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | Not checked: Dashpot does not read the Codex release |
-| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.317 | Not checked: Dashpot does not read the Claude Code release |
+| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Not checked: Dashpot does not read the Claude Code release |
 | [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.2.5 | 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
 
 Install a harness's integration with `dashpot integrate codex`,
@@ -613,10 +613,10 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   [trace](docs/spikes/measurements/issue-161-codex-0.180.0-trace.jsonl), including
   sub-agents that outlive their parent's turn and interrupted ones
   ([supported modes](docs/agent-sessions.md#codex-hosting-modes)).
-- **Claude Code 2.1.317**: [runner](scripts/experiments/claude-162/run.mjs) and
+- **Claude Code 2.1.358**: [runner](scripts/experiments/claude-162/run.mjs) and
   [verifier](scripts/experiments/claude-162/verify.mjs),
-  [trace](docs/spikes/measurements/issue-162-claude-2.1.317-trace.jsonl) and
-  [idle-eviction trace](docs/spikes/measurements/issue-162-claude-2.1.317-idle-trace.jsonl)
+  [trace](docs/spikes/measurements/issue-162-claude-2.1.358-trace.jsonl) and
+  [idle-eviction trace](docs/spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl)
   ([supported modes](docs/agent-sessions.md#claude-code-hosting-modes)).
 - **OpenCode 2.2.5**: [runner](scripts/experiments/opencode-163/run.mjs) and
   [verifier](scripts/experiments/opencode-163/verify.mjs),

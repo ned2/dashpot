@@ -16,7 +16,7 @@ const nested = "$ROOT/repository/nested";
 const managed = "$ROOT/repository/.claude/worktrees/managed";
 // The pinned release, which the trace's environment and its replacement
 // worker's command line both name.
-const pinned = "2.1.317";
+const pinned = "2.1.358";
 
 const evidence = (records) => {
   const hooks = records.filter((record) => record.kind === "hook");
@@ -35,7 +35,7 @@ const verifyEnvironment = (records, label) => {
   const environment = records.find((record) => record.kind === "environment");
   check(`${label}: pinned Claude Code release`, () => assert.equal(environment.version, `${pinned} (Claude Code)`));
   check(`${label}: subscribed as \`dashpot integrate claude-code\` subscribes`, () => assert.deepEqual(environment.subscriptions, {
-    events: ["SessionStart", "UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop", "SessionEnd"],
+    events: ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "StopFailure", "SubagentStart", "SubagentStop", "SessionEnd"],
     matched: [["PostToolUse", "EnterWorktree"], ["PostToolUse", "ExitWorktree"]],
   }));
   check(`${label}: every hook reached the real publisher, which succeeded`, () => {
