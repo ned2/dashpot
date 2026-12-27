@@ -148,7 +148,7 @@ the later releases and the installed version observed on 9 October.
     [Claude Code experiment](../spikes/claude-code-worker-mechanics-spike.md#tested-configuration-and-evidence-boundary)'s
     record of the 2.1.287 schema. Its runner keeps the schema from the first
     request it sees
-    ([`run.mjs`](../../scripts/experiments/claude-419/run.mjs#L268)), which
+    ([`run.mjs`](../../scripts/experiments/claude-419/run.mjs#L283)), which
     was not necessarily an interactive one.
 - **A `name` can launch a teammate instead.**
   - Claude may pass `name` on its own initiative. With agent teams enabled,
@@ -182,7 +182,7 @@ the later releases and the installed version observed on 9 October.
   - Measured: a sub-agent that ends with a text-only report is re-prompted
     three times to hand back, and the parent then takes one notification
     turn ([2.1.285 experiment](../spikes/claude-code-2-1-285-changes-spike.md#scenario-results);
-    [verifier](../../scripts/experiments/claude-345/verify.mjs#L85)). The
+    [verifier](../../scripts/experiments/claude-345/verify.mjs#L92)). The
     experiment does not record what that turn carried, so whether such a
     report reaches the parent is unmeasured.
   - This note's own sub-agent was offered the tool (observed).

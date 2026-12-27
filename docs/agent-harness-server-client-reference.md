@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Agent harness server and client reference
@@ -183,6 +183,10 @@ and keeping both sides' entries resolves it
   to `Interrupt`.
 - The sixth experiment's run repeated on `2.1.358` (2026-12-27) for
   [#737](https://github.com/ned2/dashpot/issues/737).
+- The third experiment's run and the
+  [worker mechanics run](spikes/claude-code-worker-mechanics-spike.md#on-21358)
+  repeated on `2.1.358` (2026-12-28) for
+  [#755](https://github.com/ned2/dashpot/issues/755).
 
 ### OpenCode evidence
 
@@ -1657,7 +1661,9 @@ telemetry and non-essential traffic off:
   launching anything or starting a session: with redirected output because it
   "can't run non-interactively", and on a terminal, with or without
   `--resume`, because it "isn't available on this platform. It works on macOS
-  and Windows (x64)". The desktop app's host process is unmeasured.
+  and Windows (x64)". At 2.1.358 the refusal says instead to run it "on
+  macOS, Windows, or in a terminal on a Linux desktop"; that Linux path, and
+  the desktop app's host process, are unmeasured.
 - **Sub-agents in auto mode.** In auto mode a sub-agent is offered a
   `SubagentHandback` tool that delivers its report; under
   `--dangerously-skip-permissions` it is not. A sub-agent that hands back
@@ -1680,7 +1686,9 @@ telemetry and non-essential traffic off:
   interactive auto-mode session stalls at its first tool call, presumably
   waiting for the server-side classifier, unless
   `CLAUDE_CODE_AUTO_MODE_SERVER=0` selects the local one; `claude -p` did not
-  stall.
+  stall. At 2.1.358, in a run whose trace is not retained, `claude -p` exited 1
+  with `auto_mode_unchecked` instead unless that variable was set, and said the
+  variable stops working on 16 February 2027.
 - **Workspace trust for `--bg`** (2.1.281). A non-interactive `claude --bg` in
   an untrusted directory exits 1 with "Workspace not trusted. Run `claude` in
   `<dir>` once and accept the trust prompt, then retry." and starts no session
@@ -1692,7 +1700,11 @@ telemetry and non-essential traffic off:
   worker started with `--setting-sources project,local` run no user-scope hook
   on either version. The fix forwards the restriction to sessions spawned from
   such a session — teammates, `/bg`, `claude agents`, and `--worktree --tmux`
-  — which were not measured.
+  — which were not measured. At 2.1.358 a `--bg` worker given both that
+  restriction and `--dangerously-skip-permissions` is refused, because the
+  bypass's acceptance is a user setting; without the bypass it runs, still
+  with no user-scope hook
+  ([rerun](spikes/claude-code-2-1-285-changes-spike.md#on-21358)).
 
 A supervised worker's executable is still named after its version (`2.1.285`)
 while a process started through the launcher is named `claude`, as measured at

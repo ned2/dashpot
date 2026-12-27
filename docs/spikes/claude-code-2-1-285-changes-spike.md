@@ -33,6 +33,9 @@ findings bear on Dashpot:
    without a session, while a sibling linked Worktree of a trusted main
    working tree inherits its trust.
 
+A rerun on 2.1.358 found these four unchanged;
+[On 2.1.358](#on-21358) lists what differs.
+
 This is evidence for the shared lifecycle design, not an accepted ADR or a
 changed Harness Adapter. It makes no changes to Dashpot's Work Store,
 Issue-work commands, installation, or dashboard.
@@ -41,15 +44,16 @@ Issue-work commands, installation, or dashboard.
 
 The retained experiment uses Node built-ins, Git, `script` from util-linux, and
 an installed Claude Code. The runner rejects a Claude Code version other than
-2.1.285 unless a second argument names it, and the verifier takes the same
-optional argument; it records claims for 2.1.285 and 2.1.280 only. No model
+2.1.358 unless a second argument names it. The verifier takes the same optional
+argument, with 2.1.285 as its default; it records claims for 2.1.280, 2.1.285
+and 2.1.358 only. No model
 credentials or external model service are needed: a deterministic loopback
 Messages API returns tool calls to the real Claude Code execution loop.
 
 From the assigned Dashpot checkout, with the launcher symlink named `claude`:
 
 ```bash
-node scripts/experiments/claude-345/run.mjs "$(command -v claude)"
+node scripts/experiments/claude-345/run.mjs "$(command -v claude)" 2.1.285
 node scripts/experiments/claude-345/verify.mjs /tmp/dashpot-claude-345-SUFFIX/trace.jsonl
 ```
 
@@ -270,11 +274,58 @@ them, as the 2.1.276 experiment found.
   the hooks `dashpot integrate claude-code` installs, so Dashpot sees only its
   process; this held on both versions and is not new.
 
+## On 2.1.358
+
+[#755](https://github.com/ned2/dashpot/issues/755) repeated every scenario on
+**Claude Code 2.1.358** (2026-12-28), on Linux with util-linux `script`. Its
+[trace](measurements/issue-345-claude-2.1.358-trace.jsonl) holds 389 records,
+and the verifier holds it to 2.1.285's claims except for the two differences
+below.
+
+The runner first needed three repairs:
+
+- **The auto mode check.** In a run that is not retained, the unchanged
+  runner's three `subagent-auto-*` clients exited 1 with
+  `auto_mode_unchecked`: 2.1.358 runs no action in `claude -p` that needs a
+  check without the server-side one, which the loopback fixture does not
+  provide. The runner now sets `CLAUDE_CODE_AUTO_MODE_SERVER=0` in every
+  auto mode session, so Claude Code asks the fixture model instead. That
+  run's output said the variable stops working on 16 February 2027; after that
+  these scenarios need another way to run. The runner now exits 1 when one of
+  these clients fails.
+- **The check's reply.** 2.1.358 sends the check no stop sequence, so the
+  fixture's reply carries the closing `</severity>`.
+- **The terminal's process.** On this machine the shell `script` starts
+  replaces itself with Claude Code, where it stayed as the parent before, so
+  the runner accepts either.
+
+**Measured.** What differs from 2.1.285:
+
+- **`--bg` with `--setting-sources project,local`** and
+  `--dangerously-skip-permissions` exits 1 and starts nothing: `--bg with
+  bypassPermissions requires accepting the disclaimer first. Acceptance is
+  kept in your user settings, which this launch does not read.` The added
+  `sources-bg-allowed` scenario dispatches the same worker with
+  `--permission-mode dontAsk --allowedTools Bash` in place of the bypass. It
+  runs its command and publishes no hook for its session, as before. It names
+  a mode because, in a trial run that is not retained, the worker given none
+  started in auto mode and was refused the command despite the allow rule.
+- **`--desktop`** on a terminal still exits 1 here without launching anything,
+  now with `--desktop isn't available here. Run it on macOS, Windows, or in a
+  terminal on a Linux desktop (not WSL, Docker, or SSH).` A Linux desktop was
+  not measured.
+
+The first `claude --bg` worker now runs in a claimed pre-warmed spare too,
+whose command line names no session. At 2.1.285 and 2.1.280 that first worker
+carried its own `--session-id`, and only later ones ran in spares. The
+listing's pid and the worker's `CLAUDE_PID` still agree.
+
 ## Validation
 
-Both retained traces pass the independent verifier (423 records on 2.1.285,
-417 on 2.1.280), and their recorded source hashes match the retained
-experimental files. Node syntax checks pass for all six modules. Copies of
+The 2.1.285 and 2.1.280 traces pass the independent verifier (423 and 417
+records). Their recorded source hashes matched the experimental files of those
+runs; the runner and verifier have changed since, for 2.1.358. Node syntax
+checks pass for all six modules. Copies of
 the 2.1.285 trace with three of the four enforcement `SubagentStop` records
 removed, with the resumed `SessionStart` `source` changed to `startup`, with
 the untrusted `--bg` dispatch given exit 0, or with an opened session's

@@ -48,7 +48,7 @@ const trace = (kind, fields = {}) => {
 };
 const binary = process.argv[2];
 assert(binary && path.isAbsolute(binary), "Pass the absolute path to the Claude Code binary");
-const expectedVersion = process.argv[3] ?? "2.1.287";
+const expectedVersion = process.argv[3] ?? "2.1.358";
 const selected = process.env.SPIKE_SCENARIOS ? new Set(process.env.SPIKE_SCENARIOS.split(",")) : null;
 const dashpot = path.join(checkout, ".venv", "bin", "dashpot");
 const publisher = path.join(checkout, ".venv", "bin", "dashpot-claude-code-hook");
@@ -203,6 +203,8 @@ const delivery = (text) => {
 const seenLength = new Map();
 const seenTools = new Set();
 let agentSchemaSeen = false;
+// The calls a scenario meant to make and could not, which fail it.
+let unavailable = [];
 const model = await listen(async (req, res) => {
   const url = new URL(req.url, "http://fixture");
   const payload = await body(req);
@@ -228,7 +230,14 @@ const model = await listen(async (req, res) => {
     trigger = index;
     label = labels.at(-1);
   });
-  const done = messages.slice(trigger + 1).filter((message) => message.role === "user" && hasResult(message)).length;
+  // A step whose tool Claude Code defers, as 2.1.358 defers `SendMessage`,
+  // `TaskStop` and the worktree tools, is preceded by the ToolSearch call that
+  // loads it, as a model reading the deferred-tool list makes; that call is not
+  // a step.
+  const searches = messages.slice(trigger + 1).flatMap((message) => Array.isArray(message.content) ? message.content.filter((part) => part.type === "tool_use" && part.name === "ToolSearch") : []);
+  const isStep = (message) => message.role === "user" && Array.isArray(message.content)
+    && message.content.some((part) => part.type === "tool_result" && !searches.some((use) => use.id === part.tool_use_id));
+  const done = messages.slice(trigger + 1).filter(isStep).length;
   const sequence = (label && sequences[label]) || null;
   let step = sequence?.steps[done] ?? null;
   // A worker's agentId, from the latest Agent result in this conversation.
@@ -236,7 +245,13 @@ const model = await listen(async (req, res) => {
     .map((part) => resultText(part).match(/agentId: ([a-z0-9]+)/)?.[1]).filter(Boolean);
   const resolve = (item) => JSON.parse(JSON.stringify(item).replaceAll("$AGENT_ID", agentIds.at(-1) ?? "none"));
   const steps = step ? (Array.isArray(step) ? step : [step]).map(resolve) : [];
-  const available = steps.every((item) => tools.includes(item.tool));
+  const missing = [...new Set(steps.map((item) => item.tool).filter((tool) => !tools.includes(tool)))];
+  const available = !missing.length;
+  const query = `select:${missing.join(",")}`;
+  const load = missing.length && tools.includes("ToolSearch") && !searches.some((use) => use.input?.query === query) ? query : null;
+  // A helper request, such as a session title's, carries the label but offers
+  // no tools, so it says nothing of the step.
+  if (missing.length && !load && tools.length) unavailable.push(`${label} step ${done}: ${missing.join(", ")}`);
   // What arrived since this conversation's previous request: new tool
   // results of the watched tools, and delivered harness wrappers or marks.
   const key = conversation ?? "none";
@@ -271,7 +286,7 @@ const model = await listen(async (req, res) => {
   const first = !seenTools.has(key);
   seenTools.add(key);
   trace("model.request", { conversation, label, step: done, tools: steps.map((item) => item.tool), available: steps.length ? available : null,
-    messages: messages.length, toolUses: uses.size, stream: Boolean(payload.stream), toolCount: tools.length,
+    toolSearch: load ?? undefined, messages: messages.length, toolUses: uses.size, stream: Boolean(payload.stream), toolCount: tools.length,
     available_tools: first ? tools : undefined, agentSchema,
     // The skill markers this request's system prompt and messages carry.
     skills: Object.entries({ issueWork: "dashpot-issue-work", modelListed: "FIXTURE-MODEL-SKILL-LISTED", userListed: "FIXTURE-USER-SKILL-LISTED",
@@ -293,6 +308,11 @@ const model = await listen(async (req, res) => {
       sse("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(item.input) } });
       sse("content_block_stop", { index });
     });
+    sse("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 20 } });
+  } else if (load) {
+    sse("content_block_start", { index: 0, content_block: { type: "tool_use", id: `toolu_search_${records.length}`, name: "ToolSearch", input: {} } });
+    sse("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ query: load, max_results: missing.length }) } });
+    sse("content_block_stop", { index: 0 });
     sse("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 20 } });
   } else {
     sse("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
@@ -904,7 +924,13 @@ try {
   for (const { name, run } of scenarios) {
     if (selected && !selected.has(name)) continue;
     trace("scenario", { name });
-    try { await run(); trace("scenario.end", { name, ok: true }); } catch (error) {
+    unavailable = [];
+    try {
+      await run();
+      assert(!unavailable.length, `a tool the scenario calls was unavailable: ${unavailable.join("; ")}`);
+      trace("scenario.end", { name, ok: true });
+    } catch (error) {
+      process.exitCode = 1;
       trace("scenario.end", { name, ok: false, error: retained(String(error?.stack ?? error)).slice(0, 600) });
       console.log(`Scenario ${name} failed: ${error}`);
     }
@@ -912,7 +938,7 @@ try {
     for (const entry of fixtureProcesses()) { try { process.kill(entry.pid, "SIGKILL"); } catch {} }
     await delay(1000);
   }
-  console.log(`Scenarios completed: ${root}`);
+  console.log(`${process.exitCode ? "Scenarios ended, with failures" : "Scenarios completed"}: ${root}`);
 } finally {
   await claude(["daemon", "stop", "--any"], { timeout: 30000 }).catch(() => {});
   await delay(1000);
