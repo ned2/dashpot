@@ -1,16 +1,20 @@
 // Independent verifier for a Claude Code 345 experiment trace.
 // Checks the recorded hook, shell, process, listing, opener and model-request
-// evidence against the claims for 2.1.285, or for the 2.1.280 comparison run,
-// without importing the runner or publisher. Each claim is recomputed from the
-// raw records inside its scenario; the runner's summaries must agree with them.
+// evidence against the claims for 2.1.285, for the 2.1.280 comparison run, or
+// for 2.1.358, without importing the runner or publisher. Each claim is
+// recomputed from the raw records inside its scenario; the runner's summaries
+// must agree with them.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const tracePath = process.argv[2];
 assert(tracePath, "Pass the trace.jsonl path");
 const expectedVersion = process.argv[3] ?? "2.1.285";
-assert(["2.1.280", "2.1.285"].includes(expectedVersion), "claims are recorded for 2.1.280 and 2.1.285 only");
-const is285 = expectedVersion === "2.1.285";
+assert(["2.1.280", "2.1.285", "2.1.358"].includes(expectedVersion), "claims are recorded for 2.1.280, 2.1.285 and 2.1.358 only");
+// 2.1.358 is held to 2.1.285's claims, except where `is358` says what it does
+// instead.
+const is358 = expectedVersion === "2.1.358";
+const since285 = expectedVersion === "2.1.285" || is358;
 const records = readFileSync(tracePath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 const of = (kind, from = records) => from.filter((record) => record.kind === kind);
 const one = (kind, predicate = () => true, from = records) => {
@@ -27,9 +31,12 @@ const scenarios = of("scenario").map((record) => record.name);
 const expected = ["delegate", "delegate-bg", "delegate-plain"].flatMap((label) => [`subagent-bypass-${label}`, `subagent-auto-${label}`])
   .concat(["interactive-flag-off", "interactive-flag-on", "interactive-flag-on-auto", "resume-running-background",
     "desktop-redirected", "desktop-terminal", "desktop-terminal-resume",
-    "bg-trust-nested", "bg-trust-sibling", "bg-trust-unrelated", "bg-trust-unrelated-default-mode", "sources-headless", "sources-bg"]);
+    "bg-trust-nested", "bg-trust-sibling", "bg-trust-unrelated", "bg-trust-unrelated-default-mode", "sources-headless", "sources-bg",
+    ...(is358 ? ["sources-bg-allowed"] : [])]);
 for (const name of expected) assert(scenarios.includes(name), `scenario ${name} ran`);
 assert(!of("server.error").length, "the fixture servers raised no error");
+assert.deepEqual(of("tool.unavailable"), [], "every tool a scenario called was available to it");
+assert.deepEqual(of("client.failed"), [], "every sub-agent scenario's client succeeded");
 
 // The records from a scenario's marker to the next marker, and the records
 // strictly between two records.
@@ -88,7 +95,7 @@ for (const outcome of of("subagent.outcome")) {
   // redundant turn; 2.1.285 and every other case take one.
   const handedBack = outcome.mode === "auto" && outcome.label !== "delegate-plain";
   const notifications = sequence.slice(firstStop).filter((event) => event === "UserPromptSubmit").length;
-  assert.equal(notifications, handedBack && !is285 ? 2 : 1, `${outcome.name} notification turns`);
+  assert.equal(notifications, handedBack && !since285 ? 2 : 1, `${outcome.name} notification turns`);
   assert.equal(sequence.slice(firstStop).filter((event) => event === "Stop").length, notifications + 1, `${outcome.name}: each notification turn ends in Stop`);
   const parentPid = starts[0].env.CLAUDE_PID;
   const childCommands = of("command", scope).filter((record) => record.env.CLAUDE_CODE_SESSION_ID === session);
@@ -111,8 +118,8 @@ for (const outcome of of("subagent.outcome")) {
     // 2.1.285 ends the child at its handback and drops the parent's extra
     // reply; 2.1.280 takes one more turn in each.
     const parent = requests.filter((request) => request.label === outcome.label);
-    assert.equal(child.length, is285 ? 2 : 3, `${outcome.name} child requests`);
-    assert.equal(parent.length, is285 ? 3 : 4, `${outcome.name} parent requests`);
+    assert.equal(child.length, since285 ? 2 : 3, `${outcome.name} child requests`);
+    assert.equal(parent.length, since285 ? 3 : 4, `${outcome.name} parent requests`);
   }
 }
 
@@ -140,7 +147,7 @@ assert.equal(worker.ancestry.find((entry) => entry.pid === job.pid).comm, expect
 const workerAncestry = (record) => record.ancestry.find((entry) => entry.pid === job.pid);
 // The terminal draws with cursor moves, so screens are compared without spaces.
 const squash = (text) => text.replace(/\s+/g, "");
-const refusal = is285 ? /Thatsessionisrunninginthebackground/ : /isrunningasabackgroundsession/;
+const refusal = since285 ? /Thatsessionisrunninginthebackground/ : /isrunningasabackgroundsession/;
 // 3a: with a session-configuring flag, an interactive resume is refused.
 for (const outcome of of("resume.interactive", resume)) {
   const name = `resume-interactive-${outcome.variant}`;
@@ -193,7 +200,7 @@ for (const outcome of opens) {
   const exit = one("resume.open-exit", (record) => record.variant === outcome.variant, resume);
   const exitHooks = hooksIn(between(outcome, exit));
   summaryAgrees(exit.newHooks, exitHooks, `${name} exit`);
-  if (is285) {
+  if (since285) {
     const client = one("processes", (record) => record.label === `${name} open`, resume).processes.find((entry) => entry.pid === outcome.terminalClaudePid);
     assert.equal(client.comm, expectedVersion, `${name}: the client runs the versioned executable`);
     assert.match(client.cmdline, new RegExp(` attach ${job.id}$`), `${name}: the terminal's process attaches to the job`);
@@ -249,8 +256,10 @@ for (const outcome of of("desktop.outcome")) {
   const text = redirected ? one("action.claude", () => true, scope).stderr : outcome.screen;
   const status = redirected ? one("action.claude", () => true, scope).status : one("terminal.exit", (record) => record.name === outcome.name).status;
   assert.equal(status, 1, `${outcome.name} exits 1`);
-  if (!is285) assert.match(text, /unknown option '--desktop'/);
+  if (!since285) assert.match(text, /unknown option '--desktop'/);
   else if (redirected) assert.match(text, /can't run non-interactively/);
+  // 2.1.358 supports a Linux desktop, which the fixture is not.
+  else if (is358) assert.match(squash(text), /--desktopisn'tavailablehere\.RunitonmacOS,Windows,orinaterminalonaLinuxdesktop/);
   else assert.match(squash(text), /--desktopisn'tavailableonthisplatform/);
   assert.deepEqual(of("opener", scope), [], `${outcome.name} launches nothing`);
   assert.deepEqual(outcome.openers, [], `${outcome.name}: the runner's summary records no launch`);
@@ -277,7 +286,7 @@ for (const name of ["bg-trust-nested", "bg-trust-sibling"]) {
 }
 for (const name of ["bg-trust-unrelated", "bg-trust-unrelated-default-mode"]) {
   const outcome = trust(name);
-  if (is285) {
+  if (since285) {
     assert.equal(outcome.status, 1, `${name} exits 1`);
     assert.match(outcome.stderr, /Workspace not trusted/);
     assert.equal(outcome.ran, false);
@@ -287,13 +296,22 @@ for (const name of ["bg-trust-unrelated", "bg-trust-unrelated-default-mode"]) {
     assert.equal(outcome.started, true, `${name} starts a session and runs its hooks`);
   }
 }
-assert.equal(trust("bg-trust-unrelated").ran, !is285, "the bypass session in the untrusted directory runs only before 2.1.281");
+assert.equal(trust("bg-trust-unrelated").ran, !since285, "the bypass session in the untrusted directory runs only before 2.1.281");
 
 // Scenario 6: without the user source, neither a headless session nor a
 // directly dispatched worker runs the user-scope hooks.
 for (const outcome of of("sources.outcome")) {
   const scope = within(outcome.name);
-  assert.equal(one("action.claude", (record) => record.args.includes("--setting-sources"), scope).status, 0);
+  const run = one("action.claude", (record) => record.args.includes("--setting-sources"), scope);
+  // 2.1.358 reads the bypass's acceptance from the user settings alone, so it
+  // refuses the bypassed worker; `sources-bg-allowed` runs without the bypass.
+  if (is358 && outcome.name === "sources-bg") {
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, /--bg with bypassPermissions requires accepting the disclaimer first\. Acceptance is kept in your user settings, which this launch does not read/);
+    assert.deepEqual([of("command", scope), hooksIn(scope)], [[], []], "the refused worker runs nothing");
+    continue;
+  }
+  assert.equal(run.status, 0);
   const ran = one("command", (record) => record.label === outcome.name && record.phase === "start", scope);
   assert.equal(outcome.session, ran.env.CLAUDE_CODE_SESSION_ID);
   assert.deepEqual(hooksIn(scope).filter((hook) => hook.session === ran.env.CLAUDE_CODE_SESSION_ID), [], `${outcome.name} runs no user hook`);

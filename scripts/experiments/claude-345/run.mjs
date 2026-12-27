@@ -31,7 +31,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // The retained stream names the disposable fixture root and this directory by
 // placeholder: their absolute paths say nothing about Claude Code and would
 // repeat in every ancestry entry.
-const retained = (text) => text.replaceAll(root, "$ROOT").replaceAll(here, "$EXPERIMENT");
+const retained = (text) => text.replaceAll(root, "$ROOT").replaceAll(here, "$EXPERIMENT").replaceAll(os.homedir(), "$HOME");
 const trace = (kind, fields = {}) => {
   const record = { kind, ...fields, receipt: records.length + 1, receiptTime: Date.now() };
   records.push(record);
@@ -40,7 +40,7 @@ const trace = (kind, fields = {}) => {
 };
 const binary = process.argv[2];
 assert(binary && path.isAbsolute(binary), "Pass the absolute path to the Claude Code binary");
-const expectedVersion = process.argv[3] ?? "2.1.285";
+const expectedVersion = process.argv[3] ?? "2.1.358";
 
 const shims = path.join(root, "bin");
 const env = {
@@ -168,13 +168,23 @@ const model = await listen(async (req, res) => {
     toolResultHeads: messages.slice(latestUser + 1).flatMap((message) => Array.isArray(message.content) ? message.content.filter((part) => part.type === "tool_result") : [])
       .map((part) => (typeof part.content === "string" ? part.content : (part.content ?? []).map((item) => item.text ?? "").join(" ")).slice(0, 160)),
     querySource: req.headers["x-claude-code-query-source"] ?? payload.metadata?.query_source ?? undefined });
+  // A step whose tool is not offered ends the turn early, so it fails its
+  // scenario and the run. Only a hand-back under the bypass may be missing:
+  // Claude Code offers it in auto mode alone. A helper request offers no tools
+  // and asks for no step.
+  if (step && tools.length && !tools.includes(step.tool)) {
+    const scenario = records.findLast((record) => record.kind === "scenario")?.name ?? null;
+    if (step.tool !== handback.tool || !scenario?.startsWith("subagent-bypass-")) trace("tool.unavailable", { scenario, label: label.name, tool: step.tool });
+  }
   if (!payload.stream) {
-    // The classifier asks without streaming and stops at `</severity>`, which
-    // the API leaves out of the text.
-    const content = classifier ? [{ type: "text", text: "<severity>5" }] : [{ type: "text", text: "Fixture complete." }];
+    // The classifier asks without streaming. Until some release after 2.1.285
+    // it stopped at `</severity>`, which the API then leaves out of the text;
+    // 2.1.358 names no stop sequence and reads the whole tag.
+    const stopped = classifier && Boolean(payload.stop_sequences?.includes("</severity>"));
+    const content = [{ type: "text", text: classifier ? `<severity>5${stopped ? "" : "</severity>"}` : "Fixture complete." }];
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: `msg_${records.length}`, type: "message", role: "assistant", model: payload.model ?? "fixture", content,
-      stop_reason: classifier ? "stop_sequence" : "end_turn", stop_sequence: classifier ? "</severity>" : null, usage: { input_tokens: 10, output_tokens: 4 } }));
+      stop_reason: stopped ? "stop_sequence" : "end_turn", stop_sequence: stopped ? "</severity>" : null, usage: { input_tokens: 10, output_tokens: 4 } }));
     return;
   }
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -280,11 +290,14 @@ const terminal = (name, args, cwd, extraEnv = {}) => {
   trace("terminal", { name, cwd, args, scriptPid: child.pid, extraEnv: Object.keys(extraEnv) });
   return session;
 };
-// `script` runs the command through `sh -c`, so the session is its grandchild.
+// `script` runs the command through `sh -c`. Some shells stay as its parent and
+// some replace themselves with it, so the session is `script`'s grandchild or
+// its child.
 const interactivePid = (session) => {
   const processes = claudeProcesses();
-  const shells = processes.filter((entry) => entry.ppid === session.scriptPid).map((entry) => entry.pid);
-  return processes.find((entry) => shells.includes(entry.ppid))?.pid ?? null;
+  const child = processes.find((entry) => entry.ppid === session.scriptPid);
+  if (!child || !/^(?:sh|bash|dash)$/.test(child.comm)) return child?.pid ?? null;
+  return processes.find((entry) => entry.ppid === child.pid)?.pid ?? null;
 };
 const closeTerminal = async (session) => {
   if (session.exited) return;
@@ -303,6 +316,12 @@ try {
       try { return [file, createHash("sha256").update(readFileSync(path.join(here, file))).digest("hex")]; } catch { return [file, null]; }
     })) });
 
+  // The loopback fixture does not provide auto mode's server-side classifier.
+  // Without it an interactive session waits minutes and, at 2.1.358, a `-p` one
+  // runs no action that needs a check, so auto mode asks the fixture model
+  // instead. 2.1.358 says this variable stops working on 16 February 2027.
+  const localClassifier = { CLAUDE_CODE_AUTO_MODE_SERVER: "0" };
+
   // Scenario 1: foreground and background sub-agents, under bypass and auto
   // permission modes. Dashpot needs every SubagentStart to meet its Stop.
   for (const [mode, args] of [["bypass", bypass], ["auto", ["--permission-mode", "auto", "--model", "fixture-model"]]]) {
@@ -312,7 +331,8 @@ try {
       trace("scenario", { name });
       const before = hooks().length;
       const requestsBefore = records.length;
-      const run = await claude(["-p", `SPIKE:${label}`, "--output-format", "json", ...args], { timeout: 90000 });
+      const run = await claude(["-p", `SPIKE:${label}`, "--output-format", "json", ...args], { timeout: 90000, env: mode === "auto" ? localClassifier : {} });
+      if (run.status !== 0) trace("client.failed", { scenario: name, status: run.status, stderr: run.stderr.slice(-400) });
       let output = null;
       try { output = JSON.parse(run.stdout); } catch {}
       await delay(1500);
@@ -331,10 +351,8 @@ try {
   // flag, and with it in auto mode; what fires after the main turn's Stop.
   const flagOn = { CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF: "1" };
   const auto = ["--permission-mode", "auto", "--model", "fixture-model"];
-  // An interactive auto-mode session otherwise waits minutes for the
-  // server-side classifier the loopback fixture does not provide; `-p` does not.
   for (const [variant, extraEnv, args] of [["flag-off", {}, bypass], ["flag-on", flagOn, bypass],
-    ["flag-on-auto", { ...flagOn, CLAUDE_CODE_AUTO_MODE_SERVER: "0" }, auto]]) {
+    ["flag-on-auto", { ...flagOn, ...localClassifier }, auto]]) {
     const name = `interactive-${variant}`;
     if (!only(name)) continue;
     trace("scenario", { name });
@@ -514,11 +532,16 @@ try {
 
   // Scenario 6: `--setting-sources` without `user` drops the user-scope hooks
   // from a headless session and from a background worker.
-  for (const [name, args] of [["sources-headless", ["-p", "SPIKE:sources-headless", "--setting-sources", "project,local"]], ["sources-bg", ["--bg", "SPIKE:sources-bg", "--name", "sources-bg", "--setting-sources", "project,local"]]]) {
+  // 2.1.358 refuses `--bg` with the bypass there, since the bypass's acceptance
+  // is a user setting, so `sources-bg-allowed` allows the command by rule. It
+  // names its mode because a `--bg` session given none starts in auto mode.
+  const allowed = ["--permission-mode", "dontAsk", "--allowedTools", "Bash", "--model", "fixture-model"];
+  for (const [name, args, permissions] of [["sources-headless", ["-p", "SPIKE:sources-headless", "--setting-sources", "project,local"], bypass], ["sources-bg", ["--bg", "SPIKE:sources-bg", "--name", "sources-bg", "--setting-sources", "project,local"], bypass],
+    ["sources-bg-allowed", ["--bg", "SPIKE:sources-bg-allowed", "--name", "sources-bg-allowed", "--setting-sources", "project,local"], allowed]]) {
     if (!only(name)) continue;
     trace("scenario", { name });
     before = hooks().length;
-    const result = await claude([...args, ...bypass], { timeout: 60000 });
+    const result = await claude([...args, ...permissions], { timeout: 60000 });
     await settle(`${name} command`, () => commands().some((record) => record.label === name && record.phase === "end"), 30000);
     await delay(2000);
     const ran = commands().find((record) => record.label === name && record.phase === "start");
@@ -527,7 +550,10 @@ try {
   }
 
   snapshot("before-cleanup");
-  console.log(`All scenarios completed: ${root}`);
+  const failures = records.filter((record) => ["tool.unavailable", "client.failed"].includes(record.kind));
+  for (const record of failures) console.log(`Scenario ${record.scenario} failed: ${record.kind === "client.failed" ? `its client exited ${record.status}` : `${record.tool} was unavailable to ${record.label}`}`);
+  if (failures.length) process.exitCode = 1;
+  else console.log(`All scenarios completed: ${root}`);
 } finally {
   for (const session of terminals) {
     if (process.env.SPIKE_DEBUG_TERMINAL === "1") writeFileSync(path.join(root, `terminal-${session.name}.txt`), session.output);

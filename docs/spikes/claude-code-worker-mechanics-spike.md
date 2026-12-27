@@ -40,23 +40,29 @@ In short:
 
   After an interrupt the lead model is told nothing about the stopped worker.
 
+A rerun on 2.1.358 found most of this unchanged;
+[On 2.1.358](#on-21358) lists what differs.
+
 ## Reproduce
 
 The experiment needs Node, util-linux `script` for the terminal launches,
-the retained Claude Code release at
-`~/.local/share/claude/versions/2.1.287`, and this checkout's `.venv` from
+a retained Claude Code release at
+`~/.local/share/claude/versions/`, and this checkout's `.venv` from
 `uv sync --locked --group dev`. Run the runner outside every Claude Code
 session. It refuses to start below one, because Dashpot would treat that
 session as the host of every fixture process.
 
 ```bash
-setsid -f node scripts/experiments/claude-419/run.mjs ~/.local/share/claude/versions/2.1.287 > /tmp/claude-419.log 2>&1
+setsid -f node scripts/experiments/claude-419/run.mjs ~/.local/share/claude/versions/2.1.358 > /tmp/claude-419.log 2>&1
 node scripts/experiments/claude-419/verify.mjs /tmp/dashpot-claude-419-SUFFIX/trace.jsonl --strict
 ```
 
 Replace the trace path with the one the runner's log prints. The run takes
 about ten minutes. `SPIKE_SCENARIOS` runs a comma-separated subset of
-scenarios, and a second argument names another expected `claude --version`.
+scenarios, and a second argument names another expected `claude --version`:
+2.1.358 is the default, and the retained trace below used 2.1.287. A scenario
+that fails, or that calls a tool Claude Code does not offer it, makes the
+runner exit 1.
 The verifier reports any Dashpot source the trace hashes that has changed
 since the run, and `--strict` fails on one.
 
@@ -90,10 +96,10 @@ since the run, and `--strict` fails on one.
   step of interest the runner records `dashpot --json`'s Agent Runs and
   `dashpot worktree check --json` on the sibling.
 - **The [independent verifier](../../scripts/experiments/claude-419/verify.mjs).**
-  It checks the 66 claims below against the trace without importing the
-  runner. It also checks that the runner, hook wrapper and command that wrote
+  It checks the claims below against the trace without importing the
+  runner. It also checks that the hook wrapper and command that wrote
   the trace are the ones retained beside it, and with `--strict` that the
-  Dashpot sources the trace hashes are unchanged.
+  runner and the Dashpot sources the trace hashes are unchanged.
 - **The [retained trace](measurements/issue-419-claude-trace.jsonl).** It is
   the complete metadata stream of the successful run: 1,089 records.
   - Its first record names the release, the hook subscriptions, the skills
@@ -147,7 +153,7 @@ Not measured:
   session-end rows;
 - the default concurrency cap's value, beyond three workers running at once;
 - a worker's `work stop` or `work relocate`;
-- releases other than 2.1.287.
+- releases other than 2.1.287 and [2.1.358](#on-21358).
 
 ## 1. Launch
 
@@ -413,10 +419,59 @@ For [#422](https://github.com/ned2/dashpot/issues/422):
 - **Making the skill user-only.** Give `dashpot-execute-issues`
   `disable-model-invocation: true`.
 
+## On 2.1.358
+
+[#755](https://github.com/ned2/dashpot/issues/755) repeated every scenario on
+**Claude Code 2.1.358** (2026-12-28), with the same launches and
+configuration. Its [trace](measurements/issue-419-claude-2.1.358-trace.jsonl)
+holds 1103 records. The runner first had to load the tools 2.1.358 defers: in a
+run that is not retained, the unchanged runner timed out in six scenarios and
+reported success in two that never ran `TaskStop`.
+
+**Measured.** What differs from the sections above:
+
+- **Deferred tools.** A lead and a worker have only the names of
+  `SendMessage`, `TaskStop`, `EnterWorktree` and `ExitWorktree` until a
+  `ToolSearch` query `select:<tool>` loads each one. The tool is then offered
+  in that conversation's next request. The one exception is a `--bg` session:
+  its lead and its worker are offered `EnterWorktree` from the start.
+- **Launch.** The `Agent` tool has gained an `effort` parameter. It still has
+  no `name`.
+- **Concurrency.** A launch past `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` still
+  fails, but the text now tells the model to launch it again once a running one
+  finishes, and not to retry, sleep or poll until then.
+- **Messages.**
+  - The result of a `SendMessage` to a running worker adds that a worker which
+    finishes first is resumed with the message. From an interactive lead it
+    also says that sending "moved nothing it is running to the background just
+    now".
+  - The report and completion a busy lead receives together are headed by a
+    line `<tools-used-before-summary>ToolSearch</tools-used-before-summary>`,
+    although only the worker had called `ToolSearch`.
+- **Location.** A worker's `EnterWorktree` by path is still refused, for
+  another reason: `Cannot enter worktree: an agent can only switch to an
+  existing one under .claude/worktrees/ of this repository. Work there by full
+  path instead.`
+- **Headless interrupt.** The lead's session publishes an `Interrupt` hook
+  that names no sub-agent, and still no SubagentStop, so the strand remains.
+  The lead's next turn is now told of the stopped worker, by a notification of
+  status `killed` and summary `Task "<description>" was stopped by the user or
+  by the app connected to this session`. An interactive Esc publishes
+  `Interrupt` too, and its worker still finishes.
+- **"Move to background and exit".** The fork runs in a pre-warmed spare,
+  whose command line names no session. At 2.1.287 the fork's process carried
+  its `--session-id`.
+
+Three differences in the trace are Dashpot's own changes since the first run:
+`integrate` now subscribes `Interrupt` and `StopFailure`; the `sub-agent`
+blocker says "one that was stopped or interrupted"; and a session that has
+only started reads `waiting`, not `running`
+([ADR 0106](../adr/0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md)).
+
 ## Validation
 
-The verifier passes all 66 claims against the retained trace with
-`--strict`:
+The verifier passed all 66 claims it then held against the retained 2.1.287
+trace with `--strict`:
 
 ```text
 66 claims verified against 1089 records.

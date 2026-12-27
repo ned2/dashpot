@@ -6,6 +6,9 @@
 //
 // Usage: node verify.mjs <trace.jsonl> [--strict]
 //
+// The claims are recorded for 2.1.287, and for 2.1.358 where `is358` says what
+// that release does instead. The trace's first record names its release.
+//
 // The Dashpot sources the trace hashes keep changing after the run, and the
 // runner may be edited after it, so a difference in either from this
 // checkout is reported, and fails only under --strict.
@@ -27,7 +30,8 @@ const check = (claim, test) => {
 };
 const main = "$ROOT/repository";
 const sibling = "$ROOT/repository.worktrees/sibling";
-const pinned = "2.1.287";
+const release = records[0].version?.replace(" (Claude Code)", "");
+const is358 = release === "2.1.358";
 
 const of = (kind) => records.filter((record) => record.kind === kind);
 const hooks = of("hook");
@@ -77,9 +81,9 @@ const streams = (client) => of("client.stream").filter((record) => record.client
 
 // The run itself.
 const environment = records[0];
-check("the trace is of the pinned Claude Code release", () => {
+check("the trace is of a Claude Code release the claims are recorded for", () => {
   assert.equal(environment.kind, "environment");
-  assert.equal(environment.version, `${pinned} (Claude Code)`);
+  assert(["2.1.287", "2.1.358"].includes(release), `no claims are recorded for ${release}`);
 });
 check("the trace came from the hook and command retained beside this verifier", () => {
   for (const name of ["hook.mjs", "command.mjs", "ancestry.mjs"]) {
@@ -88,7 +92,8 @@ check("the trace came from the hook and command retained beside this verifier", 
 });
 const runnerChanged = environment.sourceSHA256["run.mjs"] !== createHash("sha256").update(readFileSync(path.join(here, "run.mjs"))).digest("hex");
 check("hooks are subscribed as `dashpot integrate claude-code` subscribes them", () => assert.deepEqual(environment.subscriptions, {
-  events: ["SessionStart", "UserPromptSubmit", "Stop", "SubagentStart", "SubagentStop", "SessionEnd"],
+  // Dashpot has subscribed `Interrupt` and `StopFailure` since #736.
+  events: ["SessionStart", "UserPromptSubmit", "Stop", ...(is358 ? ["Interrupt", "StopFailure"] : []), "SubagentStart", "SubagentStop", "SessionEnd"],
   matched: [["PostToolUse", "EnterWorktree"], ["PostToolUse", "ExitWorktree"]],
 }));
 check("skills come from the directory `integrate` installs into, the home's `.claude/skills`", () => {
@@ -97,13 +102,36 @@ check("skills come from the directory `integrate` installs into, the home's `.cl
 });
 check("the Agent tool has no name parameter and launches in the background by default", () => {
   const schema = requests.find((record) => record.agentSchema).agentSchema;
-  assert.deepEqual(schema.parameters, ["description", "prompt", "subagent_type", "model", "run_in_background", "isolation"]);
+  assert.deepEqual(schema.parameters, ["description", "prompt", "subagent_type", "model", ...(is358 ? ["effort"] : []), "run_in_background", "isolation"]);
   assert.match(schema.runInBackground, /^Agents run in the background by default/);
 });
 check("every scenario ran to its end", () => {
   const ends = of("scenario.end");
   assert.deepEqual(ends.map((record) => record.name), environment.scenarios);
   for (const end of ends) assert.equal(end.ok, true, `${end.name}: ${end.error}`);
+});
+if (is358) check("SendMessage, TaskStop, EnterWorktree and ExitWorktree are offered by name only until a ToolSearch call loads them, but EnterWorktree is offered to a `--bg` lead and its worker from the start", () => {
+  const loads = requests.filter((record) => record.toolSearch);
+  assert.deepEqual([...new Set(loads.map((record) => record.toolSearch))].sort(), ["EnterWorktree", "ExitWorktree", "SendMessage", "TaskStop"].map((tool) => `select:${tool}`));
+  for (const load of loads) {
+    assert.equal(load.available, false);
+    // The same step's next request in that conversation has the tool.
+    const next = requests.find((record) => record.receipt > load.receipt && record.conversation === load.conversation && record.label === load.label && record.toolCount > 0);
+    assert.equal(next.step, load.step, load.label);
+    assert.deepEqual(next.tools, load.tools, load.label);
+    assert.equal(next.available, true, load.label);
+  }
+  const first = requests.filter((record) => record.available_tools?.includes("Agent") || record.available_tools?.includes("Bash"));
+  assert(first.length > 0);
+  for (const record of first) {
+    const offered = record.available_tools.filter((tool) => ["SendMessage", "TaskStop", "EnterWorktree", "ExitWorktree"].includes(tool));
+    assert.deepEqual(offered, /^b[sr]-end-/.test(record.label) ? ["EnterWorktree"] : [], record.label);
+  }
+  // A lead and a worker both load SendMessage.
+  for (const label of ["h-worker", "h-lead-on-report"]) assert(loads.some((record) => record.label === label), label);
+});
+check("every tool a scenario called was available to it", () => {
+  for (const record of requests) if (record.available === false && !record.toolSearch) assert.equal(record.toolCount, 0, `${record.label} step ${record.step}`);
 });
 check("every hook reached the real publisher, which succeeded", () => {
   assert(hooks.length > 100);
@@ -146,7 +174,7 @@ for (const p of ["h", "p", "i"]) {
     assert(ran(`${p}-lead-got-report`));
   });
   check(`${p}: the lead's message to a running worker lands at the worker's next tool round`, () => {
-    assert.match(outcome(`${p}-lead-on-report`, "SendMessage").text, new RegExp(`^\\{"success":true,"message":"Message queued for delivery to ${worker} at its next tool round\\."`));
+    assert.match(outcome(`${p}-lead-on-report`, "SendMessage").text, new RegExp(`^\\{"success":true,"message":"Message queued for delivery to ${worker} at its next tool round\\.${is358 ? `${p === "i" ? " Sending this moved nothing it is running to the background just now, so the message waits for that round unless something moves sooner\\." : ""} If it finishes first, it is resumed with the message` : '"'}`));
     // It arrives as a message of its own between two of the worker's tool
     // calls, inside the worker's running turn.
     const carrying = requests.find((record) => record.label === `${p}-worker` && (record.deliveries ?? []).some((item) => item.marks.includes(`${p}-broadcast`)));
@@ -252,7 +280,8 @@ check("three parallel Agents run at once under the default cap", () => {
 check("past CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS the Agent call fails and says not to retry", () => {
   assert.equal(one("concurrency", (record) => record.client === "c2").holding.length, 2);
   const refused = requests.filter((record) => record.label === "c2-lead").flatMap((record) => record.outcomes ?? []).find((item) => item.isError);
-  assert.match(refused.text, /^Concurrent subagent limit reached\. You can run 2 subagents at once\. Do not retry\./);
+  assert.match(refused.text, is358 ? /^Concurrent subagent limit reached: 2 are already running, so this one has not started\. Launch it again once one you started has finished, .*don't retry, sleep or poll until then\./
+    : /^Concurrent subagent limit reached\. You can run 2 subagents at once\. Do not retry\./);
 });
 
 // 2. A report and a completion to a lead in a tool call.
@@ -267,7 +296,9 @@ for (const p of ["h", "i"]) {
     assert.equal(both.withToolResult, false);
     assert.equal(both.role, "system");
     assert.deepEqual(both.marks, [`${p}-busy-report`, `${p}-busy-final`]);
-    assert.match(both.head, /^Another Claude session sent a message while you were working:/);
+    // 2.1.358 puts a line naming a tool above it, though this lead called no ToolSearch.
+    assert.match(both.head, is358 ? /^<tools-used-before-summary>ToolSearch<\/tools-used-before-summary>\nAnother Claude session sent a message while you were working:/
+      : /^Another Claude session sent a message while you were working:/);
     assert.equal(both.notification.status, "completed");
     const prompts = one("busy.after", (record) => record.client === p).hooks.map((record) => record.event === "UserPromptSubmit"
       ? `${record.prompt.agentMessage ? "agent-message" : ""}${record.prompt.taskNotification ? "task-notification" : ""}` : record.event);
@@ -282,10 +313,12 @@ for (const p of ["h", "i"]) {
 }
 
 // 6. EnterWorktree from a worker.
-check("a worker's EnterWorktree by path is refused while the session is at the repository root", () => {
+check(is358 ? "a worker's EnterWorktree by path is refused outside `.claude/worktrees/`, and told to work there by full path"
+  : "a worker's EnterWorktree by path is refused while the session is at the repository root", () => {
   const entered = outcome("en-worker", "EnterWorktree");
   assert.equal(entered.isError, true);
-  assert.match(entered.text, /^Cannot enter worktree: the current working directory \$ROOT\/repository is the repository root, not an isolated worktree/);
+  assert.match(entered.text, is358 ? /Cannot enter worktree: an agent can only switch to an existing one under \.claude\/worktrees\/ of this repository\. Work there by full path instead\./
+    : /^Cannot enter worktree: the current working directory \$ROOT\/repository is the repository root, not an isolated worktree/);
 });
 check("a worker's EnterWorktree by name and ExitWorktree are refused as mutating the parent's working directory", () => {
   assert.match(outcome("em-worker", "EnterWorktree").text, /EnterWorktree cannot create a worktree from a subagent with a cwd override .* it would mutate the parent session's process-wide working directory/);
@@ -303,20 +336,23 @@ check("the lead's location and run are unchanged by its worker's worktree tools"
 });
 
 // 7. Interruption.
-check("a headless SDK interrupt stops the running worker without a SubagentStop, and the SDK host alone hears of it", () => {
+check(is358 ? "a headless SDK interrupt stops the running worker without a SubagentStop: the lead's `Interrupt` hook names no sub-agent, the SDK host hears of the worker at once, and the lead at its next turn"
+  : "a headless SDK interrupt stops the running worker without a SubagentStop, and the SDK host alone hears of it", () => {
   const lead = session("h-int-lead-hold");
   const worker = agentOf("h-int-lead");
   const after = one("interrupt.after", (record) => record.client === "h");
   assert.equal(after.workerHoldAlive, false);
   assert.equal(after.leadHoldAlive, false);
-  assert.deepEqual(after.hooks, []);
+  assert.deepEqual(after.hooks.map((record) => [record.event, record.reason, record.agent]), is358 ? [["Interrupt", "stop", null]] : []);
   assert(streams("hi").some((record) => record.subtype === "task_notification" && record.status === "stopped" && record.taskId === worker));
   assert(streams("hi").some((record) => record.type === "result" && record.subtype === "error_during_execution"));
   assert.equal(events(lead, "SubagentStop").length, 0);
   assert.equal(wait("h worker continued after the interrupt"), false);
   assert.equal(wait("h lead woke on the worker's completion"), false);
-  // The lead's next turn is told only that its own tool call was interrupted.
-  assert.deepEqual(notifications("h-int-lead"), []);
+  // The lead's next turn is told that its own tool call was interrupted, and
+  // from 2.1.358 that its worker was stopped.
+  assert.deepEqual(notifications("h-int-lead"), is358
+    ? [{ taskId: worker, status: "killed", summary: 'Task "Fixture h-int-worker" was stopped by the user or by the app connected to this session', outputFile: false }] : []);
   const told = deliveries("h-int-after").filter((item) => item.interrupted);
   assert.equal(told.length, 1);
   assert.equal(told[0].head, "[Request interrupted by user for tool use]\n");
@@ -327,7 +363,8 @@ check("after a headless interrupt Dashpot keeps the run running and the sub-agen
     assert.equal(runs(label)[0][1], "running", label);
   }
   const detail = observation("h-int-after").check.obstacles[0].detail;
-  assert.match(detail, /Dashpot lists a sub-agent until Claude Code reports that it stopped, which an interrupted one may never do, so if none is still working, end that session\.$/);
+  // Dashpot reworded this between the two runs.
+  assert(detail.endsWith(`Dashpot lists a sub-agent until Claude Code reports that it stopped, which ${is358 ? "one that was stopped or interrupted" : "an interrupted one"} may never do, so if none is still working, end that session.`));
   assert.equal(one("ended", (record) => record.client === "hi").hooks.map((record) => `${record.event}:${record.reason}`).join(), "SessionEnd:other");
   assert.deepEqual(runs("h-int-ended"), []);
   assert.deepEqual(obstacles("h-int-ended"), []);
@@ -407,10 +444,15 @@ check("\"Move to background and exit\" forks a new unbound session, ends the bou
   assert(fork && fork.payload.session_id !== original);
   assert.equal(ended("iy").workerHoldAlive, false);
   assert(ended("iy").processes.some((entry) => /daemon run --origin transient/.test(entry.cmdline)));
-  assert(ended("iy").processes.some((entry) => entry.cmdline.includes(`--session-id ${fork.payload.session_id} --fork-session --resume`)));
+  // At 2.1.287 the fork's process names it; at 2.1.358 the fork runs in a
+  // pre-warmed spare the daemon keeps, whose command line names no session.
+  const named = ended("iy").processes.some((entry) => entry.cmdline.includes(`--session-id ${fork.payload.session_id} --fork-session --resume`));
+  assert.equal(named, !is358);
+  if (is358) assert.match(ended("iy").processes.find((entry) => entry.pid === Number(fork.env.CLAUDE_PID)).cmdline, /^claude bg-spare --bg-spare /);
   assert.equal(wait("iy worker continued after its lead ended"), false);
   // The fork is observed as its own session, holding no Issue work.
-  assert.deepEqual(runs("iy-end-ended"), [[null, "running", main]]);
+  // Since ADR 0106 Dashpot reads a session that has only started as waiting.
+  assert.deepEqual(runs("iy-end-ended"), [[null, is358 ? "waiting" : "running", main]]);
   assert(observation("iy-end-ended").runs[0].processOrSession.startsWith(fork.payload.session_id));
   assert(!observation("iy-end-ended").stateFiles[main].some((name) => name.startsWith("work/")));
   const shown = command("iy-fork-show");
