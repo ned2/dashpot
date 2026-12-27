@@ -53,7 +53,7 @@ const checkout = path.resolve(here, "..", "..", "..");
 const drifted = modules.filter((file) => digestOf(path.join(checkout, file)) !== environment.sourceSHA256[file]);
 assert(!(strict && drifted.length), `Dashpot modules differ from the run's: ${drifted.join(", ")}`);
 // The base install ran the base commit's settler, not the fixed one.
-assert.match(environment.base.revision, /^[0-9a-f]{40}$/);
+assert.equal(environment.base.revision, "6c1d3c108385c62bac75fe0f4c02a56d2ff61d87");
 assert.deepEqual(Object.keys(environment.base.sourceSHA256).sort(), [...modules].sort());
 assert.notEqual(environment.base.sourceSHA256["src/dashpot/sessions/deferred_end.py"], environment.sourceSHA256["src/dashpot/sessions/deferred_end.py"]);
 
@@ -241,6 +241,7 @@ check("A client resumed inside the window published nothing until its first prom
   const start = resumedStart(name);
   assert(start.at - end > WINDOW);
   const typed = one("terminal.type", (record) => record.name === `${name}-t2` && record.text.startsWith("SPIKE:")).receiptTime;
+  assert.deepEqual(outcome(name).hooks.filter((hook) => hook.at >= opened && hook.at < typed), [], "no hook of the session's before its prompt");
   interval("idle-head prompt to SessionStart", start.at - typed, 0, 10000);
   gone(name, "settled");
   assert.equal(shown(name, "again"), null);
@@ -250,7 +251,10 @@ check("A client resumed inside the window published nothing until its first prom
 check("A client resumed and closed again inside the window ended the run it had been handed", () => {
   const name = "quit-head";
   assert(hooksOf(name, "SessionEnd")[1].at - firstEnd(name).at < WINDOW);
-  assert.deepEqual(changes(name), ["deferred", "continued", "ended"]);
+  // The settler reports once it has watched the client a little longer, so
+  // its record can follow the client's own end.
+  const [first, ...later] = changes(name);
+  assert.deepEqual([first, later.sort()], ["deferred", ["continued", "ended"]]);
   gone(name, "ended");
   gone(name, "settled");
 });

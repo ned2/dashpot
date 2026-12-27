@@ -27,6 +27,8 @@ from dashpot.core.event_log import EventLogDestination
 from dashpot.core.model import AgentRun, Harness
 from dashpot.core.timestamps import utc_now
 from dashpot.event_logs import LEVEL_VARIABLE, route_event_log
+from dashpot.sessions import deferred_end as deferred_end_module
+from dashpot.sessions import processes
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.deferred_end import (
     POLL_SECONDS,
@@ -55,6 +57,7 @@ from dashpot.sessions.work_store import (
     SessionProcess,
     WorkerAssignment,
     WorkStore,
+    WorkStoreRecord,
 )
 from factories import CLAUDE, hook_record
 from helpers import absent, present, table_lookup, unobservable
@@ -560,7 +563,7 @@ def test_the_resumed_client_commands_its_run_once_it_is_handed_over(
     # Until the settler looks, the run is still another live runtime's.
     with pytest.raises(IssueWorkError, match="owned by another live"):
         start_issue_work(root, "fix-crash", lookup=BOTH_LIVE, environ=environ)
-    settle(deferred, BOTH_LIVE)
+    assert settle(deferred, BOTH_LIVE).change == "continued"
     start_issue_work(root, "fix-crash", lookup=BOTH_LIVE, environ=environ)
 
     (work,) = WorkStore(root).active()[0]
@@ -594,7 +597,8 @@ def test_a_daemon_that_stops_later_in_the_window_leaves_the_clients_run(
     root, _work, deferred = deferred_end(tmp_path)
     alive = {DAEMON.pid: DAEMON, CLIENT.pid: CLIENT}
     # The client starts at 2 s and the daemon stops at 4 s: the run was handed
-    # over at the poll between them, not left for the deadline.
+    # over at the poll between them, not left for the deadline. The other two
+    # seconds are the settler's watch for an end of the client's own.
     clock = During(after=2.0, happen=lambda: session_start(root, CLIENT))
 
     def lookup(pid: int) -> ProcessObservation:
@@ -605,7 +609,7 @@ def test_a_daemon_that_stops_later_in_the_window_leaves_the_clients_run(
     settled = settle_session_end(deferred, lookup, clock=clock, sleep=clock.sleep)
 
     assert settled.change == "continued"
-    assert clock.slept == [POLL_SECONDS] * 4
+    assert clock.slept == [POLL_SECONDS] * 8
     after = table_lookup({CLIENT.pid: CLIENT})
     assert [run.orphaned for run in runs(root, after)] == [False]
 
@@ -758,6 +762,278 @@ def test_a_resumed_client_not_seen_live_is_handed_nothing(
         assert WorkStore(root).active()[0] == [work]
 
 
+def test_a_client_unknown_at_one_poll_and_then_gone_ends_its_run(
+    tmp_path: Path,
+) -> None:
+    root, work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    clock = Clock()
+
+    def lookup(pid: int) -> ProcessObservation:
+        if pid == DAEMON.pid:
+            return ProcessPresent(DAEMON)
+        if clock.slept:
+            return ProcessAbsent(pid)
+        return ProcessUnobservable(pid, "ps-timeout")
+
+    settled = settle_session_end(deferred, lookup, clock=clock, sleep=clock.sleep)
+
+    assert settled == Settlement("ended", ((root, work),))
+
+
+def test_a_client_unknown_at_one_poll_that_then_ends_leaves_no_run(
+    tmp_path: Path,
+) -> None:
+    root, work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    clock = During(
+        after=2.0, happen=lambda: session_end(root, CODEX_SESSION, CLIENT, Settlers())
+    )
+
+    settled = settle_session_end(
+        deferred,
+        lambda pid: (
+            ProcessPresent(DAEMON)
+            if pid == DAEMON.pid
+            else ProcessUnobservable(pid, "ps-timeout")
+        ),
+        clock=clock,
+        sleep=clock.sleep,
+    )
+
+    assert settled == Settlement("ended", ((root, work),))
+
+
+def test_a_client_in_another_pid_namespace_is_handed_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(processes, "pid_namespace", lambda: "pid:[4026531836]")
+    root, work, deferred = deferred_end(tmp_path)
+    # Its PID is another process's here, so finding one there proves nothing.
+    session_start(root, replace(CLIENT, pid_namespace="pid:[4026532999]"))
+
+    assert settle(deferred, BOTH_LIVE) == Settlement()
+    assert WorkStore(root).active()[0] == [work]
+
+
+def test_a_live_client_is_handed_nothing_while_the_daemon_is_unknown(
+    tmp_path: Path,
+) -> None:
+    root, work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+
+    settled = settle(
+        deferred,
+        lambda pid: (
+            ProcessPresent(CLIENT)
+            if pid == CLIENT.pid
+            else ProcessUnobservable(pid, "ps-timeout")
+        ),
+    )
+
+    assert settled == Settlement()
+    assert WorkStore(root).active()[0] == [work]
+
+
+@pytest.mark.parametrize("back", [False, True], ids=["moved-on", "came-back"])
+def test_the_sessions_freshest_record_decides_where_it_resumed(
+    tmp_path: Path, back: bool
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    bind(a, CODEX_SESSION, DAEMON, "build-observer")
+    settlers = Settlers()
+    session_end(a, CODEX_SESSION, DAEMON, settlers)
+    (deferred,) = settlers.started
+    # The session started at one Worktree and moved on to the other, and both
+    # stores still hold a record of it.
+    first, last = (b, a) if back else (a, b)
+    session_start(first, CLIENT)
+    left = session_directory(first) / f"{CODEX_SESSION}.json"
+    earlier = left.read_text()
+    session_start(last, CLIENT)
+    left.write_text(earlier)
+
+    settled = settle(deferred, BOTH_LIVE)
+
+    assert settled.change == ("continued" if back else "ended")
+    assert [worktree for worktree, _run in settled.runs] == [a]
+
+
+@pytest.mark.parametrize("after", [None, 0.5, 1.5], ids=["at-once", "0.5s", "1.5s"])
+def test_a_client_that_ends_as_its_run_is_handed_over_leaves_no_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, after: float | None
+) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    record = session_directory(root) / f"{CODEX_SESSION}.json"
+    continue_run_under = deferred_end_module.continue_run_under
+
+    def raced(*arguments: Any) -> ActiveWork | None:
+        # The client's hook looks for its run, finds it still naming the
+        # daemon, and removes the session's record at once or ``after`` seconds
+        # later.
+        kept = record.read_text()
+        assert session_end(root, CODEX_SESSION, CLIENT, Settlers()).work == "unchanged"
+        assert not record.exists()
+        if after is not None:
+            record.write_text(kept)
+        return continue_run_under(*arguments)
+
+    monkeypatch.setattr(deferred_end_module, "continue_run_under", raced)
+    clock = During(after=after or 0.0, happen=lambda: record.unlink(missing_ok=True))
+
+    settled = settle_session_end(deferred, BOTH_LIVE, clock=clock, sleep=clock.sleep)
+
+    assert settled.change == "ended"
+    assert WorkStore(root).active() == ([], [])
+
+
+def test_a_client_that_ends_its_own_run_after_the_hand_over_ended_it_once(
+    tmp_path: Path,
+) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    ends: list[HookPublication] = []
+    clock = During(
+        after=1.0,
+        happen=lambda: ends.append(
+            session_end(root, CODEX_SESSION, CLIENT, Settlers())
+        ),
+    )
+
+    settled = settle_session_end(deferred, BOTH_LIVE, clock=clock, sleep=clock.sleep)
+
+    assert [end.work for end in ends] == ["ended"]
+    assert settled.change == "continued"
+    assert WorkStore(root).active() == ([], [])
+
+
+def test_a_run_started_while_the_hand_over_is_watched_survives(
+    tmp_path: Path,
+) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    record = session_directory(root) / f"{CODEX_SESSION}.json"
+
+    def start_and_lose_the_record() -> None:
+        start_issue_work(
+            root,
+            "fix-crash",
+            lookup=BOTH_LIVE,
+            environ={"CODEX_THREAD_ID": CODEX_SESSION},
+        )
+        record.unlink()
+
+    clock = During(after=0.5, happen=start_and_lose_the_record)
+
+    settled = settle_session_end(deferred, BOTH_LIVE, clock=clock, sleep=clock.sleep)
+
+    assert clock.happened
+    assert settled.change == "continued"
+    assert [work.issue_reference for work in WorkStore(root).active()[0]] == [
+        "fix-crash"
+    ]
+
+
+def test_an_ended_record_kept_for_a_sub_agent_shows_the_missed_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    publish_hook_event(
+        {
+            "session_id": CODEX_SESSION,
+            "cwd": str(root),
+            "hook_event_name": "SubagentStart",
+            "agent_id": SIBLING,
+        },
+        process=CLIENT,
+        harness="codex",
+        lookup=BOTH_LIVE,
+    )
+    continue_run_under = deferred_end_module.continue_run_under
+
+    def raced(*arguments: Any) -> ActiveWork | None:
+        ended = session_end(root, CODEX_SESSION, CLIENT, Settlers())
+        assert ended.work == "unchanged"
+        # The ended record stays while it lists the Sub-agent (ADR 0095).
+        assert json.loads(ended.path.read_text())["state"] == "ended"
+        return continue_run_under(*arguments)
+
+    monkeypatch.setattr(deferred_end_module, "continue_run_under", raced)
+
+    assert settle(deferred, BOTH_LIVE).change == "ended"
+    assert WorkStore(root).active() == ([], [])
+
+
+def test_an_unreadable_record_does_not_end_a_run_handed_over(tmp_path: Path) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    record = session_directory(root) / f"{CODEX_SESSION}.json"
+    clock = During(after=0.5, happen=lambda: record.write_text("{"))
+
+    settled = settle_session_end(deferred, BOTH_LIVE, clock=clock, sleep=clock.sleep)
+
+    assert settled.change == "continued"
+    assert len(WorkStore(root).active()[0]) == 1
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root writes through directory permissions",
+)
+def test_a_missed_end_that_cannot_be_written_leaves_the_run(tmp_path: Path) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    session_start(root, CLIENT)
+    record = session_directory(root) / f"{CODEX_SESSION}.json"
+    store = WorkStore(root).directory
+
+    def end_unwritably() -> None:
+        record.unlink()
+        store.chmod(0o555)
+
+    clock = During(after=0.5, happen=end_unwritably)
+    try:
+        settled = settle_session_end(
+            deferred, BOTH_LIVE, clock=clock, sleep=clock.sleep
+        )
+    finally:
+        store.chmod(0o755)
+
+    assert settled.change == "continued"
+    assert len(WorkStore(root).active()[0]) == 1
+
+
+def test_a_second_copy_of_the_run_ends_at_the_hand_over(tmp_path: Path) -> None:
+    a, b = two_worktrees(tmp_path)
+    work = bind(a, CODEX_SESSION, DAEMON, "build-observer")
+    # An interrupted Live Relocation wrote the run at both Worktrees.
+    WorkStore(b).directory.mkdir(parents=True)
+    WorkStore(b).replace(
+        work.session_key, WorkStoreRecord.of(work).model_dump(by_alias=True)
+    )
+    settlers = Settlers()
+    session_end(a, CODEX_SESSION, DAEMON, settlers)
+    (deferred,) = settlers.started
+    session_start(a, CLIENT)
+
+    settled = settle(deferred, BOTH_LIVE)
+
+    ((worktree, continued),) = settled.runs
+    assert (settled.change, worktree) == ("continued", a)
+    assert WorkStore(a).active()[0] == [continued]
+    assert WorkStore(b).active() == ([], [])
+
+
+def test_another_sessions_run_there_survives_a_hand_over(tmp_path: Path) -> None:
+    root, _work, deferred = deferred_end(tmp_path)
+    sibling = bind(root, SIBLING, DAEMON, "fix-crash")
+    session_start(root, CLIENT)
+
+    assert settle(deferred, BOTH_LIVE).change == "continued"
+    assert sibling in WorkStore(root).active()[0]
+
+
 def test_a_resume_from_an_unobserved_process_leaves_the_run(tmp_path: Path) -> None:
     root, work, deferred = deferred_end(tmp_path)
     record = json.loads(session_start(root, CLIENT).path.read_text())
@@ -851,12 +1127,16 @@ def test_a_relocation_declared_in_the_window_is_left_to_its_target(
     settlers = Settlers()
     session_end(a, CODEX_SESSION, DAEMON, settlers)
     (deferred,) = settlers.started
-    session_start(a, CLIENT)
+    # Declared from the daemon, so that the run still names it: only the
+    # Relocation Intent keeps the settler from the run.
+    session_start(a, DAEMON)
     relocate_issue_work(
-        a, b, lookup=present(CLIENT), environ={"CODEX_THREAD_ID": CODEX_SESSION}
+        a, b, lookup=present(DAEMON), environ={"CODEX_THREAD_ID": CODEX_SESSION}
     )
+    session_start(a, CLIENT)
     (pending,) = WorkStore(a).active()[0]
     assert pending.relocation is not None
+    assert pending.session_process == SessionProcess.of(DAEMON)
 
     assert settle(deferred, BOTH_LIVE) == Settlement()
     assert WorkStore(a).active()[0] == [pending]

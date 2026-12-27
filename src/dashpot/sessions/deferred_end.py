@@ -27,6 +27,7 @@ from ..core.worktree_paths import same_path
 from .harnesses import HarnessName, HookSessionIdentity, adapter
 from .hook_records import HookRecord
 from .hook_scan import (
+    StoredSessionRecord,
     freshest_stored_record,
     reachable_hook_stores,
     stored_session_records,
@@ -37,6 +38,7 @@ from .work_reconciliation import continue_run_under
 from .work_store import (
     ActiveWork,
     SessionProcess,
+    WorkStore,
     end_session_runs,
     session_runs_to_end,
 )
@@ -47,6 +49,9 @@ from .work_store import (
 # this window.
 SETTLE_SECONDS = 10.0
 POLL_SECONDS = 0.5
+# How long a settler watches a run it has handed over for an end the client's
+# own SessionEnd hook missed. The hook has only its record left to remove.
+CONFIRM_SECONDS = 2.0
 # The module whose ``settle`` entry a settler runs; the root hook module, so
 # the settler records its Event Log as the hook it completes.
 SETTLER_MODULE = "dashpot.hook"
@@ -82,14 +87,27 @@ class DeferredEnd(PublishedModel):
 class Settlement:
     """What a settler did to the runs of one deferred end.
 
-    ``ended`` when the daemon unloaded the thread and nothing resumed it,
-    ``continued`` when the resumed session's other Host Process took its run
-    over, and ``unchanged`` otherwise. ``runs`` are the ones it changed, each
-    with its Worktree.
+    ``ended`` when the unload stood, ``continued`` when the resumed session's
+    other Host Process took its run over, and ``unchanged`` when every run was
+    left as it was. ``runs`` are the runs it ended, or the one it handed
+    over, each with its Worktree.
     """
 
     change: Literal["ended", "continued", "unchanged"] = "unchanged"
     runs: tuple[tuple[Path, ActiveWork], ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ResumedRun:
+    """A deferred run whose session has started again at the run's Worktree.
+
+    ``process`` is the Host Process the resumed session's hook record names,
+    or ``None`` when its hook could not observe one.
+    """
+
+    worktree: Path
+    work: ActiveWork
+    process: ProcessIdentity | None
 
 
 # Starts the settler for one deferred end; the suite substitutes a recorder.
@@ -145,16 +163,16 @@ def settle_session_end(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> Settlement:
-    """End the deferred runs only if their Host Process outlives the window.
+    """End the deferred runs, or keep the one whose session has resumed.
 
     A host proved gone was stopped or restarted, so its runs are left as
     Orphaned Agent Runs. A host still live unloaded the thread. At each poll
     that finds it live, a session that has started again at its run's
-    Worktree (``_resumed_run``) keeps the run, and the settler is done: the
-    next end is the resumed session's own. One resumed on the same host still
-    matches its run, which stays as it is. One resumed in another Host
-    Process, as Codex does when the resume carries launch options, takes the
-    run over once that process is observed live, so its own end ends it.
+    Worktree (``_resumed_run``) keeps the run: the next end is the resumed
+    session's own. One resumed on the same host still matches its run, which
+    stays as it is. One resumed in another Host Process, as Codex does when
+    the resume carries launch options, takes the run over once that process
+    is observed live (``_hand_over``).
 
     Otherwise the runs end at the deadline, through the Work Store's
     compare-and-delete, so one a ``work start`` or ``work stop`` changed
@@ -174,22 +192,20 @@ def settle_session_end(
             return Settlement()
         resumed = _resumed_run(deferred, worktrees) if liveness == "live" else None
         if resumed is not None:
-            worktree, work, process = resumed
-            if process is not None and process.key == key:
+            process = resumed.process
+            if process is None:
+                undecided = True
+            elif process.key == key:
                 return Settlement()
-            client = session_liveness(
-                None if process is None else process.key,
-                lookup,
-                namespace=None if process is None else process.pid_namespace,
-            ).liveness
-            if process is not None and client == "live":
-                continued = continue_run_under(
-                    worktree, work, deferred.session_id, process
-                )
-                if continued is None:
-                    return Settlement()
-                return Settlement("continued", ((worktree, continued),))
-            undecided = client == "unknown"
+            else:
+                client = session_liveness(
+                    process.key, lookup, namespace=process.pid_namespace
+                ).liveness
+                if client == "live":
+                    return _hand_over(
+                        deferred, worktrees, resumed, process, clock=clock, sleep=sleep
+                    )
+                undecided = client == "unknown"
         if clock() >= deadline:
             break
         sleep(POLL_SECONDS)
@@ -205,24 +221,74 @@ def settle_session_end(
     return Settlement("ended", tuple(ended)) if ended else Settlement()
 
 
-def _resumed_run(
+def _hand_over(
+    deferred: DeferredEnd,
+    worktrees: Sequence[Path],
+    resumed: ResumedRun,
+    process: ProcessIdentity,
+    *,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> Settlement:
+    """Hand a run to its resumed session's live Host Process, whose end then ends it.
+
+    A ``SessionEnd`` hook of that process which looked for the run just before
+    the hand-over found it still under the daemon, and ended nothing. So the
+    settler watches the session's record a little longer, and ends the run
+    itself once the record shows the session has ended.
+    """
+    continued = continue_run_under(
+        resumed.worktree, resumed.work, deferred.session_id, process
+    )
+    if continued is None:
+        return Settlement()
+    # The unload stands for any other run of the session that still names the
+    # daemon, such as the copy an interrupted Live Relocation leaves behind.
+    end_session_runs(
+        worktrees,
+        deferred.harness,
+        deferred.session_id,
+        deferred.host.key,
+        ended_at=deferred.ended_at,
+    )
+    runs = ((resumed.worktree, continued),)
+    deadline = clock() + CONFIRM_SECONDS
+    while clock() < deadline:
+        sleep(POLL_SECONDS)
+        records, unreadable = _session_records(deferred, worktrees)
+        freshest = freshest_stored_record(records)
+        if unreadable or (freshest is not None and not freshest.record.ended):
+            continue
+        try:
+            missed = WorkStore(resumed.worktree).stop_current(continued)
+        except (OSError, ValueError):
+            missed = False
+        return Settlement("ended" if missed else "continued", runs)
+    return Settlement("continued", runs)
+
+
+def _session_records(
     deferred: DeferredEnd, worktrees: Sequence[Path]
-) -> tuple[Path, ActiveWork, ProcessIdentity | None] | None:
+) -> tuple[list[StoredSessionRecord], int]:
+    """The session's hook records in every store it can publish to."""
+    return stored_session_records(
+        reachable_hook_stores(worktrees), deferred.harness, deferred.session_id
+    )
+
+
+def _resumed_run(deferred: DeferredEnd, worktrees: Sequence[Path]) -> ResumedRun | None:
     """The deferred run whose session has started again where the run is.
 
     The evidence is the session's freshest hook record: it places the session
     at the run's Worktree, has not ended, and carries a ``SessionStart`` later
     than the deferred end. A start at another Worktree is no such evidence,
-    since only a declared relocation takes a run there (ADR 0029). Returned
-    with the run are its Worktree and the Host Process the record names.
+    since only a declared relocation takes a run there (ADR 0029).
     """
     if deferred.ended_at is None:
         return None
     # A record that cannot be read is no evidence of a resume, so it does not
     # hold back the end the daemon published.
-    records, _unreadable = stored_session_records(
-        reachable_hook_stores(worktrees), deferred.harness, deferred.session_id
-    )
+    records, _unreadable = _session_records(deferred, worktrees)
     freshest = freshest_stored_record(records)
     if freshest is None or freshest.record.ended:
         return None
@@ -238,7 +304,9 @@ def _resumed_run(
         ended_at=deferred.ended_at,
     ):
         if same_path(worktree, freshest.worktree):
-            return worktree, work, None if process is None else process.identity
+            return ResumedRun(
+                worktree, work, None if process is None else process.identity
+            )
     return None
 
 

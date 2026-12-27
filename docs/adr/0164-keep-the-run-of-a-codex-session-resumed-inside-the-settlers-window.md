@@ -60,8 +60,19 @@ What happens to the run then depends on the Host Process the record names:
   daemon it cannot observe. Unknown is evidence of neither.
 
 The settler acts at the first poll that sees the resume, within about half a
-second, and is then done. A daemon stopped later in the window therefore
-cannot orphan a run whose session is already live in its own client.
+second. A daemon stopped after that poll therefore cannot orphan a run whose
+session is already live in its own client. One stopped between the
+`SessionStart` and that poll still can.
+
+After a hand-over the settler watches the session's record for 2 s more. A
+client that quits just as the run is handed to it can have looked for its run
+while the run still named the daemon, and so have ended nothing. When the
+record shows that the session has ended, the settler ends the run itself, if it
+is still exactly as it was handed over.
+
+Any other run of the session that still names the daemon ends at the hand-over,
+such as the copy an interrupted Live Relocation leaves at another Worktree. The
+session did not start again there, so the unload stands for it.
 
 The hand-over is the write
 [ADR 0053](0053-continue-an-orphaned-agent-run-when-its-session-resumes.md)'s
@@ -70,7 +81,9 @@ run's lock. It loses to a `work start`, `work stop` or `work relocate` that
 changed the run first, and to another settler. A run that carries a Relocation
 Intent is never touched, as before. The settler's `hook.outcome` reports
 `continued` for a hand-over, `unchanged` for a run left as it is, and `ended`
-as before.
+as before, or when it ended a run it had handed over. ADR 0053's rule for hooks is unchanged: a hook still continues no run
+whose recorded Host Process is live. Only the settler does, on the evidence
+above.
 
 ### Why this is not adopting a run on a reappearing identity
 
@@ -136,5 +149,22 @@ is brought back.
 - For up to about half a second after the `SessionStart`, the run still names
   the daemon, and a `work start` or `work relocate` from the resumed client is
   refused as another live runtime's run. Repeating the command works.
+- A client that quits as its run is handed over, and whose `SessionEnd` hook
+  takes more than 2 s from looking for its run to removing its record, still
+  leaves the run orphaned. So does one whose session starts again elsewhere
+  within half a second, before the settler first looks, because the new record
+  hides the end. `work start` recovers the run, as it does any Orphaned Agent
+  Run.
+- When the resumed client cannot be observed at the deadline, the run stays
+  bound to the daemon, and that client's own end does not end it. It is listed
+  until the thread's next unload by the daemon, the daemon's exit, or a `work
+  stop`.
+- Amends
+  [ADR 0095](0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md):
+  "the unloaded lead's run still ends when the settler finds the daemon live"
+  has this exception.
+- Amends
+  [ADR 0096](0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md):
+  a Lead that starts again in time keeps its Worker Assignments with its run.
 - A hook record that cannot be read is not evidence of a resume, so the run
   ends as ADR 0086 has it.

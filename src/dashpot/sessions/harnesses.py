@@ -142,7 +142,8 @@ class HarnessAdapter:
     # Whether a ``SessionEnd`` from this Host Process may be the host's own
     # stop or restart rather than the session's end. Such an end is settled
     # by whether the host keeps running: a host that exits leaves the run an
-    # Orphaned Agent Run, and nothing is ever continued (ADR 0086).
+    # Orphaned Agent Run (ADR 0086), and a session that starts again before
+    # its end is settled keeps its run (ADR 0164).
     defers_session_end: Callable[[ProcessIdentity], bool] = _defers_nothing
     # The Sub-agent whose new turn a hook event says was started, as the
     # ``agent_id`` its hooks carry, when the event is an accepted call that

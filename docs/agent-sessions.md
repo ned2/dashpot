@@ -1016,11 +1016,16 @@ Each refresh checks that a session's recorded process is still the one that
 published the record. A graceful `SessionEnd` removes the session's record and
 ends the session's Agent Run in the Work Store, wherever in the Repository's
 worktrees it is recorded
-([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). The declared
-Codex resume in
-[ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md)
-is the one exception: `SessionEnd` preserves the pending run before removing
-the old client's hook record. A `SessionEnd` leaves the record as it was
+([ADR 0015](adr/0015-reconcile-the-agent-run-at-session-end.md)). There are two
+exceptions, both for Codex. In the declared resume of
+[ADR 0029](adr/0029-preserve-agent-runs-through-declared-codex-relocation.md),
+`SessionEnd` preserves the pending run before removing the old client's hook
+record. A managed daemon's `SessionEnd` leaves the run to a settler, which
+ends it about 10 s later unless the daemon was stopped or restarted
+([ADR 0086](adr/0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md))
+or the session has started again at the run's Worktree
+([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
+A `SessionEnd` leaves the record as it was
 only when the record is newer, or names a different Host Process from the
 one the end names. Where only one of the two names a process, as when a
 hook's ancestry probe failed, the end is accepted as that process's
@@ -1221,7 +1226,9 @@ What each harness reports bounds what the cell can claim:
   `TaskStop` and an interrupted Codex child publish no stop, so each still
   reads `running` until the Lead runs `work unassign` or its run ends.
 - **A Codex Lead the daemon unloads.** Its run ends, and its assignments with
-  it, while its Workers may still work.
+  it, while its Workers may still work, unless the Lead starts again at its
+  run's Worktree within about 10 s of the unload
+  ([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
 - **A followed-up Codex Worker** reads as working only when its Lead
   addressed the follow-up by the Worker's thread ID: a follow-up turn
   publishes no start, and one addressed by path is not observed

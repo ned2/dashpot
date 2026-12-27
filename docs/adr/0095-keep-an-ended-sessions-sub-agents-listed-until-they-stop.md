@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0132-refuse-a-session-end-only-on-another-named-host-process.md
+amended-by: 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0132-refuse-a-session-end-only-on-another-named-host-process.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
 ---
 
 # Keep an ended session's sub-agents listed until they stop
@@ -172,6 +172,9 @@ anything for long:
 - ADR 0086 is unchanged. The unloaded lead's run still ends when the settler
   finds the daemon live. The Issue work is over when the lead's conversation
   is, and the worker's protection is the `sub-agent` blocker, not a run.
+  [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+  keeps the run when the lead starts again at its run's Worktree while the
+  unload is being settled.
 - The way out for a silently interrupted Codex child now takes two steps.
   The person ends the session's client, as before, and once the daemon has
   unloaded the thread, runs the command the `sub-agent` blocker names.

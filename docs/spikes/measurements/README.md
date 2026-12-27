@@ -144,7 +144,7 @@ content-preserving
 | [`issue-736-claude-trace.jsonl`](issue-736-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 and 2.1.317 | [#736](https://github.com/ned2/dashpot/issues/736) | [`claude-736`](../../../scripts/experiments/claude-736/) | [Claude Code turns cut short experiment](../claude-code-cut-short-turns-spike.md) |
 | [`issue-717-codex-trace.jsonl`](issue-717-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#717](https://github.com/ned2/dashpot/issues/717), with Dashpot at the base commit and at the fix | [`codex-717`](../../../scripts/experiments/codex-717/) | [Harness reference: resume inside the settler's window at 0.180.0](../../agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800) |
 
-The #279 and #327 traces and the #161, #162, #163 and #356 acceptance traces are
+The #279, #327 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
 the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or

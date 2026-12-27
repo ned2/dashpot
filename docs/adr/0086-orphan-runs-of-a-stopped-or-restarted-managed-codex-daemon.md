@@ -150,6 +150,9 @@ narrower question, and the difference is what makes it acceptable:
   on the same daemon inside that window can find the run still bound to its
   Host Process, and look bound or carry it by Live Relocation, until the
   settler ends it.
+  [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+  replaces this at the run's own Worktree, where the resumed thread keeps the
+  run.
 - The settler relies on a daemon that is stopping running no `SessionEnd`
   until its turns have drained. Were a stop or restart to run an idle
   thread's `SessionEnd` while another turn held the daemon open past 10 s,

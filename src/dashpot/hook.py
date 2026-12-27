@@ -319,11 +319,17 @@ def settle_main(
     """Settle one deferred ``SessionEnd`` a managed Codex daemon published.
 
     It runs detached from the hook that started it, and records its own
-    Event Log process as the ``SessionEnd`` hook it completes: ``ended`` when
-    the daemon kept running and the runs ended, ``continued`` when the
-    session had resumed in another Host Process, which took its run over
-    (ADR 0164), and ``unchanged`` when the runs were left as they were: as
-    Orphaned Agent Runs (ADR 0086), or to a session resumed on the daemon.
+    Event Log process as the ``SessionEnd`` hook it completes:
+
+    - ``ended`` when the daemon kept running and the runs ended, or when the
+      settler ended a run it had handed over, whose session's own end had
+      missed it (ADR 0164);
+    - ``continued`` when the session had resumed in another Host Process,
+      which took its run over;
+    - ``unchanged`` when the runs were left as they were: as Orphaned Agent
+      Runs (ADR 0086), to a session resumed on the daemon, as another command
+      had changed them, or because the daemon or the resumed session's
+      process could not be observed.
     """
     deferred: DeferredEnd | None = None
     failure: Exception | None = None

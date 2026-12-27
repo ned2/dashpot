@@ -15,8 +15,8 @@
 // - `daemon-*`: `codex resume` with no launch option once the thread has
 //   closed, which the daemon hosts, then a second unload;
 // - `elsewhere-head`: the same resume at another Worktree, undeclared;
-// - `late-head`: the same resume after the settler has decided;
-// - `idle-head`: the same resume, with no prompt until the settler decided;
+// - `late-head`: the `client` resume after the settler has decided;
+// - `idle-head`: the `client` resume, with no prompt until the settler decided;
 // - `quit-head`: `client`, whose client exits again inside the window;
 // - `outlive-head`: `client`, whose daemon is stopped inside the window;
 // - `stop-head`: `daemon`, whose daemon is stopped inside the window;
@@ -52,8 +52,8 @@ const selected = process.env.SPIKE_SCENARIOS ? new Set(process.env.SPIKE_SCENARI
 const harnessAbove = ancestry(process.ppid, 64, 1).find((entry) => entry.comm.startsWith("codex") || entry.comm === "claude"
   || entry.comm === "opencode" || /^\S*\/claude\/versions\/[^\s/]+(\s|$)/.test(entry.cmdline));
 assert(!harnessAbove, `Run this outside every harness session (for example with \`setsid -f\`): pid ${harnessAbove?.pid} is ${harnessAbove?.comm}`);
-// The two Dashpot installs. The base one is a non-editable tree of the base
-// commit, whose modules the trace hashes from Git's copy of that commit.
+// The two Dashpot installs. The base one runs from its own checkout
+// of the base commit, whose modules the trace hashes.
 const installs = { base: path.resolve(process.argv[3] ?? ""), head: path.join(checkout, ".venv", "bin") };
 const baseCommit = process.argv[4] ?? "";
 assert.match(baseCommit, /^[0-9a-f]{40}$/, "Pass the base commit's full SHA");
@@ -348,18 +348,20 @@ const view = async (scenario, label) => {
     agentRuns: parseJson(retained(JSON.stringify(parsed?.agentRuns ?? null))),
     diagnostics: (parsed?.diagnostics ?? []).map((diagnostic) => ({ code: diagnostic.code, severity: diagnostic.severity, message: retained(String(diagnostic.message ?? "")).slice(0, 400) })) });
 };
+// Each scenario has one session, which its outcome names, so the events leave
+// out the keys that only repeat it.
+const repeated = ["dashpot.level", "dashpot.agent_session.harness", "dashpot.agent_session.id"];
 const eventLog = async (scenario, sessions) => {
   const events = new Map();
-  for (const [name, dir] of Object.entries(worktrees)) {
+  for (const dir of Object.values(worktrees)) {
     const ran = await run(dashpotCommand(), ["events", "--json"], { cwd: dir });
     for (const line of ran.stdout.split("\n")) {
       const event = parseJson(line);
       if (!event || !sessions.includes(event["dashpot.agent_session.id"]) || event["event.name"] === "process.start") continue;
-      const kept = Object.fromEntries(Object.entries(event).filter(([key, value]) => value !== null
+      const kept = Object.fromEntries(Object.entries(event).filter(([key, value]) => value !== null && !repeated.includes(key)
         && (key === "time" || key === "event.name" || key === "error.type" || key === "process.exit.code" || key.startsWith("dashpot."))));
       const key = `${event.time}|${event["event.name"]}|${event["dashpot.process.kind"]}`;
-      if (!events.has(key)) events.set(key, { stores: [], ...parseJson(retained(JSON.stringify(kept))) });
-      events.get(key).stores.push(name);
+      if (!events.has(key)) events.set(key, parseJson(retained(JSON.stringify(kept))));
     }
   }
   return trace("dashpot.events", { scenario, events: [...events.values()].sort((a, b) => a.time.localeCompare(b.time)) });
@@ -422,8 +424,8 @@ const firstTurn = async (name, cwd, label) => {
 // A resumed terminal shows a read-only transcript while another Codex
 // process (the daemon or a terminal client) still holds the thread, and a
 // person presses `r` to retry. The runner records that screen, then presses
-// `r` about every 8 s: 5 s after each refusal it presses, then watches for
-// 3 s and, unrefused, 2 s more for the prompt. A retry that resumes the
+// `r` about every 3.5 s: 1.5 s after each refusal it presses, then watches for
+// 2 s and, unrefused, 1 s more for the prompt. A retry that resumes the
 // thread without sending the prompt given on the command line has it typed.
 const asked = (label) => modelRequests.some((record) => record.label === label && record.step === 0);
 const resumeWithRetries = async (handle, label, timeout = 200000) => {
@@ -444,9 +446,9 @@ const resumeWithRetries = async (handle, label, timeout = 200000) => {
       if (asked(label)) break;
       handle.key("r", "r");
       presses.push(Date.now());
-      await delay(3000);
+      await delay(2000);
       if (!asked(label) && !/open in another app/i.test(handle.text().slice(handle.seen))) {
-        await delay(2000);
+        await delay(1000);
         if (!asked(label) && !/open in another app/i.test(handle.text().slice(handle.seen))) { typed = true; await handle.type(`SPIKE:${label}`); }
       }
       continue;

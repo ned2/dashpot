@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md
+amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md
 ---
 
 # Attribute a Lead's Workers to their Issues by explicit assignment
@@ -190,6 +190,9 @@ What each harness reports bounds what Dashpot can claim:
   after its last client leaves, which ends its run and its assignments while
   its Workers may still work (ADR 0095). From then until the Lead resumes and
   assigns again, those Workers' Issues show nothing.
+  [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
+  keeps both when the Lead starts again at its run's Worktree while the unload
+  is being settled.
 - **A Lead's own `SessionStart`.** Claude Code and Codex publish one when
   they compact the Lead's context. Since
   [ADR 0097](0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md)
