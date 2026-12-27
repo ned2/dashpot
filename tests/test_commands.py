@@ -24,6 +24,7 @@ from dashpot.core.commands import (
     adopted_commands,
     run_command,
 )
+from helpers import gone
 
 # Long enough that only an interruption can end it inside the test.
 SLEEP = [sys.executable, "-c", "import time; time.sleep(30)"]
@@ -417,19 +418,6 @@ elif ignore == "honour" and os.getpgrp() == os.getpid():
 child = subprocess.Popen([sys.executable, "-c", helper, asked, ready, ignore])
 time.sleep(30)
 """
-
-
-def gone(pid: int) -> bool:
-    """Whether ``pid`` has ended: no such process, or one only left to be reaped."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return True
-    stat = Path(f"/proc/{pid}/stat")
-    try:
-        return stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
-    except OSError:
-        return False
 
 
 def timing_out_once_ready(ready: Path) -> Callable[..., Any]:

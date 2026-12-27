@@ -31,6 +31,7 @@ from dashpot.sessions.integrate.codex_hooks import (
     HooksNotListed,
     ListedHook,
 )
+from helpers import gone
 
 FOLLOW_UP = "PostToolUse(collaborationfollowup_task|multi_agent_v1send_input)"
 EVERY_LABEL = ", ".join(sorted(integration("codex").hook_labels))
@@ -497,6 +498,7 @@ def not_listed(home: Path) -> str:
 
 
 def has_exited(pid: int) -> bool:
+    """Whether a process Dashpot started has ended and been reaped."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -508,10 +510,9 @@ def helper_exits(stand_in: StandIn) -> bool:
     """Whether the child the stand-in started soon ends, far short of its minute."""
     child = int((stand_in.directory / "child").read_text())
     deadline = time.monotonic() + 5
-    # Its parent is gone, so whichever process adopted it reaps it.
-    while not has_exited(child) and time.monotonic() < deadline:
+    while not gone(child) and time.monotonic() < deadline:
         time.sleep(0.01)
-    return has_exited(child)
+    return gone(child)
 
 
 def test_the_probe_asks_a_short_lived_app_server_without_plugins(
