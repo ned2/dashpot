@@ -161,12 +161,13 @@ calls them. The `work` commands, which change the Work Store, are under
 | Worker Assignment | [`sessions/worker_assignments.py`](../src/dashpot/sessions/worker_assignments.py) | Assigns a Lead's working Sub-agents, as Workers, to Issues, and ends those assignments. |
 | Harness Integration | [`sessions/integrate/__init__.py`](../src/dashpot/sessions/integrate/__init__.py) | The integration seam the CLI imports. |
 | | [`sessions/integrate/registry.py`](../src/dashpot/sessions/integrate/registry.py) | What each harness's integration installs and where, and the skills and agents it bundles. |
-| | [`sessions/integrate/environment.py`](../src/dashpot/sessions/integrate/environment.py) | What one `integrate` command installs and asks of its host: the bundled skills and agents, the OpenCode version probe, the process lookup and the environment variables, the process's own by default. |
+| | [`sessions/integrate/environment.py`](../src/dashpot/sessions/integrate/environment.py) | What one `integrate` command installs and asks of its host: the bundled skills and agents, the OpenCode version probe, the Codex hook probe, the process lookup and the environment variables, the process's own by default. |
 | | [`sessions/integrate/harness.py`](../src/dashpot/sessions/integrate/harness.py) | Installs, removes, checks and describes one harness's integration. |
 | | [`sessions/integrate/across.py`](../src/dashpot/sessions/integrate/across.py) | Installs, refreshes and reports several harnesses' integrations in one command. |
 | | [`sessions/integrate/arguments.py`](../src/dashpot/sessions/integrate/arguments.py) | Refuses `dashpot integrate` arguments that name no one action, and totals its harnesses' reports. |
 | | [`sessions/integrate/installer.py`](../src/dashpot/sessions/integrate/installer.py) | The interface a hook installer implements. |
 | | [`sessions/integrate/hooks_file.py`](../src/dashpot/sessions/integrate/hooks_file.py) | Installs, removes and reports Dashpot's handlers in a Codex or Claude Code hooks file. |
+| | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
 | | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed plugin, and the OpenCode it runs under. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |

@@ -46,6 +46,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Name Dashpot's hooks `Dashpot session tracking` in Codex's `/hooks` review,
   which listed each as `Unnamed hook`. Rerun `dashpot integrate codex`, then
   approve them once more in `/hooks`: Codex skips a changed hook until then.
+- Ask Codex whether it runs Dashpot's hooks: `dashpot integrate codex` and its
+  `--status` name each hook that is unapproved, changed since it was approved,
+  disabled or not loaded, or say that approval could not be checked. `--status`
+  also says when a hook update is available.
 - A session that starts, resumes or is cleared and has not been prompted
   reads waiting, not running with a turn clock ticking from its start. A
   sub-agent it lists still holds it running, and its first prompt starts its

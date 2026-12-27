@@ -157,6 +157,9 @@ class HarnessIntegration:
     # hooks with it; ``None`` writes none, as for Claude Code, which would
     # show it as spinner text.
     hook_title: str | None = None
+    # Whether the harness skips a hook until the person approves its exact
+    # definition, and can be asked which it skips, as Codex (ADR 0175).
+    approves_hooks: bool = False
 
     @property
     def hook_labels(self) -> tuple[str, ...]:
@@ -259,6 +262,7 @@ _CODEX = HarnessIntegration(
     matched_events=(("PostToolUse", "|".join(sorted(CODEX_FOLLOW_UP_TOOLS))),),
     home_variable="CODEX_HOME",
     hook_title=CODEX_HOOK_TITLE,
+    approves_hooks=True,
 )
 
 _CLAUDE_CODE = HarnessIntegration(

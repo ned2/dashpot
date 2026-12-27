@@ -476,11 +476,17 @@ when only some are, or when a managed skill or agent is left without any;
 and **not integrated** otherwise. `dashpot integrate --installed` refreshes
 only integrated harnesses
 ([ADR 0111](adr/0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md)).
+Integrated says that the hooks are registered, not that the harness runs
+them: Codex skips a hook until the person **approves** its exact definition,
+and again whenever the definition changes. `integrate codex` and `--status`
+report what Codex says of each hook, and only the person approves one
+([ADR 0175](adr/0175-ask-codex-whether-it-runs-the-registered-hooks.md)).
 In code, a `HarnessIntegration` describes what one harness's integration
 installs and where, and an `IntegrationPresence` says how far it is
 installed.
 _Avoid_: a bare "integrated" where it could be read as a Branch integrated
-into the Integration Branch; say "integrated harness".
+into the Integration Branch; say "integrated harness". Trusted, for a hook the
+person approved, outside Codex's own field names.
 
 **Publisher Generation**, **Publisher Record**:
 A Publisher Generation is one instance of Dashpot's OpenCode plugin, named by

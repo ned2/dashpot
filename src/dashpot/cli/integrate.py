@@ -57,8 +57,9 @@ def integrate(
             group=_integrate_action,
             show_default=False,
             help=(
-                "report integration state without changing anything; with no "
-                "harness, of every harness"
+                "report integration state without changing the integration; "
+                "with no harness, of every harness. For Codex it asks codex about "
+                "the hooks, which writes Codex's own state files"
             ),
         ),
     ] = False,

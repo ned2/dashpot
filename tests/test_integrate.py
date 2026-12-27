@@ -160,9 +160,15 @@ def test_codex_hooks_installed_without_a_title_are_integrated_and_gain_one(
     drop_hook_titles(home / "hooks.json")
 
     assert integration_presence("codex", home).state == "integrated"
+    update = (
+        f"hook update available in {home / 'hooks.json'}; run 'dashpot integrate "
+        "codex' to update"
+    )
+    assert update in integration_status("codex", home, state_dir=tmp_path / "state")
     messages = install_integration("codex", home, command_path=command)
 
     assert (home / "hooks.json").read_text() == titled
+    assert update not in integration_status("codex", home, state_dir=tmp_path / "state")
     assert f"installed Codex lifecycle hooks in {home / 'hooks.json'}" in messages
 
 

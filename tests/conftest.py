@@ -125,6 +125,30 @@ def isolated_git_config(
         monkeypatch.delenv(name, raising=False)
 
 
+@pytest.fixture(scope="session")
+def codex_stub(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A directory whose ``codex`` answers nothing and fails."""
+    directory = tmp_path_factory.mktemp("codex-stub")
+    stub = directory / "codex"
+    stub.write_text("#!/bin/sh\necho 'Error: the suite runs no Codex' >&2\nexit 1\n")
+    stub.chmod(0o755)
+    return directory
+
+
+@pytest.fixture(autouse=True)
+def no_real_codex(codex_stub: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the ``codex`` of whoever runs the suite from starting in any test.
+
+    ``integrate codex`` and its ``--status`` ask the ``codex`` on PATH which
+    hooks it runs (ADR 0175), and a real one writes to its configuration
+    directory. The stub is first on PATH, so it stands in for every process
+    a test starts too; a test of the probe puts its own ahead of it.
+    """
+    monkeypatch.setenv(
+        "PATH", f"{codex_stub}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+    )
+
+
 @pytest.fixture
 def git_repository(tmp_path: Path) -> Path:
     """An empty Git repository at ``tmp_path / "repo"``."""

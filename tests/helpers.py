@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
@@ -170,3 +171,16 @@ def table_lookup(processes: Mapping[int, ProcessIdentity]) -> ProcessLookup:
         return ProcessPresent(identity)
 
     return lookup
+
+
+def gone(pid: int) -> bool:
+    """Whether ``pid`` has ended: no such process, or one only left to be reaped."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
+    except OSError:
+        return False

@@ -61,6 +61,22 @@ class HookInstaller(Protocol):
         """
         ...
 
+    def approval_lines(
+        self,
+        spec: HarnessIntegration,
+        home: Path,
+        environment: IntegrationEnvironment,
+        *,
+        changed: bool,
+    ) -> list[str]:
+        """Report whether the harness runs the registered hooks, where it needs approval.
+
+        ``changed`` says the command has just changed the hooks. Nothing is
+        reported for a harness that asks for no approval, or while no hook is
+        registered.
+        """
+        ...
+
     def notes(
         self,
         spec: HarnessIntegration,
