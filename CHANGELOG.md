@@ -218,6 +218,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   again after its worker is terminated. The run of a `--bg` session that is
   stopped or `/clear`ed now ends 30 s later, once the session has not started
   again; other Claude Code sessions' runs still end at once.
+- Tell a resumed Codex session that its Agent Run ended, when its first turn
+  comes after that or its own client's exit ended the run. The hook tells the
+  agent once, naming the Issue and the `dashpot work start` that starts the
+  work again. Dashpot starts nothing itself.
 - Read a Host Process's whole command line when its hooks inherit a narrow
   `COLUMNS`, which had cut a managed Codex daemon's `--managed-daemon` flag
   and could misclassify any Host Process whose adapter reads its arguments.

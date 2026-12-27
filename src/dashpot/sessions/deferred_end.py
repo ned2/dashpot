@@ -8,7 +8,8 @@ daemon for a bounded window: a daemon that keeps running unloaded the thread,
 and the run ends as any ``SessionEnd`` ends it; a daemon that exits leaves the
 run an Orphaned Agent Run, recoverable with ``work start`` (ADR 0086). A session
 that starts again at its run's Worktree inside the window keeps the run, under
-whichever Host Process it resumed in (ADR 0164).
+whichever Host Process it resumed in (ADR 0164). A run the settler ends leaves
+the session an Ended-Run Notice, which its next turn is told of (ADR 0176).
 
 Claude Code's background supervisor brings a ``--bg`` session back in a new
 process when its worker is killed, and that worker's ``SessionEnd`` reads as a
@@ -29,6 +30,7 @@ from typing import Literal
 from ..core.pydantic import NonEmptyString, PublishedModel
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
+from .ended_run_notices import leave_ended_run_notices
 from .harnesses import HarnessName, HookSessionIdentity, adapter
 from .hook_records import HookRecord
 from .hook_scan import (
@@ -283,7 +285,8 @@ def _settle_by_host_fate(
     compare-and-delete, so one a ``work start`` or ``work stop`` changed
     meanwhile is left as that command left it. A host, or a resumed session's
     process, that cannot be observed at the deadline ends nothing and is
-    handed nothing: unknown is never evidence of either.
+    handed nothing: unknown is never evidence of either. A run that ends
+    leaves its session an Ended-Run Notice (ADR 0176).
     """
     worktrees = [Path(worktree) for worktree in deferred.worktrees]
     key = deferred.host.key
@@ -323,6 +326,7 @@ def _settle_by_host_fate(
         key,
         ended_at=deferred.ended_at,
     )
+    leave_ended_run_notices(ended, ended_at=deferred.ended_at)
     return Settlement("ended", tuple(ended)) if ended else Settlement()
 
 
@@ -349,6 +353,7 @@ def _hand_over(
         return Settlement()
     # The unload stands for any other run of the session that still names the
     # daemon, such as the copy an interrupted Live Relocation leaves behind.
+    # The session still holds the run handed over, so no notice is left.
     end_session_runs(
         worktrees,
         deferred.harness,
@@ -368,6 +373,11 @@ def _hand_over(
             missed = WorkStore(resumed.worktree).stop_current(continued)
         except (OSError, ValueError):
             missed = False
+        if missed:
+            leave_ended_run_notices(
+                runs,
+                ended_at=None if freshest is None else freshest.record.last_activity_at,
+            )
         return Settlement("ended" if missed else "continued", runs)
     return Settlement("continued", runs)
 

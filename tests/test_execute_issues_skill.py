@@ -831,8 +831,10 @@ def test_the_unloaded_lead_gap_gives_its_deadline_and_recovery() -> None:
     gap = section(shipped("SKILL.md"), "Known Dashpot gaps").split("- **")[1]
     assert "only when its first turn starts within about 70 s" in gap
     assert "Opening the client is not enough" in gap
-    recovery = gap.split("first run `dashpot work show`", 1)[1]
-    assert "`dashpot work start`" in recovery
+    # Past the window its hook says so once (ADR 0176).
+    recovery = gap.split("hook says once that the Issue work ended", 1)[1]
+    assert "`<dashpot> work show` shows no Issue" in recovery
+    assert "`<dashpot> work start`" in recovery
     assert "assign each running worker again" in recovery
 
 

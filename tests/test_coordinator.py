@@ -8,6 +8,7 @@ from typing import Any, override
 
 import pytest
 
+from app_harness import RELEASE_TIMEOUT
 from dashpot.core.issue_profile import IssueProfile, conform_issue
 from dashpot.core.model import (
     AgentRun,
@@ -62,7 +63,7 @@ class ScriptedSource(IssueSource):
         self.calls = 0
         self.started = threading.Event()
         self.release = threading.Event()
-        self.release_timeout: float | None = 2
+        self.release_timeout: float | None = RELEASE_TIMEOUT
         self.release.set()
         self.lock = threading.Lock()
 
@@ -115,7 +116,7 @@ class ScriptedCollector:
 
     def observe_targets(self) -> RepositoryStateInventory:
         self.target_calls += 1
-        self.targets_release.wait(timeout=2)
+        self.targets_release.wait(timeout=RELEASE_TIMEOUT)
         if self.target_failures:
             raise self.target_failures.pop(0)
         return RepositoryStateInventory(

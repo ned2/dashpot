@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
+amended-by: 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Reconcile the session's Agent Run at SessionEnd
@@ -89,6 +89,10 @@ defers the end of a Claude Code `--bg` session too, since its supervisor starts
 a terminated session again. A settler ends the run 30 s later unless the
 session has started again. That includes the `SessionEnd` of `/clear` in such a
 session, which the last consequence below describes.
+
+[ADR 0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)
+leaves a Codex session whose run ended a notice, apart from the Work Store,
+which its next turn is told.
 
 ## Considered options
 

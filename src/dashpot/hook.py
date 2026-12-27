@@ -24,9 +24,15 @@ from .core.event_log import (
 from .core.json_records import HookRecordError
 from .core.model import Harness
 from .core.runtime_events import HookOutcome, OutcomeResult, fitting
+from .core.text import counted
 from .event_logs import open_event_log
 from .sessions.deferred_end import SETTLE_COMMAND, DeferredEnd, settle_session_end
-from .sessions.hook_publish import HookPublication, publish_hook_event
+from .sessions.ended_run_notices import EndedRunNotice
+from .sessions.hook_publish import (
+    CONTEXT_EVENTS,
+    HookPublication,
+    publish_hook_event,
+)
 from .sessions.opencode_publish import (
     PluginRequest,
     parse_request,
@@ -52,11 +58,6 @@ HOOK_FAILURES: tuple[type[Exception], ...] = (
     RuntimeError,
     DashpotError,
 )
-# The Claude Code events whose hook output can add context for the model. A
-# hook continues only a Claude Code run (ADR 0053): a settler continues a Codex
-# one (ADR 0164) with no hook output to add to, so no other harness reaches
-# this output.
-CONTEXT_EVENTS = frozenset({"SessionStart", "UserPromptSubmit", "PostToolUse"})
 # A hook event name as a process kind may carry it; anything else is left out.
 HOOK_EVENT_NAME = re.compile(r"[A-Za-z]{1,64}")
 
@@ -76,16 +77,30 @@ def _publish(event: object, harness: Harness) -> tuple[HookPublication, str | No
         raise HookRecordError("hook input must be a JSON object")
     publication = publish_hook_event(event, harness=harness)
     name = event.get("hook_event_name")
-    if publication.continued is None or name not in CONTEXT_EVENTS:
+    context = _agent_context(publication)
+    if context is None or name not in CONTEXT_EVENTS:
         return publication, None
     return publication, json.dumps(
         {
             "hookSpecificOutput": {
                 "hookEventName": name,
-                "additionalContext": continued_work_context(publication.continued),
+                "additionalContext": context,
             }
         }
     )
+
+
+def _agent_context(publication: HookPublication) -> str | None:
+    """What this hook run has to tell the session's agent, if anything.
+
+    A hook continues only a Claude Code run (ADR 0053), and only a Codex
+    session is left a notice (ADR 0176), so one run never has both.
+    """
+    if publication.continued is not None:
+        return continued_work_context(publication.continued)
+    if publication.notice is not None:
+        return ended_work_context(publication.notice)
+    return None
 
 
 def continued_work_context(work: ActiveWork) -> str:
@@ -96,6 +111,27 @@ def continued_work_context(work: ActiveWork) -> str:
         f"{work.working_directory}; its Agent Run continued from the session's "
         f"previous process. Run 'dashpot work show' to confirm it. If this "
         f"conversation is no longer working on that Issue, run 'dashpot work stop'."
+    )
+
+
+def ended_work_context(notice: EndedRunNotice) -> str:
+    """Tell a resumed session that its Issue work ended, and how to start it again."""
+    when = "" if notice.ended_at is None else f" at {notice.ended_at}"
+    workers = (
+        f" Its {counted(notice.workers, 'Worker Assignment')} ended with it: after "
+        f"'work start', assign each Worker that is still running again."
+        if notice.workers
+        else ""
+    )
+    return (
+        f"Dashpot: this Agent Session holds no Issue work now. Its work on "
+        f"{notice.issue_reference}, started {notice.started_at} at "
+        f"{notice.worktree}, ended{when} when the session's previous client "
+        f"closed or Codex unloaded the session. If this conversation is still "
+        f"working on that Issue, run 'dashpot work start "
+        f"{notice.issue_reference}' in the Worktree this session is in now "
+        f"before going on, and confirm it with 'dashpot work show'.{workers} "
+        f"Otherwise leave it ended."
     )
 
 

@@ -712,6 +712,15 @@ is then unknown.
 _Avoid_: interrupted, crashed, or dead run, which claim a cause Dashpot does
 not observe; orphaned session for a gone unbound session
 
+**Ended-Run Notice**:
+What Dashpot leaves a Codex Agent Session whose end ended its Agent Run, for
+the session's next turn to take. Its hook then tells the agent once that the
+Issue work ended and that `dashpot work start` starts it again
+([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
+It is kept apart from the Work Store, beneath the Worktree the run was at, and
+is neither an Agent Run nor an Issue Binding: nothing lists it.
+_Avoid_: ended run or tombstone for the notice; suspended or resumable run
+
 **Work Store**:
 The versioned, Project-local record of active Agent Runs and any Relocation
 Intent or Worker Assignments attached to one. Each record is stored beneath the Worktree its run is

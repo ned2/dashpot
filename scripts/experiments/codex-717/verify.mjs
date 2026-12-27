@@ -41,7 +41,7 @@ assert.match(environment.binaryTarget, /\/0\.180\.0-x86_64-unknown-linux-musl\/b
 assert.match(environment.binarySHA256, /^[0-9a-f]{64}$/);
 const scripts = ["codex-717/run.mjs", ...["hook.mjs", "command.mjs", "ancestry.mjs", "uds-websocket.mjs"].map((file) => `codex-663/${file}`)];
 const modules = ["hook.py", ...["hook_publish.py", "hook_records.py", "hook_scan.py", "deferred_end.py", "session_exits.py", "work.py", "work_store.py",
-  "work_reconciliation.py", "liveness.py", "processes.py", "harnesses.py"].map((file) => `sessions/${file}`)].map((file) => `src/dashpot/${file}`);
+  "work_reconciliation.py", "liveness.py", "processes.py", "harnesses.py", "ended_run_notices.py"].map((file) => `sessions/${file}`)].map((file) => `src/dashpot/${file}`);
 assert.deepEqual(Object.keys(environment.sourceSHA256).sort(), [...scripts, ...modules].sort());
 assert.deepEqual(one("sources.after").sourceSHA256, environment.sourceSHA256, "no source changed during the run");
 const digestOf = (file) => existsSync(file) ? createHash("sha256").update(readFileSync(file)).digest("hex") : null;
@@ -54,10 +54,10 @@ const drifted = modules.filter((file) => digestOf(path.join(checkout, file)) !==
 assert(!(strict && drifted.length), `Dashpot modules differ from the run's: ${drifted.join(", ")}`);
 // The base install ran the base commit's settler, not the fixed one.
 assert.equal(environment.base.revision, "6c1d3c108385c62bac75fe0f4c02a56d2ff61d87");
-assert.deepEqual(Object.keys(environment.base.sourceSHA256).sort(), [...modules].sort());
+assert.deepEqual(Object.keys(environment.base.sourceSHA256).sort(), modules.filter((file) => !file.endsWith("ended_run_notices.py")).sort());
 assert.notEqual(environment.base.sourceSHA256["src/dashpot/sessions/deferred_end.py"], environment.sourceSHA256["src/dashpot/sessions/deferred_end.py"]);
 
-const names = ["retry-base", "retry-head", "client-base", "client-head", "daemon-base", "daemon-head", "elsewhere-head", "late-head", "idle-head", "quit-head",
+const names = ["retry-base", "retry-head", "client-base", "client-head", "daemon-base", "daemon-head", "elsewhere-head", "late-head", "park-head", "idle-head", "quit-head",
   "attach-base", "attach-head", "outlive-head", "stop-head"];
 assert.deepEqual(of("scenario").map((record) => record.name), ["hook-trust", "daemon-start", ...names]);
 const outcome = (name) => one("outcome", (record) => record.scenario === name);
@@ -77,7 +77,8 @@ const resumedStart = (name) => {
   const [first, second, ...more] = hooksOf(name, "SessionStart");
   assert.equal(first.source, "startup");
   assert.equal(second.source, "resume");
-  assert.equal(more.length, 0);
+  // `quit-head` resumes once more after its client has gone.
+  assert.equal(more.length, name === "quit-head" ? 1 : 0);
   return second;
 };
 // Work Store changes the SessionEnd hooks and settlers reported, in order.
@@ -156,7 +157,7 @@ check("The daemon unloaded each thread about 60 s after its last terminal exited
 });
 
 const inClient = ["retry-base", "retry-head", "client-base", "client-head", "late-head", "idle-head", "quit-head", "outlive-head"];
-const onDaemon = ["daemon-base", "daemon-head", "elsewhere-head", "attach-base", "attach-head", "stop-head"];
+const onDaemon = ["daemon-base", "daemon-head", "elsewhere-head", "park-head", "attach-base", "attach-head", "stop-head"];
 check("A resume with launch options ran in its own client, a Host Process other than the daemon; a resume with none was hosted by the daemon", () => {
   for (const name of [...inClient, ...onDaemon]) {
     const resume = one("terminal.start", (record) => record.name === `${name}-t2`);
@@ -235,12 +236,13 @@ check("A resume at another Worktree keeps nothing: the run ends, and the session
 });
 
 check("A resume after the window finds the run ended", () => {
-  const name = "late-head";
-  interval("late-head SessionEnd to SessionStart", resumedStart(name).at - firstEnd(name).at, WINDOW, 60000);
-  interval("late-head exit to SessionStart", resumedStart(name).at - outcome(name).exitedAt, 70000, 100000);
-  gone(name, "settled");
-  assert.equal(shown(name, "resume"), null);
-  assert.equal(changes(name)[1], "ended");
+  for (const name of ["late-head", "park-head"]) {
+    interval(`${name} SessionEnd to SessionStart`, resumedStart(name).at - firstEnd(name).at, WINDOW, 60000);
+    interval(`${name} exit to SessionStart`, resumedStart(name).at - outcome(name).exitedAt, 70000, 100000);
+    gone(name, "settled");
+    assert.equal(shown(name, "resume"), null);
+    assert.equal(changes(name)[1], "ended");
+  }
 });
 
 check("A client resumed inside the window published nothing until its first prompt, after the window, so its run was lost", () => {
@@ -254,8 +256,66 @@ check("A client resumed inside the window published nothing until its first prom
   assert.deepEqual(outcome(name).hooks.filter((hook) => hook.at >= opened && hook.at < typed), [], "no hook of the session's before its prompt");
   interval("idle-head prompt to SessionStart", start.at - typed, 0, 10000);
   gone(name, "settled");
-  assert.equal(shown(name, "again"), null);
   assert.equal(changes(name)[1], "ended");
+});
+
+// The Ended-Run Notices in the input of a label's model requests, and whether
+// each came with that turn.
+const requests = (label) => {
+  const found = of("model.request").filter((record) => record.label === label);
+  assert(found.length > 0, `${label}: the model was asked`);
+  return found;
+};
+const told = (name, label) => {
+  const [notice] = requests(label)[0].notices;
+  assert(notice, `${label}: the model was told`);
+  assert.deepEqual([notice.role, notice.turn], ["developer", true]);
+  // The turn's later requests carry that one notice and no other.
+  for (const request of requests(label)) assert.deepEqual(request.notices, [notice], label);
+  const reference = outcome(name).probes.first.stdout.match(/^started work on (\S+) \(/)[1];
+  assert(notice.text.includes(`run 'dashpot work start ${reference}'`));
+  assert(notice.text.includes(` at ${ISSUE_A}, ended at `));
+};
+const untold = (label) => { for (const request of requests(label)) assert.deepEqual(request.notices, [], label); };
+
+check("The first model request of a turn that began after the run ended carried one notice naming the Issue, in a developer message, from a resumed client and from the daemon", () => {
+  told("late-head", "late-head-resume");
+  told("park-head", "park-head-resume");
+  told("idle-head", "idle-head-again");
+});
+
+check("A session resumed at another Worktree while its run was still being settled was told at its next turn", () => {
+  untold("elsewhere-head-resume");
+  told("elsewhere-head", "elsewhere-head-again");
+});
+
+check("A session whose own client ended its run was told when it was resumed on the daemon", () => {
+  assert.equal(hooksOf("quit-head", "SessionStart")[2].host.daemon, true);
+  untold("quit-head-resume");
+  told("quit-head", "quit-head-again");
+  assert.equal(shown("quit-head", "again"), null);
+});
+
+check("The notice was given once, and never to a session that kept its run", () => {
+  for (const name of ["late-head", "park-head"]) {
+    for (const request of requests(`${name}-again`)) assert.deepEqual(request.notices.map((notice) => notice.turn), [false], name);
+  }
+  for (const name of ["retry-head", "client-head", "daemon-head", "attach-head", "outlive-head"]) { untold(`${name}-resume`); untold(`${name}-again`); }
+  untold("stop-head-resume");
+});
+
+check("A told session that ran `work start` held a new run on the same Issue, under the Host Process it resumed in, and that run ended with it", () => {
+  for (const name of ["late-head", "park-head", "idle-head"]) {
+    assert.deepEqual(outcome(name).probes.again.args.slice(0, 2), ["work", "start"]);
+    assert.equal(outcome(name).probes.again.status, 0);
+    const again = shown(name, "restarted");
+    assert.deepEqual([again.issue, again.host], [issueOf(name), resumedStart(name).host.pid]);
+    assert(again.startedAt > bound(name).startedAt);
+    const [run, ...more] = view(name, "restarted");
+    assert.equal(more.length, 0);
+    assert.deepEqual([run.issueId, run.startedAt, run.orphaned], [issueOf(name), again.startedAt, false]);
+    gone(name, "ended");
+  }
 });
 
 check("A client resumed and closed again inside the window ended the run it had been handed", () => {
@@ -264,7 +324,8 @@ check("A client resumed and closed again inside the window ended the run it had 
   // The settler reports once it has watched the client a little longer, so
   // its record can follow the client's own end.
   const [first, ...later] = changes(name);
-  assert.deepEqual([first, later.sort()], ["deferred", ["continued", "ended"]]);
+  // The last end is the reopened session's, which held no run.
+  assert.deepEqual([first, later.sort()], ["deferred", ["continued", "ended", "unchanged"]]);
   gone(name, "ended");
   gone(name, "settled");
 });

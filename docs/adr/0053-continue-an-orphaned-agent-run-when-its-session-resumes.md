@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-23
-amended-by: 0072-keep-every-codex-host-process-non-exclusive.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
+amended-by: 0072-keep-every-codex-host-process-non-exclusive.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
 ---
 
 # Continue an Orphaned Agent Run when its session resumes
@@ -56,6 +56,8 @@ the hook continues a run on `SessionStart`, `UserPromptSubmit`, or
 `PostToolUse`, it tells the resumed agent through the harness's additional
 context that its Issue work continued, and names `dashpot work show` and
 `dashpot work stop`.
+[ADR 0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) has a
+Codex session's hook use the same context to say that its Issue work ended.
 
 Until a session resumes or someone ends its run, observation lists the run
 marked `orphaned`, in place of the warning. The Agent Run's `state` stays
