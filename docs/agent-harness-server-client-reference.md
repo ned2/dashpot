@@ -196,6 +196,10 @@ and keeping both sides' entries resolves it
   `2.1.358` (2026-12-28): sub-agents that end a turn with a background
   command, a monitor or a sub-agent of their own still running, in a
   terminal, through Dashpot's real publisher.
+- The [#474 run](#sub-agent-placement-and-parentage-at-21358) on `2.1.358`
+  (2026-12-28), extending the fifth experiment: which Worktree a sub-agent
+  touches and which agent started it, by hook, shell, metadata file and
+  transcript, in headless, interactive, auto and `--bg` sessions.
 
 ### OpenCode evidence
 
@@ -1763,15 +1767,11 @@ tool event and to `CwdChanged`. The fixture is a Repository with a `nested`
 directory and a sibling linked Worktree. The
 [verifier](../scripts/experiments/claude-279/verify.mjs) checks the claims
 below against the retained
-[trace](spikes/measurements/issue-279-claude-trace.jsonl). To reproduce, pass
-the runner the absolute path of a symlink named `claude` that points at the
-2.1.285 executable, then pass the verifier the printed trace path:
+[trace](spikes/measurements/issue-279-claude-trace.jsonl). The runner has
+since been re-pinned for [2.1.358](#sub-agent-placement-and-parentage-at-21358),
+so take the one at commit `0e59e32` to reproduce this run:
 
 ```bash
-mkdir -p /tmp/claude-279
-ln -s ~/.local/share/claude/versions/2.1.285 /tmp/claude-279/claude
-node scripts/experiments/claude-279/run.mjs /tmp/claude-279/claude
-node scripts/experiments/claude-279/verify.mjs <printed trace path>
 node scripts/experiments/claude-279/verify.mjs docs/spikes/measurements/issue-279-claude-trace.jsonl
 ```
 
@@ -1809,6 +1809,157 @@ node scripts/experiments/claude-279/verify.mjs docs/spikes/measurements/issue-27
 
 Dashpot acts on this in
 [ADR 0066](adr/0066-block-worktree-removal-while-a-sub-agent-is-working.md).
+
+### Sub-agent placement and parentage at 2.1.358
+
+**Can Claude Code say which Worktree a sub-agent works in, so that Cleanup
+could block only that one? No.** Its hooks say where a sub-agent started and
+which files its file tools name. That can show that a sub-agent has touched a
+Worktree. Nothing measured can show that it is not working in another, which
+is what a narrower block would need. Who started a sub-agent can be learned,
+from a metadata file Claude Code writes, but not from `SubagentStart`.
+
+[#474](https://github.com/ned2/dashpot/issues/474) re-pinned the
+[experiment above](../scripts/experiments/claude-279/run.mjs) on Linux on
+2026-12-28, with an isolated configuration and a loopback Messages API. Unless
+a finding says otherwise, it was measured in headless `claude -p` under
+`--dangerously-skip-permissions`. "Every mode" adds headless auto mode, an
+interactive terminal with and without auto mode, and `--bg`. The
+[verifier](../scripts/experiments/claude-279/verify.mjs) checks every finding
+marked measured against the retained, gzipped
+[trace](spikes/measurements/issue-279-claude-2.1.358-trace.jsonl.gz), whose
+uncompressed SHA-256 is
+`7e1ffd9f1b600f389150cd52cc022e40f17d42ab7122cbf3cc1fd3caa96703ab`:
+
+```bash
+TMPDIR=<private directory> setsid -f node scripts/experiments/claude-279/run.mjs ~/.local/share/claude/versions/2.1.358
+node scripts/experiments/claude-279/verify.mjs <printed trace path>
+node scripts/experiments/claude-279/verify.mjs docs/spikes/measurements/issue-279-claude-2.1.358-trace.jsonl.gz
+```
+
+**Placement**
+
+- **Hook `cwd` is where the sub-agent started** (measured, every mode).
+  `SubagentStart`, the sub-agent's tool hooks and `SubagentStop` all carry
+  that one directory. A `cd <Worktree> && <command>` runs in that Worktree
+  while its `PreToolUse` and `PostToolUse` still carry the start directory. In
+  a headless session, a standalone `cd` did not last to the next call and
+  fired no `CwdChanged`.
+- **File tools name the file** (measured). The hooks of a sub-agent's `Read`,
+  `Write` and `Edit` carry its `agent_id` and an absolute
+  `tool_input.file_path`, beside the unchanged `cwd`. This is trustworthy
+  evidence that the sub-agent touched that Worktree, and no evidence about
+  any other. A Bash call has only its command text.
+- **The Agent tool offers no `cwd`** (measured, every mode, to a main session
+  and to a sub-agent). Headless sessions offer `description`, `prompt`,
+  `subagent_type`, `model`, `effort`, `run_in_background` and `isolation`;
+  interactive and `--bg` sessions offer the same without `run_in_background`.
+  A `cwd` passed anyway raises no error, is missing from the call's own hooks,
+  and changes nothing.
+- **`isolation: "worktree"` names a worktree but does not confine the
+  sub-agent to it** (measured). Its hooks carry its own
+  `<repo>/.claude/worktrees/agent-<agent_id>`, yet it ran a command in a
+  sibling Worktree and wrote a file there. The documented checks guard
+  the main checkout, with stated gaps, and not other Worktrees
+  ([source](https://code.claude.com/docs/en/worktrees#how-claude-code-enforces-isolation)).
+- **`EnterWorktree` moved no sub-agent** (measured). Four asked for a worktree
+  under `.claude/worktrees/`: one at the main checkout, one isolated in its
+  own worktree, and two whose parent had entered the sibling Worktree or
+  another managed one. All were refused. The first two also asked for the
+  sibling and were refused that.
+- **A main session that enters another Worktree strands a running sub-agent**
+  (measured). The sub-agent's hooks keep its start directory, and its
+  next Bash command there, at the main checkout, is refused because the
+  session now counts as isolated in the new Worktree.
+- **A shell does not know whose it is** (measured). A main session's, a
+  sub-agent's and a nested sub-agent's Bash environments hold the same variables
+  with the same values, and each shell is a child of the one session process.
+  The reason
+  [ADR 0112](adr/0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)
+  gives against a sub-agent declaring its own location still holds.
+- **The transcript's modification time follows messages, not work**
+  (measured). It did not move during an eight-second command.
+
+**Parentage**
+
+- **No hook payload has a parent field** (measured, every mode).
+  `SubagentStart` has the same keys as at 2.1.285.
+- **`agent-<agent_id>.meta.json` names the parent** (measured, every mode).
+  The file is in `subagents/` below the transcript's path without its
+  `.jsonl`. For a nested sub-agent, `parentAgentId` is the `agent_id` of the
+  one that started it and `spawnDepth` is 2. A main session's own sub-agent has
+  depth 1 and no `parentAgentId`.
+- **It is written after the first `SubagentStart` hooks return** (measured).
+  No first start hook found it, including two that waited three seconds for
+  it. Every later hook that names the sub-agent did.
+- **Its parent, depth and `toolUseId` do not change** (measured) across a
+  resumption in the same process or a new one, an interim `SubagentStop` or a
+  `TaskStop`. A nested sub-agent kept its parent when that parent resumed it and
+  when the main session did, though in the second case the
+  `x-claude-code-parent-agent-id` header of its API requests was gone.
+  When the main session enters another
+  Worktree, the session's transcript directory changes, and the file is found
+  there too.
+- **`finished` does not mean done** (measured). It is set after a
+  `SubagentStop`, including one that leaves the sub-agent's background command
+  running, and removed on resumption. `TaskStop` fires no `SubagentStop` and
+  leaves the file as it was.
+- **The Agent call's `PostToolUse` names both** (measured, every mode): the
+  parent in `agent_id`, absent for the main session, and the child in
+  `tool_response.agentId`. For a background launch it fires at once; for a
+  foreground one, only when the child has stopped.
+- **The file is not a published interface** (documented). The docs mention it
+  only for finding a sub-agent's ID by name
+  ([source](https://code.claude.com/docs/en/sub-agents)). A parent is
+  documented elsewhere: `parent_agent_id` in OpenTelemetry
+  ([source](https://code.claude.com/docs/en/monitoring-usage)) and on the
+  messages the Agent SDK reads from a stored session
+  ([source](https://code.claude.com/docs/en/agent-sdk/typescript)). Neither
+  was measured.
+
+**Unknown:** agent teams, forks, workflow agents and sub-agents a mod spawns;
+whether `EnterWorktree` moves a sub-agent of a session launched inside a
+managed worktree rather than moved there; other operating systems; and
+whether the file keeps its shape in a later release.
+
+**Recommendation**, for the maintainer to decide:
+
+- **Keep ADR 0066's block over the whole Repository.** Start placement is
+  supportable from the `cwd` of `SubagentStart`, if it is only ever called
+  where the sub-agent started. Following `file_path` would add evidence that
+  can block a Worktree and never clear one, as the `process` blocker of
+  [ADR 0104](adr/0104-block-worktree-removal-while-a-process-runs-inside-it.md)
+  already does, at the cost of a hook on every tool call.
+- **What would have to change.** Claude Code would have to both start a
+  sub-agent in a named Worktree and keep it there, shell commands included.
+  Only then could amending ADR 0066, and with it what ADR 0112 lets a person
+  override, be justified. A `cwd` on the Agent tool would give the first half
+  alone.
+- **Parentage for [#477](https://github.com/ned2/dashpot/issues/477) is
+  supportable from the metadata file**, read at a hook after the first
+  `SubagentStart` or on observation, not at that start. Treat a missing or
+  unreadable file as an unknown parent, never as no parent. Read
+  `parentAgentId` and `spawnDepth` alone: `description` is task text.
+  #477 would first have to decide whether the file is within the observation
+  scope for which
+  [ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md)
+  and
+  [ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)
+  rejected reading a transcript: like one, it is unpublished and can change in
+  any release, but in these runs `description` was its only text from the
+  conversation.
+- **No new upstream request is warranted.** Three that would help were open on
+  2026-12-28: a parent on `SubagentStart`
+  ([anthropics/claude-code#100198](https://github.com/anthropics/claude-code/issues/100198)),
+  a `cwd` on the Agent tool
+  ([#12748](https://github.com/anthropics/claude-code/issues/12748)) and an
+  agent ID in the shell
+  ([#108524](https://github.com/anthropics/claude-code/issues/108524)). None
+  asks for the directory a sub-agent's Bash command ran in, which no hook
+  field recorded here reports. Dashpot would gain little from it: like `file_path`, it could
+  add a block and never clear one, and the `process` blocker already sees that
+  directory while the command runs. Codex needs no request for a parent, which
+  its `thread/read` [reports](#measured-lifecycle-at-01551).
 
 ### Clients and supervised workers through Dashpot at 2.1.286
 
@@ -2205,8 +2356,9 @@ every measured shell, so it is not a subagent marker. Do not treat a child's
 `agent_id` as interchangeable with its parent's `session_id`. The interactive
 terminal, Remote Control, and SDK values are not measured; `CwdChanged` did not
 fire for a background worker's `EnterWorktree`. A sub-agent's hooks carry
-its parent's `cwd`, not its own location
-([sub-agent hooks and location](#sub-agent-hooks-and-location-at-21285)).
+the directory it started in, normally its parent's, not where it works
+([sub-agent hooks and location](#sub-agent-hooks-and-location-at-21285), and
+[placement and parentage at 2.1.358](#sub-agent-placement-and-parentage-at-21358)).
 
 Ordinary subagents have separate contexts and can run alongside the main
 conversation. Their transcripts can be resumed through the containing session.
