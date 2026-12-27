@@ -1270,17 +1270,17 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
 
 | Resume | `SessionStart` after `SessionEnd` | Host Process of the resumed session | The run |
 | --- | --- | --- | --- |
-| With launch options, started at once and retried with `r` until the daemon let the thread go | 4.3 s (before), 7.5 s (after) | Its own client | Before: ended, and the live session was left with no Issue. After: handed to the client |
-| With launch options, started once the thread had closed | 1.0 s (before), 0.9 s (after) | Its own client | Before: ended. After: handed to the client |
-| With no launch options, started once the thread had closed | 0.9 s (before), 0.9 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
-| With no launch options, started at once | 0.8 s (before), 0.5 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
-| With no launch options, at another Worktree without `work relocate` | 1.0 s | The daemon | After: ended; the session was told at its next turn |
-| With launch options, started after the window | 14.3 s | Its own client | After: ended; the session was told at once |
-| With no launch options, started after the window | 14.7 s | The daemon | After: ended; the session was told at once |
-| With launch options, opened as the `SessionEnd` came, first prompt after the window | 14.9 s | Its own client | After: ended; the session was told at once |
-| With launch options, and closed again inside the window | 1.0 s | Its own client | After: handed to the client, then ended by the client's own `SessionEnd`; the session was told when it was next resumed, on the daemon |
-| With launch options, and the daemon stopped inside the window | 1.7 s | Its own client | After: handed to the client, and kept |
-| With no launch options, and the daemon stopped inside the window | 1.0 s | The daemon | After: left as an Orphaned Agent Run |
+| With launch options, started at once and retried with `r` until the daemon let the thread go | 7.5 s (before), 7.5 s (after) | Its own client | Before: ended, and the live session was left with no Issue. After: handed to the client |
+| With launch options, started once the thread had closed | 1.1 s (before), 1.0 s (after) | Its own client | Before: ended. After: handed to the client |
+| With no launch options, started once the thread had closed | 1.0 s (before), 1.0 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, started at once | 0.3 s (before), 0.4 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, at another Worktree without `work relocate` | 1.2 s | The daemon | After: ended; the session was told at its next turn |
+| With launch options, started after the window | 14.2 s | Its own client | After: ended; the session was told at once |
+| With no launch options, started after the window | 14.1 s | The daemon | After: ended; the session was told at once |
+| With launch options, opened as the `SessionEnd` came, first prompt after the window | 14.4 s | Its own client | After: ended; the session was told at once |
+| With launch options, and closed again inside the window | 1.1 s | Its own client | After: handed to the client, then ended by the client's own `SessionEnd`; the session was told when it was next resumed, on the daemon |
+| With launch options, and the daemon stopped inside the window | 0.8 s | Its own client | After: handed to the client, and kept |
+| With no launch options, and the daemon stopped inside the window | 0.7 s | The daemon | After: left as an Orphaned Agent Run |
 
 - **Before the fix** the resumed turn's `work show`, inside the window, still
   named the Issue in all four cases. A `work show` a turn later found none.
@@ -1303,8 +1303,7 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
   Issue, under the Host Process they had resumed in.
 - **A resume with no launch options, started at once,** did not join the thread
   the daemon still held. The daemon published `SessionEnd`, reason `other`,
-  1.2 s (before) and 0.8 s (after) after the client started, and then `SessionStart`, source
-  `resume`. By the `rust-v0.180.0` source
+  0.6 s after the client started, and then `SessionStart`, source `resume`. By the `rust-v0.180.0` source
   ([`thread_processor.rs`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L5088)),
   the daemon shuts down an idle thread with no subscribers and resumes it
   afresh when the resume's settings differ from the loaded ones. Which setting
