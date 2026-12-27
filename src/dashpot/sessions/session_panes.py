@@ -39,7 +39,7 @@ PANE_ID = re.compile(r"%\d+")
 # The session name is last because it alone may hold a space. A pane without
 # a terminal would leave an empty field, so it is written as ``-``.
 PANE_FORMAT = (
-    "#{?pane_tty,#{pane_tty},-} #{pane_dead} #{pane_id} #{window_id} "
+    "#{?pane_tty,#{pane_tty},-} #{pane_dead} #{pane_active} #{pane_id} #{window_id} "
     "#{session_id} #{window_active} #{session_attached} #{window_index} "
     "#{session_name}"
 )
@@ -58,6 +58,9 @@ class PanePlace:
     pane: str
     window: str
     session: str
+    # Whether the pane is its window's active one. A window has one active
+    # pane, whichever tmux session shows it.
+    active: bool
     # Whether the pane's window is the one the tmux session currently shows.
     current: bool
     # How many clients are attached to the tmux session.
@@ -210,40 +213,59 @@ def host_process_gone(pid: int) -> SessionPaneError:
 
 def pane_place(line: str) -> PanePlace | None:
     """Read one listed pane; a dead one, whose terminal may be reused, is none."""
-    fields = line.split(" ", 8)
-    if len(fields) < 9 or fields[1] != "0" or not fields[6].isdigit():
+    fields = line.split(" ", 9)
+    if len(fields) < 10 or fields[1] != "0" or not fields[7].isdigit():
         return None
-    terminal, _dead, pane, window, session, active, attached, index, name = fields
+    (
+        terminal,
+        _dead,
+        active,
+        pane,
+        window,
+        session,
+        current,
+        attached,
+        index,
+        name,
+    ) = fields
     return PanePlace(
         terminal=terminal,
         pane=pane,
         window=window,
         session=session,
-        current=active == "1",
+        active=active == "1",
+        current=current == "1",
         attached=int(attached),
         label=f"{name}:{index}",
     )
 
 
 def choose_place(places: Sequence[PanePlace], client: DashboardClient) -> PanePlace:
-    """Choose the tmux session to show the pane in without moving another client.
+    """Choose the tmux session to show the pane in without moving its other clients.
 
-    A tmux session has one current window for all its clients. So the
-    dashboard's own tmux session comes first, then one already showing the
-    pane's window, then one nobody is attached to. In any other, the switch
-    would change what its clients see.
+    A window has one active pane wherever it is shown, so a pane that is not
+    active is not selected while a client of another tmux session is on its
+    window. A tmux session has one current window for all its clients, so the
+    dashboard's own comes first, then one already showing the window, then
+    one nobody is attached to.
     """
-    for suits in (
-        lambda place: place.session == client.session,
-        lambda place: place.current,
-        lambda place: place.attached == 0,
-    ):
-        for place in places:
-            if suits(place):
-                return place
+    watched = [
+        place
+        for place in places
+        if place.session != client.session and place.attached and place.current
+    ]
+    if not watched or places[0].active:
+        for suits in (
+            lambda place: place.session == client.session,
+            lambda place: place.current,
+            lambda place: place.attached == 0,
+        ):
+            for place in places:
+                if suits(place):
+                    return place
     raise SessionPaneError(
-        f"The session's pane is in tmux window {places[0].label}, and showing it "
-        "here would switch the window of another client attached there"
+        f"The session's pane is in tmux window {(watched or places)[0].label}, and "
+        "showing it here would change what another attached client sees"
     )
 
 

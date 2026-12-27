@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from rich.text import Text
+from textual.widgets._toast import Toast
 
 from app_harness import (
     RELEASE_TIMEOUT,
@@ -21,6 +22,7 @@ from dashpot.observation.issue_list import row_key
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_records import HookRecord, HookRecordStore
 from dashpot.sessions.processes import ProcessIdentity
+from dashpot.sessions.session_panes import SessionPaneError
 from dashpot.sessions.work_store import ActiveWork, SessionProcess, WorkStore
 from dashpot.ui.column_editor import IssueColumnEditor
 from dashpot.ui.glyphs import SESSION_STATE_GLYPHS
@@ -739,6 +741,22 @@ async def test_a_pane_that_cannot_be_shown_is_a_toast_and_enter_is_offered_again
         await wait_until(lambda: bool(toasts(app)) and not table.showing)
         assert "not running inside tmux" in toasts(app)[-1]
         assert app.screen.active_bindings["enter"].enabled
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_quoting_a_tmux_name_is_shown_as_it_is_not_read_as_markup():
+    # tmux accepts such a session name; as markup it would end the dashboard.
+    reason = "The session's pane is in tmux window [/x]:2"
+    app = dashboard_app(
+        SequenceCollector(workspace_snapshot(runs=[agent_run("work:one")])),
+        pane_shower=Mock(side_effect=SessionPaneError(reason)),
+    )
+    async with app.run_test(size=(150, 55), notifications=True) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.query_one(SessionTable).focus()
+        await pilot.press("enter")
+        await wait_until(lambda: bool(app.screen.query(Toast)))
+        assert reason in str(app.screen.query_one(Toast).render())
 
 
 @pytest.mark.asyncio

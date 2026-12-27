@@ -457,10 +457,14 @@ stays put, the message says why:
   terminal, a nested tmux server or a Claude Code `--bg` worker.
 - The session runs on a shared server: Codex's managed daemon or another
   app-server, or an OpenCode server other than a `--standalone` client's.
-- Another client is attached to the only tmux session holding the pane, and is
-  looking at another window. Switching would change that client's window too, so
-  the message names the window instead.
+- Showing the pane would change the window or active pane that a client of
+  another tmux session is looking at. The message names the window instead.
 - No tmux client is showing the dashboard, or two used in the same second are.
+
+Other clients attached to the dashboard's own tmux session follow the switch,
+as they follow any window change there. With tmux's `destroy-unattached` on,
+switching away from a tmux session destroys it once no client is left, and a
+dashboard running in it ends, as when you switch by hand.
 
 ## Open Worktrees and copy paths
 

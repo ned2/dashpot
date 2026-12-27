@@ -1396,7 +1396,13 @@ class DashpotApp(App[None]):
         if self.dashboard.is_mounted:
             self.dashboard.query_one(SessionTable).showing = False
         if message.error is not None:
-            self.notify(message.error, title="Show tmux pane", severity="warning")
+            # The reason can quote a tmux session's name, which is not markup.
+            self.notify(
+                message.error,
+                title="Show tmux pane",
+                severity="warning",
+                markup=False,
+            )
 
     def request_worktree_open(self, key: str) -> None:
         """Capture one Worktree launch and exclude duplicate dispatch."""

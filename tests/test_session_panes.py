@@ -56,15 +56,14 @@ def pane(
     *,
     terminal: str = "/dev/pts/7",
     dead: int = 0,
+    active: int = 1,
     window: str = "@3",
     session: str = "$0",
     current: int = 0,
     attached: int = 1,
     label: str = "2 my work",
 ) -> str:
-    return (
-        f"{terminal} {dead} {pane_id} {window} {session} {current} {attached} {label}"
-    )
+    return f"{terminal} {dead} {active} {pane_id} {window} {session} {current} {attached} {label}"
 
 
 class FakeTmux:
@@ -128,6 +127,11 @@ def test_the_matching_pane_is_shown_in_the_dashboards_own_client() -> None:
             "$2:@3.%5",
             id="then-one-nobody-is-attached-to",
         ),
+        pytest.param(
+            [pane(session="$0", current=1, active=0), pane(session="$1", active=0)],
+            "$0:@3.%5",
+            id="another-pane-of-a-window-no-other-client-is-on",
+        ),
     ],
 )
 def test_the_tmux_session_is_chosen_so_no_other_client_moves(
@@ -138,10 +142,25 @@ def test_the_tmux_session_is_chosen_so_no_other_client_moves(
     assert tmux.switches == [("-c", "/dev/pts/1", "-t", target)]
 
 
-def test_a_switch_that_would_move_another_client_is_refused_and_says_where() -> None:
-    tmux = FakeTmux([pane(session="$1", attached=1)])
+@pytest.mark.parametrize(
+    "places",
+    [
+        pytest.param([pane(session="$1", attached=1)], id="its-window-would-change"),
+        pytest.param(
+            [pane(session="$1", current=1, active=0)], id="its-active-pane-would-change"
+        ),
+        pytest.param(
+            [pane(session="$0", active=0), pane(session="$1", current=1, active=0)],
+            id="its-active-pane-would-change-through-the-dashboards-own-session",
+        ),
+    ],
+)
+def test_a_switch_that_would_move_another_client_is_refused_and_says_where(
+    places: list[str],
+) -> None:
+    tmux = FakeTmux(places)
     message = refusal(switcher(tmux))
-    assert "tmux window my work:2" in message and "another client" in message
+    assert "tmux window my work:2" in message and "another attached client" in message
     assert not tmux.switches
 
 
@@ -479,7 +498,25 @@ def test_a_private_server_moves_only_the_dashboards_client(
 
     # A tmux session whose other window another client is looking at.
     _, run = run_in(watched)
-    assert "another client" in refusal(show, run)
+    assert "another attached client" in refusal(show, run)
+    assert tmux.shown() == before
+
+    # A pane beside the one another client is zoomed on, in the same window.
+    split = tmux.run("split-window", *new_pane, "-t", "watched:0", "exec sleep 600")
+    tmux.run("resize-pane", "-Z", "-t", "watched:0")
+    _, run = run_in(split)
+    assert "another attached client" in refusal(show, run)
+    assert tmux.shown() == before
+
+    # The very pane another client is zoomed on can be shown to both.
+    _, run = run_in(
+        tmux.run("display-message", "-p", "-t", "watched:0", "#{pane_id} #{pane_pid}")
+    )
+    show(run)
+    assert tmux.shown() == before | {mine: before[other]}
+    zoomed = "#{window_zoomed_flag}"
+    assert tmux.run("display-message", "-p", "-t", "watched:0", zoomed) == "1"
+    tmux.run("switch-client", "-c", mine, "-t", "twin:0")
     assert tmux.shown() == before
 
     # A tmux session nobody is attached to.

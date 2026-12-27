@@ -44,11 +44,13 @@ On tmux 3.8a, `switch-client -t <pane>` run from a dashboard whose tmux session
 was grouped with another moved the other tmux session's client and left the
 dashboard's own where it was, so tmux is left no choice to make.
 
-**No client of another tmux session changes window.** All clients of a tmux
-session share its current window. So Dashpot shows the pane in its own tmux
+**No client of another tmux session changes window or pane.** All clients of a
+tmux session share its current window, and every tmux session showing a window
+shares its active pane and zoom. So Dashpot shows the pane in its own tmux
 session when that holds the window, else in one already showing the window,
-else in one with no client attached. When only a tmux session with a client on
-another window is left, it stays put and names the window.
+else in one with no client attached. It stays put, and names the window, when
+only a tmux session with a client on another window is left, or when a client
+of another tmux session is on the pane's window with a different pane active.
 
 ## Considered options
 
@@ -63,8 +65,11 @@ another window is left, it stays put and names the window.
 ## Consequences
 
 Clients attached to the dashboard's own tmux session follow the switch, as
-they follow any window change there. A window two tmux sessions show has one
-active pane, so selecting the session's pane in it is seen in both.
+they follow any window change there.
+
+The pane is the Host Process's, not the conversation's. A Codex terminal that
+hosts itself and switches conversation keeps its process, so while the earlier
+session is still listed, `Enter` on it shows that same terminal.
 
 A session inside another terminal, such as an editor's, a nested tmux server's
 or a Claude Code `--bg` worker's PTY host, has a terminal no pane of this
