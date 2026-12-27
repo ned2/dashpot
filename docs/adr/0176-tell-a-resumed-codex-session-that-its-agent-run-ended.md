@@ -74,9 +74,11 @@ message, in a session resumed in its own client and in one the daemon hosts.
   notice, but it would interrupt sessions that never worked on an Issue.
 - **Find the ended run in the Event Log.** Rejected. The log can be turned off
   or removed, and it names an Issue by its opaque identity alone.
-- **Tell Claude Code sessions too.** Not taken here. A graceful Claude Code
-  exit ends the run the same way, and nothing here depends on Codex but the
-  measurement. #753 is about Codex.
+- **Tell Claude Code sessions too.** Not taken here. A graceful exit of a
+  Claude Code session in a terminal ends the run the same way, and a `--bg`
+  session's end is settled by whether it starts again
+  ([ADR 0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+  Either could leave a notice. #753 is about Codex.
 
 ## Consequences
 

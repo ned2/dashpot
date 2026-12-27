@@ -1052,8 +1052,9 @@ or the session has started again at the run's Worktree
 A Claude Code supervised worker's `SessionEnd` also leaves the run to a
 settler, which ends it 30 s later unless the session has started again
 ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
-A Codex run that ends this way leaves its session an
-[Ended-Run Notice](domain-language.md), which the session's next turn is told
+A Codex run that a `SessionEnd` ends, at once or through its settler, leaves its
+session an [Ended-Run Notice](domain-language.md), which the session's next turn
+is told
 ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
 A `SessionEnd` leaves the record as it was
 only when the record is newer, or names a different Host Process from the
