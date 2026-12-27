@@ -912,7 +912,7 @@ Worktree held by the command alone. OpenCode lists a running command with
 after that session is deleted.
 Interrupting the session leaves the command running; stopping the service,
 or quitting a `--standalone` client, kills it, as measured at 2.0.22. By
-OpenCode's release notes, a command survives a planned restart of the server
+OpenCode's release notes, a command survives a server handoff
 since 2.3.0, which is not measured.
 
 **`opencode run` and permission asks.** Under OpenCode's default rules,

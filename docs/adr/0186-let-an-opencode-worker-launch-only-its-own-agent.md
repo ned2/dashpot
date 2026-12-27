@@ -31,8 +31,8 @@ the agent being launched, and the last matching rule decides. A worker can
 therefore launch only another `dashpot-worker`, which has the same denies.
 
 A deny of `*session_create` takes the other route away. An independent session
-would also be outside the Arc: the lead would not hear from it, and its work
-would belong to no Agent Run.
+would also be outside the Arc: the lead would not be told when it ends, and
+its work would not belong to the lead's Agent Run.
 
 Measured on 2.6.7 by the self-move acceptance run
 ([harness reference](../agent-harness-server-client-reference.md#the-shared-service-through-dashpot-at-2022),

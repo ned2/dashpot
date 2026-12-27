@@ -677,7 +677,7 @@ configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 `dashpot-execute-issues` skill launches each worker Sub-agent as. Its
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
 session, or its own, by mistake, and let it create no session
-and launch no agent but `dashpot-worker`, so neither can an agent it starts. The deny is no
+and launch no agent but `dashpot-worker`, so neither can an agent it starts. These denies are no
 security boundary, since a
 shell can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),

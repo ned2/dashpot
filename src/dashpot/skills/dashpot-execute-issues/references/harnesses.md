@@ -776,8 +776,8 @@ It does not stop a determined process, which can still move a session
 through OpenCode's HTTP API. If the agent is missing, ask the user
 to run `<dashpot> integrate opencode` from the environment that holds their
 hooks. Until then, launch workers with the `general` agent, add to each
-brief "Never move any session, your own or the lead's, and launch no
-sub-agent", and run
+brief "Never move any session, your own or the lead's, launch no
+sub-agent, and create no session", and run
 `<dashpot> work show` after each worker ends to confirm your session and
 its Issue work are still where you bound.
 
