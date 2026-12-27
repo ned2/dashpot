@@ -537,9 +537,14 @@ In the dashboard, a Codex session's state means:
   ([measured at 0.180.0](agent-harness-server-client-reference.md#resume-inside-the-settlers-window-at-01800)).
   A resume with no launch options opened before the unload makes the daemon end
   the thread at once, so its 10 s start when that client opens.
-  So check `dashpot work show` in the resumed session, and run `dashpot work
-  start` if it shows no Issue
-  ([agent-facing skill](#agent-facing-issue-work-skill)). A resume with
+  However it was resumed, a session whose run has ended is told so at the
+  start of its next turn. The hook names the Issue and has the agent run
+  `dashpot work start` if it is still working on it
+  ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
+  A session whose own client's exit ended its run is told the same. A session
+  resumed at another Worktree inside the 10 s begins its first turn before the
+  run ends, so it is told only at its second. Dashpot says so once, and starts
+  nothing itself ([agent-facing skill](#agent-facing-issue-work-skill)). A resume with
   launch options is refused while the daemon holds the thread. At 0.180.0
   pressing `r` to retry resumes the thread without the launch's permissions, so the
   skills have the user run the command again instead
@@ -1047,6 +1052,9 @@ or the session has started again at the run's Worktree
 A Claude Code supervised worker's `SessionEnd` also leaves the run to a
 settler, which ends it 30 s later unless the session has started again
 ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+A Codex run that ends this way leaves its session an
+[Ended-Run Notice](domain-language.md), which the session's next turn is told
+([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
 A `SessionEnd` leaves the record as it was
 only when the record is newer, or names a different Host Process from the
 one the end names. Where only one of the two names a process, as when a
@@ -1251,6 +1259,9 @@ What each harness reports bounds what the cell can claim:
   it, while its Workers may still work, unless the Lead starts again at its
   run's Worktree within about 10 s of the unload
   ([ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)).
+  A Lead that starts again later is told that its run and its assignments
+  ended, and to make them again
+  ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
 - **A followed-up Codex Worker** reads as working only when its Lead
   addressed the follow-up by the Worker's thread ID: a follow-up turn
   publishes no start, and one addressed by path is not observed

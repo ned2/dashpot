@@ -349,7 +349,12 @@ assert(!(r1 in endedAfter));
 assert(unload.newHooks.some(([event, session, reason, , cwd]) => event === "SessionEnd" && session === ta && reason === "other" && cwd === fourth));
 const afterUnload = view("after-unload");
 assert.deepEqual(afterUnload.agentRuns.map((run) => [run.issueId, run.id, run.workingDirectory]), [["I_fixture_2", runIds[2], third]]);
-assert.deepEqual([afterUnload.stateFiles.other, afterUnload.stateFiles.fourth], [[], []]);
+assert.deepEqual(afterUnload.stateFiles.other, []);
+// The ended run leaves its session one Ended-Run Notice, with its lock, and
+// nothing that lists the session or its run (ADR 0176).
+const notice = afterUnload.stateFiles.fourth.find((name) => name.endsWith(".json")) ?? "";
+assert.match(notice, /^ended-runs\/codex-session-[0-9a-f]{64}\.json$/);
+assert.deepEqual(afterUnload.stateFiles.fourth, [notice.replace(/^ended-runs\/(.+)\.json$/, "ended-runs/.$1.lock"), notice]);
 
 // A thread resumed after its unload: the same id, a new incarnation, unbound.
 const resumed = one("resume.outcome");

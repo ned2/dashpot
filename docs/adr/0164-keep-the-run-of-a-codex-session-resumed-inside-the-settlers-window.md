@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-27
+amended-by: 0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md
 ---
 
 # Keep the run of a Codex session resumed inside the settler's window
@@ -147,6 +148,8 @@ is brought back.
   minute before resuming, which lands on that edge. The resumed session checks `work show` and runs `work start` when it is unbound. At the
   run's own Worktree that check no longer names a run about to end, unless the
   `SessionStart` came in the last moments of the window.
+  [ADR 0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)
+  has the hook tell such a session that its run ended.
 - For up to about half a second after the `SessionStart`, the run still names
   the daemon, and a `work start` or `work relocate` from the resumed client is
   refused as another live runtime's run. Repeating the command works.

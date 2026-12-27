@@ -156,6 +156,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Issue Binding | [`sessions/agent_bindings.py`](../src/dashpot/sessions/agent_bindings.py) | Validates observed Agent Runs' Issue Bindings against the Issues. |
 | Issue work | [`sessions/session_identity.py`](../src/dashpot/sessions/session_identity.py) | Identifies the Agent Session enclosing a `work` command. |
 | | [`sessions/work.py`](../src/dashpot/sessions/work.py) | Declares, relocates, ends and shows Issue work for the enclosing Agent Session. |
+| Ended-Run Notice | [`sessions/ended_run_notices.py`](../src/dashpot/sessions/ended_run_notices.py) | Leaves a Codex session word of the Agent Run its end ended, and hands it over once. |
 | Work Store | [`sessions/work_store.py`](../src/dashpot/sessions/work_store.py) | Persists and reads each Agent Session's active Issue work at one Worktree. |
 | Relocation Intent, Live Relocation | [`sessions/work_reconciliation.py`](../src/dashpot/sessions/work_reconciliation.py) | Reconciles Agent Runs from published hook events: ends, continues, carries and completes relocations. |
 | Worker Assignment | [`sessions/worker_assignments.py`](../src/dashpot/sessions/worker_assignments.py) | Assigns a Lead's working Sub-agents, as Workers, to Issues, and ends those assignments. |

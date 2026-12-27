@@ -666,9 +666,10 @@ Dashpot fixes it.
   only when its first turn starts within about 70 s of the old client's
   exit: 60 s until the unload, and 10 s more. Opening the client is not
   enough, since Codex reports the resume only with that turn. "Wait about a
-  minute, then resume" lands on that edge. So first run `dashpot work show`
-  in the resumed session, and if it shows no Issue, bind the arc again with
-  `dashpot work start` and assign each running worker again.
+  minute, then resume" lands on that edge. Past it, the resumed session's
+  hook says once that the Issue work ended. Then, or whenever
+  `<dashpot> work show` shows no Issue there, bind the arc again with
+  `<dashpot> work start` and assign each running worker again.
 - **A Codex worker followed up by path is not shown as working.** Codex
   publishes no start for a worker's follow-up turn, only its stop. Dashpot
   lists the worker as working from a `followup_task` or `send_input` that

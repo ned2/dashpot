@@ -18,6 +18,11 @@ from .deferred_end import (
     session_end_settles_by,
     spawn_settler,
 )
+from .ended_run_notices import (
+    EndedRunNotice,
+    leave_ended_run_notices,
+    take_ended_run_notice,
+)
 from .hook_records import (
     HookRecord,
     HookRecordStore,
@@ -59,6 +64,12 @@ from .work_reconciliation import (
 )
 from .work_store import ActiveWork
 
+# The events whose hook output Claude Code and Codex both add to the model's
+# context. A message for the agent is taken from its store on these alone. Codex
+# publishes ``PostToolUse`` only for the tools its matcher names, so a Codex
+# turn already under way may bring no further one (ADR 0176).
+CONTEXT_EVENTS = frozenset({"SessionStart", "UserPromptSubmit", "PostToolUse"})
+
 
 @dataclass(frozen=True, slots=True)
 class HookPublication:
@@ -68,7 +79,8 @@ class HookPublication:
     differ from the one the hook event maps to, and None when the store kept
     nothing of the event; a deferred end's settler reports ``ended`` without
     writing a record. ``work`` names the Work Store change, with the Issue of
-    the run it changed.
+    the run it changed. ``notice`` is the Ended-Run Notice the session's agent
+    is to be told, already taken from its store.
     """
 
     path: Path
@@ -76,6 +88,7 @@ class HookPublication:
     state: HookRecordState | None = None
     work: WorkStoreChange = "unchanged"
     issue_id: str | None = None
+    notice: EndedRunNotice | None = None
 
 
 def route_record_store(record: HookRecord) -> HookRecordStore:
@@ -115,6 +128,8 @@ def publish_hook_event(
     Any other event is reconciled by at
     most one route, in order: a declared relocation's completion (ADR 0029),
     a Live Relocation (ADR 0067), or an orphan continuation (ADR 0053).
+    A Codex run ended here leaves its session an Ended-Run Notice, which the
+    session's next event that can reach its agent takes (ADR 0176).
     ``directory``, when given, is the one store every record is written to.
     ``moved_from``, when given, is the store of another Project that the
     session's move left: its records are read beside the session's own, so
@@ -225,6 +240,9 @@ def publish_hook_event(
             # Started last, so a settler that cannot start leaves the runs
             # as they are, recoverable as orphans, and fails only the hook.
             settle(deferred)
+        else:
+            # After the removal, which no failure here can then prevent.
+            leave_ended_run_notices(reconciled, ended_at=record.last_activity_at)
         work: WorkStoreChange = (
             "deferred"
             if deferred is not None
@@ -276,12 +294,18 @@ def publish_hook_event(
         work, changed = "continued", continued
     else:
         work, changed = "unchanged", None
+    notice = (
+        take_ended_run_notice(record.harness, record.session_id, worktrees)
+        if event.get("hook_event_name") in CONTEXT_EVENTS
+        else None
+    )
     return HookPublication(
         destination,
         continued,
         state=state,
         work=work,
         issue_id=None if changed is None else changed.issue_id,
+        notice=notice,
     )
 
 

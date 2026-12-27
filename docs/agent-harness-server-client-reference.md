@@ -145,7 +145,8 @@ and keeping both sides' entries resolves it
 - The [#717 run](#resume-inside-the-settlers-window-at-01800) on `0.180.0`
   (2026-12-27): sessions with a bound Agent Run resumed as the managed daemon
   unloads them, in their own client and on the daemon, against Dashpot before
-  and after its fix.
+  and after its fix. [#753](https://github.com/ned2/dashpot/issues/753) reran it
+  (2026-12-28) with what the resumed session's model is told once its run ended.
 
 ### Claude Code evidence
 
@@ -769,8 +770,11 @@ current one. The runner now gives Dashpot's `PostToolUse` hook, which selects
 only the follow-up tools, its own matcher
 ([#709](https://github.com/ned2/dashpot/issues/709)); no scenario calls those
 tools, and none ran it. [#717](https://github.com/ned2/dashpot/issues/717) reran
-it on 0.180.0 the same day, after changing the settler, and replaced that trace:
-every claim the verifier checks held again.
+it on 0.180.0 the same day, after changing the settler, and
+[#753](https://github.com/ned2/dashpot/issues/753) the day after, when an ended
+run began to leave its session an Ended-Run Notice. Each replaced that trace.
+Every claim the verifier checks held again, except that the unloaded session's
+notice is now left in its Worktree's state.
 
 - **Autostart.** The `daemon_auto_start` feature is on by default: the
   fixture's configuration never sets it. A plain `codex` terminal with no
@@ -1193,8 +1197,9 @@ path that aborts a child's own turn strands it in Dashpot's view.
 on `codex-cli` 0.180.0 on Linux (2026-12-27), with its fixture and further
 launches added. The metadata-only
 [trace](spikes/measurements/issue-678-codex-0.180.0-trace.jsonl), which
-[#717](https://github.com/ned2/dashpot/issues/717) replaced with a rerun the same
-day after correcting a comment in a module it hashes, records every
+[#717](https://github.com/ned2/dashpot/issues/717) and
+[#753](https://github.com/ned2/dashpot/issues/753) (2026-12-28) replaced with
+reruns after changing modules it hashes, records every
 row, and the runner's verifier checks each, with the source facts, by:
 
 ```bash
@@ -1248,7 +1253,10 @@ session resumes, on `codex-cli` 0.180.0 on Linux (2026-12-27). One run
 compared Dashpot at commit `6c1d3c1` ("before") with the fix of
 [ADR 0164](adr/0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
 ("after"), on the same isolated daemon, with a loopback fixture model and
-Dashpot's real hook publisher. The metadata-only
+Dashpot's real hook publisher. [#753](https://github.com/ned2/dashpot/issues/753)
+reran it whole (2026-12-28) with the Ended-Run Notice of
+[ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)
+added to "after", and the figures below are that run's. The metadata-only
 [trace](spikes/measurements/issue-717-codex-trace.jsonl) records every row, and
 the runner's verifier checks each:
 
@@ -1262,16 +1270,17 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
 
 | Resume | `SessionStart` after `SessionEnd` | Host Process of the resumed session | The run |
 | --- | --- | --- | --- |
-| With launch options, started at once and retried with `r` until the daemon let the thread go | 4.0 s (before), 7.3 s (after) | Its own client | Before: ended, and the live session was left with no Issue. After: handed to the client |
-| With launch options, started once the thread had closed | 1.3 s (before), 0.9 s (after) | Its own client | Before: ended. After: handed to the client |
-| With no launch options, started once the thread had closed | 0.7 s (before), 0.8 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
-| With no launch options, started at once | 0.3 s | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
-| With no launch options, at another Worktree without `work relocate` | 0.8 s | The daemon | After: ended |
-| With launch options, started after the window | 14.8 s | Its own client | After: ended |
-| With launch options, opened 0.1 s after the `SessionEnd`, first prompt after the window | 14.5 s | Its own client | After: ended |
-| With launch options, and closed again inside the window | 0.9 s | Its own client | After: handed to the client, then ended by the client's own `SessionEnd` |
-| With launch options, and the daemon stopped inside the window | 0.8 s | Its own client | After: handed to the client, and kept |
-| With no launch options, and the daemon stopped inside the window | 0.7 s | The daemon | After: left as an Orphaned Agent Run |
+| With launch options, started at once and retried with `r` until the daemon let the thread go | 4.3 s (before), 7.5 s (after) | Its own client | Before: ended, and the live session was left with no Issue. After: handed to the client |
+| With launch options, started once the thread had closed | 1.0 s (before), 0.9 s (after) | Its own client | Before: ended. After: handed to the client |
+| With no launch options, started once the thread had closed | 0.9 s (before), 0.9 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, started at once | 0.8 s (before), 0.5 s (after) | The daemon | Before: ended. After: kept as it was, until the next unload ended it |
+| With no launch options, at another Worktree without `work relocate` | 1.0 s | The daemon | After: ended; the session was told at its next turn |
+| With launch options, started after the window | 14.3 s | Its own client | After: ended; the session was told at once |
+| With no launch options, started after the window | 14.7 s | The daemon | After: ended; the session was told at once |
+| With launch options, opened as the `SessionEnd` came, first prompt after the window | 14.9 s | Its own client | After: ended; the session was told at once |
+| With launch options, and closed again inside the window | 1.0 s | Its own client | After: handed to the client, then ended by the client's own `SessionEnd`; the session was told when it was next resumed, on the daemon |
+| With launch options, and the daemon stopped inside the window | 1.7 s | Its own client | After: handed to the client, and kept |
+| With no launch options, and the daemon stopped inside the window | 1.0 s | The daemon | After: left as an Orphaned Agent Run |
 
 - **Before the fix** the resumed turn's `work show`, inside the window, still
   named the Issue in all four cases. A `work show` a turn later found none.
@@ -1284,14 +1293,28 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
   person whose prompt starts later than that loses the run.
 - **`SessionStart` comes with the first turn.** A client opened inside the
   window published no hook until it was given a prompt.
+- **The notice reached the model.** "Told at once" means that the first model
+  request of the turn carried the notice, in a `developer` message. The hook
+  that gave it was `SessionStart` when a resume began the turn, and
+  `UserPromptSubmit` when the session was already running. It was given once: a
+  later turn's requests carried it only as part of the conversation so far. No
+  session that kept its run was given one. A `PostToolUse` was not tried.
+- **Told sessions that ran `work start`** held a new Agent Run on the same
+  Issue, under the Host Process they had resumed in.
 - **A resume with no launch options, started at once,** did not join the thread
   the daemon still held. The daemon published `SessionEnd`, reason `other`,
-  0.6 s after the client started, and then `SessionStart`, source
+  1.2 s (before) and 0.8 s (after) after the client started, and then `SessionStart`, source
   `resume`. By the `rust-v0.180.0` source
   ([`thread_processor.rs`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server/src/request_processors/thread_processor.rs#L5088)),
   the daemon shuts down an idle thread with no subscribers and resumes it
   afresh when the resume's settings differ from the loaded ones. Which setting
   differed here was not measured.
+- **The wait before the unload may grow.** Codex's
+  [hook documentation](https://learn.chatgpt.com/docs/hooks.md), read on
+  2026-12-28, says `SessionEnd` runs once a conversation has been idle, and
+  open in no client, for 30 minutes. 0.180.0 published it after about 58 s.
+  Neither the settler nor the notice counts that time, but the skills' "wait
+  about a minute" does.
 
 ### Changes on `main` after `rust-v0.154.0`
 

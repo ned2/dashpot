@@ -1,5 +1,5 @@
-// Same-Worktree resume run for Issue #717: what Dashpot does with the Agent
-// Run of a daemon-hosted Codex session whose client exits, whose thread the
+// Same-Worktree resume run for Issues #717 and #753: what Dashpot does with
+// the Agent Run of a daemon-hosted Codex session whose client exits, whose thread the
 // managed daemon unloads, and which then resumes. It drives a pinned Codex
 // CLI against a loopback Responses API fixture, isolated as the codex-663
 // runner isolates it, with Dashpot's real Codex hook publisher.
@@ -16,12 +16,18 @@
 //   closed, which the daemon hosts, then a second unload;
 // - `elsewhere-head`: the same resume at another Worktree, undeclared;
 // - `late-head`: the `client` resume after the settler has decided;
+// - `park-head`: the `daemon` resume after the settler has decided;
 // - `idle-head`: the `client` resume, with no prompt until the settler decided;
-// - `quit-head`: `client`, whose client exits again inside the window;
+// - `quit-head`: `client`, whose client exits again inside the window, then
+//   the `daemon` resume once more;
 // - `outlive-head`: `client`, whose daemon is stopped inside the window;
 // - `stop-head`: `daemon`, whose daemon is stopped inside the window;
 // - `attach-*`: `daemon`, but started as soon as the client exits, while the
 //   daemon still holds the idle thread.
+//
+// The `late`, `park` and `idle` sessions then run `work start`, as the
+// Ended-Run Notice their hook gives them says (ADR 0176). Each model request
+// records the notices its input carries.
 //
 //   node run.mjs <absolute codex binary> <base dashpot bin dir> <base commit> [expected version]
 //   node verify.mjs <trace.jsonl> [--strict]
@@ -229,7 +235,13 @@ const model = await listen(async (req, res) => {
       arguments: JSON.stringify({ cmd: `node ${commandScript} ${name} ${dashpotCommand()} ${step.work ?? "-"} ${modelPort} ${writeTargets(name).join(" ")}`, login: false, yield_time_ms: 120000 }) };
   }
   const latestOutput = input.slice(directiveAt + 1).findLast(isCallOutput);
-  const request = trace("model.request", { thread, label, step: outputs.length, action: item ? "exec_command" : null, missing: Boolean(step && !item),
+  // Dashpot's Ended-Run Notices, wherever Codex put them; `turn` says whether
+  // one came with the label's own turn rather than an earlier one.
+  const turnFrom = input.slice(0, Math.max(directiveAt, 0)).findLastIndex((entry) => entry.role === "assistant");
+  const notices = input.flatMap((entry, index) => (Array.isArray(entry.content) ? entry.content : [])
+    .filter((part) => part.text?.startsWith("Dashpot: this Agent Session holds no Issue work now."))
+    .map((part) => ({ role: entry.role ?? null, turn: index > turnFrom, text: retained(part.text) })));
+  const request = trace("model.request", { thread, label, step: outputs.length, action: item ? "exec_command" : null, missing: Boolean(step && !item), notices,
     probe: latestOutput ? probeOf(latestOutput.output) : null });
   modelRequests.push(request);
   res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
@@ -581,7 +593,8 @@ const resumedTurn = async (bound, options) => {
 const finish = async (bound, extra = {}) => {
   await eventLog(bound.name, [bound.session]);
   trace("outcome", { scenario: bound.name, install, issue: bound.issue, session: bound.session, exitedAt: bound.exitedAt, closedAt: closedAt.get(bound.session) ?? null,
-    hooks: hookTimeline(bound.session), probes: Object.fromEntries(["first", "resume", "again"].map((step) => [step, probeFor(`${bound.name}-${step}.0`)?.work ?? null])), ...extra });
+    hooks: hookTimeline(bound.session), probes: Object.fromEntries([["first", "first.0"], ["resume", "resume.0"], ["again", "again.0"], ["restarted", "again.1"]]
+      .map(([step, probe]) => [step, probeFor(`${bound.name}-${probe}`)?.work ?? null])), ...extra });
 };
 // After the settler's deadline: what the view shows, and what the resumed
 // session's own `work show` says in another turn.
@@ -643,20 +656,36 @@ under("elsewhere", ["head"], async (name) => {
   await secondUnload(bound, tui);
   await finish(bound);
 });
-under("late", ["head"], async (name) => {
+// What a told session does if it is still on the Issue: start, then check.
+const startAgain = ({ name, issue }) => plan(`${name}-again`, [{ work: `start-${issue}` }, { work: "show" }]);
+const lateResume = async (name, options) => {
   const bound = await boundSession(name);
+  startAgain(bound);
   const endedAt = await unloaded(bound);
   await waitFor(() => Date.now() >= endedAt + SETTLED, `${name} deadline`, 60000);
   await view(name, "settled");
-  const tui = await resumedTurn(bound, { options: launchOptions });
+  const tui = await resumedTurn(bound, options);
+  await promptTurn(tui, `${name}-again`, bound.session);
+  await view(name, "restarted");
+  return { bound, tui };
+};
+under("late", ["head"], async (name) => {
+  const { bound, tui } = await lateResume(name, { options: launchOptions });
   await quitClient(bound, tui);
+  await finish(bound);
+});
+under("park", ["head"], async (name) => {
+  const { bound, tui } = await lateResume(name, {});
+  await secondUnload(bound, tui);
   await finish(bound);
 });
 under("idle", ["head"], async (name) => {
   const bound = await boundSession(name);
   const endedAt = await unloaded(bound);
+  startAgain(bound);
   const tui = terminal(`${name}-t2`, resumeArguments(bound.session, { options: launchOptions }));
   await afterDeadline(bound, tui, endedAt);
+  await view(name, "restarted");
   await quitClient(bound, tui);
   await finish(bound);
 });
@@ -667,6 +696,12 @@ under("quit", ["head"], async (name) => {
   await quitClient(bound, tui);
   await waitFor(() => Date.now() >= endedAt + SETTLED, `${name} deadline`, 60000);
   await view(name, "settled");
+  const since = mark();
+  const reopened = terminal(`${name}-t3`, resumeArguments(bound.session, { label: `${name}-again` }));
+  await settle(() => turnEnded(since, bound.session), `${name}-again Stop`, 60000);
+  await exitTerminal(reopened);
+  await settle(() => sessionEnd(since, bound.session), `${name} last unload`, 100000);
+  await delay(1000);
   await finish(bound);
 });
 under("attach", ["base", "head"], async (name) => {
@@ -702,7 +737,7 @@ under("stop", ["head"], async (name) => {
 });
 
 const scripts = ["codex-717/run.mjs", ...["hook.mjs", "command.mjs", "ancestry.mjs", "uds-websocket.mjs"].map((file) => `codex-663/${file}`)];
-const modules = ["hook.py", ...["hook_publish.py", "hook_records.py", "hook_scan.py", "deferred_end.py", "session_exits.py", "work.py", "work_store.py", "work_reconciliation.py", "liveness.py", "processes.py", "harnesses.py"]
+const modules = ["hook.py", ...["hook_publish.py", "hook_records.py", "hook_scan.py", "deferred_end.py", "session_exits.py", "work.py", "work_store.py", "work_reconciliation.py", "liveness.py", "processes.py", "harnesses.py", "ended_run_notices.py"]
   .map((file) => `sessions/${file}`)].map((file) => `src/dashpot/${file}`);
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 const digests = () => Object.fromEntries([...scripts.map((file) => [file, path.resolve(here, "..", file)]), ...modules.map((file) => [file, path.join(checkout, file)])]
@@ -711,7 +746,8 @@ const digests = () => Object.fromEntries([...scripts.map((file) => [file, path.r
 // compared with Git's copy.
 const baseDigests = () => {
   const source = path.resolve(installs.base, "..", "..");
-  return Object.fromEntries(modules.map((file) => {
+  // The base commit has no notices, and no module for them.
+  return Object.fromEntries(modules.filter((file) => !file.endsWith("ended_run_notices.py")).map((file) => {
     const committed = sha(execFileSync("git", ["-C", checkout, "show", `${baseCommit}:${file}`]));
     assert.equal(sha(readFileSync(path.join(source, file))), committed, `the base install's ${file} is the base commit's`);
     return [file, committed];
