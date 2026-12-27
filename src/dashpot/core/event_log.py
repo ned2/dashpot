@@ -128,8 +128,9 @@ def error_type(error: BaseException) -> str:
     A Dashpot error that carries a Diagnostic code — a GitHub request's
     ``github-rate-limit``, an unavailable Issue Source's — is named by it,
     since the code says more than its class and is what the Diagnostics box
-    shows for the same failure. A failed span and a failed outcome name
-    their error alike.
+    shows for the same failure. A private class is named without its leading
+    underscore, which an error type may not start with. A failed span and a
+    failed outcome name their error alike.
     """
     # Only Dashpot's own errors carry a code that is an identifier; any other
     # ``code`` — ``SystemExit``'s, a library's — may be free text.
@@ -140,7 +141,7 @@ def error_type(error: BaseException) -> str:
     number = error.errno if isinstance(error, OSError) else None
     if number is not None and number in errno.errorcode:
         return errno.errorcode[number]
-    return type(error).__name__
+    return type(error).__name__.lstrip("_")
 
 
 class _Current:
