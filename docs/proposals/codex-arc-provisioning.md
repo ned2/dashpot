@@ -509,9 +509,11 @@ The command resolves the Worktree Root through the existing precedence,
 and the shared Git directory through Git. Inside `codex sandbox --profile`
 it collects write-free directory checks, the two cache variables and their
 writable directories, the selected push remote, SSH configuration where
-applicable, `git ls-remote`, and `gh auth status` by exit status only. All
-failures carry remedies, and any failure exits non-zero. Raw command output
-and credential values are withheld.
+applicable, `git ls-remote`, and whether `gh auth status` finds the login
+working, without renewing it
+([ADR 0221](../adr/0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md)).
+A failed check, and one that could not tell, carries a remedy and exits
+non-zero. Raw command output and credential values are withheld.
 
 The [#678 qualification](../spikes/codex-lead-launch-qualification-spike.md)
 measured the sandbox tool's agreement with a fresh launch on Codex 0.166.0 on

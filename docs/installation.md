@@ -234,8 +234,9 @@ neither passed nor failed, where that leaves the answer open:
 
 - `authentication`, when the login has expired but `gh` may still renew it,
   when GitHub is out of reach, or when `gh` does not answer in time;
-- `git-remote`, for a remote not over SSH while a login is due for renewal,
-  since Git may ask `gh` for the login. `git ls-remote` is then not run.
+- `git-remote`, for a remote Git reads over HTTP or HTTPS while a login is due
+  for renewal or `gh` cannot say, since Git may ask `gh` for the login.
+  `git ls-remote` is then not run.
 
 Run `gh auth status` in your own terminal, let it finish, and check again. A
 `gh` from 2.81.0 to 2.102 has no renewal to avoid and gives the same answers;

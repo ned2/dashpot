@@ -400,15 +400,18 @@ sandbox. These were not measured:
 - automatic review of an escalated push;
 - macOS.
 
-Run every check, and `gh auth status`, before you report. Give
-`gh auth status` no short timeout and never interrupt it, since it may be
-renewing the stored login. If any fails, stop before binding and give the
-user every failure in one message: one launch command that remedies the
-sandbox's failures, and beside it each choice that only the user can make,
-such as the transport. Do not report them one at a time. Ask the user to
-create the Worktree Root if it does not exist yet, exit this client, and
-resume your session with both directories writable, the network on, and the
-caches in the Worktree Root:
+Run every check, and `gh auth status`, before you report. Give `gh auth status`
+no short timeout and never interrupt it, since it may be renewing the stored
+login. If `gh --version` shows 2.103, run no other `gh` command: in a sandbox,
+that release can spend a login it is due to renew and fail to store the new
+one, which loses it (source, not measured). Count that as a failed check,
+remedied by updating `gh`. If any fails, stop before binding and give the user
+every failure in one message: one launch command that remedies the sandbox's
+failures, and beside it each choice that only the user can make, such as the
+transport. Do not report them one at a time. Ask the user to create the
+Worktree Root if it does not exist yet, exit this client, and resume your
+session with both directories writable, the network on, and the caches in the
+Worktree Root:
 
 ```bash
 codex resume <session-id> -C <checkout> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<Worktree Root>","<Git directory>"]' -c sandbox_workspace_write.network_access=true -c 'shell_environment_policy.set.UV_CACHE_DIR="<Worktree Root>/.cache/uv"' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="<Worktree Root>/.cache/pre-commit"'

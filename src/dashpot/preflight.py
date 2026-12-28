@@ -243,7 +243,7 @@ def check_codex_profile(
                     ),
                     _unknown(
                         "git-remote",
-                        "ls-remote was not run: Git may ask gh for the login, and gh may be due to renew it.",
+                        "ls-remote was not run: Git may ask gh for the login, and a renewal could not be ruled out.",
                     )
                     if observed.remote and observed.git_remote is None
                     else _check(

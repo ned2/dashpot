@@ -26,6 +26,9 @@ from urllib.parse import urlsplit
 # How long before a login expires ``gh`` renews it on its next use
 # (``refreshExpiryLeeway`` in the source of 2.108.0).
 _RENEWAL_LEEWAY = 10 * 60
+# How ``gh`` words GitHub's refusal of a stored login and of a token from the
+# environment, in that order.
+_REJECTED = ("HTTP 401", "status code: 401")
 
 
 def _stop(process: subprocess.Popen[str]) -> None:
@@ -140,7 +143,7 @@ class _Login:
 
     # None where ``gh`` cannot tell without renewing the login.
     works: bool | None
-    # Whether another ``gh`` command, one Git starts included, may renew it.
+    # Whether a ``gh`` that Git starts for the login may renew one.
     renewal_due: bool
 
 
@@ -157,7 +160,7 @@ def _account_works(account: dict[str, Any], renewal_due: bool) -> bool | None:
     if account["state"] == "success":
         return True
     # Any other error, such as an unreachable network, says nothing of the login.
-    if "HTTP 401" not in account.get("error", ""):
+    if not any(refusal in account.get("error", "") for refusal in _REJECTED):
         return None
     if not renewal_due:
         return False
@@ -178,7 +181,8 @@ def _login(timeout: float) -> _Login:
     only each account's state, refusal and expiry are read.
     """
     if shutil.which("gh") is None:
-        return _Login(works=False, renewal_due=False)
+        # Git may still start one: ``gh auth setup-git`` names it by its path.
+        return _Login(works=False, renewal_due=True)
     status = ["gh", "auth", "status"]
     code, usage = _run([*status, "--help"], timeout, capture=True)
     if code != 0:
@@ -186,15 +190,13 @@ def _login(timeout: float) -> _Login:
     renews = "--no-refresh" in usage
     if renews:
         status.append("--no-refresh")
-    code, answer = _run([*status, "--json", "hosts"], timeout, capture=True)
+    # ``gh`` uses only a host's active account, so no other is asked about.
+    code, answer = _run([*status, "--active", "--json", "hosts"], timeout, capture=True)
     if code != 0:
         return _Login(works=None, renewal_due=renews)
     try:
         accounts = [
-            account
-            for host in json.loads(answer)["hosts"].values()
-            for account in host
-            if account["active"]
+            account for host in json.loads(answer)["hosts"].values() for account in host
         ]
         # Git may ask for the login at any point of its own timeout.
         horizon = time.time() + _RENEWAL_LEEWAY + timeout
@@ -210,6 +212,19 @@ def _login(timeout: float) -> _Login:
     return _Login(works=None if None in works else True, renewal_due=any(due))
 
 
+def _may_ask_gh(url: str, timeout: float) -> bool:
+    """Whether ``git ls-remote`` may ask ``gh`` for a login to reach this URL.
+
+    ``gh`` answers Git for HTTPS alone, which an HTTP remote can redirect to.
+    Git rewrites the URL by its ``insteadOf`` settings once more, so a push
+    URL over SSH can still be read over HTTPS.
+    """
+    code, used = _run(
+        ["git", "ls-remote", "--get-url", "--", url], timeout, capture=True
+    )
+    return code != 0 or not used or re.search(r"https?:", used, re.I) is not None
+
+
 def probe(
     root: str, git_directory: str, remote: str, timeout: float
 ) -> dict[str, bool | None]:
@@ -220,11 +235,10 @@ def probe(
     remote_exists = code == 0 and bool(url)
     ssh = _ssh(url, timeout) if remote_exists else None
     login = _login(timeout)
-    # Over any transport but SSH, Git may ask ``gh`` for the login, which has
-    # no option there not to renew it. It runs next, while that answer is fresh.
-    held = login.renewal_due and ssh is None
     git_remote = None
-    if remote_exists and not held:
+    # A ``gh`` that Git asks for the login has no option not to renew it. This
+    # runs next, while what is known of the login is fresh.
+    if remote_exists and not (login.renewal_due and _may_ask_gh(url, timeout)):
         git_remote = _run(["git", "ls-remote", "--", url], timeout)[0] == 0
     return {
         "worktreeRoot": _writable(root, timeout),

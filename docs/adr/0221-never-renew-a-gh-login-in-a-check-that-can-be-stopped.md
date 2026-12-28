@@ -44,17 +44,19 @@ renewal to interrupt.
 **The answer comes from the JSON, not the exit status.** Only each active
 account's state, refusal and expiry times are read. The account's name, scopes
 and token source are ignored, no token is asked for, and only the verdict
-leaves the sandbox. An inactive account is not judged: `gh` does not use it,
-and unrenewed it would soon read as expired.
+leaves the sandbox. An inactive account is not asked about: `gh` does not use
+it, and unrenewed it would soon read as expired.
 
 **A check that cannot tell says `unknown`.** A login fails only when there is
-none, or when GitHub refused it and `gh` could not renew it. It is unknown when
-it is due for renewal and was refused, when GitHub was out of reach, and when
-`gh` was too slow, too old or unreadable. A hung `gh` is stopped, its check is
-unknown, and the other checks go on.
+no `gh`, no login `gh` can read there, or one that GitHub refused and `gh`
+could not renew. It is unknown when it is due for renewal and was refused, when
+GitHub was out of reach, and when `gh` was too slow, too old or unreadable. A
+hung `gh` is stopped, its check is unknown, and the other checks go on.
 
-**`git ls-remote` is held while a renewal is due**, or cannot be ruled out,
-unless the remote is over SSH. Its check is then unknown too.
+**`git ls-remote` is held while a renewal is due**, or where the `gh` on PATH
+cannot rule one out, if Git would reach the remote over HTTP or HTTPS once its
+`insteadOf` settings apply. Its check is then unknown too. A missing `gh` rules
+nothing out, since `gh auth setup-git` names the helper by its own path.
 
 **Unknown does not pass.** The preflight exits 2, as for a failure, and its
 report reads "not confirmed" when nothing failed. The remedy is to run
@@ -69,9 +71,19 @@ unusable. They therefore give it no short timeout and never interrupt it.
 
 ## Limits and alternatives
 
-This covers `gh`'s own logins. Another credential helper may renew a login of
-its own when Git asks it, and the preflight cannot tell. Dashpot's GitHub
-queries and Remote Fetch can stop a `gh` command too;
+This covers the logins of the `gh` on PATH. Another credential helper may renew
+a login of its own when Git asks it, and so may a `gh` of 2.103.0 or later that
+Git's configuration names by path while PATH holds an older one. The preflight
+sees neither.
+
+A renewal can also lose the login without being interrupted, where a sandbox
+lets `gh` spend it but not store the new one. By its source, `gh` renews in
+that state on 2.103; from 2.104.0 it does not where its state directory is not
+writable, nor from 2.107.0 where its credential store is not. None of this was
+measured. The skill has a Lead run no `gh` command on 2.103 and ask the user to
+update it.
+
+Dashpot's GitHub queries and Remote Fetch can stop a `gh` command too;
 [#836](https://github.com/ned2/dashpot/issues/836) covers those.
 
 Letting `gh` renew and never stopping it was rejected: a hung command would
