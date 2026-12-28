@@ -53,6 +53,7 @@ from ..queries.pages import QuerySource, ResourceKind
 from ..repository.cleanup import CleanupAdapter
 from ..repository.fetch import RemoteFetcher
 from ..repository.worktree_launcher import LauncherConfiguration, WorktreeOpener
+from ..sessions.session_panes import PaneShower, SessionPaneSwitcher
 from .alerts import Alert, list_diagnostics, summarize_alerts
 from .attendance import Attendance, AttendanceChange
 from .change_events import (
@@ -85,6 +86,7 @@ from .messages import (
     ObservationFinished,
     ObservationTrigger,
     PageFinished,
+    SessionPaneShown,
     WorktreeLaunched,
 )
 from .navigation_summary import navigation_summary
@@ -406,6 +408,12 @@ class DashboardScreen(Screen[None]):
         if path is not None:
             self.app.copy_to_clipboard(str(path))
             self.app.notify("Path sent to clipboard")
+
+    def on_session_table_pane_requested(
+        self, event: SessionTable.PaneRequested
+    ) -> None:
+        """Show the tmux pane of the session captured by keyboard activation."""
+        self.dashpot.request_session_pane(event.key)
 
     def on_session_table_resume_copy_requested(
         self, event: SessionTable.ResumeCopyRequested
@@ -859,6 +867,7 @@ class DashpotApp(App[None]):
         fetcher: RemoteFetcher | None = None,
         cleaner: CleanupAdapter | None = None,
         launcher_configuration: LauncherConfiguration | None = None,
+        pane_shower: PaneShower | None = None,
         event_log: EventLog | None = None,
         rate_limit: LatestRateLimit | None = None,
         attendance: Attendance | None = None,
@@ -870,6 +879,7 @@ class DashpotApp(App[None]):
         self.install_screen(self._dashboard, "dashboard")
         self.install_screen(self._query_screen, "issues-pull-requests")
         self.launcher_configuration = launcher_configuration or LauncherConfiguration()
+        self.pane_shower = pane_shower or SessionPaneSwitcher(None)
         # This run's Event Log, given by whoever started the process; without
         # one the dashboard keeps its recent events in memory only.
         self.event_log = event_log or unrecorded_event_log(
@@ -1363,6 +1373,36 @@ class DashpotApp(App[None]):
         if not isinstance(record, SessionListRow):
             return None
         return resume_command(record.session)
+
+    def request_session_pane(self, key: str) -> None:
+        """Ask once for the tmux pane of a listed Agent Session."""
+        table = self.dashboard.query_one(SessionTable)
+        record = self.dashboard.sessions_pane().record(key)
+        if table.showing or not isinstance(record, SessionListRow):
+            return
+        table.showing = True
+        self.run_off_loop(
+            "show session pane",
+            "session-pane",
+            partial(self.pane_shower, record.session),
+            SessionPaneShown,
+        )
+
+    def on_session_pane_shown(self, message: SessionPaneShown) -> None:
+        self.finish_session_pane(message)
+
+    def finish_session_pane(self, message: SessionPaneShown) -> None:
+        """Offer the key again, and say why when the pane was not shown."""
+        if self.dashboard.is_mounted:
+            self.dashboard.query_one(SessionTable).showing = False
+        if message.error is not None:
+            # The reason can quote a tmux session's name, which is not markup.
+            self.notify(
+                message.error,
+                title="Show tmux pane",
+                severity="warning",
+                markup=False,
+            )
 
     def request_worktree_open(self, key: str) -> None:
         """Capture one Worktree launch and exclude duplicate dispatch."""

@@ -131,6 +131,10 @@ def _supervises_nothing(_process: ProcessIdentity, _parent: ParentProbe) -> bool
     return False
 
 
+def _serves_nobody(_process: ProcessIdentity) -> bool:
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class HarnessAdapter:
     """One supported harness's process and session identity contract."""
@@ -164,6 +168,10 @@ class HarnessAdapter:
     # starts one: a turn whose own start the harness does not publish
     # (ADR 0161).
     follows_up: Callable[[HookEvent], str | None] = _follows_up_nothing
+    # Whether this Host Process is a server whose sessions people see through
+    # clients elsewhere. Its own terminal, if it has one, is then not where
+    # its sessions are shown (ADR 0198).
+    serves_clients: Callable[[ProcessIdentity], bool] = _serves_nobody
 
 
 def is_codex_host_process(process: ProcessIdentity) -> bool:
@@ -188,6 +196,16 @@ def is_codex_managed_daemon(process: ProcessIdentity) -> bool:
         return False
     tokens = (process.arguments or "").split()
     return "app-server" in tokens and "--managed-daemon" in tokens
+
+
+def is_codex_app_server(process: ProcessIdentity) -> bool:
+    """Whether a Codex Host Process is an app-server, managed or not.
+
+    Any ``app-server`` argument counts. One in a terminal's own prompt then
+    only withholds that session's pane, while a missed server could show the
+    wrong one.
+    """
+    return "app-server" in (process.arguments or "").split()
 
 
 def is_claude_code_host_process(process: ProcessIdentity) -> bool:
@@ -427,6 +445,14 @@ def opencode_host_mode(process: ProcessIdentity) -> OpenCodeHostMode:
     return "unknown"
 
 
+def is_opencode_shared_server(process: ProcessIdentity) -> bool:
+    """Whether an OpenCode Host Process may serve more than one client.
+
+    Only a ``--standalone`` client's private server is known not to.
+    """
+    return opencode_host_mode(process) != "standalone"
+
+
 # OpenCode sets these on a shell the model runs, after every plugin hook;
 # Dashpot's plugin deletes both on every shell first, so only OpenCode's own
 # step for a model's shell can have set them again (ADR 0090).
@@ -523,6 +549,7 @@ CODEX = HarnessAdapter(
     locates=_codex_locates,
     defers_session_end=is_codex_managed_daemon,
     follows_up=_codex_follows_up,
+    serves_clients=is_codex_app_server,
 )
 
 # One Claude Code process per session: its sub-agents share the parent's
@@ -548,6 +575,7 @@ OPENCODE = HarnessAdapter(
     is_host_process=is_opencode_host_process,
     claim_session_identity=_opencode_claim,
     locates=_opencode_locates,
+    serves_clients=is_opencode_shared_server,
 )
 
 ADAPTERS: dict[Harness, HarnessAdapter] = {

@@ -227,12 +227,26 @@ class AssignedWorker(ObservationModel):
     state: WorkerState | None = None
 
 
+class RecordedHostProcess(ObservationModel):
+    """The Host Process an Agent Session was recorded under, to observe again.
+
+    ``pid_namespace`` is the PID namespace it was observed in, when known.
+    """
+
+    pid: int
+    started_at: str
+    pid_namespace: str | None = None
+
+
 class AgentRun(ObservationModel):
     id: str
     harness: Harness
     process_or_session: str
     # Live cursor continuity does not extend the headless snapshot contract.
     session_id: str | None = Field(default=None, exclude=True)
+    # Lets an explicit action find the running session again; like the
+    # session identity, it stays out of the headless snapshot.
+    host_process: RecordedHostProcess | None = Field(default=None, exclude=True)
     state: RunState
     observation_target: str | None
     observation_project_id: str

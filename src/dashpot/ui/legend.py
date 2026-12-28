@@ -53,7 +53,7 @@ RELATED_ROWS_LABEL = "RELATED ROWS"
 STATUS_BAR_LABEL = "STATUS BAR"
 # The sections that are not one column: a pane's keys, the Issue table's
 # choice of columns, and the emphasis the panes share.
-SESSION_ACTIONS_SECTION = "y"
+SESSION_ACTIONS_SECTION = "Enter · y"
 WORKTREE_ACTIONS_SECTION = "x · Enter · y"
 ISSUE_COLUMNS_SECTION = "column headers"
 RELATED_ROWS_SECTION = "emphasis"
@@ -75,6 +75,7 @@ RELATED_ROWS_NOTE = (
     "unchanged; selection performs no observation or mutation"
 )
 SESSION_ACTIONS_NOTE = (
+    "Enter shows the tmux pane running the session, or says why it cannot; "
     "on an Orphaned Agent Run's row, y sends the command that resumes its "
     "session to the terminal clipboard; resuming a Claude Code session there "
     "continues the run, and dashpot worktree check at that Worktree names the "

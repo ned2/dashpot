@@ -56,9 +56,10 @@ def observation_attributes(key: ObservationKey) -> ObservationAttributes:
 
 
 # The pool's work beside its keys and each Project's Remote Fetch or
-# Cleanup: the Worktree launch, the tmux attachment probe and the Event Log
-# measurement, each of which runs at most once at a time.
-SINGLE_FLOW_THREADS = 3
+# Cleanup: the Worktree launch, the switch to a session's tmux pane, the tmux
+# attachment probe and the Event Log measurement, each of which runs at most
+# once at a time.
+SINGLE_FLOW_THREADS = 4
 
 
 def refresh_pool_size(keys: Sequence[ObservationKey]) -> int:

@@ -140,6 +140,22 @@ ProcessObservation = ProcessPresent | ProcessAbsent | ProcessUnobservable
 ProcessLookup = Callable[[int], ProcessObservation]
 
 
+@dataclass(frozen=True, slots=True)
+class ProcessTerminal:
+    """The controlling terminal of the process that started at ``started_at``.
+
+    ``path`` is the terminal's device path, or ``None`` for a process that
+    has none.
+    """
+
+    started_at: str
+    path: str | None
+
+
+# ``None`` when no process has the PID.
+TerminalLookup = Callable[[int], ProcessTerminal | ProcessUnobservable | None]
+
+
 def process_liveness(
     observed: ProcessObservation,
 ) -> tuple[ProcessLiveness, str | None]:
@@ -328,6 +344,29 @@ def _ps_column_output(
     if result.returncode != 0:
         return ProcessUnobservable(pid, "ps-failed")
     return result.stdout
+
+
+def process_terminal(pid: int) -> ProcessTerminal | ProcessUnobservable | None:
+    """Observe the controlling terminal of one process of this PID namespace.
+
+    Its start time comes from the same ``ps`` row, so a caller can tell that
+    the terminal belongs to the process it recorded and not to a later one.
+    """
+    presence = _host_process_presence(pid)
+    if isinstance(presence, ProcessAbsent):
+        return None
+    if presence is not None:
+        return presence
+    output = _ps_column_output(pid, ("lstart", "tty"))
+    if isinstance(output, ProcessUnobservable):
+        return output
+    fields = output.split()
+    if len(fields) != 6:
+        return ProcessUnobservable(pid, "ps-unparseable")
+    # Linux prints ``?`` for no terminal and macOS ``??``.
+    name = fields[5]
+    path = None if not name.strip("?-") else f"/dev/{name}"
+    return ProcessTerminal(" ".join(fields[:5]), path)
 
 
 def process_started_at(started_at: str) -> datetime | None:

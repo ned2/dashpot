@@ -69,6 +69,9 @@ class HookObserverTests(unittest.TestCase):
         self.assertEqual("waiting", runs[0].state)
         self.assertEqual("live", runs[0].session_id)
         self.assertEqual("live hook", runs[0].process_or_session)
+        host = runs[0].host_process
+        assert host is not None
+        self.assertEqual(self.process.key, (host.pid, host.started_at))
         self.assertIsNone(runs[0].issue_reference_hint)
         self.assertEqual([], diagnostics)
 

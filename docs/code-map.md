@@ -151,6 +151,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/opencode_publisher_records.py`](../src/dashpot/sessions/opencode_publisher_records.py) | Keeps the Publisher Record of one hook store's OpenCode sessions. |
 | Agent Session labels | [`sessions/session_labels.py`](../src/dashpot/sessions/session_labels.py) | Formats an Agent Session's display label, never its identity. |
 | Leaving a Worktree, resuming a session | [`sessions/session_exits.py`](../src/dashpot/sessions/session_exits.py) | Names each harness's way to move or end a session, its resume command, and how to stop its Sub-agents, for every surface that tells a person. |
+| Showing a session's tmux pane | [`sessions/session_panes.py`](../src/dashpot/sessions/session_panes.py) | Finds the pane running an Agent Session's Host Process on `Enter` and switches the dashboard's tmux client to it; it changes no session. |
 | Agent Run | [`sessions/agent_runs.py`](../src/dashpot/sessions/agent_runs.py) | Observes Agent Runs and Agent Sessions across the Work Stores and hook stores. |
 | Orphaned Agent Run | [`sessions/orphaned_runs.py`](../src/dashpot/sessions/orphaned_runs.py) | Tells an Orphaned Agent Run by the one rule observation, `work` and Cleanup share. |
 | Issue Binding | [`sessions/agent_bindings.py`](../src/dashpot/sessions/agent_bindings.py) | Validates observed Agent Runs' Issue Bindings against the Issues. |

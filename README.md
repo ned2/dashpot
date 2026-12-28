@@ -183,6 +183,7 @@ the management commands `init`, `integrate`, `work start` / `relocate` /
 | `r` | Restart both submitted queries from page one, refresh Project Totals, relevant Issue identities and local observations |
 | `Enter` in Worktrees | Open the selected Worktree in a new tmux pane or through the configured launcher |
 | `y` in Worktrees | Send the full Worktree path to the terminal clipboard |
+| `Enter` in Sessions | Show the tmux pane running the selected session, or say why it cannot be shown ([what it needs](docs/installation.md#show-a-sessions-tmux-pane)) |
 | `y` in Sessions | On an Orphaned Agent Run, send the command that resumes its session to the terminal clipboard |
 | `f` on Dashboard | Fetch and prune the Git remotes of the Repository Anchor behind the Branches pane; also available inside both Cleanup dialogs |
 | `x` on Dashboard | Preview removing the highlighted Worktree or deleting the highlighted Branch, then confirm; `Escape` cancels. Optional additional targets start unchecked ([ADR 0036](docs/adr/0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md)) |
@@ -193,7 +194,7 @@ the management commands `init`, `integrate`, `work start` / `relocate` /
 | `g` on Issues & Pull Requests | Restart the focused query pane from its first page |
 | `c` with Issues focused | Open the column editor: toggle the other Issue columns and reorder them with `Ctrl+Up` / `Ctrl+Down`; `Escape` cancels |
 | Arrow keys | Move or scroll the focused list; `Down` at the last row and `Up` at the first row cycle within the active peer; the newly focused pane's cursor is where it was last left |
-| `Enter` | On an Issue, read it full-screen (`Escape` returns); opens a Worktree only from the Worktrees pane and is unbound on Sessions and Pull Requests |
+| `Enter` | On an Issue, read it full-screen (`Escape` returns); opens a Worktree only from the Worktrees pane, shows a session's tmux pane only from the Sessions pane, and is unbound on Pull Requests |
 | `?` | Open the Legend: every column's description with its Glyphs, pane by pane, and the keys; `Escape` closes, `End` and `Home` scroll. Resting the mouse on any column header shows the same description as a tooltip |
 | `e` on a Peer Screen | Open the full-screen Runtime screen on its Events tab: this dashboard's last hour of Runtime Events at every level, newest last, with every field of the selected event beside the table (below it under 90 columns). Show, Kind and Errors-only filters last until the dashboard exits; the table follows new events until you move back through it, and `End` follows again. The command palette (`Ctrl+P`) offers it as Runtime Events ([design](docs/observability-design.md#reading)) |
 | `s` on a Peer Screen | Open the Runtime screen on its Stats tab: the GitHub allowance and the points each operation spent, refresh health by trigger and by key, commands by program, and this dashboard's version, uptime, memory and Event Log, computed from its last hour of Runtime Events and updated while open; the palette offers it as Runtime Stats. Inside the screen `e` and `s` switch tabs, `l` changes the Event Level for this run only, and `Escape` alone closes it |

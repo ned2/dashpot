@@ -440,6 +440,33 @@ compresses them only leaves files `dashpot events` cannot read. Do not run
 such a rule with `logrotate -f`, which ignores `minage` and removes today's
 files too.
 
+## Show a session's tmux pane
+
+With the Sessions table focused, `Enter` shows the tmux pane running the
+selected session, switching window or tmux session when needed. Mouse
+selection alone does not. It sends the agent no input. Dashpot finds the pane
+on each press by matching the terminal of the session's Host Process with those
+of the panes ([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)).
+
+It needs Dashpot and the session to run in the same tmux server. When Dashpot
+stays put, the message says why:
+
+- Dashpot is not running inside tmux.
+- The session's Host Process is gone, cannot be observed, or has no terminal, as
+  with the private server of an OpenCode `--standalone` client.
+- No pane on this tmux server has its terminal, as when it runs in another
+  terminal, a nested tmux server or a Claude Code `--bg` worker.
+- The session runs on a shared server: Codex's managed daemon or another
+  app-server, or an OpenCode server other than a `--standalone` client's.
+- Showing the pane would change the window or active pane that a client of
+  another tmux session is looking at. The message names the window instead.
+- No tmux client is showing the dashboard, or two used in the same second are.
+
+Other clients attached to the dashboard's own tmux session follow the switch,
+as they follow any window change there. With tmux's `destroy-unattached` on,
+switching away from a tmux session destroys it once no client is left, and a
+dashboard running in it ends, as when you switch by hand.
+
 ## Open Worktrees and copy paths
 
 With the Worktrees table focused, `Enter` opens the selected Worktree and `y`
