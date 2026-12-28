@@ -253,7 +253,9 @@ OutcomeResult = Literal["succeeded", "refused", "failed"]
 # handed the run's end to a settler that waits on its Host Process (ADR 0086) or
 # on its session starting again (ADR 0187).
 WorkStoreChange = Literal["unchanged", "ended", "continued", "relocated", "deferred"]
-# The state a hook wrote to its session's hook record.
+# What a hook record says its session is doing: the state the store keeps and
+# ``hook.outcome`` reports. ``ended`` is the state a graceful SessionEnd
+# leaves, which the published ``RunState`` never shows.
 HookRecordState = Literal["running", "waiting", "ended"]
 # The commands that mutate on explicit invocation (ADR 0008), whose outcome
 # each run records.

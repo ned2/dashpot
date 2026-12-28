@@ -31,7 +31,7 @@ from dashpot.sessions.work import (
 from dashpot.sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
 from dashpot.sessions.worker_assignments import assign_worker, unassign_worker
 from factories import CODEX, EARLIER, LATER, hook_record
-from helpers import absent, present
+from helpers import absent, present, written_events
 from test_deferred_session_end import DAEMON
 from test_retained_subagents import SECOND_WORKER, WORKER
 from test_work import CODEX_ENVIRON, CODEX_SESSION, issue_ids, two_worktrees
@@ -352,8 +352,5 @@ def test_a_first_start_refuses_when_the_store_directory_cannot_be_created(
 def ended_with(events: Path) -> list[int]:
     """The exit status of each ``process.end`` recorded in ``events``."""
     return [
-        record["process.exit.code"]
-        for path in events.glob("*.jsonl")
-        for line in path.read_text().splitlines()
-        if (record := json.loads(line))["event.name"] == "process.end"
+        record["process.exit.code"] for record in written_events(events, "process.end")
     ]

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -29,6 +28,7 @@ from dashpot.github.github import GitHubRequestError
 from dashpot.repository.cleanup import TargetResult
 from dashpot.sessions.integrate import HarnessReport
 from factories import write_config_marker, write_project_config
+from helpers import written_events, written_text
 from test_cli import PLAN, cleanup_preview, cleanup_report, cleanup_target
 
 # What every command outcome holds beyond its envelope; any other field is
@@ -62,17 +62,9 @@ def run(events: Path, *tokens: str) -> int:
     return cli.main(list(tokens), event_log=EventLogDestination(events))
 
 
-def written_text(events: Path) -> str:
-    return "".join(path.read_text() for path in sorted(events.glob("*.jsonl")))
-
-
 def outcome(events: Path) -> dict[str, Any]:
     """The one ``command.outcome`` the command recorded, envelope included."""
-    (found,) = [
-        record
-        for line in written_text(events).splitlines()
-        if (record := json.loads(line))["event.name"] == "command.outcome"
-    ]
+    (found,) = written_events(events, "command.outcome")
     return found
 
 
@@ -411,8 +403,7 @@ def test_init_names_the_project_it_declared(
     with mock.patch.object(cli_init, "initialize_project", side_effect=declare):
         assert run(events, "init") == 0
 
-    lines = [json.loads(line) for line in written_text(events).splitlines()]
-    record, end = lines[-2:]
+    record, end = written_events(events)[-2:]
     assert record["event.name"] == "command.outcome"
     for each in (record, end):
         assert each["dashpot.project.id"] == "project:declared"
@@ -477,8 +468,7 @@ def test_the_outcome_names_the_session_and_issue_the_command_worked_for(
     with mock.patch.object(cli_work, "start_issue_work", side_effect=start):
         assert run(events, "work", "start", "7") == 0
 
-    lines = [json.loads(line) for line in written_text(events).splitlines()]
-    record, end = lines[-2:]
+    record, end = written_events(events)[-2:]
     assert body(record)["dashpot.outcome.action"] == "started"
     for each in (record, end):
         assert each["dashpot.agent_session.harness"] == "codex"

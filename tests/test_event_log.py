@@ -41,6 +41,7 @@ from dashpot.core.runtime_events import (
 )
 from dashpot.core.state_paths import STATE_GITIGNORE
 from factories import completed, fake_git
+from helpers import written_events
 
 RUN = "0123456789abcdef0123456789abcdef"
 # ``os.write`` itself, which a test that fakes a failed write still calls.
@@ -100,12 +101,8 @@ def make_log(
     )
 
 
-def lines(path: Path) -> list[dict[str, Any]]:
-    return [json.loads(line) for line in path.read_bytes().splitlines()]
-
-
 def names(path: Path) -> list[str]:
-    return [line["event.name"] for line in lines(path)]
+    return [line["event.name"] for line in written_events(path)]
 
 
 def command_span() -> CommandAttributes:
@@ -129,7 +126,7 @@ def test_a_process_records_its_start_and_end_in_the_days_shared_file(
     path = tmp_path / "events-2026-09-27.jsonl"
     assert log.path == path
     assert names(path) == ["process.start", "process.end"]
-    end = lines(path)[1]
+    end = written_events(path)[1]
     assert end["process.exit.code"] == 3
     assert end["dashpot.duration_seconds"] == pytest.approx(1.5)
     assert end["service.instance.id"] == RUN
@@ -181,12 +178,12 @@ def test_at_midnight_utc_the_next_days_file_opens_with_process_continued(
     log.end(0)
 
     assert names(tmp_path / "events-2026-09-27.jsonl") == ["process.start"]
-    next_day = lines(tmp_path / "events-2026-09-28.jsonl")
+    next_day = written_events(tmp_path / "events-2026-09-28.jsonl")
     assert [line["event.name"] for line in next_day] == [
         "process.continued",
         "process.end",
     ]
-    start = lines(tmp_path / "events-2026-09-27.jsonl")[0]
+    start = written_events(tmp_path / "events-2026-09-27.jsonl")[0]
     repeated = {
         key: value for key, value in start.items() if key not in {"time", "event.name"}
     }
@@ -201,7 +198,7 @@ def test_the_date_is_utc_whatever_the_local_zone(tmp_path: Path) -> None:
 
     path = tmp_path / "events-2026-09-28.jsonl"
     assert log.path == path
-    assert lines(path)[0]["time"] == "2026-09-28T08:00:00.000000Z"
+    assert written_events(path)[0]["time"] == "2026-09-28T08:00:00.000000Z"
 
 
 @pytest.mark.parametrize("outside_tool", ["move", "delete"])
@@ -271,7 +268,10 @@ def test_standard_leaves_out_a_full_span(tmp_path: Path) -> None:
     log.start_span("command", level="standard").end()
 
     assert names(tmp_path / "events-2026-09-27.jsonl") == ["process.start", "span"]
-    assert lines(tmp_path / "events-2026-09-27.jsonl")[1]["dashpot.level"] == "standard"
+    assert (
+        written_events(tmp_path / "events-2026-09-27.jsonl")[1]["dashpot.level"]
+        == "standard"
+    )
 
 
 def test_a_level_change_is_marked_in_the_log_it_leaves_or_enters(
@@ -291,8 +291,9 @@ def test_a_level_change_is_marked_in_the_log_it_leaves_or_enters(
             line.get("dashpot.event_level.previous"),
             line.get("dashpot.event_level.current"),
         )
-        for line in lines(tmp_path / "events-2026-09-27.jsonl")
-        if line["event.name"] == "level.changed"
+        for line in written_events(
+            tmp_path / "events-2026-09-27.jsonl", "level.changed"
+        )
     ]
     assert changes == [("standard", "off"), ("off", "full")]
     assert names(tmp_path / "events-2026-09-27.jsonl") == [
@@ -608,7 +609,7 @@ def test_a_log_with_no_destination_writes_nothing() -> None:
 
 
 def span_lines(path: Path) -> list[dict[str, Any]]:
-    return [line for line in lines(path) if line["event.name"] == "span"]
+    return written_events(path, "span")
 
 
 def test_a_span_takes_the_current_span_as_its_parent_unless_one_is_named(
@@ -724,7 +725,7 @@ def test_later_events_name_what_the_process_learned_it_works_for(
     log.identify(project_id="project-1", worktree="/work/tree", issue_id="313")
     log.end(0)
 
-    start, end = lines(tmp_path / "events-2026-09-27.jsonl")
+    start, end = written_events(tmp_path / "events-2026-09-27.jsonl")
     assert "dashpot.project.id" not in start
     assert (
         end["dashpot.project.id"],
@@ -742,7 +743,7 @@ def test_an_identifier_that_does_not_fit_is_left_out_of_the_identity(
     log.identify(issue_id="has\nnewline", project_id="project-1")
     log.end(0)
 
-    (end,) = lines(tmp_path / "events-2026-09-27.jsonl")[-1:]
+    (end,) = written_events(tmp_path / "events-2026-09-27.jsonl")[-1:]
     assert end["dashpot.agent_session.harness"] == "codex"
     assert end["dashpot.agent_session.id"] == "s-1"
     assert end["dashpot.project.id"] == "project-1"
@@ -761,7 +762,7 @@ def test_an_event_about_a_subject_names_it_instead_of_the_process_work(
         about=log.about(harness="claude-code", session_id="s-2", issue_id="314"),
     )
 
-    event = lines(tmp_path / "events-2026-09-27.jsonl")[-1]
+    event = written_events(tmp_path / "events-2026-09-27.jsonl")[-1]
     assert event["service.instance.id"] == RUN
     assert event["dashpot.agent_session.id"] == "s-2"
     assert event["dashpot.issue.id"] == "314"

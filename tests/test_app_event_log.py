@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 from unittest import mock
@@ -36,7 +35,7 @@ from dashpot.core.runtime_events import (
 )
 from dashpot.project.settings import default_settings_path
 from dashpot.ui.app import DashpotApp
-from helpers import wait_until
+from helpers import wait_until, written_events
 
 RUN = "0123456789abcdef0123456789abcdef"
 
@@ -143,7 +142,7 @@ async def test_changing_the_level_lasts_for_the_run_and_never_the_settings(
         if isinstance(event.body, LevelChanged)
     ]
     assert changes == [LevelChanged(previous="standard", current="full")]
-    assert '"event.name":"level.changed"' in written_lines(log)[-1]
+    assert written_events(tmp_path)[-1]["event.name"] == "level.changed"
 
 
 @pytest.mark.asyncio
@@ -321,7 +320,7 @@ async def test_each_refresh_is_a_span_over_the_keys_it_asked_for(
     # On disk a refresh records its trigger and nothing else of its own.
     (line,) = [
         record
-        for record in map(json.loads, written_lines(log))
+        for record in written_events(tmp_path)
         if record.get("span_id") == ended["initial"].span_id
     ]
     assert line["attributes"] == {"dashpot.refresh.trigger": "initial"}

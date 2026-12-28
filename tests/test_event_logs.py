@@ -40,16 +40,9 @@ from dashpot.github.github import GitHubRequestError
 from dashpot.sessions.hook_publish import HookPublication
 from dashpot.ui import launch
 from factories import init_repository, write_project_config
+from helpers import written_events, written_text
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-
-
-def written(directory: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for path in sorted(directory.glob("*.jsonl"))
-        for line in path.read_bytes().splitlines()
-    ]
 
 
 def git_toplevel(directory: Path) -> Path | None:
@@ -264,7 +257,7 @@ def test_a_log_opened_in_a_checkout_names_its_worktree(
 
     events = checkout / ".dashpot" / "state"
     assert (events / ".gitignore").read_text() == STATE_GITIGNORE
-    (start,) = written(events / "events")
+    (start,) = written_events(events / "events")
     assert start["dashpot.worktree.path"] == str(checkout)
     assert start["process.working_directory"] == str(checkout)
     assert "dashpot.source.dirty" not in start
@@ -316,7 +309,7 @@ def test_a_command_records_its_start_and_exit_status(
         assert cli.main(["work", "show"], event_log=EventLogDestination(tmp_path)) == 0
     assert cli.main(["work", "nope"], event_log=EventLogDestination(tmp_path)) == 2
 
-    events = written(tmp_path)
+    events = written_events(tmp_path)
     assert [
         (event["event.name"], event["dashpot.process.kind"]) for event in events
     ] == [
@@ -341,7 +334,9 @@ def test_a_command_that_crashes_leaves_no_process_end(
     ):
         cli.main(["work", "show"], event_log=EventLogDestination(tmp_path))
 
-    assert [event["event.name"] for event in written(tmp_path)] == ["process.start"]
+    assert [event["event.name"] for event in written_events(tmp_path)] == [
+        "process.start"
+    ]
     assert cli_shared.EVENT_LOG.get() is None
 
 
@@ -356,7 +351,7 @@ def test_an_interrupted_command_ends_with_its_exit_status(
     ):
         cli.main(["work", "show"], event_log=EventLogDestination(tmp_path))
 
-    assert [event.get("process.exit.code") for event in written(tmp_path)] == [
+    assert [event.get("process.exit.code") for event in written_events(tmp_path)] == [
         None,
         130,
     ]
@@ -392,7 +387,7 @@ def test_the_dashboard_is_handed_the_command_lines_event_log(
     assert log.path is not None and log.path.name.startswith(
         f"dashboard-{log.identity.run_id}-"
     )
-    assert [event["event.name"] for event in written(tmp_path)] == [
+    assert [event["event.name"] for event in written_events(tmp_path)] == [
         "process.start",
         "process.end",
     ]
@@ -433,7 +428,7 @@ def test_a_crashed_dashboard_exits_1_and_records_it(
     assert "a handler fault" in capsys.readouterr().err
     assert [
         (event["event.name"], event.get("process.exit.code"))
-        for event in written(tmp_path)
+        for event in written_events(tmp_path)
     ] == [("process.start", None), ("process.end", 1)]
 
 
@@ -456,7 +451,7 @@ def test_a_hook_records_its_harness_event_and_session(
 
     assert hook.claude_code_main() == 0
 
-    start, outcome, end = written(checkout / ".dashpot" / "state" / "events")
+    start, outcome, end = written_events(checkout / ".dashpot" / "state" / "events")
     assert start["dashpot.process.kind"] == "hook:claude-code:Stop"
     assert start["dashpot.agent_session.harness"] == "claude-code"
     assert start["dashpot.agent_session.id"] == "s-1"
@@ -488,7 +483,7 @@ def test_a_hook_that_changed_an_agent_run_names_its_issue_from_then_on(
 
     assert hook.main(event_log=EventLogDestination(tmp_path / "events")) == 0
 
-    start, outcome, end = written(tmp_path / "events")
+    start, outcome, end = written_events(tmp_path / "events")
     assert "dashpot.issue.id" not in start
     assert outcome["dashpot.work_store.change"] == "ended"
     assert outcome["dashpot.agent_session.state"] == "ended"
@@ -512,7 +507,7 @@ def test_a_hook_that_fails_records_its_exit_and_still_reports_on_stderr(
 
     reported = capsys.readouterr().err
     assert reported.startswith("dashpot Codex hook: ")
-    start, outcome, end = written(tmp_path)
+    start, outcome, end = written_events(tmp_path)
     assert start["dashpot.process.kind"] == "hook:codex"
     assert set(body_of(outcome)) == {
         "event.name",
@@ -523,7 +518,7 @@ def test_a_hook_that_fails_records_its_exit_and_still_reports_on_stderr(
     assert outcome["error.type"] in {"JSONDecodeError", "HookRecordError"}
     # The line the harness read is never what the Event Log keeps.
     message = reported.removeprefix("dashpot Codex hook: ").strip()
-    assert message not in "".join(path.read_text() for path in tmp_path.glob("*.jsonl"))
+    assert message not in written_text(tmp_path)
     assert end["process.exit.code"] == 1
 
 
@@ -541,14 +536,14 @@ def test_a_hook_whose_publish_fails_records_the_error_class_never_its_message(
 
     assert hook.main(event_log=EventLogDestination(tmp_path)) == 1
 
-    _, outcome, _ = written(tmp_path)
+    _, outcome, _ = written_events(tmp_path)
     assert body_of(outcome) == {
         "event.name": "hook.outcome",
         "dashpot.hook.event": "PostToolUse",
         "dashpot.outcome.result": "failed",
         "error.type": "EACCES",
     }
-    text = "".join(path.read_text() for path in tmp_path.glob("*.jsonl"))
+    text = written_text(tmp_path)
     assert "/secret/place" not in text
     assert "Permission denied" not in text
 
@@ -566,9 +561,9 @@ def test_a_hook_error_that_carries_a_code_is_recorded_by_it(
 
     assert hook.main(event_log=EventLogDestination(tmp_path)) == 1
 
-    _, outcome, _ = written(tmp_path)
+    _, outcome, _ = written_events(tmp_path)
     assert outcome["error.type"] == "github-timeout"
-    assert "someone" not in "".join(p.read_text() for p in tmp_path.glob("*.jsonl"))
+    assert "someone" not in written_text(tmp_path)
 
 
 def test_a_hook_whose_event_log_cannot_be_written_says_nothing(

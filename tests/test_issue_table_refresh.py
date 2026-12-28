@@ -203,10 +203,19 @@ async def test_a_reordered_page_is_shown_in_the_query_sources_new_order() -> Non
 
         serve_snapshot(app, reordered)
         await refresh(app, "query tick")
-        await wait_until(lambda: table.cursor_row == ISSUE_COUNT - 1 - CURSOR_ROW)
+        reversed_row = ISSUE_COUNT - 1 - CURSOR_ROW
+        await wait_until(lambda: table.cursor_row == reversed_row)
+        # The rebuild queues a highlight of its first row ahead of the
+        # restored one's, and each sets the selected key as it is handled.
+        controller = app.query_screen.issue_table_controller
+        selection = await settled(
+            pilot,
+            lambda: (table.cursor_row, controller.selected_row_key),
+            "the restored selection",
+        )
 
+        assert selection == (reversed_row, SELECTED)
         assert [str(row.key.value) for row in table.ordered_rows] == [
             row_key("issue", f"I_test/repo#{number}")
             for number in range(ISSUE_COUNT, 0, -1)
         ]
-        assert app.query_screen.issue_table_controller.selected_row_key == SELECTED

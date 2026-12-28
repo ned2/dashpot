@@ -37,7 +37,7 @@ from dashpot.sessions.work import forget_named_subagents, start_issue_work
 from dashpot.sessions.work_store import WorkStore
 from dashpot.sessions.worker_assignments import assign_worker, unassign_worker
 from factories import CLAUDE, hook_record_document
-from helpers import present, unobservable
+from helpers import present, unobservable, written_events
 from test_codex_follow_up_turns import follow_up
 from test_deferred_session_end import DAEMON
 from test_retained_subagents import WORKER as CODEX_WORKER
@@ -596,7 +596,7 @@ def test_a_refusals_outcome_names_what_was_already_forgotten(
     )
 
     assert code == 2
-    recorded = outcome_of(events)
+    (recorded,) = written_events(events, "command.outcome")
     assert recorded["dashpot.outcome.result"] == "refused"
     assert recorded["dashpot.sub_agent.ids"] == [STOPPED]
 
@@ -617,17 +617,6 @@ def test_a_record_that_became_unreadable_is_refused_in_one_line_and_left(
     assert record_path(a).read_text() == content
 
 
-def outcome_of(events: Path) -> dict[str, Any]:
-    """The one ``command.outcome`` recorded in ``events``."""
-    (found,) = [
-        record
-        for path in events.glob("*.jsonl")
-        for line in path.read_text().splitlines()
-        if (record := json.loads(line))["event.name"] == "command.outcome"
-    ]
-    return found
-
-
 def test_the_command_line_forgets_each_named_sub_agent_and_records_their_ids(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -645,7 +634,7 @@ def test_the_command_line_forgets_each_named_sub_agent_and_records_their_ids(
 
     assert (code, capsys.readouterr().out) == (0, forgot(a, STOPPED, WORKING) + "\n")
     assert stored(a)["liveSubagents"] == ["a-third"]
-    recorded = outcome_of(events)
+    (recorded,) = written_events(events, "command.outcome")
     assert recorded["dashpot.outcome.action"] == "forgotten"
     assert recorded["dashpot.sub_agent.ids"] == [STOPPED, WORKING]
     assert recorded["dashpot.agent_session.id"] == CLAUDE_SESSION
@@ -670,7 +659,8 @@ def test_the_command_line_without_a_name_forgets_an_ended_sessions_and_records_t
         0,
         forgot(a, STOPPED, WORKING, ended=True) + "\n",
     )
-    assert outcome_of(events)["dashpot.sub_agent.ids"] == [STOPPED, WORKING]
+    (recorded,) = written_events(events, "command.outcome")
+    assert recorded["dashpot.sub_agent.ids"] == [STOPPED, WORKING]
 
 
 def test_an_empty_name_never_means_every_sub_agent(
@@ -706,6 +696,6 @@ def test_the_command_line_states_a_failed_write_in_one_line_and_ends_its_process
     (line,) = printed.err.splitlines()
     assert line.startswith(f"dashpot: cannot change hook record {record_path(a)}: ")
     assert ended_with(events) == [2]
-    recorded = outcome_of(events)
+    (recorded,) = written_events(events, "command.outcome")
     assert recorded["dashpot.outcome.result"] == "refused"
     assert "dashpot.sub_agent.ids" not in recorded

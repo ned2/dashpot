@@ -26,7 +26,7 @@ from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import session_directory
 from dashpot.sessions.hook_scan import stored_session_records
 from dashpot.sessions.processes import ProcessIdentity
-from helpers import present
+from helpers import present, written_events
 
 SESSION = "01c7192b-2990-4f83-ad33-290ac22eb4d1"
 HOST = factories.CLAUDE
@@ -86,12 +86,7 @@ class Hooks:
         log = self.events / str(self.runs)
         self.monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
         assert hook.claude_code_main(event_log=EventLogDestination(log)) == 0
-        (outcome,) = [
-            event
-            for path in sorted(log.glob("*.jsonl"))
-            for line in path.read_bytes().splitlines()
-            if (event := json.loads(line))["event.name"] == "hook.outcome"
-        ]
+        (outcome,) = written_events(log, "hook.outcome")
         assert outcome["dashpot.outcome.result"] == "succeeded"
         return outcome
 

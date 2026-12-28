@@ -31,8 +31,7 @@ from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.work import start_issue_work
 from dashpot.sessions.work_store import RelocationIntent, SessionProcess, WorkStore
 from factories import CLAUDE, CODEX, EARLIER, hook_record
-from helpers import present, table_lookup, unobservable
-from test_event_logs import written
+from helpers import present, table_lookup, unobservable, written_events
 from test_live_relocation import recorded, stored
 from test_work import (
     CLAUDE_ENVIRON,
@@ -414,11 +413,7 @@ def test_a_replacements_session_end_ends_the_orphaned_run_it_holds(
     log.start()
     hook.record_hook_outcome(log, event, publication, None)
     log.close()
-    outcomes = [
-        line
-        for line in written(tmp_path / "events")
-        if line["event.name"] == "hook.outcome"
-    ]
+    outcomes = written_events(tmp_path / "events", "hook.outcome")
     assert [
         (line["dashpot.work_store.change"], line["dashpot.issue.id"])
         for line in outcomes

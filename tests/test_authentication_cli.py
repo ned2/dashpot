@@ -14,6 +14,7 @@ from dashpot.core.event_log import EventLogDestination
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions import work
 from factories import git, init_repository, write_project_config
+from helpers import written_text
 from test_github import SENT_WITHOUT_TOKEN
 from test_runtime_spans import executable
 
@@ -171,7 +172,7 @@ def test_no_surface_or_runtime_event_holds_a_token(
     else:
         assert f"although {named} is set for this command" in failure.err
     assert failure.err.count("\n") == 1
-    events = "".join(path.read_text() for path in log.directory.glob("*.jsonl"))
+    events = written_text(log.directory)
     assert '"github-authentication"' in events
     for text in (failure.err, failure.out, listing.out, listing.err, events):
         assert GH_TOKEN not in text

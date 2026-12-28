@@ -17,6 +17,7 @@ from ..core.harness_names import Harness
 from ..core.json_records import HookRecordError, require_string
 from ..core.pydantic import NonEmptyString, PersistedRecord, validate_degrading
 from ..core.record_store import LockedRecordStore
+from ..core.runtime_events import HookRecordState
 from ..core.state_paths import machine_state_directory, project_state_directory
 from ..core.timestamps import observed_instant, utc_now
 from .harnesses import (
@@ -29,10 +30,8 @@ from .harnesses import (
 from .processes import ProcessIdentity, ProcessKey, SessionProcessRecord
 from .session_matching import session_storage_key
 
-# What a hook record says its session is doing; ``ended`` is the state a
-# graceful SessionEnd leaves, which the published ``RunState`` never shows.
-ActiveState = Literal["running", "waiting", "ended"]
-EVENT_STATES: dict[str, ActiveState] = {
+# The state each hook event maps to, before the store reconciles it.
+EVENT_STATES: dict[str, HookRecordState] = {
     # A session's start begins no turn: its harness publishes the prompt
     # that does, and a compaction keeps the turn it falls in (ADR 0106).
     "SessionStart": "waiting",
@@ -94,8 +93,8 @@ def state_directory() -> Path:
 HOOK_RECORD_VERSION = 2
 
 
-def _active_state(value: object) -> object:
-    if value not in get_args(ActiveState):
+def _hook_record_state(value: object) -> object:
+    if value not in get_args(HookRecordState):
         raise ValueError(f"unsupported active state: {value!r}")
     return value
 
@@ -121,7 +120,7 @@ def _readable_hosts(value: object) -> object:
 
 
 # The validator ahead of the union keeps the record's refusal naming the state.
-ActiveStateName = Annotated[ActiveState, BeforeValidator(_active_state)]
+HookRecordStateName = Annotated[HookRecordState, BeforeValidator(_hook_record_state)]
 OptionalText = Annotated[str | None, AfterValidator(_blank_to_none)]
 PathText = Annotated[NonEmptyString, AfterValidator(_path_text)]
 OptionalPathText = Annotated[OptionalText, AfterValidator(_path_text)]
@@ -141,7 +140,7 @@ class HookRecord(PersistedRecord):
     version: Literal[2]
     session_id: HookSessionIdentity
     harness: HarnessName = "codex"
-    state: ActiveStateName
+    state: HookRecordStateName
     cwd: PathText
     repository_root: OptionalPathText = None
     branch: OptionalText = None
@@ -803,7 +802,7 @@ def _prompts(current: HookRecord, previous: HookRecord | None) -> dict[str, obje
     }
 
 
-def carried_state(current: HookRecord, previous: HookRecord | None) -> ActiveState:
+def carried_state(current: HookRecord, previous: HookRecord | None) -> HookRecordState:
     """The base state a record starts from before its sub-agents are reconciled.
 
     A Sub-agent's own events (its prompt, tool calls, or an end of its own)
@@ -834,7 +833,7 @@ def carried_state(current: HookRecord, previous: HookRecord | None) -> ActiveSta
     return recorded if recorded is not None and recorded in LIVE_STATES else "running"
 
 
-def observed_state(current: HookRecord) -> ActiveState:
+def observed_state(current: HookRecord) -> HookRecordState:
     """The session's state once its live sub-agents are accounted for.
 
     A main turn that stops while a sub-agent it delegated to is still working
@@ -935,7 +934,7 @@ class HookRecordWrite:
     """
 
     path: Path
-    state: ActiveState | None
+    state: HookRecordState | None
     late: bool = False
     ended_by: ProcessKey | None = None
     accounted: frozenset[str] = frozenset()

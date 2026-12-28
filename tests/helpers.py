@@ -139,6 +139,31 @@ def jsonable(value: BaseModel) -> dict[str, Any]:
     return value.model_dump(mode="json", by_alias=True)
 
 
+def _event_log_files(event_log: Path) -> list[Path]:
+    return sorted(event_log.glob("*.jsonl")) if event_log.is_dir() else [event_log]
+
+
+def written_events(event_log: Path, name: str | None = None) -> list[dict[str, Any]]:
+    """The Runtime Events written to an Event Log, each as its line's JSON object.
+
+    ``event_log`` is the Event Log's directory, read file by file in name
+    order, or one of its files. ``name`` keeps the events of that
+    ``event.name`` alone. A line that is not JSON, or an Event Log that was
+    never created, fails the test.
+    """
+    events = [
+        json.loads(line)
+        for path in _event_log_files(event_log)
+        for line in path.read_bytes().splitlines()
+    ]
+    return [event for event in events if name in (None, event["event.name"])]
+
+
+def written_text(event_log: Path) -> str:
+    """Everything an Event Log holds, or one of its files, as text."""
+    return "".join(path.read_text() for path in _event_log_files(event_log))
+
+
 def present(identity: ProcessIdentity) -> ProcessLookup:
     """A process lookup that finds ``identity`` running at every PID."""
     return lambda _pid: ProcessPresent(identity)

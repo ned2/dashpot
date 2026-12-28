@@ -52,6 +52,7 @@ from dashpot.repository.worktree_launcher import (
 )
 from dashpot.sessions import processes
 from factories import init_repository, write_project_config
+from helpers import written_events
 
 RUN = "0123456789abcdef0123456789abcdef"
 RESET_AT = "2026-09-27T13:00:00Z"
@@ -86,17 +87,11 @@ def event_log(directory: Path, *, level: EventLevel = "full") -> EventLog:
     )
 
 
-def written(directory: Path) -> list[dict[str, Any]]:
-    return [
-        json.loads(line)
-        for path in sorted(directory.glob("*.jsonl"))
-        for line in path.read_bytes().splitlines()
-    ]
-
-
 def spans(directory: Path, name: str) -> list[dict[str, Any]]:
     return [
-        event for event in written(directory) if event.get("dashpot.span.name") == name
+        event
+        for event in written_events(directory)
+        if event.get("dashpot.span.name") == name
     ]
 
 
@@ -420,7 +415,7 @@ def test_a_github_request_records_its_operation_and_its_own_reading(
         "dashpot.command.subcommand": "api graphql DashpotQueryPage",
         "process.exit.code": 0,
     }
-    assert "secret" not in json.dumps(written(recording))
+    assert "secret" not in json.dumps(written_events(recording))
 
 
 def test_a_failed_github_request_is_recorded_by_its_code_never_gh_text(
@@ -449,7 +444,7 @@ def test_a_failed_github_request_is_recorded_by_its_code_never_gh_text(
         "dashpot.github.api": "graphql",
         "graphql.operation.name": "DashpotQueryPage",
     }
-    assert "secret" not in json.dumps(written(recording))
+    assert "secret" not in json.dumps(written_events(recording))
 
 
 @pytest.mark.parametrize(
@@ -468,7 +463,7 @@ def test_a_malformed_github_response_is_recorded_by_its_code(
 
     (request,) = spans(recording, "github.request")
     assert request["error.type"] == "github-malformed-response"
-    assert "secret" not in json.dumps(written(recording))
+    assert "secret" not in json.dumps(written_events(recording))
 
 
 def test_an_attempt_answered_after_the_pause_was_due_records_a_lapse(
@@ -500,8 +495,7 @@ def test_an_attempt_answered_after_the_pause_was_due_records_a_lapse(
 
     assert [
         event["dashpot.rate_limit_pause.change"]
-        for event in written(recording)
-        if event["event.name"] == "rate_limit_pause.changed"
+        for event in written_events(recording, "rate_limit_pause.changed")
     ] == ["started", "lapsed"]
 
 
@@ -564,11 +558,7 @@ def test_a_pause_records_each_change_and_a_held_request_no_span(
         "github-rate-limit",
         None,
     ]
-    changes = [
-        event
-        for event in written(recording)
-        if event["event.name"] == "rate_limit_pause.changed"
-    ]
+    changes = written_events(recording, "rate_limit_pause.changed")
     assert [
         {key: value for key, value in event.items() if key.startswith("dashpot.")}
         for event in changes
@@ -587,7 +577,7 @@ def test_a_pause_records_each_change_and_a_held_request_no_span(
             ("lifted", "2026-09-27T13:01:00.000000Z"),
         )
     ]
-    assert "secret" not in json.dumps(written(recording))
+    assert "secret" not in json.dumps(written_events(recording))
 
 
 # --- Processes -------------------------------------------------------------
@@ -604,7 +594,7 @@ def test_a_one_shot_command_records_its_commands(
 
     cli.main(["worktree", "check", "--json"], event_log=EventLogDestination(events))
 
-    kinds = {event["dashpot.process.kind"] for event in written(events)}
+    kinds = {event["dashpot.process.kind"] for event in written_events(events)}
     assert kinds == {"command:worktree-check"}
     commands = spans(events, "command")
     assert commands and {
