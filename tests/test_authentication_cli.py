@@ -14,6 +14,7 @@ from dashpot.core.event_log import EventLogDestination
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions import work
 from factories import git, init_repository, write_project_config
+from test_github import SENT_WITHOUT_TOKEN
 from test_runtime_spans import executable
 
 GH_TOKEN = "gho_first-fake-token"
@@ -34,6 +35,13 @@ REJECTED = (
     "import sys\n"
     'print(\'{"message": "Bad credentials", "status": "401"}\')\n'
     "print('gh: Bad credentials (HTTP 401)', file=sys.stderr)\n"
+    "sys.exit(1)"
+)
+UNSENT = (
+    "import json, sys\n"
+    f"message = {SENT_WITHOUT_TOKEN!r}\n"
+    "print(json.dumps({'message': message}))\n"
+    "print(f'gh: {message} (HTTP 403)', file=sys.stderr)\n"
     "sys.exit(1)"
 )
 
@@ -60,6 +68,17 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(root, "commit", "-q", "-m", "first")
     monkeypatch.chdir(root)
     return root
+
+
+def after_the_identity(code: str) -> str:
+    """A ``gh`` that answers the Repository's REST identity, then runs ``code``."""
+    return (
+        "import sys\n"
+        "if sys.argv[2].startswith('repos/'):\n"
+        '    print(\'{"node_id": "R_dashpot", "full_name": "ned2/dashpot"}\')\n'
+        "    sys.exit(0)\n"
+        f"{code}"
+    )
 
 
 def stub_gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, code: str) -> None:
@@ -246,3 +265,123 @@ def test_an_unreadable_working_directory_leaves_the_worktree_fact_out(
 
     assert cli.main(["issue", "show", "1"]) == 2
     assert "this command runs in" not in capsys.readouterr().err
+
+
+def test_an_unreadable_stored_login_is_not_reported_as_a_rate_limit(
+    tmp_path, monkeypatch, capsys, project, gh_store
+):
+    stub_gh(tmp_path, monkeypatch, UNSENT)
+    advice = (
+        f"its stored login in {gh_store} is missing or cannot be read, as when the "
+        f"keyring is locked; unlock the keyring, or run `gh auth login`; {GUIDE}"
+    )
+
+    assert cli.main(["issue", "show", "1"]) == 2
+    error = capsys.readouterr().err
+    assert error.endswith(f"{advice}\n")
+    assert error.count("\n") == 1
+
+    assert cli.main(["issue", "list"]) == 0
+    (reported,) = json.loads(capsys.readouterr().out)["page"]["diagnostics"]
+    assert reported["code"] == "github-authentication"
+    assert reported["message"].endswith(advice)
+
+
+def snapshot_diagnostics(capsys: pytest.CaptureFixture[str]) -> list[dict[str, str]]:
+    """Every authentication Diagnostic of a headless snapshot, wherever it sits."""
+    assert cli.main(["--json"]) == 0
+    printed = capsys.readouterr().out
+    assert GH_TOKEN not in printed
+    assert GITHUB_TOKEN not in printed
+    found: list[dict[str, str]] = []
+
+    def read(value: object) -> None:
+        if isinstance(value, dict):
+            if value.get("code") == "github-authentication" and "message" in value:
+                found.append(value)
+            for item in value.values():
+                read(item)
+        elif isinstance(value, list):
+            for item in value:
+                read(item)
+
+    read(json.loads(printed))
+    return found
+
+
+@pytest.mark.parametrize("identified", [False, True], ids=["anchor", "sources"])
+@pytest.mark.parametrize("token", ["", GITHUB_TOKEN], ids=["stored-login", "token"])
+@pytest.mark.parametrize(
+    ("stub", "stored", "given"),
+    [
+        (
+            MISSING,
+            "gh has no stored login in",
+            "gh found no credential, although GITHUB_TOKEN is set",
+        ),
+        (
+            REJECTED,
+            "GitHub rejected gh's stored login in",
+            "GitHub rejected the token in GITHUB_TOKEN, which",
+        ),
+        (
+            UNSENT,
+            "gh sent its request without a token: its stored login in",
+            "gh sent its request without a token, although GITHUB_TOKEN is set",
+        ),
+    ],
+    ids=["missing", "rejected", "unsent"],
+)
+def test_the_headless_snapshot_names_the_cause_once_and_no_token(
+    tmp_path, monkeypatch, capsys, gh_store, stub, stored, given, token, identified
+):
+    root = init_repository(
+        tmp_path / "repo", origin="git@github.com:ned2/dashpot.git"
+    ).resolve()
+    write_project_config(
+        root, repository_id="R_dashpot", issue_source={"kind": "github"}
+    )
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("GITHUB_TOKEN", token)
+    stub_gh(tmp_path, monkeypatch, after_the_identity(stub) if identified else stub)
+
+    diagnostics = snapshot_diagnostics(capsys)
+
+    # The Repository Anchor's own failure, or one for each source enumerated.
+    assert {item["source"] for item in diagnostics} == (
+        {"github-issues", "github-pull-requests"} if identified else {f"anchor:{root}"}
+    )
+    for item in diagnostics:
+        cause = given if token else f"{stored} {gh_store}"
+        assert item["message"].count(cause) == 1
+        assert item["message"].endswith(f"; {GUIDE}")
+        assert item["message"].count(GUIDE) == 1
+        assert "\n" not in item["message"]
+
+
+def test_an_empty_gh_host_reads_as_github_com(tmp_path, monkeypatch, capsys, project):
+    monkeypatch.setenv("GH_HOST", "")
+    stub_gh(tmp_path, monkeypatch, REJECTED)
+
+    assert cli.main(["issue", "list"]) == 0
+
+    page = json.loads(capsys.readouterr().out)["page"]
+    assert page["context"]["location"] == "github.com"
+
+
+def test_a_failure_of_several_lines_is_printed_as_one(
+    tmp_path, monkeypatch, capsys, project
+):
+    stub_gh(
+        tmp_path,
+        monkeypatch,
+        "import sys\nprint('gh: Something broke (HTTP 502)\\n\\n'\n"
+        "      '  Try again later.\\r\\nSee https://www.githubstatus.com',\n"
+        "      file=sys.stderr)\nsys.exit(1)",
+    )
+
+    assert cli.main(["issue", "show", "1"]) == 2
+    assert capsys.readouterr().err == (
+        "dashpot: gh: Something broke (HTTP 502); Try again later. "
+        "See https://www.githubstatus.com\n"
+    )

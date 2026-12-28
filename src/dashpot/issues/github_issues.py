@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import os
 import re
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -14,6 +15,7 @@ from ..core.commands import CommandRunner, run_command
 from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile, IssueProfileError, conform_issue
 from ..core.model import IssueActivity, LinkedPullRequest, OpenBlocker
+from ..github.authentication import diagnostic_text
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,
@@ -35,7 +37,7 @@ from .issue_sources import (
     IssueSource,
     IssueSourceRefreshError,
 )
-from .retaining_source import Clock
+from .retaining_source import Clock, SourceRefreshError
 
 _PAGE_SIZE = 100
 
@@ -185,6 +187,11 @@ class GitHubIssuesSource(IssueSource):
     @override
     def code_prefix(self) -> str:
         return "github"
+
+    @override
+    def _failure_text(self, exc: SourceRefreshError) -> str:
+        """Name the cause too when GitHub authentication failed."""
+        return diagnostic_text(exc, environ=os.environ)
 
     def _start_meter(self) -> RefreshMeter:
         return self.budget.start(self._monotonic)

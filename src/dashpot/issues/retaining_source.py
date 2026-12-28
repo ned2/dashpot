@@ -53,7 +53,7 @@ class RetainingSource[Collected: Collection, Observation](ABC):
             self._check_collection_invariants(collected)
             collected = self._snapshot(collected)
         except SourceRefreshError as exc:
-            return self._failed(attempted_at, exc.code, str(exc))
+            return self._failed(attempted_at, exc.code, self._failure_text(exc))
         except Exception as exc:
             # Collection adapters historically contain unexpected adapter faults;
             # keep that boundary while query observations catch named failures.
@@ -81,6 +81,10 @@ class RetainingSource[Collected: Collection, Observation](ABC):
                 ),
             ),
         )
+
+    def _failure_text(self, exc: SourceRefreshError) -> str:
+        """The message a failed collection's Diagnostic carries."""
+        return str(exc)
 
     def _snapshot(self, collected: Collected) -> Collected:
         """Retain an immutable collection value."""

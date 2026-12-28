@@ -11,6 +11,7 @@ from dashpot.github.authentication import (
     CREDENTIALS_GUIDE,
     authentication_hint,
     credential_failure,
+    diagnostic_text,
     explain_authentication_failure,
 )
 from dashpot.github.github import GitHubRequestError
@@ -93,6 +94,20 @@ OUTSIDE = LinkedWorktree(Path("/repo.worktrees/topic"), MAIN, listed=True)
             "any stored login",
         ),
         (
+            "unsent",
+            {"GH_CONFIG_DIR": "/stores/locked"},
+            "neither GH_TOKEN nor GITHUB_TOKEN is set for this command, and gh sent "
+            "its request without a token: its stored login in /stores/locked is "
+            "missing or cannot be read, as when the keyring is locked; unlock the "
+            "keyring, or run `gh auth login`",
+        ),
+        (
+            "unsent",
+            {"GITHUB_TOKEN": GITHUB_TOKEN},
+            "gh sent its request without a token, although GITHUB_TOKEN is set for "
+            "this command",
+        ),
+        (
             None,
             {"GH_TOKEN": GH_TOKEN},
             "gh uses the token in GH_TOKEN before GITHUB_TOKEN and any stored login",
@@ -163,6 +178,24 @@ def test_the_credential_is_read_through_the_errors_raised_from_the_gateway_s():
 
     assert credential_failure(outer) == "rejected"
     assert credential_failure(IssueSourceRefreshError("x", "y")) is None
+
+
+def test_a_diagnostic_s_text_changes_only_for_an_authentication_failure():
+    environ = {"GH_TOKEN": GH_TOKEN}
+    for other in (
+        GitHubRequestError("github-network", "error\nconnecting"),
+        OSError("disk"),
+        OSError(),
+    ):
+        assert diagnostic_text(other, environ=environ) == str(other)
+
+    refused = GitHubRequestError(
+        "github-authentication", "Bad credentials", credential="rejected"
+    )
+    assert diagnostic_text(refused, environ=environ) == (
+        "Bad credentials; GitHub rejected the token in GH_TOKEN, which gh uses "
+        f"before GITHUB_TOKEN and any stored login; {CREDENTIALS_GUIDE}"
+    )
 
 
 def test_the_guide_s_link_names_a_section_the_repository_still_has():

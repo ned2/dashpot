@@ -15,7 +15,7 @@ from ..core.issue_profile import IssueProfile
 from ..core.model import PullRequest
 from ..core.observation_errors import QUERY_OBSERVATION_FAILURES
 from ..core.pydantic import WireModel
-from ..github.authentication import explain_authentication_failure
+from ..github.authentication import explain_authentication_failure, github_host
 from ..github.github import (
     AUTHENTICATION,
     DEFAULT_REFRESH_BUDGET,
@@ -222,7 +222,7 @@ class GitHubQuerySource(CachedQuerySource):
                 project_id=config.project_id,
                 repository_id=config.repository_id,
                 source="github",
-                location=os.environ.get("GH_HOST", "github.com"),
+                location=github_host(os.environ),
             )
         )
         self.root = root

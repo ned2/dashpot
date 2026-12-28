@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
@@ -21,6 +22,7 @@ from ..core.pydantic import (
     translate_validation_error,
 )
 from ..core.worktree_paths import worktree_root
+from ..github.authentication import diagnostic_text
 from ..github.github_repository import (
     github_repo_from_remote,
     observe_github_repository_identity,
@@ -217,7 +219,7 @@ def resolve_workspace_projects(
                     Diagnostic(
                         source=f"anchor:{anchor.path}",
                         severity="error",
-                        message=str(exc),
+                        message=diagnostic_text(exc, environ=os.environ),
                         code=getattr(exc, "code", "repository-anchor"),
                     )
                 )

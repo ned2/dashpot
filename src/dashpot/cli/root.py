@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 from cyclopts import App, CycloptsError, Parameter
 
-from ..core.errors import DashpotError, failure_text
+from ..core.errors import DashpotError, failure_text, one_line
 from ..core.event_log import (
     DASHBOARD_KIND,
     EventLogDestination,
@@ -32,18 +32,12 @@ HELP_FLAGS = frozenset({"--help", "-h"})
 INFORMATION_FLAGS = HELP_FLAGS | {"--version"}
 
 
-def _format_usage_error(error: CycloptsError) -> str:
-    # One line in the same voice as application errors, without a usage dump.
-    return f"dashpot: {error}"
-
-
 app = App(
     name="dashpot",
     help="Passively observe Issues, repositories, and agent runs.",
     # Dashpot's flags have no negative forms and its help lists no defaults
     # for them, so the generated --no-* and --empty-* spellings are dropped.
     default_parameter=Parameter(negative=()),
-    error_formatter=_format_usage_error,
 )
 app.default(observe.observe)
 # Each command group loads when its command is chosen, so a command pays for
@@ -152,9 +146,13 @@ def _dispatch(tokens: list[str]) -> int:
         result = app(
             tokens,
             exit_on_error=False,
+            print_error=False,
             result_action="return_int_as_exit_code_else_zero",
         )
-    except CycloptsError:
+    except CycloptsError as exc:
+        # Printed here in the voice of every other failure: Cyclopts would
+        # wrap the line at the terminal's width and read markup in it.
+        print(f"dashpot: {one_line(str(exc))}", file=sys.stderr)
         return USAGE_EXIT_CODE
     except DashpotError as exc:
         # The stated error contract: every command failure is one
@@ -165,9 +163,10 @@ def _dispatch(tokens: list[str]) -> int:
 
 
 def _failure_line(exc: DashpotError) -> str:
-    """The text of a command failure, with the cause of a GitHub authentication one."""
+    """A command failure on one line, with the cause of a GitHub authentication one."""
     if getattr(exc, "code", None) != "github-authentication":
-        return failure_text(exc)
+        # The text can be another command's own, over as many lines as it likes.
+        return one_line(failure_text(exc)) or type(exc).__name__
     # Loaded here because only this failure needs it (ADR 0190).
     from ..core.worktree_paths import linked_worktree
     from ..github.authentication import explain_authentication_failure

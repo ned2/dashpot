@@ -45,8 +45,9 @@ RATE_LIMIT_SELECTION = "rateLimit { cost limit remaining resetAt }"
 GraphQLVariables = Mapping[str, str | int | Sequence[str]]
 
 # What was wrong with the credential of a failed authentication: ``gh`` had
-# none to send, or GitHub refused the one it sent.
-CredentialFailure = Literal["missing", "rejected"]
+# no login and sent nothing, it sent its request without a token because it
+# could not read one, or GitHub refused the token it sent.
+CredentialFailure = Literal["missing", "unsent", "rejected"]
 
 AUTHENTICATION = "github-authentication"
 MALFORMED_RESPONSE = "github-malformed-response"
@@ -83,6 +84,15 @@ _HTTP_STATUS = re.compile(r"\bHTTP (\d{3})\b")
 _RATE_LIMIT_TEXT = ("rate limit", "secondary limit", "abuse detection")
 # What names a refusal as a secondary limit's rather than the hour's points.
 _SECONDARY_LIMIT_TEXT = ("secondary", "abuse detection")
+# How GitHub refuses a request that carried no token: in a rate limit's words,
+# naming the IP address it came from and advising a login. The refusal of a
+# signed-in account names its user or installation ID and gives no such
+# advice, so both parts are required before a refusal is read as this one.
+_SENT_WITHOUT_TOKEN = re.compile(
+    r"rate limit exceeded for (?:\d+\.\d+\.\d+\.\d+|[0-9a-f]*:[0-9a-f.:]*)\.?\s.*"
+    r"authenticated requests get a higher rate limit",
+    re.IGNORECASE | re.DOTALL,
+)
 
 
 class GitHubRequestError(DashpotError, RuntimeError):
@@ -677,16 +687,22 @@ def _record_reading(span: Span | None, reading: RateLimit | None) -> None:
 def _described_failure(message: str) -> GitHubRequestError:
     """The failure GitHub or gh described in prose, by its HTTP status or its words."""
     code = classify_failure_text(message)
+    credential = _described_credential(message) if code == AUTHENTICATION else None
+    return GitHubRequestError(code, message, credential=credential)
+
+
+def _described_credential(message: str) -> CredentialFailure | None:
+    """What an authentication failure's prose says of the credential, if anything."""
+    if _SENT_WITHOUT_TOKEN.search(message):
+        return "unsent"
     status = _HTTP_STATUS.search(message)
+    if (status is not None and status.group(1) == "401") or (
+        "bad credentials" in message.casefold()
+    ):
+        return "rejected"
     # Other words the classifier reads as authentication, such as a proxy
     # asking for its own, do not say that GitHub refused the credential.
-    rejected = code == AUTHENTICATION and (
-        (status is not None and status.group(1) == "401")
-        or "bad credentials" in message.casefold()
-    )
-    return GitHubRequestError(
-        code, message, credential="rejected" if rejected else None
-    )
+    return None
 
 
 def classify_failure_text(message: str) -> str:
@@ -696,7 +712,11 @@ def classify_failure_text(message: str) -> str:
     by the gateway before this is consulted; the substrings are the last
     resort for text gh localises or GitHub rewords, with permission checked
     before authentication so a forbidden resource is never an expired login.
+    The refusal of a request sent without a token comes before them all: its
+    status and its words are a rate limit's, but only a login mends it.
     """
+    if _SENT_WITHOUT_TOKEN.search(message):
+        return AUTHENTICATION
     normalized = message.casefold()
     status_match = _HTTP_STATUS.search(message)
     if status_match:
@@ -803,7 +823,7 @@ def graphql_failure(errors: Sequence[object]) -> GitHubRequestError:
                 if isinstance(raw_path, list):
                     path = tuple(str(part) for part in raw_path)
     message = "; ".join(messages) or "GitHub GraphQL request failed"
-    if code is None:
+    if code is None or _SENT_WITHOUT_TOKEN.search(message):
         return _described_failure(message)
     return GitHubRequestError(
         code,
