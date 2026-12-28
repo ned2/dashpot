@@ -62,6 +62,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Name Dashpot's hooks `Dashpot session tracking` in Codex's `/hooks` review,
   which listed each as `Unnamed hook`. Rerun `dashpot integrate codex`, then
   approve them once more in `/hooks`: Codex skips a changed hook until then.
+- Give Dashpot's Claude Code hooks 10 seconds rather than 3, so that an
+  overloaded machine does not lose their events and show `timed out after 3s` in
+  the session. Rerun `dashpot integrate claude-code` to update an existing
+  integration; until then `--status` reports a hook update. Codex's hooks keep
+  3 seconds, because another timeout would need approving again in `/hooks`.
 - Ask Codex whether it runs Dashpot's hooks: `dashpot integrate codex` and its
   `--status` name each hook that is unapproved, changed since it was approved,
   disabled or not loaded, or say that approval could not be checked. `--status`

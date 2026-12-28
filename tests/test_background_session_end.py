@@ -30,6 +30,7 @@ from dashpot.sessions.deferred_end import (
 )
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import session_directory
+from dashpot.sessions.integrate.registry import CLAUDE_CODE_HOOK_TIMEOUT
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,
@@ -314,14 +315,24 @@ def test_an_unbound_background_session_needs_no_settler(tmp_path: Path) -> None:
 # --- The settler watches for the session ------------------------------------
 
 
-def test_a_respawned_session_keeps_its_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "returns_after",
+    [
+        # The longest delay measured from the end to the new SessionStart.
+        14.5,
+        # The same, with a SessionStart hook that uses its whole timeout.
+        14.5 + CLAUDE_CODE_HOOK_TIMEOUT,
+    ],
+)
+def test_a_respawned_session_keeps_its_run(
+    tmp_path: Path, returns_after: float
+) -> None:
     root = repository(tmp_path / "repo").resolve()
     work = bind(root)
     deferred = end(root)
     assert [run.orphaned for run in runs(root, STOPPED)] == [True]
     published: list[HookPublication] = []
-    # The longest delay measured from the end to the new SessionStart.
-    clock = Clock([(14.0, lambda: published.append(respawn(root)))])
+    clock = Clock([(returns_after, lambda: published.append(respawn(root)))])
 
     settled = settle(deferred, clock)
 

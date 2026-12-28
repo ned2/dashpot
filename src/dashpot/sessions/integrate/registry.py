@@ -157,6 +157,10 @@ class HarnessIntegration:
     # hooks with it; ``None`` writes none, as for Claude Code, which would
     # show it as spinner text.
     hook_title: str | None = None
+    # The seconds the harness lets each handler run before it stops it, losing
+    # the handler's event; ``None`` for a plugin installer, whose plugin sets
+    # its own deadline.
+    hook_timeout: int | None = None
     # Whether the harness skips a hook until the person approves its exact
     # definition, and can be asked which it skips, as Codex (ADR 0175).
     approves_hooks: bool = False
@@ -228,6 +232,20 @@ def user_skills_directory(spec: HarnessIntegration, environ: Mapping[str, str]) 
 # longer than 300 ms. Codex hashes it with the rest of the definition a
 # person approves, so changing it makes every user approve the hooks again.
 CODEX_HOOK_TITLE = "Dashpot session tracking"
+# Codex hashes the timeout too, so raising it would have every user approve
+# the hooks again. Codex holds ``SessionEnd`` and ``Interrupt`` to 3 s whatever
+# is configured (``normalize_command_hook`` and ``hook_hash`` in its
+# ``hooks/src/engine/discovery.rs``, at 0.180.0).
+CODEX_HOOK_TIMEOUT = 3
+
+# A hook normally ends well inside a second, but one on an overloaded machine
+# can take several, and Claude Code then shows the person an error and drops
+# the event. Claude Code gives ``SessionEnd`` hooks 1.5 s between them unless a
+# hook in the settings names a longer timeout, up to 60 s, as Dashpot's does.
+# The person's ``CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS`` overrides that budget.
+# Beyond 10 s a ``PostToolUse`` hook would gain nothing once ``Ctrl+Enter`` has
+# interrupted the turn: Claude Code stops it there whatever its timeout.
+CLAUDE_CODE_HOOK_TIMEOUT = 10
 
 
 def hook_label(event: str, matcher: str | None) -> str:
@@ -262,6 +280,7 @@ _CODEX = HarnessIntegration(
     matched_events=(("PostToolUse", "|".join(sorted(CODEX_FOLLOW_UP_TOOLS))),),
     home_variable="CODEX_HOME",
     hook_title=CODEX_HOOK_TITLE,
+    hook_timeout=CODEX_HOOK_TIMEOUT,
     approves_hooks=True,
 )
 
@@ -296,6 +315,7 @@ _CLAUDE_CODE = HarnessIntegration(
         ("PostToolUse", "ExitWorktree"),
     ),
     home_variable="CLAUDE_CONFIG_DIR",
+    hook_timeout=CLAUDE_CODE_HOOK_TIMEOUT,
     skills_in_configuration=True,
 )
 

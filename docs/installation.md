@@ -806,12 +806,24 @@ supported before it, ignores that one subscription, but opens a warning about
 it at every interactive start and runs no hook until it is answered
 ([diagnosis](#diagnose-an-installation)).
 
+Claude Code stops a hook that runs longer than its `timeout`, shows `timed out
+after 3s` in the session and can lose the event. Dashpot gives its Claude Code
+hooks 10 seconds; an integration installed when it gave them 3 can lose events
+on an overloaded machine. `--status` reports `hook update available` for it, and
+`dashpot integrate claude-code` updates it, as does `dashpot integrate
+--installed` when none of its hooks is missing. Both set the timeout of
+Dashpot's own hooks back to 10 if you have changed it, and leave every other
+hook alone. A lower `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` in Claude Code's
+environment still cuts `SessionEnd` hooks short.
+Dashpot's Codex hooks keep 3 seconds, because the timeout is part of what Codex
+approves, and Codex limits `SessionEnd` and `Interrupt` to 3 seconds in any case.
+
 ### Approve Codex's hooks
 
 Codex keeps your approval of each hook against its exact definition, so a new
-hook, a new name or a publisher at another path, as after moving from a
-checkout's `.venv` to a tool installation, needs approving again. Dashpot never
-approves a hook for you. `dashpot integrate codex`, `dashpot integrate
+hook, a new name, another timeout or a publisher at another path, as after
+moving from a checkout's `.venv` to a tool installation, needs approving again.
+Dashpot never approves a hook for you. `dashpot integrate codex`, `dashpot integrate
 --installed` and `--status` ask Codex how each registered hook stands, and
 report:
 
@@ -846,9 +858,9 @@ instead. The check reads your own Codex configuration: a project whose
 
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
   for the harness, or for OpenCode its managed plugin is installed.
-  `--installed` refreshes such a harness even when a skill, agent, plugin
-  or hook name is behind, and installs a skill, agent or hook event a new
-  release adds.
+  `--installed` refreshes such a harness even when a skill, agent, plugin,
+  hook name or hook timeout is behind, and installs a skill, agent or hook
+  event a new release adds.
 - **Partial**, with some hooks missing, or a managed skill or agent left
   without any hook, is left unchanged and reported, naming `dashpot
   integrate <harness>` to complete it and `dashpot integrate <harness>
