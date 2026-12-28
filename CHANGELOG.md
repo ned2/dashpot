@@ -65,15 +65,19 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `sub-agent` blocker and is `null` on every other.
 - Remove a finished Worktree while sub-agents are listed as working, without
   the Sub-agent Override. When the Branch's own Pull Request merged its tip
-  into the Integration Branch, Git finds the work there, nothing else holds
-  the Worktree, no Worker is assigned to it and every record that could say
-  otherwise was read, the Cleanup preview and
-  dialog, `dashpot worktree check` and `dashpot worktree remove` name the
-  sub-agents as a warning instead of a blocker. GitHub is asked at the preview
-  and again before each step; whatever cannot be told keeps the block, and the
-  message says why. Only a person gets this: for an agent the block stands.
-  The Cleanup and `worktree check` JSON gain `subAgentWarnings`, `finished`
-  and `personDoubt`.
+  into the Integration Branch, Git finds the work there, nothing else holds the
+  Worktree, no Worker is assigned to it and every record that could say
+  otherwise was read, the Cleanup preview and dialog, `dashpot worktree check`
+  and `dashpot worktree remove` name the sub-agents as a warning instead of a
+  blocker. GitHub is asked at the preview and once more before the first step,
+  and the local conditions are checked again before each step. A sub-agent that
+  starts or stops in between does not make the preview stale, and the report
+  names those listed at the removal. Whatever cannot be told keeps the block,
+  and the message says why. Only a person gets this: for an agent the block
+  stands. While sub-agents are listed, the remove command `worktree check`
+  gives a person is `dashpot worktree remove` rather than Git's. The Cleanup
+  and `worktree check` JSON gain `subAgentWarnings`, `finished` and
+  `personDoubt`.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
   through an opt-in plugin. OpenCode is supported at 2.6.7 on Linux, the
   release its acceptance run passed on; the plugin warns on another 2.x

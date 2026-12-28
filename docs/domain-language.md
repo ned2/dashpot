@@ -225,9 +225,9 @@ known to use: its Branch's own Pull Request merged the Branch's tip into the
 Integration Branch, Git finds the work there, nothing but listed Sub-agents
 blocks its removal, the processes inside it were all checked, and no Worker is
 assigned to it. Every Agent Run record and hook record that could say
-otherwise was read. Listed
-Sub-agents warn a person who removes one, and still block an agent. A
-condition that is not known fails, so the verdict is never a guess
+otherwise was read. Listed Sub-agents warn a person who removes one, whether
+they start before or after the preview, and still block an agent. A condition
+that is not known fails, so the verdict is never a guess
 ([ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
 _Avoid_: finished for a Worktree whose Branch only reads as integrated, as a
 new Branch does; merged or landed Worktree, since a Branch lands and a

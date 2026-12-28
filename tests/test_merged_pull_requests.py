@@ -13,12 +13,15 @@ from dashpot.github.github import LatestRateLimit
 from dashpot.issues.merged_pull_requests import (
     MergedPullRequest,
     MergedPullRequestError,
+    MergeQuestion,
     github_merged_pull_requests,
+    read_merged_pull_requests,
 )
 from factories import completed, write_project_config
 
 HEAD = "a" * 40
 OLDER = "b" * 40
+LANDED = "c" * 40
 REPOSITORY = "repository:test"
 
 
@@ -32,6 +35,7 @@ def node(**changes: object) -> dict[str, Any]:
         "headRefOid": HEAD,
         "baseRefName": "main",
         "isCrossRepository": False,
+        "mergeCommit": {"oid": LANDED},
         **changes,
     }
 
@@ -39,25 +43,20 @@ def node(**changes: object) -> dict[str, Any]:
 def page(
     *nodes: dict[str, Any], cursor: str | None = None, repository: str = REPOSITORY
 ) -> CommandResult:
-    """GitHub's answer holding ``nodes``, with another page after ``cursor`` if given."""
-    return completed(
-        json.dumps(
-            {
-                "data": {
-                    "node": {
-                        "id": repository,
-                        "pullRequests": {
-                            "nodes": list(nodes),
-                            "pageInfo": {
-                                "hasNextPage": cursor is not None,
-                                "endCursor": cursor,
-                            },
-                        },
-                    }
-                }
-            }
-        )
-    )
+    """GitHub's answer about one Branch, with another page after ``cursor`` if given."""
+    return pages(b0=connection(*nodes, cursor=cursor), repository=repository)
+
+
+def connection(*nodes: dict[str, Any], cursor: str | None = None) -> dict[str, Any]:
+    return {
+        "nodes": list(nodes),
+        "pageInfo": {"hasNextPage": cursor is not None, "endCursor": cursor},
+    }
+
+
+def pages(*, repository: str = REPOSITORY, **branches: object) -> CommandResult:
+    """GitHub's answer about several Branches, each under its alias in the request."""
+    return completed(json.dumps({"data": {"node": {"id": repository, **branches}}}))
 
 
 class FakeGitHub:
@@ -101,9 +100,10 @@ def test_the_pull_request_that_merged_the_tip_is_found(root: Path) -> None:
         url="https://github.com/example/project/pull/12",
         head_commit=HEAD,
         base_branch="main",
+        landing_commit=LANDED,
     )
     (asked,) = github.asked
-    assert "branch=feat" in asked
+    assert "b0Branch=feat" in asked
     assert f"repositoryId={REPOSITORY}" in asked
 
 
@@ -119,7 +119,61 @@ def test_any_of_several_pull_requests_may_be_the_one(root: Path) -> None:
     )
 
     assert read(root, github).number == 11
-    assert "cursor=next" in github.asked[1]
+    assert "b0Cursor=next" in github.asked[1]
+
+
+def test_a_merge_without_its_commit_is_still_the_merge(root: Path) -> None:
+    assert read(root, FakeGitHub(page(node(mergeCommit=None)))).landing_commit is None
+
+
+def test_one_request_answers_for_several_branches(root: Path) -> None:
+    feat, later, gone = (
+        MergeQuestion("feat", "main", HEAD),
+        MergeQuestion("later", "main", OLDER),
+        MergeQuestion("gone", "main", HEAD),
+    )
+    of_later = node(number=20, headRefName="later", headRefOid=OLDER)
+    github = FakeGitHub(
+        pages(
+            b0=connection(node()),
+            b1=connection(cursor="next"),
+            # A node under another Branch's alias is not that Branch's.
+            b2=connection(node()),
+        ),
+        pages(b1=connection(of_later)),
+    )
+
+    answers = read_merged_pull_requests(
+        root, [feat, later, gone], timeout=5, runner=github
+    )
+
+    first, second = github.asked
+    assert {"b0Branch=feat", "b1Branch=later", "b2Branch=gone"} <= set(first)
+    # Only the Branch with a page to come is asked about again.
+    assert {"b1Branch=later", "b1Cursor=next"} <= set(second)
+    assert not any(one.startswith(("b0", "b2")) for one in second)
+    numbers = {
+        asked.branch: answer.number
+        for asked, answer in answers.items()
+        if isinstance(answer, MergedPullRequest)
+    }
+    assert numbers == {"feat": 12, "later": 20}
+    assert str(answers[gone]) == "GitHub has no merged Pull Request of the Branch gone"
+
+
+def test_a_failure_answers_every_question_and_no_question_asks_nothing(
+    root: Path,
+) -> None:
+    github = FakeGitHub(CommandError("gh timed out after 5s"))
+    asked = [MergeQuestion(name, "main", HEAD) for name in ("feat", "later")]
+
+    answers = read_merged_pull_requests(root, asked, timeout=5, runner=github)
+
+    for question, answer in answers.items():
+        assert isinstance(answer, MergedPullRequestError)
+        assert f"merged {question.branch}: gh timed out" in str(answer)
+    assert read_merged_pull_requests(root, [], timeout=5, runner=github) == {}
+    assert len(github.asked) == 1
 
 
 @pytest.mark.parametrize(
@@ -163,6 +217,8 @@ def test_no_other_pull_request_stands_in(
         (completed("not json"), "malformed JSON"),
         (completed(json.dumps({"data": {"node": None}})), "malformed"),
         (page({**node(), "headRefOid": None}), "malformed"),
+        (page(node(mergeCommit={"oid": "--output=x"})), "malformed"),
+        (pages(b0=connection(node()), b1=connection()), "malformed"),
         (page(node(), repository="repository:other"), "repository:other"),
     ],
     ids=[
@@ -173,6 +229,8 @@ def test_no_other_pull_request_stands_in(
         "not-json",
         "no-repository",
         "no-head",
+        "no-object-name",
+        "unasked-branch",
         "other-repository",
     ],
 )

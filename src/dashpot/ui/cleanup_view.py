@@ -135,15 +135,18 @@ def freshness_line(
     return line
 
 
-def blocker_summary(blocker: CleanupBlocker, target: CleanupTarget) -> str:
+def blocker_summary(
+    blocker: CleanupBlocker, target: CleanupTarget, *, landed: bool = False
+) -> str:
     """Keep each blocking condition visible beside its target.
 
     An integration block judged against a Remote-Tracking Branch may only be
-    stale, so it says how to check again.
+    stale, so it says how to check again. It is not when the merge has
+    ``landed`` there already: a fetch would change nothing (ADR 0213).
     """
     summary = _blocker_text(blocker, target)
     integration = blocker.kind in {"unintegrated", "unknown-integration"}
-    if integration and judged_against_remote_tracking(target):
+    if integration and not landed and judged_against_remote_tracking(target):
         return f"{summary} {FETCH_HINT}"
     return summary
 
@@ -451,13 +454,15 @@ class CleanupTargetView(Horizontal):
                 id=f"cleanup-target-{self.index}",
                 disabled=not target.available,
             )
+        verdict = self.preview.finished
+        landed = verdict is not None and verdict.landing == "present"
         for blocker in target.blockers:
             explanation = explain_sub_agents(blocker, target.path, brief=True)
             if explanation is not None:
                 yield SubagentBlockerView(explanation)
                 continue
             yield Static(
-                blocker_summary(blocker, target),
+                blocker_summary(blocker, target, landed=landed),
                 markup=False,
                 classes="cleanup-blocker",
             )

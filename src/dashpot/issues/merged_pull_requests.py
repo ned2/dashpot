@@ -1,15 +1,16 @@
-"""Read whether a Branch's own Pull Request merged at one commit.
+"""Read whether Branches' own Pull Requests merged, each at one commit.
 
 The passive Pull Request queries carry no head commit and gain none: only an
-explicit Cleanup or ``worktree check`` asks this, for one Branch at a time
-(ADR 0213). Anything but a matching Pull Request is an error with its reason,
-so an answer that could not be had never reads as one.
+explicit Cleanup or ``worktree check`` asks this (ADR 0213). One request
+answers for several Branches. Anything but a matching Pull Request is an
+error with its reason, so an answer that could not be had never reads as one.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, Protocol
 
@@ -37,18 +38,11 @@ from ..project.project_config import (
 
 # ``headRefName`` also matches a fork's Branch of the same name, so each node
 # says whether it came from one.
-_MERGED_PULL_REQUESTS_QUERY = f"""
-query DashpotMergedPullRequests(
-  $repositoryId: ID!, $branch: String!, $cursor: String
-) {{
-  {RATE_LIMIT_SELECTION}
-  node(id: $repositoryId) {{
-    ... on Repository {{
-      id
-      pullRequests(
+_CONNECTION = """
+      {alias}: pullRequests(
         first: 100
-        after: $cursor
-        headRefName: $branch
+        after: ${alias}Cursor
+        headRefName: ${alias}Branch
         states: [MERGED]
         orderBy: {{field: CREATED_AT, direction: DESC}}
       ) {{
@@ -60,9 +54,27 @@ query DashpotMergedPullRequests(
           headRefOid
           baseRefName
           isCrossRepository
+          mergeCommit {{ oid }}
         }}
         pageInfo {{ hasNextPage endCursor }}
       }}
+""".strip("\n")
+
+
+def _query(aliases: Iterable[str]) -> str:
+    """One query with a connection for each alias, each paged by its own cursor."""
+    named = list(aliases)
+    variables = ", ".join(
+        f"${alias}Branch: String!, ${alias}Cursor: String" for alias in named
+    )
+    connections = "\n".join(_CONNECTION.format(alias=alias) for alias in named)
+    return f"""
+query DashpotMergedPullRequests($repositoryId: ID!, {variables}) {{
+  {RATE_LIMIT_SELECTION}
+  node(id: $repositoryId) {{
+    ... on Repository {{
+      id
+{connections}
     }}
   }}
 }}
@@ -74,12 +86,29 @@ class MergedPullRequestError(DashpotError):
 
 
 class MergedPullRequest(PublishedModel):
-    """The Pull Request that merged a Branch at ``head_commit`` into ``base_branch``."""
+    """The Pull Request that merged a Branch at ``head_commit`` into ``base_branch``.
+
+    ``landing_commit`` is the commit it put there, when GitHub names one: the
+    squashed or merge commit, or the last one of a rebase.
+    """
 
     number: int
     url: str
     head_commit: str
     base_branch: str
+    landing_commit: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class MergeQuestion:
+    """Which Pull Request merged ``branch`` at the commit ``head`` into ``base``?"""
+
+    branch: str
+    base: str
+    head: str
+
+
+MergeAnswer = MergedPullRequest | MergedPullRequestError
 
 
 class MergedPullRequestReader(Protocol):
@@ -95,6 +124,11 @@ class MergedPullRequestReader(Protocol):
     ) -> MergedPullRequest: ...
 
 
+class _Commit(WireModel):
+    # Git is given it as an argument, so it is held to an object name.
+    oid: str = Field(pattern=r"^[0-9a-f]{40,64}$")
+
+
 class _Node(WireModel):
     number: int = Field(gt=0)
     url: HttpUrl
@@ -103,16 +137,12 @@ class _Node(WireModel):
     head_ref_oid: NonEmptyString
     base_ref_name: NonEmptyString
     is_cross_repository: bool
+    merge_commit: _Commit | None
 
 
 class _Connection(WireModel):
     nodes: LaxSequence[_Node]
     page_info: PageInfo
-
-
-class _RepositoryPage(WireModel):
-    id: NonEmptyString
-    pull_requests: _Connection
 
 
 def github_merged_pull_requests(
@@ -125,20 +155,58 @@ def github_merged_pull_requests(
     shared = latest_rate_limit or LatestRateLimit()
 
     def read(root: Path, *, branch: str, base: str, head: str) -> MergedPullRequest:
-        repository_id = _repository_id(root)
-        gateway = GitHubGateway(
-            root, timeout=timeout, runner=runner, latest_rate_limit=shared
-        )
-        try:
-            own = _merged_from(gateway, repository_id, branch)
-        except GitHubRequestError as exc:
-            raise MergedPullRequestError(
-                f"GitHub could not say whether a Pull Request merged {branch}: "
-                f"{diagnostic_text(exc, environ=os.environ)}"
-            ) from exc
-        return _matching(own, branch=branch, base=base, head=head)
+        question = MergeQuestion(branch, base, head)
+        answer = read_merged_pull_requests(
+            root,
+            [question],
+            timeout=timeout,
+            latest_rate_limit=shared,
+            runner=runner,
+        )[question]
+        if isinstance(answer, MergedPullRequestError):
+            raise answer
+        return answer
 
     return read
+
+
+def read_merged_pull_requests(
+    root: Path,
+    questions: Sequence[MergeQuestion],
+    *,
+    timeout: float,
+    latest_rate_limit: LatestRateLimit | None = None,
+    runner: CommandRunner = run_command,
+) -> dict[MergeQuestion, MergeAnswer]:
+    """Answer every question about the Project at ``root``, in as few requests as pages allow.
+
+    An answer that could not be had is the same error for each question.
+    """
+    if not questions:
+        return {}
+    branches = list(dict.fromkeys(question.branch for question in questions))
+    gateway = GitHubGateway(
+        root,
+        timeout=timeout,
+        runner=runner,
+        latest_rate_limit=latest_rate_limit or LatestRateLimit(),
+    )
+    try:
+        own = _merged_from(gateway, _repository_id(root), branches)
+    except MergedPullRequestError as exc:
+        return dict.fromkeys(questions, exc)
+    except GitHubRequestError as exc:
+        reason = diagnostic_text(exc, environ=os.environ)
+        return {
+            question: MergedPullRequestError(
+                "GitHub could not say whether a Pull Request merged "
+                f"{question.branch}: {reason}"
+            )
+            for question in questions
+        }
+    return {
+        question: _matching(own[question.branch], question) for question in questions
+    }
 
 
 def _repository_id(root: Path) -> str:
@@ -157,72 +225,101 @@ def _repository_id(root: Path) -> str:
 
 
 def _merged_from(
-    gateway: GitHubGateway, repository_id: str, branch: str
-) -> list[_Node]:
-    """Every merged Pull Request from the Repository's own Branch ``branch``, newest first."""
+    gateway: GitHubGateway, repository_id: str, branches: Sequence[str]
+) -> dict[str, list[_Node]]:
+    """Each Branch's merged Pull Requests from the Repository itself, newest first.
+
+    Each request asks only about the Branches that still have a page to come.
+    """
     meter = DEFAULT_REFRESH_BUDGET.start()
-    trail = CursorTrail("merged Pull Request collection")
-    own: list[_Node] = []
-    variables = {"repositoryId": repository_id, "branch": branch}
-    while True:
-        meter.next_request(f"{len(own)} merged Pull Requests")
-        page = _page(
-            gateway.graphql(_MERGED_PULL_REQUESTS_QUERY, variables), repository_id
+    own: dict[str, list[_Node]] = {branch: [] for branch in branches}
+    waiting = {f"b{index}": branch for index, branch in enumerate(branches)}
+    trails = {
+        alias: CursorTrail(f"merged Pull Request collection of {branch}")
+        for alias, branch in waiting.items()
+    }
+    cursors: dict[str, str] = {}
+    while waiting:
+        meter.next_request(f"{sum(map(len, own.values()))} merged Pull Requests")
+        variables = {"repositoryId": repository_id}
+        for alias, branch in waiting.items():
+            variables[f"{alias}Branch"] = branch
+            if alias in cursors:
+                variables[f"{alias}Cursor"] = cursors[alias]
+        pages = _pages(
+            gateway.graphql(_query(waiting), variables), repository_id, waiting
         )
-        own.extend(
-            node
-            for node in page.nodes
-            if node.head_ref_name == branch and not node.is_cross_repository
-        )
-        if not page.page_info.has_next_page:
-            return own
-        variables["cursor"] = trail.follow(page.page_info.end_cursor)
+        for alias, page in pages.items():
+            branch = waiting[alias]
+            own[branch].extend(
+                node
+                for node in page.nodes
+                if node.head_ref_name == branch and not node.is_cross_repository
+            )
+            if page.page_info.has_next_page:
+                cursors[alias] = trails[alias].follow(page.page_info.end_cursor)
+            else:
+                del waiting[alias]
+    return own
 
 
-def _page(data: Mapping[str, Any], repository_id: str) -> _Connection:
-    try:
-        repository = _RepositoryPage.model_validate(data.get("node"))
-    except ValidationError as exc:
+def _pages(
+    data: Mapping[str, Any], repository_id: str, aliases: Iterable[str]
+) -> dict[str, _Connection]:
+    """One page for each alias, from an answer holding those and nothing else."""
+    expected = set(aliases)
+    repository = data.get("node")
+    if not isinstance(repository, dict) or set(repository) != {"id", *expected}:
+        raise _malformed()
+    if repository["id"] != repository_id:
         raise GitHubRequestError(
             MALFORMED_RESPONSE,
-            "GitHub's answer about merged Pull Requests is malformed",
-        ) from exc
-    if repository.id != repository_id:
-        raise GitHubRequestError(
-            MALFORMED_RESPONSE,
-            f"GitHub answered for the repository {repository.id}, "
+            f"GitHub answered for the repository {repository['id']}, "
             f"not the configured {repository_id}",
         )
-    return repository.pull_requests
+    try:
+        return {
+            alias: _Connection.model_validate(repository[alias])
+            for alias in sorted(expected)
+        }
+    except ValidationError as exc:
+        raise _malformed() from exc
 
 
-def _matching(
-    own: list[_Node], *, branch: str, base: str, head: str
-) -> MergedPullRequest:
-    """The Pull Request that merged exactly ``head`` into ``base``, or why none did.
+def _malformed() -> GitHubRequestError:
+    return GitHubRequestError(
+        MALFORMED_RESPONSE, "GitHub's answer about merged Pull Requests is malformed"
+    )
+
+
+def _matching(own: Sequence[_Node], question: MergeQuestion) -> MergeAnswer:
+    """The Pull Request that merged exactly that head into that base, or why none did.
 
     A Branch name can be used again, and one Branch can have several Pull
     Requests, so any of them may be the one.
     """
+    branch, base, head = question.branch, question.base, question.head
     at_tip = [node for node in own if node.head_ref_oid == head]
     for node in at_tip:
         if node.base_ref_name == base:
+            landing = node.merge_commit
             return MergedPullRequest(
                 number=node.number,
                 url=str(node.url),
                 head_commit=node.head_ref_oid,
                 base_branch=node.base_ref_name,
+                landing_commit=landing.oid if landing is not None else None,
             )
     if at_tip:
-        reason = (
+        return MergedPullRequestError(
             f"Pull Request #{at_tip[0].number} merged {branch} into "
             f"{at_tip[0].base_ref_name}, not into {base}"
         )
-    elif own:
-        reason = (
+    if own:
+        return MergedPullRequestError(
             f"Pull Request #{own[0].number} merged {branch} at "
             f"{own[0].head_ref_oid[:7]}, and the Branch is now at {head[:7]}"
         )
-    else:
-        reason = f"GitHub has no merged Pull Request of the Branch {branch}"
-    raise MergedPullRequestError(reason)
+    return MergedPullRequestError(
+        f"GitHub has no merged Pull Request of the Branch {branch}"
+    )

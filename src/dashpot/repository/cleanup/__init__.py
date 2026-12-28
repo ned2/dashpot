@@ -38,6 +38,7 @@ from .preview import (
 )
 from .preview import inspect_cleanup as inspect_cleanup
 from .preview import sub_agent_scope as sub_agent_scope
+from .preview import sub_agent_warning_lines as sub_agent_warning_lines
 from .preview import unchecked_processes_note as unchecked_processes_note
 from .preview import unlisted_worker_notes as unlisted_worker_notes
 from .protection import protected_checkouts as protected_checkouts

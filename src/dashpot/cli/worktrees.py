@@ -30,6 +30,7 @@ from ..repository.cleanup import (
     WorktreeCleanupRequest,
     describe_cleanup_report,
     parse_despite_subagents,
+    sub_agent_warning_lines,
 )
 from ..repository.worktrees.create import (
     create_issue_worktree,
@@ -200,6 +201,12 @@ _DryRun = Annotated[
 ]
 
 
+def _warn_before_removal(preview: CleanupPreview) -> None:
+    """Name the listed sub-agents a Finished Worktree goes despite, before it goes."""
+    print_lines(sub_agent_warning_lines(preview, ""))
+    sys.stdout.flush()
+
+
 def _cleanup(
     request: CleanupRequest,
     *,
@@ -219,6 +226,7 @@ def _cleanup(
         despite_subagents=despite_subagents,
         dry_run=dry_run,
         timeout=timeout,
+        starting=None if json_output else _warn_before_removal,
     )
     outcome.refusals = len(report.refusals)
     if report.dry_run:

@@ -85,9 +85,8 @@ def check_worktree(
     then held to more: commits it has that no upstream or Integration
     Branch has are obstacles too, since the remove commands delete it.
     Dashpot removes nothing; each obstacle names the command that acts on it.
-    A Finished Worktree's commits have all landed, so its Branch is held to
-    nothing more. While sub-agents are listed it is removed with Dashpot's
-    own command, which checks it again, as raw Git would not (ADR 0213).
+    While sub-agents are listed, a person is given Dashpot's own command,
+    which checks everything again, as raw Git would not (ADR 0213).
     """
     located = locate_worktree(current, target, timeout=timeout)
     git, path = located.git, located.path
@@ -95,22 +94,25 @@ def check_worktree(
     assessment = assess_worktree(
         located, lookup=lookup, protected=protected, scan=scan, finished=finished
     )
-    warned = bool(assessment.sub_agent_warnings)
+    listed = bool(assessment.sub_agent_warnings) or any(
+        blocker.kind == "sub-agent" for blocker in assessment.blockers
+    )
+    for_a_person = finished is not None and assessment.person_doubt is None
     obstacles = list(assessment.blockers)
     content_integrated = False
-    if branch is not None and not warned:
+    if branch is not None:
         branch_obstacles, content_integrated = assess_branch_preservation(
             git, path, branch
         )
         obstacles.extend(branch_obstacles)
     remove_commands: tuple[str, ...] = ()
-    if warned:
+    if located.role == "linked" and listed and for_a_person:
         # A Branch another Worktree uses is one the command refuses to delete.
         shared = branch is not None and branch_in_use(
             git, located.records, f"{LOCAL_REF_PREFIX}{branch}", besides=path
         )
         flags = (
-            *(() if shared else ("--delete-branch",)),
+            *(() if branch is None or shared else ("--delete-branch",)),
             *(("--delete-ignored",) if assessment.ignored else ()),
         )
         remove_commands = (
@@ -148,19 +150,19 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
     scans as one Worktree and the commands stand apart from the facts. A
     removable verdict carries the occupancy gaps the Cleanup preview states
     (#357, ADR 0104) and its warning of an unlisted Worker (ADR 0206),
-    aligned beneath it; a blocked one claims no absence of occupants.
+    aligned beneath it; a blocked one claims no absence of occupants. A
+    Finished Worktree's listed sub-agents are named under either (ADR 0213).
     """
     lines = [
         f"Worktree   {report.path}",
         f"Branch     {report.branch or '(detached)'}",
         f"Removable  {'yes' if report.removable else 'no'}",
     ]
+    # The Branch may hold a finished Worktree up here, where it does not a Cleanup.
+    if report.sub_agent_warnings and (merged := finished_line(report.finished)):
+        lines.append(f"           {merged}")
+        lines.extend(warning_lines(report.sub_agent_warnings, report.path, " " * 11))
     if report.removable:
-        if report.sub_agent_warnings and (merged := finished_line(report.finished)):
-            lines.append(f"           {merged}")
-            lines.extend(
-                warning_lines(report.sub_agent_warnings, report.path, " " * 11)
-            )
         lines.append(f"           {SUB_AGENT_SCOPE}")
         if report.unchecked_processes:
             lines.append(f"           {report.unchecked_processes}")

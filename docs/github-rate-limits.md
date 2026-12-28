@@ -95,7 +95,7 @@ Enumeration. Request count, not query shape, sets the spend.
 | Repository/principal context, on its own | Once for the first Query Page a source asks for, and before each continuation (a page after the first) |
 | Issue Hint resolution (`work start`, `worktree create`, `issue show`) | 1 |
 | `issue list` or `pr list` | One Query Page, which counts its Project Totals |
-| Cleanup preview (`x`, `worktree remove`) or `worktree check`, by a person while sub-agents are listed | 1 for each Worktree that may be a [Finished Worktree](agent-sessions.md#a-finished-worktree); confirming asks again, once and before each step up to the Worktree's removal |
+| Cleanup preview (`x`, `worktree remove`) or `worktree check`, by a person while sub-agents are listed | 1 for each Worktree that may be a [Finished Worktree](agent-sessions.md#a-finished-worktree); confirming asks once more, before the first step |
 | Source Enumeration (`dashpot --json`) | 6 points per 100 Issues plus the Pull Request pages, bounded by the Refresh Budget |
 | Lifecycle hooks, `work show`, `work stop`, local observation | None |
 

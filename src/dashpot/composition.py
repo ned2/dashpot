@@ -139,8 +139,12 @@ def run_cleanup(
     despite_subagents: Acknowledgement = NO_ACKNOWLEDGEMENT,
     dry_run: bool,
     timeout: float,
+    starting: Callable[[CleanupPreview], None] | None = None,
 ) -> CleanupReport:
-    """Compose preview, selection, and confirmed Cleanup from this checkout."""
+    """Compose preview, selection, and confirmed Cleanup from this checkout.
+
+    ``starting`` is given the preview just before the first step.
+    """
     protected = cleanup_protection()
     git = cleanup_git(request, timeout)
     finished = FinishedCheck.asking_github(timeout)
@@ -164,6 +168,7 @@ def run_cleanup(
         git=git,
         dry_run=dry_run,
         finished=finished,
+        starting=starting,
     )
 
 

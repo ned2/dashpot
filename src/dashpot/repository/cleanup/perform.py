@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
 from pydantic import computed_field
 
+from ...core.errors import one_line
 from ...core.event_log import current_event_log
 from ...core.git import (
     Git,
@@ -26,7 +27,6 @@ from ...core.runtime_events import (
 )
 from ...core.shell import shell_command
 from ...core.text import counted
-from ...issues.merged_pull_requests import MergedPullRequestError
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
 from ..refs import LOCAL_REF_PREFIX, REMOTE_REF_PREFIX
@@ -47,7 +47,6 @@ from .override import (
     listed_by,
     override_offer,
     override_refusal,
-    warned_of,
     worktree_target,
 )
 from .preview import (
@@ -60,12 +59,13 @@ from .preview import (
     unchecked_processes_note,
     unlisted_worker_notes,
 )
-from .sub_agents import explain_sub_agents
+from .sub_agents import explain_sub_agents, sub_agent_warning
 from .targets import (
     CleanupError,
     CleanupPreview,
     CleanupRequest,
     CleanupTarget,
+    SubagentWarning,
     TargetKind,
     WorktreeCleanupRequest,
 )
@@ -132,6 +132,9 @@ class CleanupReport(PublishedModel):
     (``changed``, with the fresh ``preview`` to confirm again), when the
     selection was refused (``refusals``), or on a dry run, which lists the
     targets it would have attempted, in order, as ``planned``.
+    ``sub_agent_warnings`` are the sub-agents listed when the Worktree was
+    removed, or at the last check before it was refused, for a Finished
+    Worktree: the ones ``preview`` lists may have changed since (ADR 0213).
     """
 
     kind: Literal["branch", "worktree"]
@@ -144,6 +147,7 @@ class CleanupReport(PublishedModel):
     refusals: LaxSequence[str] = ()
     planned: LaxSequence[str] = ()
     results: LaxSequence[TargetResult] = ()
+    sub_agent_warnings: LaxSequence[SubagentWarning] = ()
 
     @computed_field
     @property
@@ -187,6 +191,7 @@ def perform_cleanup(
     dry_run: bool = False,
     scan: ProcessScan | None = None,
     finished: FinishedCheck | None = None,
+    starting: Callable[[CleanupPreview], None] | None = None,
 ) -> CleanupReport:
     """Perform a confirmed Cleanup after re-inspecting it, or say why not.
 
@@ -204,8 +209,13 @@ def perform_cleanup(
     acknowledged sub-agents refuses that step (ADR 0112).
 
     A Finished Worktree offered while sub-agents are listed is held to
-    ``finished`` again before each step up to its removal, GitHub included,
-    and any condition that no longer holds refuses that step (ADR 0213).
+    ``finished`` again before each step up to its removal, and any condition
+    that no longer holds refuses that step. GitHub is asked once, by the
+    re-inspection. The listed sub-agents themselves are held to nothing: one
+    that has started counts only by what it does to a condition (ADR 0213).
+
+    ``starting`` is given the re-inspected preview just before the first step,
+    and is not called when nothing is attempted.
     """
     adapter = git if git is not None else cleanup_git(confirmation.request, timeout)
     preview = inspect_cleanup(
@@ -244,12 +254,15 @@ def perform_cleanup(
         if acknowledged and isinstance(confirmation.request, WorktreeCleanupRequest)
         else None
     )
+    if starting is not None:
+        starting(preview)
     results: list[TargetResult] = []
     halted: TargetResult | None = None
     # Once the Worktree is gone no sub-agent can work in it, so the steps
     # after its removal need no acknowledgement to stand.
     vouched = located
     despite_warnings = bool(preview.sub_agent_warnings)
+    warnings = tuple(preview.sub_agent_warnings)
     for target in ordered:
         if halted is not None:
             results.append(
@@ -266,11 +279,10 @@ def perform_cleanup(
             else _acknowledged_occupancy(vouched, acknowledged, lookup, scan)
         )
         if problem is None and despite_warnings:
-            problem = _no_longer_finished(
+            problem, warnings = _still_finished(
                 confirmation.request,
                 preview,
                 adapter,
-                finished,
                 lookup=lookup,
                 protected=protected,
                 timeout=timeout,
@@ -289,7 +301,13 @@ def perform_cleanup(
             halted = result
     if located is not None:
         _record_acknowledgement(preview, results)
-    return _report(preview, dry_run, performed=True, results=tuple(results))
+    return _report(
+        preview,
+        dry_run,
+        performed=True,
+        results=tuple(results),
+        sub_agent_warnings=warnings,
+    )
 
 
 def _acknowledged_occupancy(
@@ -322,42 +340,36 @@ def _acknowledged_occupancy(
     return None
 
 
-def _no_longer_finished(
+def _still_finished(
     request: CleanupRequest,
     preview: CleanupPreview,
     git: Git,
-    finished: FinishedCheck | None,
     *,
     lookup: ProcessLookup,
     protected: Sequence[Path],
     timeout: float,
     scan: ProcessScan | None,
-) -> str | None:
-    """Why a Worktree offered as finished may no longer go, if it may not.
+) -> tuple[str | None, tuple[SubagentWarning, ...]]:
+    """Why a Worktree offered as finished may no longer go, and who is listed now.
 
-    GitHub is asked first, so that everything on this host is read after its
-    answer and as close to the step as it can be. The Worktree is located
-    again, since its Branch or HEAD may have moved. A sub-agent the preview
-    did not name refuses the step too; one that has stopped does not.
+    Everything on this host is read again, against the answer GitHub gave the
+    re-inspection. The Worktree is located again too, since its Branch or HEAD
+    may have moved. A sub-agent listed only now refuses nothing by itself. An
+    ignored path the preview did not list does: no condition sees it, and
+    nobody was told that it goes too.
     """
+    listed = tuple(preview.sub_agent_warnings)
     worktree = worktree_target(preview)
     offered = preview.finished.pull_request if preview.finished is not None else None
     if (
-        finished is None
-        or worktree is None
+        worktree is None
         or worktree.ref is None
         or offered is None
         or not isinstance(request, WorktreeCleanupRequest)
     ):
-        return "the Worktree cannot be checked again as finished"
-    branch = worktree.ref.removeprefix(LOCAL_REF_PREFIX)
+        return "the Worktree cannot be checked again as finished", listed
+    lost = "the Worktree is no longer known to be finished"
     try:
-        answer = finished.merged(
-            Path(preview.anchor),
-            branch=branch,
-            base=offered.base_branch,
-            head=worktree.expected,
-        )
         located = locate_worktree(
             request.current, request.path, timeout=timeout, git=git
         )
@@ -368,32 +380,27 @@ def _no_longer_finished(
             located,
             assessment.blockers,
             unchecked_processes=assessment.unchecked_processes,
-            merged=holding(answer, branch),
+            merged=holding(offered, worktree.ref.removeprefix(LOCAL_REF_PREFIX)),
         )
-    except (MergedPullRequestError, CleanupError) as exc:
-        return f"the Worktree is no longer known to be finished: {exc}"
+    except CleanupError as exc:
+        return f"{lost}: {exc}", listed
     except GitError as exc:
-        return f"the Worktree is no longer known to be finished: {exc.detail}"
-    if not verdict.finished:
-        return (
-            f"the Worktree is no longer known to be finished: {unmet_reasons(verdict)}"
-        )
-    named = {
-        (one.session_id, agent) for one in warned_of(preview) for agent in one.agents
-    }
-    started = sorted(
-        agent
-        for one in listed_by(assessment.blockers)
-        for agent in one.agents
-        if (one.session_id, agent) not in named
+        return f"{lost}: {exc.detail}", listed
+    listed = tuple(
+        sub_agent_warning(blocker, located.path)
+        for blocker in assessment.blockers
+        if blocker.kind == "sub-agent"
     )
-    if started:
+    if not verdict.finished:
+        return f"{lost}: {unmet_reasons(verdict)}", listed
+    unlisted = [path for path in assessment.ignored if path not in preview.ignored]
+    if unlisted:
         return (
-            f"{counted(len(started), 'sub-agent')} the preview did not name "
-            f"{'is' if len(started) == 1 else 'are'} now listed as working: "
-            f"{', '.join(started)}"
+            f"{counted(len(unlisted), 'ignored path')} inside it that the preview "
+            f"did not list: {', '.join(unlisted)}",
+            listed,
         )
-    return None
+    return None, listed
 
 
 def _record_acknowledgement(
@@ -440,6 +447,7 @@ def _report(
     refusals: Sequence[str] = (),
     planned: Sequence[str] = (),
     results: Sequence[TargetResult] = (),
+    sub_agent_warnings: Sequence[SubagentWarning] = (),
 ) -> CleanupReport:
     return CleanupReport(
         kind=preview.kind,
@@ -452,6 +460,7 @@ def _report(
         refusals=tuple(refusals),
         planned=tuple(planned),
         results=tuple(results),
+        sub_agent_warnings=tuple(sub_agent_warnings),
     )
 
 
@@ -743,8 +752,19 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
         lines.append(f"      {result.detail}")
         if result.recovery and result.outcome == "deleted":
             lines.append(f"      recover: {result.recovery}")
-        if result.kind == "worktree":
-            lines.extend(sub_agent_warning_lines(report.preview, "      "))
+        # A refused step already says why, and nothing went despite them.
+        if result.kind == "worktree" and result.outcome != "refused":
+            lines.extend(
+                sub_agent_warning_lines(
+                    report.preview, "      ", report.sub_agent_warnings
+                )
+            )
+            # The warning counts them; what went on despite them names each one.
+            lines.extend(
+                f"      listed at the last check, in session {warning.session_id}: "
+                f"{one_line(', '.join(warning.agents))}"
+                for warning in report.sub_agent_warnings
+            )
         # The check a removal went ahead on, said where its outcome is read.
         if result.kind == "worktree" and (
             unchecked := unchecked_processes_note(report.preview)

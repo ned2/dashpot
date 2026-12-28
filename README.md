@@ -258,7 +258,8 @@ When listed sub-agents are all that would hold a Worktree whose Branch's own
 Pull Request has merged at its tip, and Git finds the work on the Integration
 Branch, the Worktree is a Finished Worktree: the dialog offers it, names the
 Pull Request, and warns of the sub-agents. Dashpot asks GitHub for that Pull
-Request when the preview opens and again before removing anything, and a
+Request when the preview opens and once more before removing anything. A
+sub-agent that starts or stops meanwhile does not make the preview stale, and a
 dashboard an agent started keeps the block
 ([a Finished Worktree](docs/agent-sessions.md#a-finished-worktree),
 [ADR 0213](docs/adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
@@ -1112,9 +1113,11 @@ could not all be read, as inside a sandbox, it says so beneath that, and
 true, so a caller that reads only `removable` should read
 `uncheckedProcesses` too. Where sub-agents are listed, `check` asks GitHub
 whether the Branch's Pull Request merged, if everything else shows the
-Worktree finished. For a finished one it reports `removable`, names the
-sub-agents as a warning, and gives a `dashpot worktree remove` command rather
-than Git's, since that checks it all again. `--json` carries the warnings as
+Worktree finished. For a finished one it names the sub-agents as a
+warning and not an obstacle. While any are listed the remove
+command it gives a person is `dashpot worktree remove` rather than Git's, since
+that checks it all again; `--json` gives it for a Worktree that is not
+removable too. `--json` carries the warnings as
 `subAgentWarnings`, the verdict as `finished`, and why the command may be an
 agent's, which keeps the block, as `personDoubt`. `check` removes nothing.
 
@@ -1144,10 +1147,11 @@ and each performed override is recorded in the Event Log as
 `cleanup.subagents_acknowledged`. An agent never passes it
 ([ADR 0112](docs/adr/0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)).
 A [Finished Worktree](docs/agent-sessions.md#a-finished-worktree) needs no
-override from a person: `--dry-run` warns of the listed sub-agents, as does
-the removal's own report, and each
-step up to the removal first checks again, with GitHub, that the Worktree is
-finished. No flag is implied: the
+override from a person. The removal prints a warning of the listed sub-agents
+before its first step without stopping, so use `--dry-run` to read it first.
+GitHub is asked again before the first step, and each step up to the removal
+first checks the other conditions again. The report names the sub-agents
+listed when the Worktree was removed. No flag is implied: the
 dashboard's default selections
 ([ADR 0054](docs/adr/0054-finish-a-worktree-with-its-branch-by-default.md))
 never apply to the command line. `branch delete --local` deletes
@@ -1180,7 +1184,8 @@ with the command that recreates a deleted one, and after a refused or unknown
 outcome the remaining targets are not attempted. `--dry-run` validates the
 selection and lists what would be attempted, in order; `--json` prints the
 report (`kind`, `subject`, `anchor`, `dryRun`, `performed`, `changed`,
-`refusals`, `planned`, `results`, `succeeded`, and the `preview`, whose
+`refusals`, `planned`, `results`, `succeeded`, `subAgentWarnings` for those
+listed when a Finished Worktree was removed, and the `preview`, whose
 `sub-agent` blockers carry `sessionId`, `harness`, `agents` and a
 [`listing`](docs/agent-sessions.md#what-a-sub-agent-blocker-says), and which
 carries `subAgentWarnings`, `finished` and `personDoubt` as `check` does). The exit

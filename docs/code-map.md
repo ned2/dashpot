@@ -75,7 +75,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | | [`issues/ordering.py`](../src/dashpot/issues/ordering.py) | Derives the facts Issues are ordered by: priority, comment activity, dates. |
 | Pull Request | [`issues/pull_request_sources.py`](../src/dashpot/issues/pull_request_sources.py) | The seam for observing a complete Pull Request collection. |
 | | [`issues/github_pull_requests.py`](../src/dashpot/issues/github_pull_requests.py) | Observes a Project's GitHub Pull Requests as one bounded complete collection. |
-| | [`issues/merged_pull_requests.py`](../src/dashpot/issues/merged_pull_requests.py) | Asks GitHub for the Pull Request that merged one Branch at one commit, on a Cleanup's request alone. |
+| | [`issues/merged_pull_requests.py`](../src/dashpot/issues/merged_pull_requests.py) | Asks GitHub for the Pull Requests that merged Branches, each at one commit, on a Cleanup's request alone. |
 | GitHub gateway, Refresh Budget, Rate Limit Pause | [`github/github.py`](../src/dashpot/github/github.py) | Asks GitHub through `gh`: classifies failures as Diagnostics, bounds a refresh by its Refresh Budget, and holds requests through a Rate Limit Pause. |
 | | [`github/authentication.py`](../src/dashpot/github/authentication.py) | Names the cause of a GitHub authentication failure: the credential source `gh` used, and whether the credential was missing, could not be read, or was rejected. |
 | | [`github/github_wire.py`](../src/dashpot/github/github_wire.py) | The selected GitHub response shapes and GraphQL field selections. |

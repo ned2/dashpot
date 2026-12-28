@@ -32,7 +32,7 @@ from dashpot import cli, composition
 from dashpot.cli import worktrees as cli_worktrees
 from dashpot.core.commands import CommandResult
 from dashpot.core.event_log import EventLog
-from dashpot.core.git import GitError
+from dashpot.core.git import Git, GitError
 from dashpot.github.github import LatestRateLimit
 from dashpot.issues.merged_pull_requests import (
     MergedPullRequest,
@@ -65,7 +65,11 @@ from dashpot.repository.worktrees.removability import (
     check_worktree,
     describe_removability,
 )
-from dashpot.serialization import cleanup_preview_document, removability_document
+from dashpot.serialization import (
+    cleanup_preview_document,
+    cleanup_report_document,
+    removability_document,
+)
 from dashpot.sessions.hook_records import session_directory
 from dashpot.sessions.work_store import WorkStore
 from dashpot.sessions.working_directories import (
@@ -74,6 +78,7 @@ from dashpot.sessions.working_directories import (
     WorkingDirectories,
 )
 from dashpot.ui import launch
+from dashpot.ui.cleanup_view import FETCH_HINT
 from factories import completed, git, write_project_config
 from helpers import scan_of, wait_until
 from test_cleanup import (
@@ -115,17 +120,21 @@ def _global_hook_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 class Merges:
     """GitHub's merged Pull Requests, as the reader answers for them.
 
-    ``before`` runs ahead of the answer to the numbered question, so that a
-    test can change the Repository between a preview and a step.
+    ``before`` runs ahead of the answer to the numbered question. The preview
+    asks the first and the re-inspection the second, once it has read who and
+    what is in the Worktree, so what changes then is seen only by a step.
     """
 
-    def __init__(self, *merged: tuple[str, str, str]) -> None:
+    def __init__(
+        self, *merged: tuple[str, str, str], landing: str | None = None
+    ) -> None:
         self.merged = {
             asked: MergedPullRequest(
                 number=number,
                 url=f"https://github.com/example/project/pull/{number}",
                 head_commit=asked[2],
                 base_branch=asked[1],
+                landing_commit=landing,
             )
             for number, asked in enumerate(merged, 12)
         }
@@ -172,7 +181,8 @@ class Landed:
         else:
             integrate(self.root, "feat")
         git(self.root, "worktree", "add", "-q", str(self.path), "feat")
-        self.github = Merges(("feat", "main", self.tip))
+        self.landing = git(self.root, "rev-parse", "main")
+        self.github = Merges(("feat", "main", self.tip), landing=self.landing)
         self.finished = FinishedCheck(self.github, a_person)
         list_agents(self.root, AGENT)
 
@@ -196,6 +206,7 @@ class Landed:
         *kinds: str,
         scan: ProcessScan | None = None,
         dry_run: bool = False,
+        delete_ignored: bool = False,
         despite: Acknowledgement | None = None,
         finished: FinishedCheck | None = None,
     ) -> CleanupReport:
@@ -206,6 +217,7 @@ class Landed:
                 self.request,
                 preview.fingerprint,
                 tuple(one.identity for one in preview.targets if one.kind in chosen),
+                delete_ignored=delete_ignored,
                 despite_subagents=despite or frozenset(),
             ),
             lookup=LIVE,
@@ -312,7 +324,9 @@ def test_the_json_carries_the_listed_sub_agents_and_the_verdict(
                 "url": "https://github.com/example/project/pull/12",
                 "headCommit": landed.tip,
                 "baseBranch": "main",
+                "landingCommit": landed.landing,
             },
+            "landing": None,
             "finished": True,
         }
         assert document["personDoubt"] is None
@@ -360,14 +374,55 @@ def test_the_check_keeps_a_branch_another_worktree_uses(
     assert landed.check().remove_commands == (f"dashpot worktree remove {landed.path}",)
 
 
-def test_a_finished_branch_that_is_not_on_its_upstream_is_removable(
-    landed: Landed,
-) -> None:
-    # A squash merge leaves its commits on no upstream, which holds a Branch
-    # up only where nothing shows that its Pull Request merged them.
+def test_the_check_still_holds_a_branch_to_its_upstream(landed: Landed) -> None:
+    # What the check asks of a Branch beyond a Cleanup stays its own.
     git(landed.path, "branch", "-q", "--set-upstream-to", "origin/main", "feat")
 
-    assert landed.check().removable is True
+    report = landed.check()
+
+    assert report.finished is not None
+    assert report.finished.finished is True
+    assert [one.kind for one in report.obstacles] == ["unpushed"]
+    said = "\n".join(describe_removability(report))
+    assert "Finished: Pull Request #12" in said
+    assert "1 sub-agent listed as working" in said
+    assert "Remove with" not in said
+    assert landed.preview().targets[0].available is True
+
+
+@pytest.mark.parametrize("who", [a_person, an_agent, None])
+def test_the_check_gives_a_person_dashpots_command_while_sub_agents_are_listed(
+    landed: Landed, who: Callable[[], str | None] | None
+) -> None:
+    # Raw Git would skip every check, whether or not the Worktree is finished.
+    landed.github.forget()
+    report = check_worktree(
+        landed.root,
+        landed.path,
+        lookup=LIVE,
+        scan=scan_of(),
+        finished=FinishedCheck(landed.github, who) if who else None,
+    )
+
+    assert report.removable is False
+    assert report.remove_commands == (
+        (f"dashpot worktree remove {landed.path} --delete-branch",)
+        if who is a_person
+        else (f"git worktree remove {landed.path}", "git branch -D feat")
+    )
+
+
+def test_the_check_never_offers_to_delete_what_is_not_there(landed: Landed) -> None:
+    git(landed.path, "checkout", "-q", "--detach")
+
+    assert landed.check().remove_commands == (f"dashpot worktree remove {landed.path}",)
+    # A session in the other Worktree lists one, so it may work in the main one.
+    _session_inside(landed)
+    main = check_worktree(
+        landed.path, landed.root, lookup=LIVE, scan=scan_of(), finished=landed.finished
+    )
+    assert "sub-agent" in {one.kind for one in main.obstacles}
+    assert main.remove_commands == ()
 
 
 # --- Only a person ------------------------------------------------------------
@@ -454,8 +509,45 @@ def test_the_command_line_asks_who_runs_it(
     assert removed["performed"] is not agent
     assert landed.path.exists() is agent
     if not agent:
-        (warning,) = removed["preview"]["subAgentWarnings"]
+        (warning,) = removed["subAgentWarnings"]
         assert warning["agents"] == [AGENT]
+
+
+def test_the_command_line_warns_before_the_first_step(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(landed.root)
+    monkeypatch.setattr(
+        FinishedCheck,
+        "asking_github",
+        classmethod(lambda _cls, _timeout: landed.finished),
+    )
+    before: list[str] = []
+
+    def scan() -> WorkingDirectories:
+        # The step's own check, just before the removal.
+        if landed.github.asked == 2:
+            before.append(capsys.readouterr().out)
+        return WorkingDirectories()
+
+    with (
+        mock.patch.object(
+            composition,
+            "inspect_cleanup",
+            partial(inspect_cleanup, lookup=LIVE, scan=scan),
+        ),
+        mock.patch.object(
+            composition,
+            "perform_cleanup",
+            partial(perform_cleanup, lookup=LIVE, scan=scan),
+        ),
+    ):
+        assert cli.main(["worktree", "remove", str(landed.path)]) == 0
+
+    (said,) = before
+    assert said.startswith("Finished: Pull Request #12 merged its Branch")
+    assert "1 sub-agent listed as working" in said
+    assert f"in session {PARENT_SESSION}: {AGENT}" in capsys.readouterr().out
 
 
 # --- What is not finished stays blocked ---------------------------------------
@@ -496,22 +588,95 @@ def test_a_later_commit_with_work_stays_blocked(landed: Landed) -> None:
     assert_kept(landed, "integrated", "pull-request")
 
 
-def test_a_merge_git_does_not_find_stays_blocked_and_says_why(
-    tmp_path: Path,
-) -> None:
-    landed = Landed(tmp_path)
-    # The last fetch was before the merge.
+def _unfetched(landed: Landed) -> None:
     track(landed.root, "main", "main~1")
+
+
+def _undone(landed: Landed) -> None:
+    git(landed.root, "revert", "--no-edit", "main")
+    track(landed.root, "main", "main")
+
+
+def _only_local(landed: Landed) -> None:
+    git(landed.root, "symbolic-ref", "--delete", "refs/remotes/origin/HEAD")
+    git(landed.root, "update-ref", "-d", "refs/remotes/origin/main")
+    git(landed.root, "reset", "-q", "--hard", "main~1")
+
+
+@pytest.mark.parametrize(
+    ("change", "landing", "reason"),
+    [
+        (
+            _unfetched,
+            "missing",
+            "but origin/main does not have the commit it landed as, {landing}: "
+            "fetch and check again",
+        ),
+        (
+            _only_local,
+            "missing",
+            "but main does not have the commit it landed as, {landing}: "
+            "update main and check again",
+        ),
+        (
+            _undone,
+            "present",
+            "and landed on origin/main as {landing}, but Git does not find its "
+            "work on origin/main now, which a fetch does not change: compare the two",
+        ),
+    ],
+)
+def test_a_merge_git_does_not_find_stays_blocked_and_says_why(
+    landed: Landed, change: Callable[[Landed], None], landing: str, reason: str
+) -> None:
+    change(landed)
 
     failed = assert_kept(landed, "integrated")
 
+    separator = " " if landing == "present" else ", "
     assert failed["integrated"] == (
-        f"Pull Request #12 merged feat at {landed.tip[:7]}, but Git does not find "
-        "its work on origin/main: fetch if the last fetch was before the merge, "
-        "or compare the two if the work changed as it merged"
+        f"Pull Request #12 merged feat at {landed.tip[:7]}{separator}"
+        + reason.format(landing=landed.landing[:7])
     )
-    assert any(
-        failed["integrated"] in line for line in describe_removability(landed.check())
+    report = landed.check()
+    assert report.finished is not None
+    assert report.finished.landing == landing
+    assert any(failed["integrated"] in line for line in describe_removability(report))
+
+
+def test_a_landing_commit_git_has_never_seen_is_missing(landed: Landed) -> None:
+    _unfetched(landed)
+    landed.github = Merges(("feat", "main", landed.tip), landing="d" * 40)
+    landed.finished = FinishedCheck(landed.github, a_person)
+
+    assert "fetch and check again" in unmet(landed.preview())["integrated"]
+
+
+@pytest.mark.parametrize("unnamed", [True, False], ids=["unnamed", "git-fails"])
+def test_a_landing_that_cannot_be_told_suggests_nothing(
+    landed: Landed, unnamed: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _unfetched(landed)
+    if unnamed:
+        landed.github = Merges(("feat", "main", landed.tip))
+        landed.finished = FinishedCheck(landed.github, a_person)
+    else:
+        real = Git.maybe
+        monkeypatch.setattr(
+            Git,
+            "maybe",
+            lambda git, *args: (
+                _fails() if "--is-ancestor" in args else real(git, *args)
+            ),
+        )
+
+    preview = landed.preview()
+
+    assert preview.finished is not None
+    assert preview.finished.landing is None
+    assert unmet(preview)["integrated"] == (
+        f"Pull Request #12 merged feat at {landed.tip[:7]}, but Git does not find "
+        "its work on origin/main"
     )
 
 
@@ -608,7 +773,7 @@ def test_an_occupant_that_arrives_before_a_step_refuses_it(
     ignoring: Landed, kind: str
 ) -> None:
     preview = ignoring.preview()
-    ignoring.github.before[3] = lambda: OCCUPANTS[kind](ignoring)
+    ignoring.github.before[2] = lambda: OCCUPANTS[kind](ignoring)
 
     report = ignoring.remove(preview)
 
@@ -755,7 +920,7 @@ def test_a_git_failure_before_a_step_refuses_it(
     landed: Landed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     preview = landed.preview()
-    landed.github.before[3] = lambda: monkeypatch.setattr(
+    landed.github.before[2] = lambda: monkeypatch.setattr(
         "dashpot.repository.cleanup.perform.locate_worktree", _fails
     )
 
@@ -895,18 +1060,184 @@ def test_the_verdict_answers_for_a_worktree_no_sub_agent_holds(
 # --- Between the preview and each step ----------------------------------------
 
 
-def test_a_sub_agent_that_starts_makes_the_preview_stale(landed: Landed) -> None:
+def _start(landed: Landed, agent: str = "alate") -> None:
+    """List one more sub-agent, started at the main Worktree."""
+    publish_subagent(
+        session_directory(landed.root), landed.root, "SubagentStart", agent, minute=51
+    )
+
+
+def _stop(landed: Landed, agent: str = AGENT) -> None:
+    publish_subagent(
+        session_directory(landed.root), landed.root, "SubagentStop", agent, minute=52
+    )
+
+
+def test_who_is_listed_leaves_the_preview_current(landed: Landed) -> None:
     preview = landed.preview()
-    list_agents(landed.root, AGENT, "alate")
+
+    _start(landed)
+    more = landed.preview()
+    _stop(landed)
+    other = landed.preview()
+    _stop(landed, "alate")
+    none = landed.preview()
+
+    listed = [
+        [agent for warning in one.sub_agent_warnings for agent in warning.agents]
+        for one in (preview, more, other, none)
+    ]
+    assert listed == [[AGENT], ["alate", AGENT], ["alate"], []]
+    assert {one.fingerprint for one in (more, other, none)} == {preview.fingerprint}
+
+
+@pytest.mark.parametrize("question", [None, 2], ids=["before", "between"])
+def test_a_sub_agent_started_elsewhere_changes_nothing_but_who_is_named(
+    landed: Landed, question: int | None
+) -> None:
+    preview = landed.preview()
+
+    def replaced() -> None:
+        _start(landed)
+        _stop(landed)
+
+    if question is None:
+        replaced()
+    else:
+        landed.github.before[question] = replaced
+
+    report = landed.remove(preview)
+
+    assert report.succeeded is True
+    assert not landed.path.exists()
+    # The one listed at the removal, not the one the preview named.
+    (warning,) = report.sub_agent_warnings
+    assert warning.agents == ("alate",)
+    text = "\n".join(describe_cleanup_report(report))
+    assert f"listed at the last check, in session {PARENT_SESSION}: alate" in text
+    assert AGENT not in text
+    (named,) = cleanup_report_document(report)["subAgentWarnings"]
+    assert named["agents"] == ["alate"]
+
+
+def test_a_sub_agent_that_starts_where_none_was_listed_holds_nothing(
+    landed: Landed,
+) -> None:
+    _stop(landed)
+    preview = landed.preview()
+    assert preview.sub_agent_warnings == ()
+    _start(landed)
+
+    report = landed.remove(preview)
+
+    assert report.succeeded is True
+    assert [one.agents for one in report.sub_agent_warnings] == [("alate",)]
+
+
+def test_a_sub_agent_that_starts_still_blocks_a_worktree_not_finished(
+    landed: Landed,
+) -> None:
+    _stop(landed)
+    landed.github.forget()
+    preview = landed.preview()
+    assert preview.targets[0].available is True
+    _start(landed)
 
     report = landed.remove(preview)
 
     assert report.changed is True
     assert report.refusals == (CHANGED_SINCE_PREVIEW,)
-    (warning,) = report.preview.sub_agent_warnings
-    assert warning.agents == ("alate", AGENT)
     assert landed.path.exists()
-    assert landed.remove(report.preview).succeeded is True
+
+
+@pytest.mark.parametrize("does", ["assigned", "process", "file"])
+def test_a_sub_agent_that_starts_and_comes_here_refuses_the_step(
+    landed: Landed, does: str
+) -> None:
+    preview = landed.preview()
+    shell = ProcessDirectory(4242, 1, "bash", landed.path.resolve())
+    here: list[ProcessDirectory] = []
+
+    def comes() -> None:
+        _start(landed)
+        if does == "assigned":
+            bind_lead(landed.root, assignment("alate", 472, landed.path))
+        elif does == "process":
+            here.append(shell)
+        else:
+            (landed.path / "draft").write_text("x\n")
+
+    landed.github.before[2] = comes
+
+    report = landed.remove(preview, scan=lambda: WorkingDirectories(tuple(here)))
+
+    tree, its_branch = report.results
+    reason = {
+        "assigned": "1 Worker assigned to this Worktree",
+        "process": "something else blocks it: process",
+        "file": "something else blocks it: dirty",
+    }[does]
+    assert tree.outcome == its_branch.outcome == "refused"
+    assert reason in tree.detail
+    assert [one.agents for one in report.sub_agent_warnings] == [("alate", AGENT)]
+    assert landed.path.exists()
+
+
+def test_an_ignored_path_the_preview_did_not_list_refuses_the_step(
+    landed: Landed,
+) -> None:
+    (landed.root / ".git" / "info" / "exclude").write_text("build/\n.venv/\n")
+    (landed.path / ".venv").mkdir()
+    (landed.path / ".venv" / "file").write_text("x\n")
+    preview = landed.preview()
+    assert preview.ignored != ()
+    built = landed.path / "build"
+
+    def builds() -> None:
+        _start(landed)
+        built.mkdir()
+        (built / "out").write_text("x\n")
+
+    landed.github.before[2] = builds
+
+    report = landed.remove(preview, delete_ignored=True)
+
+    (tree, _branch) = report.results
+    assert tree.outcome == "refused"
+    assert "1 ignored path inside it that the preview did not list: build" in (
+        tree.detail
+    )
+    assert (built / "out").exists()
+    # A refusal is not followed by what shows the Worktree finished.
+    assert "Finished:" not in "\n".join(describe_cleanup_report(report))
+    # Listed by a new preview, it goes with the rest.
+    assert landed.remove(landed.preview(), delete_ignored=True).succeeded is True
+
+
+@pytest.mark.parametrize("sees", ["person", "dry-run"])
+def test_the_warning_is_given_just_before_the_first_step(
+    landed: Landed, sees: str
+) -> None:
+    preview = landed.preview()
+    given: list[tuple[bool, CleanupPreview]] = []
+
+    perform_cleanup(
+        CleanupConfirmation(
+            landed.request, preview.fingerprint, (preview.targets[0].identity,)
+        ),
+        lookup=LIVE,
+        scan=scan_of(),
+        finished=landed.finished,
+        dry_run=sees == "dry-run",
+        starting=lambda now: given.append((landed.path.exists(), now)),
+    )
+
+    if sees == "dry-run":
+        assert given == []
+        return
+    ((there, warned),) = given
+    assert there is True
+    assert [one.agents for one in warned.sub_agent_warnings] == [(AGENT,)]
 
 
 def test_what_only_explains_the_sub_agents_leaves_the_preview_current(
@@ -924,7 +1255,6 @@ def _late_commit(landed: Landed) -> None:
 
 CHANGES: dict[str, tuple[Callable[[Landed], object], str]] = {
     "dirty": (lambda one: (one.path / "draft").write_text("x\n"), "dirty"),
-    "commit": (_late_commit, "did not merge feat"),
     "detached": (
         lambda one: git(one.path, "checkout", "-q", "--detach"),
         "no Branch checked out",
@@ -933,18 +1263,13 @@ CHANGES: dict[str, tuple[Callable[[Landed], object], str]] = {
         lambda one: bind_lead(one.root, assignment("anew", 472, one.path)),
         "assigned to this Worktree",
     ),
-    "unread": (
+    "unread-run": (
         lambda one: WorkStore(one.root).directory.parent.joinpath("work").touch(),
         "could not be read",
     ),
-    "unintegrated": (
-        lambda one: track(one.root, "main", "main~1"),
-        "Git does not find its work",
-    ),
-    "github": (lambda one: one.github.forget(), "no merged Pull Request"),
-    "sub-agent": (
-        lambda one: list_agents(one.root, "alate"),
-        "1 sub-agent the preview did not name is now listed as working: alate",
+    "unread-session": (
+        lambda one: (session_directory(one.root) / "broken.json").write_text("{"),
+        "may place an Agent Session in this Worktree",
     ),
 }
 
@@ -955,9 +1280,7 @@ def test_what_changes_before_a_step_refuses_that_step(
 ) -> None:
     preview = landed.preview()
     act, reason = CHANGES[change]
-    # The preview asked once and the re-inspection asks again; the third
-    # question belongs to the check just before the Worktree's removal.
-    landed.github.before[3] = lambda: act(landed)
+    landed.github.before[2] = lambda: act(landed)
 
     report = landed.remove(preview)
 
@@ -968,6 +1291,45 @@ def test_what_changes_before_a_step_refuses_that_step(
     assert its_branch.outcome == "refused"
     assert landed.path.exists()
     assert git(landed.root, "branch", "--list", "feat") != ""
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        (_late_commit, "is not at the commit checked out here"),
+        (_unfetched, "does not have the commit it landed as"),
+    ],
+    ids=["commit", "unintegrated"],
+)
+def test_what_moves_the_refs_before_a_step_refuses_it(
+    landed: Landed, change: Callable[[Landed], None], reason: str
+) -> None:
+    preview = landed.preview()
+
+    def scan() -> WorkingDirectories:
+        # Once GitHub has answered twice, the scan is the step's own.
+        if landed.github.asked == 2:
+            change(landed)
+        return WorkingDirectories()
+
+    report = landed.remove(preview, scan=scan)
+
+    assert report.results[0].outcome == "refused"
+    assert reason in report.results[0].detail
+    assert landed.path.exists()
+
+
+def test_the_worktree_at_another_branch_of_the_same_commit_refuses_the_step(
+    landed: Landed,
+) -> None:
+    # The merge in hand is of the Branch by name, not of its commit alone.
+    preview = landed.preview()
+    landed.github.before[2] = lambda: git(landed.path, "checkout", "-q", "-b", "next")
+
+    report = landed.remove(preview)
+
+    assert "did not merge next" in report.results[0].detail
+    assert landed.path.exists()
 
 
 @pytest.mark.parametrize("incomplete", [True, False], ids=["incomplete", "process"])
@@ -983,7 +1345,7 @@ def test_a_process_check_that_fails_before_a_step_refuses_it(
     )
 
     report = landed.remove(
-        preview, scan=lambda: late if landed.github.asked > 2 else WorkingDirectories()
+        preview, scan=lambda: late if landed.github.asked > 1 else WorkingDirectories()
     )
 
     assert report.results[0].outcome == "refused"
@@ -991,11 +1353,27 @@ def test_a_process_check_that_fails_before_a_step_refuses_it(
     assert landed.path.exists()
 
 
+def test_a_worktree_moved_before_a_step_is_not_followed(
+    landed: Landed, tmp_path: Path
+) -> None:
+    preview = landed.preview()
+    moved = tmp_path / "moved"
+    landed.github.before[2] = lambda: git(
+        landed.root, "worktree", "move", str(landed.path), str(moved)
+    )
+
+    report = landed.remove(preview)
+
+    assert report.results[0].outcome == "refused"
+    assert "no longer known to be finished" in report.results[0].detail
+    assert moved.exists()
+
+
 def test_a_sub_agent_that_stops_before_a_step_does_not_refuse_it(
     landed: Landed,
 ) -> None:
     preview = landed.preview()
-    landed.github.before[3] = lambda: publish_subagent(
+    landed.github.before[2] = lambda: publish_subagent(
         session_directory(landed.root), landed.root, "SubagentStop", AGENT, minute=50
     )
 
@@ -1007,7 +1385,7 @@ def test_the_branch_at_the_remote_waits_for_the_same_check(
 ) -> None:
     bare = serve(tmp_path, landed.root, "feat")
     preview = landed.preview()
-    landed.github.before[3] = landed.github.forget
+    landed.github.before[2] = lambda: (landed.path / "draft").write_text("x\n")
 
     report = landed.remove(preview, "remote-branch", "worktree", "local-branch")
 
@@ -1017,16 +1395,39 @@ def test_the_branch_at_the_remote_waits_for_the_same_check(
     assert landed.path.exists()
 
 
-def test_each_step_up_to_the_removal_asks_again(landed: Landed, tmp_path: Path) -> None:
-    serve(tmp_path, landed.root, "feat")
+def test_github_is_asked_once_before_the_first_step_and_not_between_steps(
+    landed: Landed, tmp_path: Path
+) -> None:
+    bare = serve(tmp_path, landed.root, "feat")
     preview = landed.preview()
+
+    # GitHub fails once the first step can have begun.
+    def fail_after() -> None:
+        def unreachable() -> NoReturn:
+            raise MergedPullRequestError("GitHub cannot be reached")
+
+        landed.github.before[3] = unreachable
+
+    landed.github.before[2] = fail_after
 
     report = landed.remove(preview, "remote-branch", "worktree", "local-branch")
 
     assert report.succeeded is True
-    # Preview, re-inspection, the remote Branch and the Worktree; the local
-    # Branch goes once no sub-agent can be working in the Worktree.
-    assert landed.github.asked == 4
+    assert git(bare, "for-each-ref", "refs/heads/feat") == ""
+    assert landed.github.asked == 2
+
+
+def test_github_unreachable_before_the_first_step_removes_nothing(
+    landed: Landed,
+) -> None:
+    preview = landed.preview()
+    landed.github.before[2] = landed.github.forget
+
+    report = landed.remove(preview)
+
+    assert report.changed is True
+    assert report.results == ()
+    assert landed.path.exists()
 
 
 # --- Beside the Sub-agent Override --------------------------------------------
@@ -1105,8 +1506,27 @@ async def test_the_dialog_offers_a_finished_worktree_with_the_warning(
 
 
 @pytest.mark.asyncio
-async def test_the_dialog_says_why_the_block_is_kept(landed: Landed) -> None:
-    landed.github.forget()
+@pytest.mark.parametrize(
+    ("change", "reason", "hinted"),
+    [
+        (
+            lambda one: one.github.forget(),
+            "GitHub has no merged Pull Request of the Branch feat.",
+            None,
+        ),
+        (_unfetched, "fetch and check again.", True),
+        # The work landed and is gone again, so a fetch would change nothing.
+        (_undone, "which a fetch does not change: compare the two.", False),
+    ],
+    ids=["no-pull-request", "unfetched", "undone"],
+)
+async def test_the_dialog_says_why_the_block_is_kept(
+    landed: Landed,
+    change: Callable[[Landed], None],
+    reason: str,
+    hinted: bool | None,
+) -> None:
+    change(landed)
     snapshot = observed(
         local("main"), local("feat"), anchor=str(landed.root), worktree=str(landed.path)
     )
@@ -1132,10 +1552,16 @@ async def test_the_dialog_says_why_the_block_is_kept(landed: Landed) -> None:
             str(one.render())
             for one in screen.query(".cleanup-blocker").results(Static)
         ]
-        assert (
+        (kept,) = [one for one in said if one.startswith("This Worktree is not")]
+        assert kept.startswith(
             "This Worktree is not known to be finished, so the listed sub-agents "
-            "block it: GitHub has no merged Pull Request of the Branch feat."
-        ) in said
+            "block it: "
+        )
+        assert kept.endswith(reason)
+        unintegrated = [one for one in said if "not reachable from" in one]
+        assert [one.endswith(FETCH_HINT) for one in unintegrated] == (
+            [] if hinted is None else [hinted]
+        )
         # The Sub-agent Override is still a person's to give.
         assert screen.query("#cleanup-despite-subagents")
         await pilot.press("escape")

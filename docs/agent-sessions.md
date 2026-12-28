@@ -462,37 +462,51 @@ Every condition must be known to hold. The JSON names each one that does not:
 | `assignments-read` | Every Agent Run record that could assign a Worker there could be read |
 | `sessions-read` | Every hook record that could place an Agent Session there could be read in full |
 
-GitHub is asked for the Pull Request only when sub-agents are listed and
-every other condition but `integrated` holds. When it is unreachable, signed
-out, [rate limited](github-rate-limits.md) or has no such Pull Request, the block
+GitHub is asked for the Pull Request only when sub-agents are listed and every
+other condition but `integrated` holds. When it is unreachable, signed out,
+[rate limited](github-rate-limits.md) or has no such Pull Request, the block
 stays, and the message gives the reason. When the Pull Request merged but Git
-does not find the work, the last fetch may be older than the merge: fetch, then
-check again. A Local Markdown Project has no Pull Requests, so the block stays
-there.
+does not find the work, the block stays too, and the message goes by the commit
+the merge put on the Integration Branch. If that commit is missing here, fetch
+and check again. If it is there, the work landed and is not there now, as after
+a revert, and a fetch does not help. A Local Markdown Project has no Pull
+Requests, so the block stays there.
 
-The conditions are checked again on confirmation and before each step up to
-the Worktree's removal, GitHub included. One that no longer holds refuses the
-step, and so does a sub-agent the preview did not name. A sub-agent that
-starts between the preview and its confirmation makes the preview stale.
+GitHub is asked again on confirmation, once and before the first step. Every
+other condition is checked again before each step up to the Worktree's removal,
+and one that no longer holds refuses that step. The listed sub-agents
+themselves are only a warning: one that starts or stops after the preview
+changes nothing, unless it is assigned to this Worktree, runs a process in it
+or changes a file in it that Git does not ignore, which fails a condition. An
+ignored path the preview did not list refuses the step too. The report names the
+sub-agents listed when the Worktree was removed.
 
 Only a person gets this. For an agent the block stands as before, and GitHub
 is not asked. A command counts as an agent's when a harness is among the
 processes that started it, when a variable a harness gives its shells is set,
-or when Dashpot cannot tell. The message names which. A dashboard started from
-an agent's shell counts as an agent's too, as does one in a tmux server that
-inherited such a variable: start it from a shell of your own.
+or when Dashpot cannot tell. This is a safeguard and not a security boundary.
+The message names which. A dashboard started from an agent's shell counts as an
+agent's too, as does one in a tmux server that inherited such a variable: start
+it from a shell of your own.
 
-Dashpot still cannot tell where a listed sub-agent works. One working in the
-Worktree would lose its checkout and the ignored files in it. Nothing
-uncommitted and no commit would be lost. `dashpot worktree remove` does not
-stop to ask: run `dashpot worktree check` or its `--dry-run` first to read the
-warning before the removal rather than in its report.
+Dashpot still cannot tell where a listed sub-agent works. One sent to the
+Worktree that has done nothing there yet, or is between commands and has
+changed only ignored files, would lose its checkout and those files. Nothing
+uncommitted and no commit would be lost. `dashpot worktree remove` prints the
+warning before its first step but does not stop to ask: use `--dry-run` to read
+it first and then decide. While sub-agents are listed, the remove command
+`dashpot worktree check` gives a person is that one rather than Git's, which
+would check nothing again: in its text for a removable Worktree, and in the
+JSON's `removeCommands` for any.
 
 In the JSON, `subAgentWarnings` holds what the `sub-agent` blockers would,
 without their way out; `finished` holds the `unmet` conditions, each with its
-`condition` and `reason`, the `pullRequest`, and whether it is `finished`, and
-is `null` when it was not assessed; `personDoubt` says why the command may be
-an agent's, or is `null`.
+`condition` and `reason`, the `pullRequest`, whether its `landing` commit is
+`missing` from the Integration Branch or `present` where Git does not find the
+work, and whether it is `finished`, and is `null` when it was not assessed;
+`personDoubt` says why the command may be an agent's, or is `null`. The report
+of a removal has `subAgentWarnings` of its own, for the sub-agents listed at
+its last check.
 
 #### The Sub-agent Override
 

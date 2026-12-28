@@ -179,11 +179,15 @@ class FinishedVerdict(PublishedModel):
     """Whether a Worktree is finished, with each condition not known to hold.
 
     ``pull_request`` is the one that merged its Branch at its tip. It can be
-    known while another condition fails.
+    known while another condition fails. ``landing`` is told only where it is
+    known and Git does not find the work: whether the Integration Branch has
+    the commit the merge put there, which a fetch brings when it is missing
+    and does not help when it is present. None is not told.
     """
 
     unmet: LaxSequence[UnmetCondition] = ()
     pull_request: MergedPullRequest | None = None
+    landing: Literal["missing", "present"] | None = None
 
     @computed_field
     @property
@@ -262,9 +266,9 @@ class CleanupPreview(PublishedModel):
     are the Workers a Lead declared to work in a Worktree and that are not
     listed as working, which warn and are left out of ``fingerprint``
     (ADR 0206). ``sub_agent_warnings`` are the sub-agents a Finished Worktree
-    is offered despite, ``finished`` the verdict on that when sub-agents are
-    listed, and ``person_doubt`` why it was withheld from a command that may
-    be an agent's (ADR 0213).
+    is offered despite, left out of it too; ``finished`` is the verdict on
+    that when sub-agents are listed, and ``person_doubt`` why it was withheld
+    from a command that may be an agent's (ADR 0213).
     """
 
     kind: Literal["branch", "worktree"]
@@ -336,9 +340,10 @@ def fingerprint(preview: CleanupPreview) -> str:
     checked — so a confirmation and a retained choice agree on what
     changed (ADR 0019). The unlisted Workers are left out: they warn of what
     a Lead declared, and hold nothing, as a ``sub-agent`` blocker's
-    assignments do not (ADR 0206). The sub-agents a Finished Worktree is
-    offered despite count by who they are, so one that starts makes the
-    preview stale. Why a block was kept narrates the block (ADR 0213).
+    assignments do not (ADR 0206). So are the sub-agents a Finished Worktree
+    is offered despite, whether one starts or stops: a new one says nothing
+    about this Worktree, and what it does there fails a condition when each
+    step checks them again. Why a block was kept narrates the block (ADR 0213).
     """
     facts = preview.model_dump(
         mode="json",
@@ -350,10 +355,6 @@ def fingerprint(preview: CleanupPreview) -> str:
             "finished",
             "person_doubt",
         },
-    )
-    facts["sub_agent_warnings"] = sorted(
-        [warning.harness, warning.session_id, *sorted(warning.agents)]
-        for warning in preview.sub_agent_warnings
     )
     facts["targets"] = [disclosed_facts(target) for target in preview.targets]
     encoded = json.dumps(facts, sort_keys=True).encode()

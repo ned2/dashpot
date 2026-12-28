@@ -15,6 +15,7 @@ import os
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from ...core.git import Git, GitError
 from ...core.text import counted
@@ -67,8 +68,9 @@ class FinishedCheck:
 def holding(answer: MergedPullRequest, branch: str) -> MergedPullRequestReader:
     """A reader with ``answer`` in hand, which stands for that merge of ``branch`` alone.
 
-    It lets local evidence be read after GitHub's answer rather than before
-    it, so nothing local ages while GitHub is asked.
+    GitHub is asked once more when a Cleanup is confirmed, and each step then
+    checks the local conditions against that answer: a failed request between
+    two steps would leave the Cleanup half done.
     """
     held = (branch, answer.base_branch, answer.head_commit)
 
@@ -143,11 +145,20 @@ def assess_finished(
     missing = _not_integrated(
         located.git, integration_ref, refname, refs.committed_at.get(refname)
     )
+    landing: Literal["missing", "present"] | None = None
     if missing is not None:
-        fail("integrated", _disagreement(pull_request, branch, missing))
+        if pull_request is not None:
+            landing = _landing(located.git, integration_ref, pull_request)
+            fetched = integration_ref in refs.tracked
+            missing = _disagreement(
+                pull_request, branch, missing, landing, integration_ref, fetched
+            )
+        fail("integrated", missing)
     if refusal is not None:
         fail("pull-request", refusal)
-    return FinishedVerdict(unmet=tuple(unmet), pull_request=pull_request)
+    return FinishedVerdict(
+        unmet=tuple(unmet), pull_request=pull_request, landing=landing
+    )
 
 
 def _assess_assignments(
@@ -286,17 +297,48 @@ def _not_integrated(
     return f"Git does not find its work on {base}"
 
 
+def _landing(
+    git: Git, integration_ref: str, pull_request: MergedPullRequest
+) -> Literal["missing", "present"] | None:
+    """Whether the Integration Branch has the commit the merge put there, if told."""
+    commit = pull_request.landing_commit
+    if commit is None:
+        return None
+    try:
+        # Git fails alike for a commit it does not have at all.
+        held = git.maybe("merge-base", "--is-ancestor", commit, integration_ref)
+    except GitError:
+        return None
+    return "missing" if held is None else "present"
+
+
 def _disagreement(
-    pull_request: MergedPullRequest | None, branch: str, missing: str
+    pull_request: MergedPullRequest,
+    branch: str,
+    missing: str,
+    landing: Literal["missing", "present"] | None,
+    integration_ref: str,
+    fetched: bool,
 ) -> str:
-    """Say what Git does not find, and that GitHub merged it when it did."""
-    if pull_request is None:
-        return missing
-    return (
+    """Say that GitHub merged the work, and by its landing commit why Git differs."""
+    base = short_ref(integration_ref)
+    merged = (
         f"Pull Request #{pull_request.number} merged {branch} at "
-        f"{pull_request.head_commit[:7]}, but {missing}: fetch if the last fetch "
-        "was before the merge, or compare the two if the work changed as it merged"
+        f"{pull_request.head_commit[:7]}"
     )
+    landed = (pull_request.landing_commit or "")[:7]
+    if landing == "missing":
+        remedy = "fetch" if fetched else f"update {base}"
+        return (
+            f"{merged}, but {base} does not have the commit it landed as, "
+            f"{landed}: {remedy} and check again"
+        )
+    if landing == "present":
+        return (
+            f"{merged} and landed on {base} as {landed}, but {missing} now, which "
+            "a fetch does not change: compare the two"
+        )
+    return f"{merged}, but {missing}"
 
 
 def finished_line(verdict: FinishedVerdict | None) -> str | None:

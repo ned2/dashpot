@@ -1595,6 +1595,7 @@ def test_branch_delete_previews_confirms_and_reports(
         git=adapter,
         dry_run=False,
         finished=mock.ANY,
+        starting=mock.ANY,
     )
     out = capsys.readouterr().out
     assert "Delete Branch   feat" in out
@@ -1748,6 +1749,7 @@ def test_worktree_remove_selects_its_targets_from_the_flags(
         git=adapter,
         dry_run=True,
         finished=mock.ANY,
+        starting=mock.ANY,
     )
     out = capsys.readouterr().out
     assert "Dry run         would attempt, in order" in out

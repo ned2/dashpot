@@ -39,6 +39,7 @@ from .targets import (
     CleanupRequest,
     CleanupTarget,
     IntegrationFact,
+    SubagentWarning,
     WorktreeCleanupRequest,
     fingerprint,
     held_by_blocked_worktree,
@@ -580,17 +581,24 @@ def unlisted_worker_notes(preview: CleanupPreview) -> list[str]:
     return unlisted_worker_warnings(preview.unlisted_workers)
 
 
-def sub_agent_warning_lines(preview: CleanupPreview, indent: str) -> list[str]:
+def sub_agent_warning_lines(
+    preview: CleanupPreview,
+    indent: str,
+    listed: Sequence[SubagentWarning] | None = None,
+) -> list[str]:
     """What a Finished Worktree is offered despite: its merge, then each session.
 
     Nothing for any other Worktree, whose listed sub-agents block it.
+    ``listed`` stands for the preview's sub-agents where a later check read
+    them again.
     """
+    warnings = preview.sub_agent_warnings if listed is None else listed
     finished = finished_line(preview.finished)
-    if finished is None or not preview.sub_agent_warnings:
+    if finished is None or not warnings:
         return []
     return [
         f"{indent}{finished}",
-        *warning_lines(preview.sub_agent_warnings, preview.subject, indent),
+        *warning_lines(warnings, preview.subject, indent),
     ]
 
 

@@ -53,9 +53,16 @@ of its own reads as integrated, as one that landed by a fast-forward does, and
 so does a Branch whose later commit undoes its work
 ([#820](https://github.com/ned2/dashpot/issues/820)). Both are what an agent's
 Worktree looks like when its work starts. The Pull Request's head commit tells
-them apart. When the Pull Request merged at this tip and Git does not find the
-work, the two disagree: the block stays, and the message says so and suggests
-a fetch.
+them apart. The verdict is a fact of its own beside the Branch's integration,
+which stays Git's alone
+([ADR 0018](0018-assess-remote-tracking-branch-integration.md)).
+
+When the Pull Request merged at this tip and Git does not find the work, the
+two disagree and the block stays. The commit the merge put on the Integration
+Branch says why. If the local Integration Branch lacks it, the message says to
+fetch. If it is there, the work landed and its content is not there now, as
+after a revert: the message says so, and the dialog drops its hint to fetch,
+which would change nothing.
 
 **Any Worker Assignment to the Worktree keeps the block.** A Claude Code
 Worker that waits on background work of its own is not listed
@@ -83,25 +90,49 @@ enclosing Agent Session: no variable a harness gives the shells it prepares is
 set, and every ancestor process was followed to the first and none is a
 harness. A sub-agent's shell and one OpenCode prepared are found that way too.
 An ancestry that cannot be followed is a doubt, and a doubt keeps the block.
-The dashboard holds to the same test.
+The dashboard holds to the same test. This is a safeguard and not a security
+boundary: it stops an agent following its ordinary path, not one set on
+evading it.
 
 **It is one verdict, and it is checked again.** The Cleanup preview,
 `dashpot worktree check` and the check before each step share one function,
-which names every condition that fails. GitHub is asked when a preview or
-check is made, again when the Cleanup is confirmed, and again before each step
-up to the Worktree's removal; the local conditions are read after its last
-answer. A sub-agent that starts or stops between the preview and its
-confirmation makes the preview stale. Before a step, one the preview did not
-name refuses that step.
+which names every condition that fails. Before each step up to the Worktree's
+removal every local condition is read again, the Branch's tip included, and
+one that no longer holds refuses the step. GitHub is asked at the preview and
+once more on confirmation, before the first step, and not between steps: the
+remote Branch goes before the Worktree and the Worktree before the local
+Branch, so a request that failed between them would leave the Cleanup half
+done. Each step is held to that answer, which stands for one Branch name at
+one commit.
+
+**The listed sub-agents are a warning only, and hold a confirmation to
+nothing.** One that starts or stops after the preview does not make it stale.
+A new sub-agent says nothing about this Worktree, as ADR 0206 reasons for its
+own warning. If it is assigned to the Worktree, runs a process in it or
+changes a file in it that Git does not ignore, a condition fails when it is
+read again, and the step is refused. So is one that would delete an ignored
+path the preview did not list. In a list of several Worktrees
+([#818](https://github.com/ned2/dashpot/issues/818)), one new sub-agent would
+otherwise hold up every Worktree left. `dashpot worktree remove` names the
+sub-agents before its first step, and the report names those listed when the
+Worktree was removed, not those of the preview.
 
 **GitHub is asked only when the answer can matter:** sub-agents are listed, a
 person asks, and every condition but integration holds. The request goes
 through the GitHub gateway and holds to its Rate Limit Pause. Passive
 observation asks nothing new.
 
-**The Sub-agent Override is unchanged** for a Worktree that is not finished,
-and stays a person's. One given exactly for a Finished Worktree is not needed,
-and is accepted and recorded all the same.
+**`worktree check` gives a person Dashpot's own remove command** wherever
+sub-agents are listed, in place of `git worktree remove` and `git branch`,
+which would skip every check above. What it asks of a Branch beyond a Cleanup,
+that no commit is unpushed or unmerged, stays its own and is no part of what
+finished means. The text prints a remove command only for a Worktree that is
+removable; the JSON gives it in either case.
+
+**The Sub-agent Override is unchanged** for a Worktree that is not finished: it
+still needs the exact set the person vouched for, and stays a person's. One
+given exactly for a Finished Worktree is not needed, and is accepted and
+recorded all the same.
 
 ## Considered options
 
@@ -115,24 +146,30 @@ and is accepted and recorded all the same.
   can judge the risk that is left.
 - **Narrow the block by where assignments say the Workers are.** Rejected as
   ADR 0112 did: a declaration is not evidence of location.
-- **Cache GitHub's answer between the preview and the steps.** Rejected: a
-  Branch can move, and the request is one small query.
+- **Keep the preview's answer from GitHub for the removal.** Rejected: a
+  dialog can stay open for hours, and the request is one small query.
+- **Ask GitHub before every step.** Rejected: it would leave a Cleanup half
+  done when GitHub fails, and guard against little. A merged Pull Request
+  stays merged, and the Branch's tip is compared before each step anyway.
+- **Make the preview stale when a sub-agent starts.** Rejected: it would send
+  a person round again for a fact that says nothing about the Worktree, and
+  with several Leads running it might never settle.
 - **Ask for a separate acknowledgement of the warning.** Rejected: it would be
   the Override's toggle again, ticked every time. On the command line that
-  leaves the warning to be read beforehand in `dashpot worktree check` or a
-  `--dry-run`: a plain `dashpot worktree remove` is its own confirmation, as it
-  is for every other Cleanup
+  makes `--dry-run`, or `dashpot worktree check`, the way to read the warning
+  and still decide: a plain `dashpot worktree remove` is its own confirmation,
+  as it is for every other Cleanup
   ([ADR 0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md)),
-  and names the sub-agents in its report, after the removal.
+  and prints the warning before its first step without stopping.
 
 ## Consequences
 
-- A sub-agent can still be working in a Finished Worktree, unlisted by any
-  assignment and between commands. It would lose its checkout and the ignored
-  files in it, but no uncommitted change and no commit. The warning says so.
+- A sub-agent sent to a Finished Worktree that no assignment names can still
+  lose its checkout and the ignored files in it, when it has done nothing there
+  yet, or is between commands and has changed only files Git ignores. It loses
+  no uncommitted work and no commit. The warning says so.
 - The person test can be fooled. An agent that starts a command detached from
-  its harness and without its variables looks like a person. The test stops
-  an agent following its ordinary path, not one set on evading it; the bundled
+  its harness and without its variables looks like a person. The bundled
   skills still tell a Lead to wait. It also errs the other way: a person's
   shell started from an agent's, or a tmux server that inherited a harness's
   variables, keeps the block, and the message names the evidence.
@@ -144,8 +181,10 @@ and is accepted and recorded all the same.
   `dashpot work unassign` or its Agent Run ends. The message says so.
 - A Local Markdown Project has no Pull Requests, so nothing changes there
   ([#833](https://github.com/ned2/dashpot/issues/833)).
-- A Cleanup of a Finished Worktree waits on GitHub at its preview, its
-  confirmation and up to two steps. In the dashboard that runs off the event
-  loop.
+- A Cleanup of a Finished Worktree waits on GitHub at its preview and its
+  confirmation. In the dashboard that runs off the event loop.
+- One request can ask about several Branches, which a list of Finished
+  Worktrees needs.
 - The JSON of the preview and of `worktree check` gains `subAgentWarnings`,
-  `finished` and `personDoubt`.
+  `finished` and `personDoubt`, and the report of a removal its own
+  `subAgentWarnings`.
