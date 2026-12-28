@@ -555,7 +555,7 @@ The daemon has no terminal and does not say which terminals show a thread, so
 Dashpot cannot yet tell which one does. A
 [spike](spikes/shared-server-session-terminal-spike.md) at 0.180.0 found usable
 evidence in the terminal title, with a setting and extra checks. Nothing uses it
-yet.
+yet ([#776](https://github.com/ned2/dashpot/issues/776)).
 
 In the dashboard, a Codex session's state means:
 
@@ -887,7 +887,7 @@ No server says which terminals show a session, and a `--standalone` client's
 private server has no terminal of its own; its parent, the client, does. A
 [spike](spikes/shared-server-session-terminal-spike.md#opencode) at 2.6.7 found
 that a plugin inside each client can report the session on its screen. Dashpot
-does not install one yet.
+does not install one yet ([#775](https://github.com/ned2/dashpot/issues/775)).
 
 In the dashboard, an OpenCode session's state means:
 

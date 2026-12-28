@@ -17,8 +17,8 @@ The rule it applies is the Issue's: a wrong pane is worse than none, so
 evidence that can name the wrong one is rejected, or used only with a check
 that turns the wrong answer into a refusal.
 
-The decisions below are recommendations. None is accepted, and nothing in
-`src/` changed.
+Nothing in `src/` changed. The recommendations below stand as the spike made
+them; [Decisions](#decisions) records what the operator then chose.
 
 Each answer is marked:
 
@@ -41,6 +41,20 @@ OpenCode's evidence held in every situation measured. Codex's needs the checks:
 even with a live client in the foreground, the title named a wrong pane in two
 situations, both after an earlier client there was killed. With the checks it named none, at the cost of refusing some
 conversations it could have shown.
+
+## Decisions
+
+The operator agreed these on 2026-12-28. Each implementation records its own
+ADR.
+
+- **OpenCode comes first**, for the shared service and `--standalone` alike, as
+  recommended ([#775](https://github.com/ned2/dashpot/issues/775)).
+- **Codex is a separate opt-in**, with the title setting and every check
+  ([#776](https://github.com/ned2/dashpot/issues/776)). A terminal whose agents
+  overview covers the conversation is accepted.
+- **When several terminals show one session**, `Enter` picks the one already in
+  the dashboard's tmux session, and otherwise stays put and names them all. The
+  prototype always stays put.
 
 ## Codex
 
@@ -184,8 +198,8 @@ the parent is an OpenCode client, would fix that without a plugin.
 
 Both panes show the session, so neither is wrong, but the prototype stays put
 and names both, as #769 does for two panes on one terminal. Choosing one, such
-as a pane already in the dashboard's tmux session, would also satisfy the rule.
-That is a choice for the maintainer.
+as a pane already in the dashboard's tmux session, would also satisfy the rule,
+and is what the operator [chose](#decisions).
 
 ## Prototype
 
