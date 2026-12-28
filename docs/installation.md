@@ -567,9 +567,14 @@ For a stored login, `gh` 2.108.0's help and source add:
 - **The keyring ignores `GH_CONFIG_DIR`.** It names an entry by host and
   account, so two projects that log in as the same account
   [share one entry](https://github.com/cli/cli/blob/v2.108.0/internal/config/config.go#L556-L564),
-  and the second token replaces the first. `gh auth login --with-token
-  --insecure-storage` keeps one token per project, in each project's
-  `hosts.yml`.
+  and the second token replaces the first.
+- **One token per project for the same account** needs every login of that
+  account kept out of the keyring, with `gh auth login --with-token
+  --insecure-storage` in each project. While the keyring holds a token for the
+  account, `gh`
+  [uses that one](https://github.com/cli/cli/blob/v2.108.0/internal/config/config.go#L725-L758)
+  and still reports that the new login succeeded. Check with `gh auth status`
+  in the project: it should name that project's `hosts.yml`, not the keyring.
 - **A browser login expires by default, and `gh` renews it.** Whether that
   works in a harness's sandbox, which may not let `gh` write its store, was
   not measured. `--no-expiring` asks for a login that does not expire.
@@ -627,7 +632,7 @@ hosts them:
 | Codex, plain launch, on the managed daemon (0.160.0, 0.166.0) | The environment of the terminal that started the daemon, for every session on it. A later client's environment never reaches them, nor does `codex resume -C` from another terminal (0.160.0). `codex app-server daemon restart` replaces it with that of the terminal that runs it (0.180.0). |
 | Codex launched with `--profile`, or with most `-c` options (0.166.0, 0.180.0) | The launching terminal's environment: the session runs in its own client. |
 | Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. |
-| OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A session prompted only through the HTTP API gets the service's own, also after a service restart. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
+| OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A service restart drops what clients sent, so until a client continues the session, prompts through the HTTP API get the service's own environment, as does a session used only through that API. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
 | OpenCode, `--standalone` (2.0.22) | The client's environment. |
 | Claude Code, `--bg` (2.1.287, 2.1.289) | The environment of the shell that first started the supervisor, for every later `--bg` session too, whichever session dispatches it. |
 | Claude Code, in a terminal or with `-p` | Not measured in a linked Worktree. The commands are children of the `claude` process. |
@@ -652,17 +657,20 @@ and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-ses
   | Do this | Effect | Cost |
   | --- | --- | --- |
   | `chmod 700` the `shell_snapshots` directory | Other users cannot reach the files, across daemon starts too | The token is still on disk |
-  | Start the daemon from a terminal under `umask 077` | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
+  | Start the daemon from a terminal under `umask 077`, and any launch that runs in its own client | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
   | Set `shell_snapshot = false` under `[features]` in Codex's `config.toml` | New threads write no file | Every command runs your login files, and loses what only `.bashrc` exports if `.profile` does not source it. Files already there stay until you delete them |
 
   No file mode stops the agent's own sandboxed commands from reading a
   snapshot. Excluding the variable in Codex's configuration, which by default
   keeps names containing `KEY`, `SECRET` or `TOKEN`, also takes it from `gh`.
 - **Codex's daemon and Claude Code's supervisor keep the token they started
-  with**, even one you have since replaced. For Codex, run
-  `codex app-server daemon restart` from a terminal that has the new one, or
-  launch with `--profile <name>`. When a Claude Code supervisor takes a new
-  environment was not measured.
+  with**, even one you have since replaced. For Codex, launch with
+  `--profile <name>`, or run `codex app-server daemon restart` from a terminal
+  that has the new one. The restart lets running turns finish and keeps the
+  conversations, but
+  [orphans the Agent Run](agent-sessions.md#codex-hosting-modes) of every
+  session on the daemon. When a Claude Code supervisor takes a new environment
+  was not measured.
 - **OpenCode's shared service takes the token from the client.** Continuing a
   session with `opencode run` from a terminal without the token takes it away;
   continue it from a terminal that has it.

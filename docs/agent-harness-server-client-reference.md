@@ -1249,6 +1249,10 @@ Ledger file.
 | `--profile <name>` on a new session, or on a resume pinned with `-c 'default_permissions="<name>"'` | Passes, as on 0.166.0 |
 | `--profile <name>` alone on a resume of a `:workspace` thread | Keeps `:workspace` and refuses every grant, as on 0.166.0 |
 
+Every launch above that carried `--profile` or a `-c` option and started its
+session ran in its own client, as on 0.166.0: the session's hooks ran under
+that client with its terminal's environment, which also reached the Workers.
+
 By the `rust-v0.180.0` source (`tui/src/app/startup.rs:1009-1031`), a resume
 with any `--add-dir` starts only when the thread's saved workspace roots
 already hold every added directory, and never beside an option that sets the
