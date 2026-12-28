@@ -63,7 +63,8 @@ from .work_store import (
 SETTLE_SECONDS = 10.0
 # At 2.1.358 Claude Code's supervisor starts a terminated worker's session
 # again some 10 to 15 s after its ``SessionEnd`` (ADR 0187); twice that leaves
-# room for a slower machine.
+# room for a slower machine, and for the ``SessionStart`` hook that proves the
+# return to use its whole 10 s timeout.
 RETURN_SECONDS = 30.0
 POLL_SECONDS = 0.5
 # How long a settler watches a run it has handed over for an end the client's

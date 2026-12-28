@@ -848,7 +848,11 @@ notice is now left in its Worktree's state.
   `other` names the thread's current cwd. `codex exec` warns that it clamps the `SessionEnd` and
   `Interrupt` hook timeouts to 3 s; the daemon clamps `SessionEnd` the same
   way without a warning
-  ([measured at 0.160.0](#managed-daemon-restart-and-stop-at-01600)).
+  ([measured at 0.160.0](#managed-daemon-restart-and-stop-at-01600)). A
+  hook's timeout is part of the definition a person approves: at 0.180.0 the
+  hash covers it
+  ([`hook_hash`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/hooks/src/engine/discovery.rs#L1108-L1125)),
+  after that clamp.
 - **Identity.** The 0.155.1 identity equalities held: hook `session_id` =
   `thread.id` = `CODEX_THREAD_ID` = `CODEX_SESSION_ID` for roots and forks. A
   sub-agent's shell claims its own thread id in `CODEX_THREAD_ID` and its
@@ -2184,7 +2188,11 @@ child transcript. `SessionStart` covers startup, resume, clear, compaction, and
 fork. `SessionEnd` reasons include `/clear` and switching conversations with
 interactive `/resume`, so it is not synonymous with process exit. `Stop`
 describes the end of a response, not necessarily the whole session. The hooks
-also include `CwdChanged` with old/new locations.
+also include `CwdChanged` with old/new locations. `SessionEnd` hooks share a
+budget of 1.5 s, which rises to the longest `timeout` a hook in the settings
+files names, up to 60 s; `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` overrides it.
+A `PostToolUse` hook gets at most 10 s, whatever its `timeout`, once `Ctrl+Enter`
+has interrupted the turn, and `Esc` cancels it at once.
 [Source: hooks reference](https://code.claude.com/docs/en/hooks).
 
 The reviewed hook reference does not document Dashpot's shell variables

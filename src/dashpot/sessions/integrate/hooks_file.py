@@ -30,7 +30,6 @@ from .publisher import publisher_status
 from .registry import HOOK_COMMAND_NAMES, BundledSkill, HarnessIntegration, hook_label
 from .writes import IntegrationError, PendingWrite, Planned
 
-HOOK_TIMEOUT = 3
 # Dashpot's record of the subscriptions it registered, in the configuration
 # directory whose hooks file holds them.
 HOOKS_RECORD = Path(".dashpot-hooks.json")
@@ -93,7 +92,7 @@ class HooksFile(HookInstaller):
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
         # Which publisher a refresh would bind is not known here, so only a
-        # subscription to add or a title to write counts.
+        # subscription to add, or a title or timeout to write, counts.
         document = _load_hooks_document(spec, home / spec.hooks_file)
         added, _missing = _lacking(spec, home, _installed_commands(document))
         if added:
@@ -102,6 +101,7 @@ class HooksFile(HookInstaller):
         events = {*spec.events, *(event for event, _ in spec.matched_events)}
         return any(
             handler.get("statusMessage") != spec.hook_title
+            or handler.get("timeout") != spec.hook_timeout
             for event in events
             for handler in _split_dashpot_handlers(hooks.get(event, []))[1]
         )
@@ -253,7 +253,7 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
     handler: dict[str, Any] = {
         "type": "command",
         "command": shlex.quote(str(command)),
-        "timeout": HOOK_TIMEOUT,
+        "timeout": spec.hook_timeout,
     }
     if spec.hook_title is not None:
         handler["statusMessage"] = spec.hook_title

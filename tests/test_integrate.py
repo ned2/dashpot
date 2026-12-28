@@ -187,6 +187,60 @@ def test_claude_code_hooks_carry_no_title(tmp_path: Path) -> None:
     assert all("statusMessage" not in handler for handler in handlers)
 
 
+@pytest.mark.parametrize(
+    ("harness", "timeout"),
+    [
+        ("claude-code", 10),
+        # Codex's approval of a hook covers its timeout, so another value here
+        # would stop every approved hook until the person approves it again.
+        ("codex", 3),
+    ],
+)
+def test_every_hook_carries_its_harness_timeout(
+    tmp_path: Path, user_home: Path, harness: Harness, timeout: int
+) -> None:
+    integrate_one(harness, tmp_path)
+
+    hooks_file = default_home(harness) / integration(harness).hooks_file
+    handlers = hook_handlers(json.loads(hooks_file.read_text()))
+    assert len(handlers) == len(integration(harness).hook_labels)
+    assert {handler["timeout"] for handler in handlers} == {timeout}
+
+
+@pytest.mark.parametrize("command", ["integrate claude-code", "integrate --installed"])
+def test_a_claude_code_integration_with_the_old_timeout_is_updated(
+    tmp_path: Path, user_home: Path, command: str
+) -> None:
+    """An integration from when Dashpot gave its Claude Code hooks 3 seconds."""
+    integrate_one("claude-code", tmp_path)
+    settings = default_home("claude-code") / "settings.json"
+    document = json.loads(settings.read_text())
+    theirs = {"type": "command", "command": "notify-send done", "timeout": 3}
+    document["hooks"]["Stop"].insert(0, {"hooks": [theirs]})
+    updated = json.loads(json.dumps(document))
+    for handler in hook_handlers(document):
+        handler["timeout"] = 3
+    settings.write_text(json.dumps(document))
+    update = (
+        f"hook update available in {settings}; run 'dashpot integrate "
+        "claude-code' to update"
+    )
+
+    def status() -> Sequence[str]:
+        return combined_status(tmp_path, "claude-code").harnesses[0].messages
+
+    assert integration_presence("claude-code").state == "integrated"
+    assert update in status()
+    named: tuple[Harness, ...] = (
+        () if command.endswith("--installed") else ("claude-code",)
+    )
+    reports = refresh(tmp_path, *named)
+
+    assert outcomes(reports)[0] == ("claude-code", "installed")
+    assert json.loads(settings.read_text()) == updated
+    assert update not in status()
+
+
 def test_install_distributes_the_versioned_issue_work_skill(tmp_path: Path) -> None:
     home = codex_home(tmp_path)
 
@@ -1217,7 +1271,7 @@ def test_claude_code_subscribes_post_tool_use_to_the_relocation_tools_alone(
     install_integration("claude-code", home, command_path=command)
 
     document = json.loads((home / "settings.json").read_text())
-    handler = {"type": "command", "command": str(command), "timeout": 3}
+    handler = {"type": "command", "command": str(command), "timeout": 10}
     assert document["hooks"]["PostToolUse"] == [
         {"matcher": "EnterWorktree", "hooks": [handler]},
         {"matcher": "ExitWorktree", "hooks": [handler]},

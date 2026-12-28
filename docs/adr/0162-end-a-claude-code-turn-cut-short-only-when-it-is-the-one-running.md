@@ -93,6 +93,16 @@ Others:
   first but stamped later, since the store refuses an end older than its
   record, it would list the ended conversation as waiting until its Host
   Process exits.
+- **A late `Interrupt` or `StopFailure` can leave a wrong state.** Its hook may
+  store the event up to 10 s after the turn ended, on an overloaded machine; the
+  limit was 3 s until [#784](https://github.com/ned2/dashpot/issues/784). The
+  rule above only keeps the turn that overtook it running. A late event can
+  still show a third turn as `waiting`, list a conversation `/clear` ended,
+  place the session at the Worktree it has since left, or drop a sub-agent
+  resumed after an API error. The last two can also lift a Cleanup blocker until
+  a later event restores it. The longer limit widens that window, and in return
+  keeps the event of a hook that needs more than 3 s, whose loss left an
+  interrupted session reading `running`.
 - **A release before 2.1.335 does not know `Interrupt`.** 2.1.317, the
   supported release when this was decided, skips that
   subscription and keeps the rest, but opens a Settings Warning at every
