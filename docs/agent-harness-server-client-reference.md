@@ -194,6 +194,10 @@ and keeping both sides' entries resolves it
   starts it again. The sixth experiment's run was repeated with it.
 - The sixth experiment's run repeated on `2.1.358` (2026-12-27) for
   [#737](https://github.com/ned2/dashpot/issues/737).
+- The [#787 run](#turns-cut-short-at-21358) on `2.1.358` (2026-12-28), through
+  Dashpot's real publisher: an `Interrupt` or `StopFailure` hook that finishes
+  after a later turn, a `/clear`, an `EnterWorktree` or a sub-agent's
+  resumption.
 - The third experiment's run and the
   [worker mechanics run](spikes/claude-code-worker-mechanics-spike.md#on-21358)
   repeated on `2.1.358` (2026-12-28) for
@@ -2187,7 +2191,11 @@ how a turn ends without a `Stop`, through Dashpot's real publisher:
 - **An API error** publishes `StopFailure`, with `error`.
 - **Neither hook is waited for**, as a `Stop` hook is. The next prompt's
   `UserPromptSubmit` hook can run beside it and finish first. Each payload's
-  `prompt_id` says which turn it belongs to.
+  `prompt_id` says which turn it belongs to. The
+  [#787 experiment](spikes/claude-code-late-hooks-spike.md) held one back for
+  7 s of its 10 s limit: meanwhile the session ran two more turns, entered
+  another Worktree, or was cleared, and the payload still named the old turn's
+  `prompt_id` and `cwd`.
 - **A prompt queued in a terminal** publishes `UserPromptSubmit` when it is
   queued, under the working turn's `prompt_id`. If that turn takes it in, the
   `prompt_id` stays the same. If the turn ends first, however it ends, the
@@ -2196,7 +2204,8 @@ how a turn ends without a `Stop`, through Dashpot's real publisher:
 - **A background sub-agent** works on after its session's API error or a
   terminal's Esc. An SDK client's interrupt kills it with no `SubagentStop`.
   An API error of its own publishes `StopFailure` with its `agent_id`, and no
-  `SubagentStop`.
+  `SubagentStop`. Its events name the `prompt_id` of the turn that started or
+  resumed it, or of a later turn that sent it a message while it worked.
 - **An unknown event.** `Interrupt` was added in 2.1.335. 2.1.317 ignores a
   subscription to it alone, with a Settings Warning at each interactive start
   and a warning on stderr when headless.

@@ -152,6 +152,7 @@ content-preserving
 | [`issue-472-claude-trace.jsonl`](issue-472-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#472](https://github.com/ned2/dashpot/issues/472) | [`claude-472`](../../../scripts/experiments/claude-472/) | [Harness reference: sub-agents waiting on their own background work](../../agent-harness-server-client-reference.md#sub-agents-waiting-on-their-own-background-work-at-21358) |
 | [`issue-770-codex-trace.jsonl`](issue-770-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#770](https://github.com/ned2/dashpot/issues/770) | [`codex-770`](../../../scripts/experiments/codex-770/) | [Which terminal shows a session on a shared server](../shared-server-session-terminal-spike.md) |
 | [`issue-770-opencode-trace.jsonl`](issue-770-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#770](https://github.com/ned2/dashpot/issues/770) | [`opencode-770`](../../../scripts/experiments/opencode-770/) | [Which terminal shows a session on a shared server](../shared-server-session-terminal-spike.md) |
+| [`issue-787-claude-trace.jsonl`](issue-787-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#787](https://github.com/ned2/dashpot/issues/787) | [`claude-787`](../../../scripts/experiments/claude-787/) | [Claude Code late hooks experiment](../claude-code-late-hooks-spike.md) |
 
 The #279, #327, #472, #530 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
 the ones whose writeups are not spikes: their findings went straight into the

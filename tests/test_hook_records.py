@@ -1687,24 +1687,23 @@ def test_a_late_interrupt_after_a_move_leaves_the_overtaking_turn_and_its_clock(
 
     late = after.write(claude_event("Interrupt", prompt_id="first"))
 
-    record = json.loads(late.path.read_text())
-    assert (late.state, record["state"]) == ("running", "running")
-    assert record["turnStartedAt"] == running["turnStartedAt"]
-    assert record["promptId"] == "second"
+    assert (late.state, late.late) == (None, True)
+    assert json.loads(late.path.read_text()) == running
+    assert (running["state"], running["promptId"]) == ("running", "second")
 
     ended = json.loads(
         after.write(claude_event("Interrupt", prompt_id="second")).path.read_text()
     )
-    # Nothing can overtake a turn that has ended, so the mark goes with it.
     assert (ended["state"], ended["turnStartedAt"]) == ("waiting", None)
-    assert "overtakenPromptId" not in ended
+    # Kept past the turn that overtook it: its end can be later still (#787).
+    assert ended["overtakenPromptIds"] == ["first"]
 
 
 def test_a_harness_that_names_no_prompt_has_none_in_its_record(tmp_path: Path) -> None:
     written = HookRecordStore(tmp_path).write(codex_event("UserPromptSubmit"))
 
     record = json.loads(written.path.read_text())
-    assert not {"promptId", "overtakenPromptId"} & record.keys()
+    assert not {"promptId", "overtakenPromptIds"} & record.keys()
 
 
 def test_a_stop_ends_the_turn_it_finds_whichever_prompt_it_names(

@@ -122,7 +122,7 @@ of date.
 | 0129 | [Disclose what a Cleanup gates on, and share one removability verdict](0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md) | accepted | — |
 | 0130 | [Write integrate's configuration where each harness reads it, and finish `--remove` past a failed step](0130-write-integrates-configuration-where-each-harness-reads-it.md) | accepted | — |
 | 0131 | [Judge Session Liveness in the recorded PID namespace](0131-judge-session-liveness-in-the-recorded-pid-namespace.md) | accepted | — |
-| 0132 | [Refuse a session's end only on another named Host Process](0132-refuse-a-session-end-only-on-another-named-host-process.md) | amended | [0134](0134-place-a-session-by-its-freshest-current-hook-record.md) |
+| 0132 | [Refuse a session's end only on another named Host Process](0132-refuse-a-session-end-only-on-another-named-host-process.md) | amended | [0134](0134-place-a-session-by-its-freshest-current-hook-record.md), [0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) |
 | 0134 | [Place a session by its freshest current hook record](0134-place-a-session-by-its-freshest-current-hook-record.md) | accepted | — |
 | 0137 | [Hold only what was published last in the observation store](0137-hold-only-what-was-published-last-in-the-observation-store.md) | accepted | — |
 | 0139 | [Share the Local Issue reader and contain Linked Pull Request completion](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md) | accepted | — |
@@ -133,7 +133,7 @@ of date.
 | 0159 | [Check a Codex Arc launch profile on explicit invocation](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md) | amended | [0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md) |
 | 0160 | [Name the Agent Session a process inside a Worktree descends from](0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md) | accepted | — |
 | 0161 | [Observe a Codex Sub-agent's follow-up turn from the call that starts it](0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md) | accepted | — |
-| 0162 | [End a Claude Code turn cut short only when it is the one running](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md) | accepted | — |
+| 0162 | [End a Claude Code turn cut short only when it is the one running](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md) | amended | [0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) |
 | 0163 | [Name a resumed Codex Lead's directories as writable roots](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) | accepted | — |
 | 0164 | [Keep the run of a Codex session resumed inside the settler's window](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md) | amended | [0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) |
 | 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | accepted | — |
@@ -143,5 +143,6 @@ of date.
 | 0188 | [Leave a Claude Code Sub-agent unlisted while it waits on its own background work](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md) | accepted | — |
 | 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | accepted | — |
 | 0190 | [Load only what a command runs, and read records without models for a key](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) | accepted | — |
+| 0192 | [Ignore a cut-short turn's end once its session has moved on](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) | accepted | — |
 | 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |
 | 0198 | [Show a session's tmux pane on explicit key press](0198-show-a-sessions-tmux-pane-on-explicit-key-press.md) | accepted | — |

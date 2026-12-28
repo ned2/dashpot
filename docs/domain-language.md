@@ -555,6 +555,8 @@ A follow-up addressed by path stays unobserved.
 A Claude Code Sub-agent that an API error ends publishes a `StopFailure`
 rather than a `SubagentStop`, and that is its stop
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
+One that arrives after a later turn resumed the Sub-agent stops nothing
+([ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
 A Claude Code Sub-agent waiting on background work of its own publishes a
 `SubagentStop` too, so it is not a live Sub-agent until the `SubagentStart`
 of its resumption
