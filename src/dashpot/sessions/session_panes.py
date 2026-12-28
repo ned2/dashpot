@@ -1,21 +1,25 @@
-"""Show the tmux pane an Agent Session's Host Process runs in, on explicit request.
+"""Show the tmux pane an Agent Session is in, on explicit request.
 
-The pane is found when it is asked for and never stored: the recorded Host
+The pane is found when it is asked for and never stored. The recorded Host
 Process is observed again, its controlling terminal is matched with those of
-the tmux server's panes, and only a single match is shown. Showing a pane
-sends the agent no input and changes no Agent Session, Agent Run or Issue
-Binding (ADR 0198).
+the tmux server's panes, and only a single match is shown (ADR 0198). An
+OpenCode session's Host Process is a server, so the terminal is instead that
+of a client whose Displayed-Session Record names the session (ADR 0220).
+Showing a pane sends the agent no input and changes no Agent Session, Agent
+Run or Issue Binding.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from ..core.commands import CommandRunner, run_command
 from ..core.errors import DashpotError
 from ..core.model import AgentRun
 from ..core.tmux import DashboardClient, Tmux, enclosing_pane
+from .displayed_sessions import displayed_sessions_directory, fresh_displayed_sessions
 from .harnesses import adapter
 from .processes import (
     ProcessLookup,
@@ -23,6 +27,7 @@ from .processes import (
     ProcessUnobservable,
     TerminalLookup,
     host_process_lookup,
+    pid_namespace,
     process_terminal,
     recorded_process_lookup,
 )
@@ -34,7 +39,7 @@ PaneShower = Callable[[AgentRun], None]
 PANE_FORMAT = (
     "#{?pane_tty,#{pane_tty},-} #{pane_dead} #{pane_active} #{pane_id} #{window_id} "
     "#{session_id} #{window_active} #{session_attached} #{window_index} "
-    "#{session_name}"
+    "#{pane_index} #{session_name}"
 )
 
 
@@ -57,7 +62,10 @@ class PanePlace:
     current: bool
     # How many clients are attached to the tmux session.
     attached: int
+    # The tmux session and window as a person names them, and the pane's
+    # place in that window.
     label: str
+    index: int
 
     @property
     def target(self) -> str:
@@ -67,7 +75,7 @@ class PanePlace:
 
 @dataclass(frozen=True, slots=True)
 class SessionPaneSwitcher:
-    """Switch the dashboard's tmux client to the pane running an Agent Session."""
+    """Switch the dashboard's tmux client to the pane an Agent Session is in."""
 
     # The dashboard's own pane, or ``None`` outside tmux.
     pane: str | None
@@ -75,17 +83,37 @@ class SessionPaneSwitcher:
     runner: CommandRunner = run_command
     lookup: ProcessLookup = host_process_lookup
     terminal: TerminalLookup = process_terminal
+    # Where terminal clients keep their Displayed-Session Records.
+    displayed: Path = field(default_factory=displayed_sessions_directory)
 
     def __call__(self, run: AgentRun) -> None:
-        """Show the one pane running ``run``'s session, or say why none is shown."""
+        """Show the one pane ``run``'s session is in, or say why none is shown."""
         if self.pane is None:
             raise SessionPaneError(
                 "Dashpot is not running inside tmux, so it cannot show a tmux pane"
             )
-        terminal = self.session_terminal(run)
         tmux = Tmux(self.timeout, self.runner)
-        client = tmux.dashboard_client(self.pane)
-        place = choose_place(places_of(tmux, terminal), client)
+        if adapter(run.harness).records_displayed_sessions:
+            terminals = self.displaying_terminals(run)
+            client = tmux.dashboard_client(self.pane)
+            places = choose_displaying_pane(
+                places_of(
+                    tmux,
+                    terminals,
+                    "No pane on this tmux server shows the session: its OpenCode "
+                    f"terminal is {', '.join(terminals)}",
+                ),
+                client,
+            )
+        else:
+            terminal = self.session_terminal(run)
+            client = tmux.dashboard_client(self.pane)
+            (places,) = places_of(
+                tmux,
+                (terminal,),
+                f"No pane on this tmux server runs the session (terminal {terminal})",
+            )
+        place = choose_place(places, client)
         # The pane may have closed since it was listed. tmux never gives its
         # id to another, so the switch then fails rather than going astray.
         tmux.lines("switch-client", "-c", client.name, "-t", place.target)
@@ -123,25 +151,95 @@ class SessionPaneSwitcher:
             )
         return terminal.path
 
+    def displaying_terminals(self, run: AgentRun) -> tuple[str, ...]:
+        """The terminal of each client proved to display the session just now.
 
-def places_of(tmux: Tmux, terminal: str) -> tuple[PanePlace, ...]:
-    """Every place of the one live pane on ``terminal``."""
-    listed = (
-        pane_place(line) for line in tmux.lines("list-panes", "-a", "-F", PANE_FORMAT)
-    )
-    places = tuple(
-        place for place in listed if place is not None and place.terminal == terminal
-    )
-    panes = {place.pane for place in places}
+        A client's record counts while the client keeps it fresh and is the
+        very process it names, of this command's PID namespace, in the
+        foreground of a terminal. Whatever fails that may show another
+        session by now, or nothing.
+        """
+        try:
+            records = fresh_displayed_sessions(self.displayed)
+        except OSError as exc:
+            raise SessionPaneError(
+                f"Cannot read which session each {run.harness} terminal shows: {exc}"
+            ) from exc
+        terminals: dict[str, None] = {}
+        hidden: SessionPaneError | None = None
+        for record in records:
+            if run.session_id is None or not record.displays(run.session_id):
+                continue
+            observed = (
+                self.terminal(record.pid)
+                if record.pid_namespace == pid_namespace()
+                else ProcessUnobservable(record.pid, "isolated-namespace")
+            )
+            if isinstance(observed, ProcessUnobservable):
+                hidden = SessionPaneError(
+                    f"The OpenCode terminal that reports showing this session (pid "
+                    f"{record.pid}) cannot be observed: {observed.reason}"
+                )
+            elif (
+                observed is not None
+                and observed.started_at == record.started_at
+                and observed.foreground
+                and observed.path is not None
+            ):
+                terminals[observed.path] = None
+        if not terminals:
+            raise hidden or SessionPaneError(
+                "No OpenCode terminal reports showing this session. If one does, "
+                f"run `dashpot integrate {run.harness}`"
+            )
+        return tuple(terminals)
+
+
+def places_of(
+    tmux: Tmux, terminals: Collection[str], none: str
+) -> tuple[tuple[PanePlace, ...], ...]:
+    """Every place of the one live pane on each terminal that has one, pane by pane.
+
+    ``none`` is the refusal when no pane is on any of them.
+    """
+    panes: dict[str, list[PanePlace]] = {}
+    for line in tmux.lines("list-panes", "-a", "-F", PANE_FORMAT):
+        place = pane_place(line)
+        if place is not None and place.terminal in terminals:
+            panes.setdefault(place.pane, []).append(place)
     if not panes:
-        raise SessionPaneError(
-            f"No pane on this tmux server runs the session (terminal {terminal})"
-        )
-    if len(panes) > 1:
-        raise SessionPaneError(
-            f"More than one tmux pane reports the session's terminal {terminal}"
-        )
-    return places
+        raise SessionPaneError(none)
+    found = [places[0].terminal for places in panes.values()]
+    for terminal in found:
+        if found.count(terminal) > 1:
+            raise SessionPaneError(
+                f"More than one tmux pane reports the session's terminal {terminal}"
+            )
+    return tuple(tuple(places) for places in panes.values())
+
+
+def choose_displaying_pane(
+    panes: Sequence[tuple[PanePlace, ...]], client: DashboardClient
+) -> tuple[PanePlace, ...]:
+    """Choose among the panes that each display the session.
+
+    The only one is chosen, or the only one in the dashboard's own tmux
+    session. None is wrong otherwise, but which one is wanted is not known.
+    """
+    if len(panes) == 1:
+        return panes[0]
+    beside = [
+        places
+        for places in panes
+        if any(place.session == client.session for place in places)
+    ]
+    if len(beside) == 1:
+        return beside[0]
+    named = ", ".join(f"{places[0].label}.{places[0].index}" for places in panes)
+    raise SessionPaneError(
+        f"{len(panes)} tmux panes show this session, and Dashpot cannot tell which "
+        f"one you want: {named}"
+    )
 
 
 def unobservable(pid: int, reason: str) -> SessionPaneError:
@@ -158,8 +256,12 @@ def host_process_gone(pid: int) -> SessionPaneError:
 
 def pane_place(line: str) -> PanePlace | None:
     """Read one listed pane; a dead one, whose terminal may be reused, is none."""
-    fields = line.split(" ", 9)
-    if len(fields) < 10 or fields[1] != "0" or not fields[7].isdigit():
+    fields = line.split(" ", 10)
+    if (
+        len(fields) < 11
+        or fields[1] != "0"
+        or not (fields[7].isdigit() and fields[9].isdigit())
+    ):
         return None
     (
         terminal,
@@ -170,7 +272,8 @@ def pane_place(line: str) -> PanePlace | None:
         session,
         current,
         attached,
-        index,
+        window_index,
+        pane_index,
         name,
     ) = fields
     return PanePlace(
@@ -181,7 +284,8 @@ def pane_place(line: str) -> PanePlace | None:
         active=active == "1",
         current=current == "1",
         attached=int(attached),
-        label=f"{name}:{index}",
+        label=f"{name}:{window_index}",
+        index=int(pane_index),
     )
 
 

@@ -204,6 +204,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   another action in the same place keeps every key built in, with a
   Diagnostic that says why. `dashpot --default-keys` opens the dashboard with
   the built-in keys, and the command palette (`Ctrl+P`) now lists the Legend.
+- Show the tmux pane of an OpenCode session with `Enter` in the Sessions pane,
+  on the shared service or with `--standalone`, also while the terminal shows
+  one of its Sub-agents. Run `dashpot integrate opencode` again to install the
+  terminal plugin it needs. When no terminal shows the session, or several do
+  and none is the clear choice, Dashpot stays put and says so.
 - Install as an isolated Python application with `uv tool install dashpot`.
   Hook publishers work when their installation path contains spaces or shell
   metacharacters. `dashpot integrate` refuses to bind the hooks to a publisher

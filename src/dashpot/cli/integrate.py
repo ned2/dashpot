@@ -79,7 +79,8 @@ def integrate(
 
     Register, inspect, or remove the opt-in hooks that publish Agent Session
     lifecycle observations and the agent-facing skills Dashpot bundles, such
-    as the Issue-work skill, and, for OpenCode, the bundled worker agent.
+    as the Issue-work skill, and, for OpenCode, the terminal
+    plugin and the bundled worker agent.
     Nothing is installed without running this command, and --installed
     refreshes only a harness that is integrated already.
     """

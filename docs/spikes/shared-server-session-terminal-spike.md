@@ -67,7 +67,8 @@ implementation records its own ADR.
 
 - **OpenCode comes first**, for the shared service and `--standalone` alike
   ([#775](https://github.com/ned2/dashpot/issues/775)). This stands, with the
-  plugin's record for both.
+  plugin's record for both. Dashpot has since shipped it
+  ([ADR 0220](../adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
 - **Codex is a separate opt-in**, with the title setting and the age check, and
   a terminal whose agents overview covers the conversation is accepted. **This
   is open again**, since those checks can name a wrong pane:

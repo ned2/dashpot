@@ -1088,10 +1088,14 @@ instances share one registry that publishes each event once:
 
 No server says which terminals show a session, and a `--standalone` client's
 private server has no terminal of its own. Its parent, the client, does, but
-may by then show another session. A
-[spike](spikes/shared-server-session-terminal-spike.md#opencode) at 2.6.7 found
-that a plugin inside each client can report the session on its screen. Dashpot
-does not install one yet ([#775](https://github.com/ned2/dashpot/issues/775)).
+may by then show another session. So Dashpot's terminal plugin, which
+`dashpot integrate opencode` installs, runs inside each client and keeps a
+record of the session on its screen. `Enter` in the Sessions pane finds an
+OpenCode session's tmux pane by that record alone
+([what it needs](installation.md#show-a-sessions-tmux-pane),
+[ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
+The record says nothing about the session's state, and no session is listed
+for it.
 
 In the dashboard, an OpenCode session's state means:
 

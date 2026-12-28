@@ -43,7 +43,7 @@ STARTED = "Mon Dec 28 03:59:56 2026"
 LATER = "Mon Dec 28 04:10:00 2026"
 CLIENT = "%0 100 $0 /dev/pts/1"
 RECORDED = RecordedHostProcess(pid=42, started_at=STARTED)
-TERMINAL = ProcessTerminal(STARTED, "/dev/pts/7")
+TERMINAL = ProcessTerminal(STARTED, "/dev/pts/7", True)
 
 
 def session_run(
@@ -65,7 +65,7 @@ def pane(
     session: str = "$0",
     current: int = 0,
     attached: int = 1,
-    label: str = "2 my work",
+    label: str = "2 0 my work",
 ) -> str:
     return f"{terminal} {dead} {active} {pane_id} {window} {session} {current} {attached} {label}"
 
@@ -221,7 +221,7 @@ def test_anything_but_one_matching_pane_stays_put(
         (ProcessAbsent(42), None, "(pid 42) is gone"),
         (
             ProcessPresent(ProcessIdentity(42, 1, "vim", LATER, "vim")),
-            ProcessTerminal(LATER, "/dev/pts/7"),
+            ProcessTerminal(LATER, "/dev/pts/7", True),
             "(pid 42) is gone",
         ),
         (
@@ -231,13 +231,13 @@ def test_anything_but_one_matching_pane_stays_put(
         ),
         # The process ended, or its pid was reused, between the two probes.
         (None, None, "(pid 42) is gone"),
-        (None, ProcessTerminal(LATER, "/dev/pts/7"), "(pid 42) is gone"),
+        (None, ProcessTerminal(LATER, "/dev/pts/7", True), "(pid 42) is gone"),
         (
             None,
             ProcessUnobservable(42, "ps-timeout"),
             "cannot be observed: ps-timeout",
         ),
-        (None, ProcessTerminal(STARTED, None), "(pid 42) has no terminal"),
+        (None, ProcessTerminal(STARTED, None, False), "(pid 42) has no terminal"),
     ],
 )
 def test_a_host_process_that_is_not_proved_the_recorded_one_is_refused(
@@ -270,9 +270,6 @@ def test_a_session_without_a_recorded_host_process_is_refused() -> None:
         ("codex", "codex app-server --listen unix:// --managed-daemon", True),
         ("codex", "codex app-server", True),
         ("codex", "codex resume 0199", False),
-        ("opencode", "opencode serve --service", True),
-        ("opencode", "opencode serve --port 4096", True),
-        ("opencode", "opencode serve --stdio --port 0", False),
         ("claude-code", "claude --resume app-server", False),
     ],
 )
@@ -281,8 +278,7 @@ def test_a_shared_servers_own_terminal_is_never_taken_for_the_sessions(
 ) -> None:
     # Even a server someone started by hand in a pane shows no session there.
     tmux = FakeTmux([pane()])
-    command = "opencode" if harness == "opencode" else harness
-    observed = ProcessPresent(ProcessIdentity(42, 1, command, STARTED, arguments))
+    observed = ProcessPresent(ProcessIdentity(42, 1, harness, STARTED, arguments))
     show = switcher(tmux, observed=observed)
     run = session_run(harness)
     if shared:
@@ -339,7 +335,7 @@ def test_a_processs_terminal_is_read_beside_its_start_time() -> None:
                 identity = local_process_lookup(process.pid)
                 assert isinstance(identity, ProcessPresent)
                 assert process_terminal(process.pid) == ProcessTerminal(
-                    identity.identity.started_at, path
+                    identity.identity.started_at, path, True
                 )
             finally:
                 process.kill()
@@ -352,11 +348,16 @@ def test_a_processs_terminal_is_read_beside_its_start_time() -> None:
 @pytest.mark.parametrize(
     ("output", "observed"),
     [
-        (f"{STARTED} pts/7\n", TERMINAL),
-        (f"{STARTED} ttys003\n", ProcessTerminal(STARTED, "/dev/ttys003")),
+        (f"{STARTED} pts/7 42 42\n", TERMINAL),
+        # Stopped by job control, it is behind its shell.
+        (f"{STARTED} pts/7 42 40\n", ProcessTerminal(STARTED, "/dev/pts/7", False)),
+        (
+            f"{STARTED} ttys003 42 42\n",
+            ProcessTerminal(STARTED, "/dev/ttys003", True),
+        ),
         # Linux and macOS each have their own sign for no terminal.
-        (f"{STARTED} ?\n", ProcessTerminal(STARTED, None)),
-        (f"{STARTED} ??\n", ProcessTerminal(STARTED, None)),
+        (f"{STARTED} ? 42 -1\n", ProcessTerminal(STARTED, None, False)),
+        (f"{STARTED} ?? 0 0\n", ProcessTerminal(STARTED, None, False)),
         ("garbage\n", ProcessUnobservable(42, "ps-unparseable")),
         (None, ProcessUnobservable(42, "ps-failed")),
     ],

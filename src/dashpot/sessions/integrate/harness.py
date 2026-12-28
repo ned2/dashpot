@@ -175,7 +175,7 @@ def remove_integration(
     skills = _skill_copies(spec, home, environment)
     agents = agent_copies(spec, home, environment.agents)
     steps: list[Callable[[], str]] = [
-        partial(hook_installer(spec).remove, spec, home),
+        *hook_installer(spec).removals(spec, home),
         *(partial(remove_skill, *copy) for copy in skills),
         *(partial(remove_agent, *copy) for copy in agents),
     ]
@@ -296,6 +296,7 @@ def integration_presence(
             "partial", f"missing hook events in {path}: {', '.join(missing)}"
         )
     left = [
+        *hooks.remains(spec, home),
         *(
             f"the Dashpot {skill.label} at {target}"
             for skill, target in _skill_copies(spec, home, environment)

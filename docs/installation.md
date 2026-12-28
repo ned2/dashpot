@@ -578,16 +578,31 @@ selection alone does not. It sends the agent no input. Dashpot finds the pane
 on each press by matching the terminal of the session's Host Process with those
 of the panes ([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)).
 
+An OpenCode session's Host Process is a server with no terminal, so Dashpot
+asks the terminals instead. The terminal plugin `dashpot integrate opencode`
+installs keeps a record of the session on each OpenCode terminal's screen, and
+`Enter` goes to the terminal whose record names the selected session or one of
+its Sub-agents, whether it runs on the shared service or with `--standalone`
+([ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
+When several terminals show the session, it goes to the one in the dashboard's
+own tmux session, if exactly one is there.
+
 It needs Dashpot and the session to run in the same tmux server. When Dashpot
 stays put, the message says why:
 
 - Dashpot is not running inside tmux.
-- The session's Host Process is gone, cannot be observed, or has no terminal, as
-  with the private server of an OpenCode `--standalone` client.
+- The session's Host Process is gone, cannot be observed, or has no terminal.
 - No pane on this tmux server has its terminal, as when it runs in another
   terminal, a nested tmux server or a Claude Code `--bg` worker.
-- The session runs on a shared server: Codex's managed daemon or another
-  app-server, or an OpenCode server other than a `--standalone` client's.
+- The session runs on a shared Codex server: the managed daemon or another
+  app-server.
+- No OpenCode terminal reports showing the session. Its terminal may be on
+  another session or the home screen, suspended, or closed, or it may not run
+  the terminal plugin: `dashpot integrate opencode --status` says whether it is
+  installed. An OpenCode terminal in a container, or started with another
+  `XDG_STATE_HOME`, cannot be found from outside it.
+- Several OpenCode terminals show the session, and not exactly one of them is
+  in the dashboard's tmux session. The message names each pane.
 - Showing the pane would change the window or active pane that a client of
   another tmux session is looking at. The message names the window instead.
 - No tmux client is showing the dashboard, or two used in the same second are.
@@ -1009,7 +1024,8 @@ and its OpenCode support is pinned to 2.6.7, the release its
 `dashpot integrate opencode` refuses to install while the `opencode` on PATH
 is a 1.x release, and installs for any other release with a warning. It
 installs a managed plugin,
-`plugins/dashpot.js`, the bundled skills, and a managed agent definition,
+`plugins/dashpot.js`, a managed terminal plugin,
+`plugins/dashpot-tui/tui.js`, the bundled skills, and a managed agent definition,
 `agent/dashpot-worker.md`, in OpenCode's global
 configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 `~/.config/opencode`). The `dashpot-worker` agent is the one the
@@ -1023,6 +1039,12 @@ shell can still move a session through OpenCode's HTTP API
 [ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
 Codex and Claude Code get no agent definition. A plugin or an agent file of
 that name that Dashpot did not write is refused and left in place.
+The terminal plugin runs in each OpenCode terminal, not in the server, and
+records which session it shows, so that `Enter` can
+[show its tmux pane](#show-a-sessions-tmux-pane). An installation from before
+Dashpot had one works as it did; `--status` says that the terminal plugin is
+not installed, and `dashpot integrate opencode` or `--installed` adds it.
+A running 2.6.7 terminal loads it when it is installed.
 `dashpot integrate opencode --status` reports the worker agent as installed,
 missing, with an update available, or a conflict, and reports
 whether the plugin is current and bound to an executable helper, the
@@ -1245,6 +1267,7 @@ integrated harnesses have an update available, its last line names
 | `--status` warns that an OpenCode release is not the accepted release | The plugin observes it, but it was measured on 2.6.7 only. When the warning names the service release, a client of that release replaced the service; run a 2.6.7 client, or restart the service with `opencode service stop` and a 2.6.7 client. |
 | An OpenCode `dashpot work start` says the command runs in OpenCode v1 | The plugin's v1 entry marked the shell: OpenCode v1 is refused. Install OpenCode 2.6.7, run `dashpot integrate opencode`, and start a new session there. |
 | An OpenCode `dashpot work start` is refused as having no supported agent session | Only a command OpenCode runs for a root session's model carries a claim; the refusal says when it ran in a shell the user started with the TUI's `!`, or in an OpenCode terminal, and when it carries OpenCode's variables without the plugin's mark, as on a server that has not loaded the plugin. A child session's command is refused as `delegated-session`. Check `dashpot integrate opencode --status`, run `opencode reload` if the server has not loaded the plugin, then ask the agent to run the command. |
+| `Enter` on an OpenCode session says that no OpenCode terminal reports showing it | Bring the session up in an OpenCode terminal in the foreground of a tmux pane. If one shows it already, run `dashpot integrate opencode --status`: the terminal plugin must be installed and current, with no `OPENCODE_PURE`. Close and reopen a terminal that has not loaded it. |
 | An OpenCode session reads unknown while its server runs | Its server's last plugin instance was cleaned up and none was set up again, as when the plugin is removed, while the session was running or held Sub-agents; its next event restores it, with its Issue work unchanged. See [OpenCode hosting modes](agent-sessions.md#opencode-hosting-modes). |
 
 ## Upgrade and uninstall

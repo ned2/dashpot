@@ -185,6 +185,10 @@ class HarnessAdapter:
     # clients elsewhere. Its own terminal, if it has one, is then not where
     # its sessions are shown (ADR 0198).
     serves_clients: Callable[[ProcessIdentity], bool] = _serves_nobody
+    # Whether the harness's terminal clients each keep a Displayed-Session
+    # Record. A session's pane is then found by those records alone, never by
+    # its Host Process, whichever kind of server that is (ADR 0220).
+    records_displayed_sessions: bool = False
 
 
 def is_codex_host_process(process: ProcessIdentity) -> bool:
@@ -458,14 +462,6 @@ def opencode_host_mode(process: ProcessIdentity) -> OpenCodeHostMode:
     return "unknown"
 
 
-def is_opencode_shared_server(process: ProcessIdentity) -> bool:
-    """Whether an OpenCode Host Process may serve more than one client.
-
-    Only a ``--standalone`` client's private server is known not to.
-    """
-    return opencode_host_mode(process) != "standalone"
-
-
 # OpenCode sets these on a shell the model runs, after every plugin hook;
 # Dashpot's plugin deletes both on every shell first, so only OpenCode's own
 # step for a model's shell can have set them again (ADR 0090).
@@ -589,7 +585,7 @@ OPENCODE = HarnessAdapter(
     is_host_process=is_opencode_host_process,
     claim_session_identity=_opencode_claim,
     locates=_opencode_locates,
-    serves_clients=is_opencode_shared_server,
+    records_displayed_sessions=True,
 )
 
 ADAPTERS: dict[Harness, HarnessAdapter] = {

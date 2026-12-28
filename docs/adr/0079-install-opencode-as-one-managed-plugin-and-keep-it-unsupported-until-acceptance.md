@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-02
-amended-by: 0081-support-opencode-1-18-30-on-linux.md, 0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md, 0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md
+amended-by: 0081-support-opencode-1-18-30-on-linux.md, 0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md, 0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md
 ---
 
 # Install OpenCode as one managed plugin, and keep it unsupported until acceptance
@@ -81,3 +81,6 @@ that run.
   copy keeps a manifest of the files Dashpot wrote into it, so an update
   removes a file a release stopped shipping and `--remove` takes it too,
   while a file the user added stays.
+- Amended by [ADR 0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)
+  ([#775](https://github.com/ned2/dashpot/issues/775)): `integrate opencode`
+  installs a second plugin, for OpenCode's terminal clients, beside this one.

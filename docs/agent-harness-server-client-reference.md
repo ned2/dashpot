@@ -262,6 +262,10 @@ and keeping both sides' entries resolves it
   Dashpot's real plugin and helper: permission asks answered each way, two at
   once, a Sub-agent's, interrupted, deleted, and open when the plugins reload
   and the service stops or is killed; and a question.
+- The [#775 run](#which-session-a-terminal-displays-at-267) on `2.6.7`
+  (2026-12-29), through Dashpot's real terminal plugin, installer and `Enter`:
+  clients of the shared service and `--standalone` ones that switch, are
+  suspended, closed, killed and reloaded, and records that cannot be written.
 
 ## Shared concepts
 
@@ -3065,6 +3069,47 @@ session's open asks, from the instance at the ask's location.
   earlier trial, which is not kept, one from a reload reached no instance.
 - **A question is a form.** The `question` tool published `form.created`, then
   `form.replied` or `form.cancelled`, and no permission event.
+
+### Which session a terminal displays at 2.6.7
+
+The [#775](https://github.com/ned2/dashpot/issues/775) run drove OpenCode 2.6.7
+clients on Linux in a private tmux server, with isolated configuration and a
+loopback model. Dashpot's own installer put its plugins in the fixture, and
+Dashpot's own code pressed `Enter` on every session at each step
+([ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
+Its [trace](spikes/measurements/issue-775-opencode-trace.jsonl) has what each
+screen showed, each record and each answer.
+
+- **A terminal plugin is `plugins/<name>/tui.js`.** A client that was running
+  when the file was installed loaded it, and a client unloaded it when the file
+  was removed, neither with a restart or `opencode reload`. The service, which
+  reads the same `plugins/` directory, listed no plugin of that name and no
+  failure.
+- **It runs in the client's process,** which is the one in the foreground of
+  the terminal, for the shared service and `--standalone` alike.
+- **Its cleanup runs** on an exit, SIGTERM and a closed pane, and not on
+  SIGKILL.
+- **A `--standalone` client's server stays its child after a switch.** The
+  private server that ran the first session had no terminal, and still was the
+  client's child once the client showed another session.
+- **A child session's view names its root** through the plugin's session data.
+
+| The terminal | `Enter` on the session it had shown |
+| --- | --- |
+| Goes to the home screen or another session | Refused |
+| Is suspended with `Ctrl+Z` | Refused, at once and later; found again after `fg` |
+| Is killed | Refused, at once and later; the next client to start clears the record |
+| Has a record whose pid is another client's | Refused by the start time |
+| Switches while its record cannot be written | Refused: the record is removed |
+| Switches while its record can be neither written nor removed | Refused by the record's age |
+
+Reproduce it from outside any harness session. The runner prints its fixture
+root and takes about four minutes:
+
+```bash
+setsid -f sh -c 'node scripts/experiments/opencode-775/run.mjs ~/.opencode/bin/opencode "$PWD/.venv/bin/python" > opencode-775.log 2>&1'
+node scripts/experiments/opencode-775/verify.mjs docs/spikes/measurements/issue-775-opencode-trace.jsonl
+```
 
 ## Identity and lifecycle verification checklist
 

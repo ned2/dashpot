@@ -17,6 +17,7 @@ import shlex
 import stat
 import tempfile
 from collections.abc import Callable, Container, Sequence
+from functools import partial
 from pathlib import Path
 from typing import Any, override
 
@@ -67,7 +68,17 @@ class HooksFile(HookInstaller):
         return [_plan_hooks(spec, home, command)]
 
     @override
-    def remove(self, spec: HarnessIntegration, home: Path) -> str:
+    def removals(
+        self, spec: HarnessIntegration, home: Path
+    ) -> Sequence[Callable[[], str]]:
+        return (partial(self._remove, spec, home),)
+
+    @override
+    def remains(self, spec: HarnessIntegration, home: Path) -> list[str]:
+        return []
+
+    def _remove(self, spec: HarnessIntegration, home: Path) -> str:
+        """Remove Dashpot's hooks, and the record kept beside the hooks file."""
         message, moved = _remove_hooks(spec, home)
         record = home / HOOKS_RECORD
         try:

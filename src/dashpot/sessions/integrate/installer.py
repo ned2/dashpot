@@ -38,8 +38,17 @@ class HookInstaller(Protocol):
         """
         ...
 
-    def remove(self, spec: HarnessIntegration, home: Path) -> str:
-        """Remove exactly Dashpot's hooks; raises ``IntegrationError`` when it cannot."""
+    def removals(
+        self, spec: HarnessIntegration, home: Path
+    ) -> Sequence[Callable[[], str]]:
+        """The steps that remove exactly Dashpot's hooks, each whatever the others do.
+
+        A step raises ``IntegrationError`` when it cannot.
+        """
+        ...
+
+    def remains(self, spec: HarnessIntegration, home: Path) -> list[str]:
+        """What of Dashpot's hooks is installed although ``missing`` finds none."""
         ...
 
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:

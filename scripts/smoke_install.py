@@ -138,7 +138,11 @@ def check_opencode_integration(root: Path) -> None:
         integration_status,
         remove_integration,
     )
-    from dashpot.sessions.integrate.opencode_plugin import PLUGIN_HELPER
+    from dashpot.sessions.integrate.opencode_plugin import (
+        PLUGIN_HELPER,
+        TERMINAL_PLUGIN_FILE,
+        render_terminal_plugin,
+    )
 
     spec = integration("opencode")
     config_home = root / "harnesses" / "opencode" / spec.home_name
@@ -148,6 +152,8 @@ def check_opencode_integration(root: Path) -> None:
     first = plugin.read_bytes()
     install_integration("opencode", config_home)
     assert plugin.read_bytes() == first
+    terminal_plugin = config_home / TERMINAL_PLUGIN_FILE
+    assert terminal_plugin.read_text() == render_terminal_plugin()
     # Every bundled agent is installed from the installed package.
     agents = [agent_file(spec, config_home, agent) for agent in BUNDLED_AGENTS]
     for bundled, installed in zip(BUNDLED_AGENTS, agents, strict=True):
@@ -179,6 +185,7 @@ def check_opencode_integration(root: Path) -> None:
     assert not any("publisher missing" in message for message in messages)
     remove_integration("opencode", config_home)
     assert not plugin.exists()
+    assert not terminal_plugin.exists()
     assert not any(installed is not None and installed.exists() for installed in agents)
 
 

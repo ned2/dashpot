@@ -147,11 +147,13 @@ class ProcessTerminal:
     """The controlling terminal of the process that started at ``started_at``.
 
     ``path`` is the terminal's device path, or ``None`` for a process that
-    has none.
+    has none. ``foreground`` says whether the process is in the terminal's
+    foreground process group, which one stopped by job control is not.
     """
 
     started_at: str
     path: str | None
+    foreground: bool
 
 
 # ``None`` when no process has the PID.
@@ -416,23 +418,25 @@ def process_terminal(pid: int) -> ProcessTerminal | ProcessUnobservable | None:
     """Observe the controlling terminal of one process of this PID namespace.
 
     Its start time comes from the same ``ps`` row, so a caller can tell that
-    the terminal belongs to the process it recorded and not to a later one.
+    the terminal belongs to the process it recorded and not to a later one,
+    and so does the terminal's foreground process group.
     """
     presence = _host_process_presence(pid)
     if isinstance(presence, ProcessAbsent):
         return None
     if presence is not None:
         return presence
-    output = _ps_column_output(pid, ("lstart", "tty"))
+    output = _ps_column_output(pid, ("lstart", "tty", "pgid", "tpgid"))
     if isinstance(output, ProcessUnobservable):
         return output
     fields = output.split()
-    if len(fields) != 6:
+    if len(fields) != 8:
         return ProcessUnobservable(pid, "ps-unparseable")
     # Linux prints ``?`` for no terminal and macOS ``??``.
     name = fields[5]
     path = None if not name.strip("?-") else f"/dev/{name}"
-    return ProcessTerminal(" ".join(fields[:5]), path)
+    foreground = path is not None and fields[6] == fields[7]
+    return ProcessTerminal(" ".join(fields[:5]), path, foreground)
 
 
 def process_started_at(started_at: str) -> datetime | None:
