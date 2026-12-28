@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0216-read-the-event-log-files-on-the-events-tab.md
 ---
 
 # Open a Stats figure's events through the filter that counted them

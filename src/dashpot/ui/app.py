@@ -41,6 +41,7 @@ from ..core.event_log import (
     use_event_log,
 )
 from ..core.event_log_files import event_log_large_diagnostic, event_log_size
+from ..core.event_log_index import IndexedFile
 from ..core.runtime_events import EventLevel, UnattendedPauseChanged
 from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
@@ -67,6 +68,7 @@ from .change_events import (
 from .cleanup_flow import CleanupFlow, CleanupSelection
 from .cleanup_view import CleanupReportScreen, CleanupScreen
 from .column_editor import IssueColumnEditor
+from .event_files import EventSource
 from .fetch_flow import RemoteFetchFlow
 from .finished_flow import FinishedCleanupFlow
 from .finished_view import FinishedRemovalScreen, FinishedWorktreesScreen
@@ -116,7 +118,7 @@ from .panes import (
 )
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
-from .runtime_events_view import EventsPane, EventTable
+from .runtime_events_view import EventProject, EventsPane, EventTable
 from .runtime_stats_view import StatsSection
 from .runtime_view import RuntimeScreen, RuntimeTab
 from .session_table import SessionTable
@@ -320,6 +322,16 @@ class DashboardScreen(Screen[None]):
             if self.focused is pane.table:
                 key, _index = pane.highlighted()
                 return None if key is None else CleanupSelection(kind, key)
+        return None
+
+    def selected_project_id(self) -> str | None:
+        """The Project of the row under the focused table's cursor, if it has one."""
+        for pane in self.list_panes():
+            if self.focused is pane.table:
+                key, _index = pane.highlighted()
+                record = None if key is None else pane.record(key)
+                project = None if record is None else record.project
+                return None if project is None else project.project_id
         return None
 
     def cycle_list_focus(self, step: int) -> bool:
@@ -535,6 +547,14 @@ class IssuesPullRequestsScreen(Screen[None]):
             ):
                 return spec.query_kind
         return "issues"
+
+    def selected_project_id(self) -> str | None:
+        """The Project of the Issue under the cursor, unless another pane has focus."""
+        if self.page_kind() != "issues":
+            return None
+        key, _index = capture_selection(self.issue_table())
+        row = None if key is None else self.issue_table_controller.rows_by_key.get(key)
+        return None if row is None else row.project.project_id
 
     def action_next_page(self) -> None:
         self.dashpot.queries.next_page(self.page_kind())
@@ -920,9 +940,13 @@ class DashpotApp(App[None]):
         # Stats shows, and how often the Runtime screen redraws while open.
         self.rate_limit = rate_limit
         self.runtime_stats_seconds = runtime_stats_seconds
-        # The Events tab's filter, kept for the rest of the run so the
-        # Runtime screen opens as it was left; never written to disk.
+        # The Events tab's filter and source, kept for the rest of the run so
+        # the Runtime screen opens as it was left; never written to disk.
         self.runtime_event_filter = EventFilter()
+        self.runtime_event_source = EventSource()
+        # The Event Log files that tab last read, so opening it again reads
+        # only what has changed since.
+        self.runtime_event_files: dict[Path, IndexedFile] = {}
         # Whether anyone attends the dashboard, which holds automatic GitHub
         # refreshes while nobody does (ADR 0068); without one they never pause.
         self.attendance = attendance
@@ -1092,7 +1116,7 @@ class DashpotApp(App[None]):
             return
         yield SystemCommand(
             "Runtime Events",
-            "This dashboard's recent Runtime Events, filtered, with every field",
+            "Recent Runtime Events of this dashboard or a Project's Event Log files",
             self.action_runtime_events,
         )
         yield SystemCommand(
@@ -1155,6 +1179,24 @@ class DashpotApp(App[None]):
         self.push_screen(
             RuntimeScreen(self, tab=tab, update_seconds=self.runtime_stats_seconds)
         )
+
+    def event_projects(self) -> tuple[EventProject, ...]:
+        """Every observed Project, at the Repository Anchor its Event Logs are found from."""
+        return tuple(
+            EventProject(
+                project.project_id, project.display_label, Path(project.primary_anchor)
+            )
+            for project in self.store.projects()
+        )
+
+    def selected_project_id(self) -> str | None:
+        """The Project of the row selected on the current Peer Screen, if any."""
+        peer = (
+            self.query_screen
+            if self.current_mode == "issues-pull-requests"
+            else self.dashboard
+        )
+        return peer.selected_project_id()
 
     def project_label(self, project_id: str) -> str:
         """The Project's label, or its identity when it is no longer observed."""
@@ -1538,6 +1580,8 @@ class DashpotApp(App[None]):
         """One automatic local tick: coalesce onto whatever is still in flight."""
         self.observations.refresh("timer")
         self.measure_event_log()
+        if not self.closing and isinstance(self.screen, RuntimeScreen):
+            self.screen.check_files()
 
     def timer_query_refresh(self) -> None:
         """One automatic query tick, repeating each displayed page.

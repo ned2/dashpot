@@ -170,6 +170,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   program's commands — opens the Events tab on the events it counts. Two new
   filters there, Program and Period, can also be set by hand, and `c` clears
   every filter.
+- Read a Project's Event Log files on the Runtime screen's Events tab, beside
+  the dashboard's own recent events: what hooks, commands and other dashboards
+  recorded, for today and yesterday, the last 7 days or all days, through the
+  same filters. Only files that changed are read again, `r` reads them all
+  again, and the tab counts what it left out and what it could not read.
 - Count a dashboard refresh as failed when the work of any observation or
   query it asked for failed; every refresh used to be recorded as successful.
   Its `refresh` span carries the failure's code, so the Event Log gains one

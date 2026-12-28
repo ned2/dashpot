@@ -120,7 +120,7 @@ def detail(app: DashpotApp) -> dict[str, str]:
 
 
 def follow_text(app: DashpotApp) -> str:
-    return str(app.screen.query_one("#runtime-follow", Static).render())
+    return str(event_table(app).border_title)
 
 
 def header(app: DashpotApp) -> str:
@@ -872,7 +872,7 @@ def test_errors_only_keeps_failed_spans_and_dropped_writes() -> None:
     errors = EventFilter(errors_only=True)
     failed = span(span_name="refresh", status="ERROR", error_type="Timeout")
     ok = span(span_name="refresh", status="OK")
-    kept = SettledFilter(errors, "standard").accepts
+    kept = SettledFilter(errors).accepts
     assert kept(event(failed))
     assert kept(event(EventLogWriteFailed(error_type="EIO")))
     assert not kept(event(ok))

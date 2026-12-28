@@ -244,19 +244,21 @@ calls them. The `work` commands, which change the Work Store, are under
 | Cleanup of Finished Worktrees on `X` | [`ui/finished_flow.py`](../src/dashpot/ui/finished_flow.py) | Runs it: list, confirm once, remove each, report. |
 | | [`ui/finished_view.py`](../src/dashpot/ui/finished_view.py) | The list of Finished Worktrees, and the report of their removals. |
 | Runtime screen | [`ui/runtime_view.py`](../src/dashpot/ui/runtime_view.py) | The Runtime screen that holds the Events and Stats tabs. |
-| | [`ui/runtime_events_view.py`](../src/dashpot/ui/runtime_events_view.py) | The Events tab: this dashboard's buffered Runtime Events, one per row. |
+| | [`ui/runtime_events_view.py`](../src/dashpot/ui/runtime_events_view.py) | The Events tab: Runtime Events, this dashboard's or the Event Log files', one per row. |
+| | [`ui/event_files.py`](../src/dashpot/ui/event_files.py) | Reads and filters a Project's Event Log files for the Events tab, off the event loop. |
 | | [`ui/runtime_stats_view.py`](../src/dashpot/ui/runtime_stats_view.py) | The Stats tab: this dashboard's Runtime Stats. |
 
 ## Runtime
 
-Three modules with near-identical names split the Event Log between them.
+Four modules with near-identical names split the Event Log between them.
 [`event_logs.py`](../src/dashpot/event_logs.py), at the package root, decides
 where one process's Event Log is and at which Event Level, then opens it;
 [`core/event_log.py`](../src/dashpot/core/event_log.py) is the writer that
 open returns, appending events and timing spans;
 [`core/event_log_files.py`](../src/dashpot/core/event_log_files.py) works on
-the files afterwards, finding, reading, measuring and removing them. The
-opener sits at the root because it reads the machine-local settings
+the files afterwards, finding, reading, measuring and removing them; and
+[`core/event_log_index.py`](../src/dashpot/core/event_log_index.py) holds what
+that reader read, for the dashboard to filter. The opener sits at the root because it reads the machine-local settings
 ([`project/settings.py`](../src/dashpot/project/settings.py)), which `core`
 may not import. [`observability-design.md`](observability-design.md#implementation)
 holds the design they implement.
@@ -266,6 +268,7 @@ holds the design they implement.
 | Event Log, Event Level | [`event_logs.py`](../src/dashpot/event_logs.py) | Opens one process's Event Log: chooses its checkout or the machine-local fallback, and its Event Level. |
 | | [`core/event_log.py`](../src/dashpot/core/event_log.py) | The `EventLog` writer: appends a process's Runtime Events and times its work as spans. |
 | | [`core/event_log_files.py`](../src/dashpot/core/event_log_files.py) | Finds, reads, measures and removes an Event Log's files, merging a Repository's by time. |
+| | [`core/event_log_index.py`](../src/dashpot/core/event_log_index.py) | Holds the files compactly for the Events tab, reading again only those that changed. |
 | Runtime Event | [`core/runtime_events.py`](../src/dashpot/core/runtime_events.py) | The closed models of every Runtime Event, and the tolerant reader of one line. |
 | | [`core/event_filter.py`](../src/dashpot/core/event_filter.py) | `EventFilter`: which Runtime Events the Events tab shows and a Runtime Stats figure counts. |
 | | [`core/command_outcomes.py`](../src/dashpot/core/command_outcomes.py) | Records a management command's `command.outcome` Runtime Event. |

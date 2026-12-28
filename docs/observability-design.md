@@ -331,7 +331,7 @@ same in a file and in the command's output.
 
 ## Implementation
 
-- **Where it lives.** Three modules with near-identical names divide the
+- **Where it lives.** Four modules with near-identical names divide the
   Event Log. [`event_logs.py`](../src/dashpot/event_logs.py), at the
   package root, opens one process's Event Log: it picks the checkout or the
   machine-local fallback and the Event Level, reading the machine-local
@@ -339,7 +339,9 @@ same in a file and in the command's output.
   [`core/event_log.py`](../src/dashpot/core/event_log.py) is the `EventLog`
   writer it returns, which appends events and times spans.
   [`core/event_log_files.py`](../src/dashpot/core/event_log_files.py) finds,
-  reads, measures and removes the files afterwards. The
+  reads, measures and removes the files afterwards, and
+  [`core/event_log_index.py`](../src/dashpot/core/event_log_index.py) holds
+  what it read for the Events tab to filter. The
   [code map](code-map.md#runtime) lists them with the event models, the
   dashboard's recorders and the Runtime screen.
 - **No logging library.** Events are closed Pydantic models rendered to one
@@ -403,10 +405,11 @@ same in a file and in the command's output.
   a full-screen temporary screen with two tabs, Events and Stats, opened from
   a Peer Screen by `e` or `s` or by the command palette's Runtime Events and
   Runtime Stats, and closed by `Escape` alone. Both tabs read the dashboard's
-  in-memory buffer, which keeps the last hour's events at full detail
-  whatever the level in force, and at most 10,000 of them. A shared header
-  names the level, whose events these are, how far back the buffer reaches —
-  saying so when it filled before the hour was up — and how many it holds.
+  in-memory buffer, unless Events is set to read the Event Log files. The
+  buffer keeps the last hour's events at full detail whatever the level in
+  force, and at most 10,000 of them. A shared header names the level, whose
+  events these are, how far back the buffer reaches — saying so when it
+  filled before the hour was up — and how many it holds.
   The screen redraws about once a second while open and sends no request of
   its own. `l` moves the level through `off`, `standard` and `full` for the
   rest of the run from either tab.
@@ -420,10 +423,23 @@ same in a file and in the command's output.
   records, or `standard` only), Kind, Program (one program's commands),
   Period (any time, the window the Stats tab covers, or the last GitHub
   refresh) and Errors only filters last until the dashboard exits, and `c`
-  clears them. Errors only keeps failed spans and dropped writes; a
-  non-zero exit the caller read as an answer shows its code but is no
-  error. The table follows the newest event until a person moves back
+  clears them. Period is the buffer's alone. Errors only keeps failed spans
+  and dropped writes; a non-zero exit the caller read as an answer shows its
+  code but is no error. The table follows the newest event until a person moves back
   through it; `End` follows again.
+- **The Event Log files on the Events tab**
+  ([#452](https://github.com/ned2/dashpot/issues/452),
+  [ADR 0216](adr/0216-read-the-event-log-files-on-the-events-tab.md)): its
+  Source control switches the tab from *This dashboard* to the Event Log files
+  of one Project's Repository, as `dashpot events` finds and merges them, for
+  today and yesterday, the last 7 days or every UTC day. The Project is the
+  selected row's until a person chooses one. The files are read on a thread
+  and held compressed, in about a twelfth of their size, and a file is read
+  again only once its identity, size or modification time has changed, or on
+  `r`. The table shows the newest 2,000 events the filters keep. The tab says
+  when it is reading, how many events it left out, and how many Event Logs,
+  files and lines it could not read. The filters can only narrow what the
+  level in force recorded, and a Stats figure always opens *This dashboard*.
 - **Runtime Stats** ([#315](https://github.com/ned2/dashpot/issues/315)), the
   Stats tab, aggregating the buffer when it draws. Its times are on the
   local clock, as the Events table's are
