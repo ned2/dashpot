@@ -147,3 +147,4 @@ of date.
 | 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |
 | 0198 | [Show a session's tmux pane on explicit key press](0198-show-a-sessions-tmux-pane-on-explicit-key-press.md) | accepted | — |
 | 0205 | [Let a refused session end change nothing, and an accepted one speak for its process in every store](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md) | accepted | — |
+| 0206 | [Warn of an assigned Worker not listed as working beside the Worktree it was sent to](0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md) | accepted | — |

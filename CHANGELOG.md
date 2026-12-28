@@ -242,6 +242,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   removal that a Claude Code sub-agent waiting on background work of its own
   is not listed until it resumes: Claude Code reports the same stop for it as
   for a finished one.
+- Warn, beside a Worktree offered for removal, of a Claude Code Worker whose
+  Lead declared it to work there and that is not listed as working, since it
+  may be waiting rather than finished. The Cleanup preview and dialog and
+  `dashpot worktree check` name its Issue and the Lead to check with, and
+  their JSON gains `unlistedWorkers`. It blocks nothing. The
+  `dashpot-execute-issues` skill has a Lead run `dashpot work unassign` for a
+  finished Worker, which ends the warning.
 - Keep a sub-agent listed, holding its session running and blocking
   Worktree Cleanup, while the Host Process that runs it lives, when another
   Host Process takes its session on, as an OpenCode `--standalone` client

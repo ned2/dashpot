@@ -330,17 +330,25 @@ never from a worker:
 
 The Issue then reads `running` in Dashpot's Issues pane while your hooks
 report the worker working, and goes quiet when its stop is recorded. The
-assignment changes nothing else: not your binding, your location, or
-Cleanup's `sub-agent` blocker. `<dashpot> work show` lists every assignment
-and whether its worker is still listed as working. Assignments end with
-your Issue work. Maintain them as workers come and go:
+assignment does not change your binding, your location, or what blocks
+Cleanup, though an offer to remove the worker's Worktree may warn of it.
+`<dashpot> work show` lists every assignment and whether its worker is
+still listed as working. Assignments end with your Issue work.
+Maintain them as workers come and go:
 
-- **A resumed worker** keeps its ID and its assignment.
+- **A resumed worker** keeps its ID and its assignment. Assign it again if
+  you had unassigned it.
 - **A relaunched worker** has a new ID. Assign it, then
   `<dashpot> work unassign <old-id>`.
 - **A worker you stopped** without its stop being recorded (see your
   harness's "Stopping") keeps its Issue reading `running`. Run
   `<dashpot> work unassign <worker-id>`.
+- **A finished worker** has handed back its PR, or that nothing needs
+  changing, and none of its background work is running. Run
+  `<dashpot> work unassign <worker-id>`: until then Dashpot may warn anyone
+  removing its Worktree that it could still be waiting. Keep the assignment
+  of a worker that handed back at a checkpoint or a blocker, since it still
+  needs its Worktree.
 - **A reviewer you launch as a separate worker** may be assigned to the
   Issue it reviews, the same way.
 - **After you bind again**, as after a fork or an unloaded Codex lead,
@@ -445,8 +453,10 @@ before you act:
    changes that pass alone but break together.
 7. Record the merge with the SHA you broadcast in the ledger, at once
    ([arc-ledger.md](references/arc-ledger.md#a-merge)): the next broadcast
-   starts from it. Tell the user in one line what merged, what is live and
-   what is next. Then dispatch whatever the merge unblocked (step 3).
+   starts from it. Unassign the finished worker
+   ([Assign each worker](#assign-each-worker)). Tell the user in one line
+   what merged, what is live and what is next. Then dispatch whatever the
+   merge unblocked (step 3).
 
 Merge in order of readiness, not of plan. When the PR planned to land
 second is ready first, land it and move the follow-on work to the worker
@@ -692,4 +702,9 @@ Dashpot fixes it.
   from its report, not from Dashpot. A worker can also hand back while its
   command still runs, and resumes when the command ends. So don't remove its
   Worktree, or tell the user it is free, until it has handed back and none
-  of its background work is running.
+  of its background work is running. While it is assigned and not listed,
+  the Cleanup preview and `<dashpot> worktree check` warn, beside the
+  Worktree you declared for it, that it may have finished or may be waiting,
+  and tell the person to check with you. That is a warning and blocks
+  nothing, and a finished worker gets it too, until you unassign it
+  ([Assign each worker](#assign-each-worker)).

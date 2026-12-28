@@ -38,10 +38,12 @@ from .targets import (
     CleanupRequest,
     CleanupTarget,
     IntegrationFact,
+    UnlistedWorker,
     WorktreeCleanupRequest,
     fingerprint,
     held_by_blocked_worktree,
 )
+from .unlisted_workers import unlisted_worker_warnings
 
 CANONICAL_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/{remote}/*"
 
@@ -400,6 +402,7 @@ def _inspect_worktree(
         ignored,
         (),
         unchecked_processes=assessment.unchecked_processes,
+        unlisted_workers=assessment.unlisted_workers,
     )
 
 
@@ -468,6 +471,7 @@ def _preview(
     refusals: Sequence[str],
     *,
     unchecked_processes: str | None = None,
+    unlisted_workers: tuple[UnlistedWorker, ...] = (),
 ) -> CleanupPreview:
     preview = CleanupPreview(
         kind=kind,
@@ -477,6 +481,7 @@ def _preview(
         ignored=tuple(ignored),
         refusals=tuple(refusals),
         unchecked_processes=unchecked_processes,
+        unlisted_workers=unlisted_workers,
     )
     return preview.model_copy(update={"fingerprint": fingerprint(preview)})
 
@@ -550,6 +555,18 @@ def unchecked_processes_note(preview: CleanupPreview) -> str | None:
     return preview.unchecked_processes
 
 
+def unlisted_worker_notes(preview: CleanupPreview) -> list[str]:
+    """The unlisted Workers a preview that would remove a Worktree warns of.
+
+    Like the sub-agent scope, they are said only of a Worktree the preview
+    would remove, a person's acknowledgement included: a blocked one is not
+    offered (ADR 0206).
+    """
+    if sub_agent_scope(preview) is None:
+        return []
+    return unlisted_worker_warnings(preview.unlisted_workers)
+
+
 def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
     """Render a preview as lines for a person: each target, its gate, and what follows."""
     verb = "Delete Branch" if preview.kind == "branch" else "Remove Worktree"
@@ -589,6 +606,9 @@ def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
             lines.append(f"      {scope}")
             if unchecked := unchecked_processes_note(preview):
                 lines.append(f"      {unchecked}")
+            lines.extend(
+                f"      {warning}" for warning in unlisted_worker_notes(preview)
+            )
     if preview.ignored:
         lines.append(
             "Ignored content (deleted with the Worktree, acknowledge to proceed)"

@@ -251,6 +251,7 @@ REMOVABILITY_KEYS = {
     "removeCommands",
     "uncheckedProcesses",
     "ignored",
+    "unlistedWorkers",
 }
 REMOVAL_OBSTACLE_KEYS = {
     "kind",

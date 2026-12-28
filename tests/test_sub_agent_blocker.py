@@ -194,7 +194,8 @@ def test_the_preview_names_the_lead_its_worker_and_counts_the_rest(
     lines = describe_cleanup_preview(preview)
     start = next(i for i, line in enumerate(lines) if "blocked: sub-agent" in line)
     # The assigned Worker that is not listed as working blocks nothing, so
-    # it is not named, though its declared Worktree is this one.
+    # the blocker does not name it, though its declared Worktree is this one:
+    # it is warned of apart (ADR 0206).
     assert lines[start : start + 7] == [
         f"      blocked: sub-agent: Claude Code session {PARENT_SESSION} at {root} "
         f"(live, bound to {ARC}) has 2 sub-agents listed as working:",
@@ -293,6 +294,10 @@ def test_a_refused_removal_says_who_blocks_it_and_how_a_person_may_go_on(
         f"{indent}only a person who has checked that none of these sub-agents works "
         "in this Worktree may remove it despite them, with:",
         f"{indent}    --despite-subagents {PARENT_SESSION}:areviewer,aworker",
+        f"{indent}A Worker assigned to example/project#9 was declared to work in this "
+        "Worktree, and is not listed as working. It may have finished, or may be "
+        "waiting on background work of its own. Check with its Lead, Claude Code "
+        f"session {PARENT_SESSION} at {root}, before removing the Worktree.",
     ]
     assert finished.exists()
 

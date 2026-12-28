@@ -35,6 +35,7 @@ from .preview import (
 from .preview import inspect_cleanup as inspect_cleanup
 from .preview import sub_agent_scope as sub_agent_scope
 from .preview import unchecked_processes_note as unchecked_processes_note
+from .preview import unlisted_worker_notes as unlisted_worker_notes
 from .protection import protected_checkouts as protected_checkouts
 from .selection import default_choices as default_choices
 from .selection import primary_target as primary_target
@@ -51,6 +52,7 @@ from .targets import CleanupRequest as CleanupRequest
 from .targets import CleanupTarget as CleanupTarget
 from .targets import IntegrationFact as IntegrationFact
 from .targets import TargetKind as TargetKind
+from .targets import UnlistedWorker as UnlistedWorker
 from .targets import (
     WorktreeCleanupRequest as WorktreeCleanupRequest,
 )

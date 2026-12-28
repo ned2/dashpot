@@ -819,11 +819,11 @@ CleanupScreen, CleanupReportScreen {
     text-style: bold;
 }
 
-.cleanup-availability.-blocked, .cleanup-blocker {
+.cleanup-availability.-blocked, .cleanup-blocker, .cleanup-warning {
     color: $warning;
 }
 
-.cleanup-blocker, .cleanup-summary {
+.cleanup-blocker, .cleanup-warning, .cleanup-summary {
     height: auto;
     margin-left: 4;
 }

@@ -1078,7 +1078,12 @@ could not tell which Repository Anchors to protect. A removable
 Worktree's text report says that its remove commands also delete the ignored
 paths inside it, which `--json` lists as `ignored`, and adds that sub-agents
 of Agent Sessions outside the Repository, and Claude Code sub-agents waiting
-on background work of their own, are not checked. When the host's processes
+on background work of their own, are not checked. It names each Claude Code
+Worker whose Lead declared it to work there and that is not listed as working,
+which `--json` lists as `unlistedWorkers`: a warning to check with the Lead,
+which leaves `removable` true
+([an assigned Worker that is not listed](docs/agent-sessions.md#an-assigned-worker-that-is-not-listed)).
+When the host's processes
 could not all be read, as inside a sandbox, it says so beneath that, and
 `--json` carries the sentence as `uncheckedProcesses`; `removable` stays
 true, so a caller that reads only `removable` should read

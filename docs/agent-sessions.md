@@ -314,7 +314,8 @@ sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#
   saw the Worker. One declared in the Worktree being removed comes first and
   reads `this one`. An assigned Worker that is not listed as working blocks
   nothing and is not shown, a Claude Code Worker waiting on background work
-  of its own included.
+  of its own included; an offered removal
+  [warns of that one](#an-assigned-worker-that-is-not-listed) instead.
 - **The other listed sub-agents** are counted. They are not grouped under the
   Workers that may have started them
   ([#477](https://github.com/ned2/dashpot/issues/477)). An assignment ends
@@ -349,6 +350,38 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 The listing explains and does not gate: what blocks is the listed
 sub-agents alone, assigned or not, so a new or changed assignment does not
 make a preview stale.
+
+#### An assigned Worker that is not listed
+
+A Claude Code Worker waiting on background work of its own is not listed as
+working, so it blocks nothing. When its Lead's
+[Worker Assignment](#worker-assignments) names the Worktree being removed, the
+offer to remove it says so
+([ADR 0206](adr/0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md)):
+
+```text
+A Worker assigned to example/project#472 was declared to work in this Worktree, and is not listed as working. It may have finished, or may be waiting on background work of its own. Check with its Lead, Claude Code session 6f0c… at /repo, before removing the Worktree.
+```
+
+It is a warning, not a blocker. Dashpot cannot tell a waiting Worker from a
+finished one, so it shows for both until the Lead runs `work unassign` or its
+Agent Run ends. The assignment is what the Lead declared, so the warning
+clears no other Worktree, and one that appears or goes after the preview does
+not make the preview stale.
+
+It shows in the Cleanup preview, the dashboard's Cleanup dialog,
+`dashpot worktree check`, and a dry run or refusal of
+`dashpot worktree remove`, wherever the Worktree is offered for removal,
+through a Sub-agent Override too. The text report of a `worktree remove` that
+succeeds does not mention it, so run one of the others first. While another
+blocker holds the Worktree, only the JSON says it. Two Workers of one Lead on
+the same Issue give one warning in the text and two entries in the JSON.
+
+It covers Claude Code Workers alone, and not those of an Orphaned Agent Run. In
+the JSON of the preview, of `worktree check`, and of the preview a
+`worktree remove` report carries, `unlistedWorkers` holds each one's
+`workerId`, `issueId` and `issueReferenceHint`, and its Lead's `harness`,
+`sessionId` and `leadWorktree`.
 
 #### The Sub-agent Override
 
@@ -420,7 +453,9 @@ interrupted task in a clean one. A Cleanup preview that would remove a
 Worktree, in the dashboard and in `dashpot worktree remove --dry-run`, and
 `dashpot worktree check` when it reports a Worktree removable, say so:
 "Sub-agents of Agent Sessions outside this Repository, and Claude Code
-sub-agents waiting on background work of their own, are not checked."
+sub-agents waiting on background work of their own, are not checked." Where a
+Lead assigned such a Worker to that Worktree, they also
+[name it](#an-assigned-worker-that-is-not-listed).
 
 ### Processes inside a Worktree
 

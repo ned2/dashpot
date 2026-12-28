@@ -52,6 +52,7 @@ from .preview import (
     override_lines,
     sub_agent_scope,
     unchecked_processes_note,
+    unlisted_worker_notes,
 )
 from .sub_agents import explain_sub_agents
 from .targets import (
@@ -601,6 +602,10 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
     if report.refusals:
         lines.extend(_refused_sub_agents(report, " " * 16))
         lines.extend(override_lines(report.preview, " " * 16))
+        # The next command may be the removal itself, with a flag this names.
+        lines.extend(
+            f"{' ' * 16}{warning}" for warning in unlisted_worker_notes(report.preview)
+        )
         return lines
     if report.dry_run:
         lines.append(f"{'Dry run':<16}would attempt, in order")
@@ -616,6 +621,10 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
                 lines.append(f"     {scope}")
                 if unchecked := unchecked_processes_note(report.preview):
                     lines.append(f"     {unchecked}")
+                lines.extend(
+                    f"     {warning}"
+                    for warning in unlisted_worker_notes(report.preview)
+                )
         return lines
     lines.append("Results")
     for result in report.results:
