@@ -39,6 +39,11 @@ class Refresh:
     Its owner asks for keys through it and then seals it; a key asked for
     later — a rerun, or a follow-up of a key that landed — keeps it open
     too, since it is asked for before the key that caused it ends.
+
+    A refresh fails when the work of any key it asked for failed, even if
+    the key ran again and succeeded. It takes the first of its keys' error
+    codes in alphabetical order, so the code never depends on the order in
+    which they landed (ADR 0215).
     """
 
     def __init__(self, log: EventLog, trigger: RefreshTrigger) -> None:
@@ -47,6 +52,7 @@ class Refresh:
             "refresh", attributes=RefreshAttributes(trigger=trigger), parent=None
         )
         self._open = 0
+        self._errors: set[str] = set()
         self._sealed = False
 
     @property
@@ -66,13 +72,17 @@ class Refresh:
         self._sealed = True
         self._settle()
 
-    def key_ended(self) -> None:
-        """Count one of the refresh's keys as ended."""
+    def key_ended(self, error_type: str | None) -> None:
+        """Count one of the refresh's keys as ended, with its error code if it failed."""
+        if error_type is not None:
+            self._errors.add(error_type)
         self._open -= 1
         self._settle()
 
     def _settle(self) -> None:
         if self.ended:
+            if self._errors:
+                self.span.fail(min(self._errors))
             self.span.end()
 
 
@@ -122,4 +132,4 @@ class KeySpan:
         )
         self.span.end()
         if self.refresh is not None:
-            self.refresh.key_ended()
+            self.refresh.key_ended(self.span.error_type)

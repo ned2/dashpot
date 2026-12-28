@@ -134,6 +134,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   errors, follow new events or read back through them, and see every field
   of one. Its Stats tab, on `s`, shows what the dashboard spends on GitHub
   and how its refreshes run.
+- Open the events behind a Runtime Stats figure. The Stats tab's rows take
+  the arrow keys, and `Enter` or a click on a row ending in `→` — failed
+  refreshes, the GitHub requests of the last refresh or of the window, or a
+  program's commands — opens the Events tab on the events it counts. Two new
+  filters there, Program and Period, can also be set by hand, and `c` clears
+  every filter.
+- Count a dashboard refresh as failed when the work of any observation or
+  query it asked for failed; every refresh used to be recorded as successful.
+  Its `refresh` span carries the failure's code, so the Event Log gains one
+  line per failed refresh at the `standard` level.
 - Say when a GitHub rate limit reading was taken. The `github-rate-limit-low`
   Diagnostic and the Stats tab's allowance rows stay until a newer reading
   arrives, so they now give the points left "as of" a time, and no longer

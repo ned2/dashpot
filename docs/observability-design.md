@@ -66,7 +66,11 @@ import, no Textual `log`, no debug flag.
   interrupted), a GitHub request failure, or a failure its caller classifies
   as one. A non-zero exit is an attribute, not a failure: `Git.maybe` and
   `Git.count` read one as an answer, and `merge-base` and `rev-parse` answer
-  that way for every Branch on every refresh.
+  that way for every Branch on every refresh. A refresh fails when the work of
+  any key it asked for failed, with that key's code, or the first of several
+  in alphabetical order; a key that was only skipped, dropped, superseded or
+  answered as unavailable does not fail it
+  ([ADR 0215](adr/0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md)).
 - **Process identity.** Every event carries an opaque, random run ID and the
   process kind (`dashboard`, `command:work-start`,
   `hook:claude-code:SessionStart`, …), and the Agent Session Identity,
@@ -413,8 +417,10 @@ same in a file and in the command's output.
   time included, beside the table, or below it under 90 columns. Rows keep
   the buffer's order, so a span is listed where it ended but timed from
   when it started. Show (every buffered event, those the level in force
-  records, or `standard` only), Kind and Errors only filters last until the
-  dashboard exits. Errors only keeps failed spans and dropped writes; a
+  records, or `standard` only), Kind, Program (one program's commands),
+  Period (any time, the window the Stats tab covers, or the last GitHub
+  refresh) and Errors only filters last until the dashboard exits, and `c`
+  clears them. Errors only keeps failed spans and dropped writes; a
   non-zero exit the caller read as an answer shows its code but is no
   error. The table follows the newest event until a person moves back
   through it; `End` follows again.
@@ -422,6 +428,11 @@ same in a file and in the command's output.
   Stats tab, aggregating the buffer when it draws. Its times are on the
   local clock, as the Events table's are
   ([ADR 0098](adr/0098-show-runtime-events-and-stats-as-tabs-of-one-temporary-screen.md)).
+  Each section is a list of rows the arrow keys move through. A row ending in
+  `→` opens the Events tab on the events it counts, by `Enter` or a click,
+  through the filter that counted them, so the two agree while the buffer is
+  unchanged
+  ([ADR 0215](adr/0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md)).
   Its sections:
   - **GitHub allowance:** `remaining`, `limit` and `resetAt` from the latest
     reading the Query Sources share, and the points the rest of the account
@@ -436,14 +447,15 @@ same in a file and in the command's output.
     ([ADR 0068](adr/0068-pause-github-queries-while-the-dashboard-is-unattended.md)).
   - **GitHub requests:** requests, points and failures by GraphQL operation
     (or by API for a request that names none), for the latest ended refresh
-    that sent any and for the window.
+    that sent any and for the window. The total of each opens its requests.
   - **Refreshes:** by trigger, how many, their typical and worst duration,
     and the keys they skipped (busy) or dropped (replaced while waiting).
+    Below them, how many failed, which opens those refreshes.
   - **Refresh keys:** each observation and query key's runs, typical and
     worst duration, skips, drops and failures, whether a refresh or a
     person asked for it.
   - **Commands:** by program, count, typical and worst duration, and
-    failures.
+    failures. Each program opens its commands.
   - **This process:** version, commit and uncommitted changes from
     `process.start`, uptime, memory, the Event Log's path, size, level and
     dropped writes. Memory is the current resident set

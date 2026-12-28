@@ -66,12 +66,14 @@ from dashpot.ui.app import DashpotApp
 from dashpot.ui.attendance import Attendance
 from dashpot.ui.runtime_events_view import event_instant_text
 from dashpot.ui.runtime_stats_view import (
+    StatsRow,
+    StatsSection,
     duration_text,
-    keys_text,
+    keys_rows,
     long_duration_text,
     memory_text,
     pause_text,
-    refreshes_text,
+    refreshes_rows,
     size_text,
     window_text,
 )
@@ -247,7 +249,11 @@ async def open_stats(app: DashpotApp, pilot: Pilot[None]) -> RuntimeScreen:
 
 
 def section(app: DashpotApp, name: str) -> str:
-    return str(app.screen.query_one(f"#stats-{name}", Static).render())
+    return rows_text(app.screen.query_one(f"#stats-{name}", StatsSection).rows)
+
+
+def rows_text(rows: tuple[StatsRow, ...]) -> str:
+    return "\n".join(row.text.plain for row in rows)
 
 
 def heading(app: DashpotApp, name: str) -> str:
@@ -275,8 +281,8 @@ async def test_commands_are_counted_by_program_with_typical_and_worst_times(
 
         assert squeezed(section(app, "commands")) == [
             "program count typical worst failed",
-            "git 3 20 ms 500 ms 1",
-            "gh 1 2.0 s 2.0 s 0",
+            "git 3 20 ms 500 ms 1 →",
+            "gh 1 2.0 s 2.0 s 0 →",
         ]
         assert heading(app, "commands") == "COMMANDS · since start"
 
@@ -294,7 +300,7 @@ async def test_only_the_last_hours_events_are_counted(tmp_path: Path) -> None:
         await open_stats(app, pilot)
 
         assert heading(app, "commands") == "COMMANDS · last hour"
-        assert squeezed(section(app, "commands"))[1:] == ["gh 1 100 ms 100 ms 0"]
+        assert squeezed(section(app, "commands"))[1:] == ["gh 1 100 ms 100 ms 0 →"]
     # The buffer let the hour-old events go, so weeks of running never grow it.
     assert "process.start" not in [event.body.name for event in log.recent_events()]
 
@@ -644,6 +650,7 @@ async def test_github_requests_are_counted_by_operation_for_the_last_refresh_and
             "operation requests points failed",
             "DashpotQueryPage 1 1 0",
             "rest 1 0 1",
+            "all operations 2 1 1 →",
         ]
         assert heading(app, "window-spend") == "GITHUB REQUESTS · since start"
         assert squeezed(section(app, "window-spend")) == [
@@ -651,6 +658,7 @@ async def test_github_requests_are_counted_by_operation_for_the_last_refresh_and
             "DashpotQueryPage 4 4 0",
             "DashpotPullRequestPage 1 2 0",
             "rest 1 0 1",
+            "all operations 6 6 1 →",
         ]
         # 11 points used between the first reading and the last, 4 of them
         # by this dashboard's later requests.
@@ -830,8 +838,11 @@ def test_a_size_reads_in_decimal_units(size: int, text: str) -> None:
 
 
 def test_a_window_with_no_refreshes_says_so() -> None:
-    assert refreshes_text([]).plain == "no refreshes recorded"
-    assert keys_text([]).plain == "no observations or queries recorded"
+    assert rows_text(refreshes_rows([], failed=0)).splitlines() == [
+        "no refreshes recorded",
+        "failed refreshes  0  →",
+    ]
+    assert rows_text(keys_rows([])) == "no observations or queries recorded"
 
 
 def test_memory_says_when_it_is_only_the_peak() -> None:

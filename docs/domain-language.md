@@ -967,5 +967,8 @@ totals ([#315](https://github.com/ned2/dashpot/issues/315)). It is the Stats
 tab of the dashboard's Runtime screen, whose Events tab lists the same
 buffered Runtime Events one by one
 ([ADR 0098](adr/0098-show-runtime-events-and-stats-as-tabs-of-one-temporary-screen.md)).
+A **figure** marked `→` opens the events it counts there, through the one
+event filter that defines both
+([ADR 0215](adr/0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md)).
 _Avoid_: telemetry; metrics or counters kept beside the events; log for the
 Diagnostics a dashboard shows

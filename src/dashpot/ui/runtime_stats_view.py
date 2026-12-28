@@ -7,25 +7,49 @@ limit reading the Query Sources share and what ``process.start`` recorded.
 It keeps no figure of its own between updates and sends no request: the
 Runtime screen redraws it from what the dashboard already holds, on a short
 interval while the tab is shown.
+
+Each section is a list of rows. A row that counts events the Events tab can
+show ends with ``→``, and selecting it, by ``Enter`` or a click, asks the
+Runtime screen to show them through the ``EventFilter`` it was counted by
+(ADR 0215).
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol, override
+from typing import ClassVar, Literal, Protocol, override
 
 from rich.text import Text
+from textual import events, on
 from textual.app import ComposeResult
+from textual.binding import Binding, BindingType
 from textual.containers import VerticalScroll
-from textual.widgets import Static
+from textual.geometry import Region
+from textual.message import Message
+from textual.widgets import OptionList, Static
+from textual.widgets.option_list import Option
 
+from ..core.event_filter import (
+    FAILED_REFRESHES,
+    LAST_REFRESH_REQUESTS,
+    WINDOW_COMMANDS,
+    WINDOW_REQUESTS,
+    EventFilter,
+    program_commands,
+    settle_filter,
+)
 from ..core.event_log import DASHBOARD_RECENT_WINDOW, EventLog
-from ..core.runtime_events import EVENT_LEVELS, EventLevel, ProcessStart
+from ..core.runtime_events import (
+    EVENT_LEVELS,
+    EventLevel,
+    ProcessStart,
+    RuntimeEvent,
+)
 from ..core.runtime_stats import (
     CommandStats,
     KeyHealth,
-    OperationSpend,
     RefreshHealth,
     RefreshSpend,
     ResidentMemory,
@@ -62,6 +86,8 @@ SECTIONS = (
 )
 # The width of a row's label column, so values line up down a section.
 LABEL_WIDTH = 16
+# Ends a row that opens the Events tab on the events it counts.
+OPENS_EVENTS = "  →"
 
 
 class RuntimeStatsSubject(Protocol):
@@ -140,26 +166,50 @@ def window_text(since: datetime, *, now: datetime, started: datetime) -> str:
     return f"last {long_duration_text((now - since).total_seconds())}, buffer full"
 
 
-def rows(pairs: Sequence[tuple[str, str]]) -> Text:
-    """Label and value lines, the values aligned."""
-    text = Text()
-    for index, (label, value) in enumerate(pairs):
-        if index:
-            text.append("\n")
-        text.append(label.ljust(LABEL_WIDTH), style="bold")
-        text.append(value)
-    return text
+def buffer_since(
+    log: EventLog, buffered: Sequence[RuntimeEvent], *, now: datetime | None = None
+) -> datetime:
+    """When the window Runtime Stats covers starts, over ``log``'s ``buffered`` events."""
+    return covered_since(
+        buffered,
+        now=log.clock() if now is None else now,
+        window=DASHBOARD_RECENT_WINDOW,
+        limit=log.recent_limit,
+    )
 
 
-def note(message: str) -> Text:
-    return Text(message, style="dim italic")
+@dataclass(frozen=True, slots=True)
+class StatsRow:
+    """One row of a section: its text, and the filter that keeps the events it counts.
+
+    ``key`` tells the row from the others of its section across updates.
+    ``opens`` is ``None`` for a row with no events to open, and a
+    ``header`` names a table's columns, so the cursor passes over it.
+    """
+
+    key: str
+    text: Text
+    opens: EventFilter | None = None
+    header: bool = False
+
+
+def labelled_rows(pairs: Iterable[tuple[str, str]]) -> tuple[StatsRow, ...]:
+    """Label and value rows, the values aligned."""
+    return tuple(
+        StatsRow(label, Text.assemble((label.ljust(LABEL_WIDTH), "bold"), value))
+        for label, value in pairs
+    )
+
+
+def note(message: str) -> tuple[StatsRow, ...]:
+    return (StatsRow("note", Text(message, style="dim italic")),)
 
 
 def points_text(points: int) -> str:
     return f"{points:,} point" if points == 1 else f"{points:,} points"
 
 
-def allowance_text(
+def allowance_rows(
     reading: RateLimit | None,
     *,
     others: int | None,
@@ -167,7 +217,7 @@ def allowance_text(
     now: datetime,
     pause: RateLimitPause | None,
     attendance: Attendance | None,
-) -> Text:
+) -> tuple[StatsRow, ...]:
     """The latest rate limit reading any Query Source received, and the rest's spend.
 
     ``others`` is what the rest of the account spent within ``window``,
@@ -186,10 +236,10 @@ def allowance_text(
         )
     if reading is None:
         if paused:
-            return rows(paused)
+            return labelled_rows(paused)
         return note("no GitHub response has reported the rate limit yet")
     as_of = f"as of {local_clock_text(reading.read_at)}"
-    return rows(
+    return labelled_rows(
         (
             *paused,
             (
@@ -236,14 +286,20 @@ def unattended_text(
     )
 
 
-def table_text(header: Sequence[str], body: Sequence[Sequence[str]]) -> Text:
-    """A table: its first column left-aligned, the figures after it right-aligned."""
+def table_rows(
+    header: Sequence[str],
+    body: Sequence[Sequence[str]],
+    opens: Sequence[EventFilter | None] | None = None,
+) -> tuple[StatsRow, ...]:
+    """A table: its first column left-aligned, the figures after it right-aligned.
+
+    Each row is keyed by its first cell; ``opens`` holds each body row's
+    filter, where any row has one.
+    """
     table = [tuple(header), *(tuple(row) for row in body)]
     widths = [max(len(row[column]) for row in table) for column in range(len(header))]
-    text = Text()
+    rows: list[StatsRow] = []
     for index, row in enumerate(table):
-        if index:
-            text.append("\n")
         cells = [
             row[0].ljust(widths[0]),
             *(
@@ -251,25 +307,46 @@ def table_text(header: Sequence[str], body: Sequence[Sequence[str]]) -> Text:
                 for cell, width in zip(row[1:], widths[1:], strict=True)
             ),
         ]
-        text.append("  ".join(cells), style="bold" if index == 0 else "")
-    return text
+        line = "  ".join(cells)
+        if index == 0:
+            rows.append(StatsRow("header:", Text(line, style="bold"), header=True))
+            continue
+        chosen = None if opens is None else opens[index - 1]
+        rows.append(figure_row(f"row:{row[0]}", line, chosen))
+    return tuple(rows)
 
 
-def spend_text(spend: Sequence[OperationSpend]) -> Text:
-    """Every operation's GitHub requests and the points they cost."""
-    if not spend:
-        return note("no GitHub requests recorded")
-    return table_text(
+def figure_row(key: str, line: str, opens: EventFilter | None) -> StatsRow:
+    """A row of plain text, marked when it opens the events ``opens`` keeps."""
+    return StatsRow(
+        key, Text(line if opens is None else line + OPENS_EVENTS), opens=opens
+    )
+
+
+def spend_rows(
+    requests: Sequence[RuntimeEvent], opens: EventFilter
+) -> tuple[StatsRow, ...]:
+    """Every operation's GitHub requests and the points they cost, then them all.
+
+    ``opens`` is the filter that kept ``requests``, so the last row's count
+    is the number of events it opens.
+    """
+    spend = github_spend(requests)
+    body = [
+        (each.operation, each.requests, each.points, each.failures) for each in spend
+    ]
+    body.append(
+        (
+            "all operations",
+            len(requests),
+            sum(each.points for each in spend),
+            sum(each.failures for each in spend),
+        )
+    )
+    return table_rows(
         ("operation", "requests", "points", "failed"),
-        [
-            (
-                each.operation,
-                f"{each.requests:,}",
-                f"{each.points:,}",
-                f"{each.failures:,}",
-            )
-            for each in spend
-        ],
+        [(name, *(f"{count:,}" for count in counts)) for name, *counts in body],
+        [*(None for _ in spend), opens],
     )
 
 
@@ -280,11 +357,17 @@ def last_refresh_heading(refresh: RefreshSpend | None) -> str:
     return f"{SPEND_LABEL} · last refresh, {refresh.trigger} at {at}"
 
 
-def refreshes_text(health: Sequence[RefreshHealth]) -> Text:
-    """Every trigger's refreshes: how many, how long, and the keys they did not run."""
+def refreshes_rows(
+    health: Sequence[RefreshHealth], *, failed: int
+) -> tuple[StatsRow, ...]:
+    """Every trigger's refreshes: how many, how long, and the keys they did not run.
+
+    ``failed`` counts the refreshes of any trigger a key of which failed.
+    """
+    failures = figure_row("failed", f"failed refreshes  {failed:,}", FAILED_REFRESHES)
     if not health:
-        return note("no refreshes recorded")
-    return table_text(
+        return (*note("no refreshes recorded"), failures)
+    table = table_rows(
         ("trigger", "count", "typical", "worst", "skipped", "dropped"),
         [
             (
@@ -298,13 +381,14 @@ def refreshes_text(health: Sequence[RefreshHealth]) -> Text:
             for each in health
         ],
     )
+    return (*table, failures)
 
 
-def keys_text(health: Sequence[KeyHealth]) -> Text:
+def keys_rows(health: Sequence[KeyHealth]) -> tuple[StatsRow, ...]:
     """Every key's runs, how long they took, the times it was not run, and failures."""
     if not health:
         return note("no observations or queries recorded")
-    return table_text(
+    return table_rows(
         ("key", "runs", "typical", "worst", "skipped", "dropped", "failed"),
         [
             (
@@ -321,11 +405,11 @@ def keys_text(health: Sequence[KeyHealth]) -> Text:
     )
 
 
-def commands_text(stats: Sequence[CommandStats]) -> Text:
+def commands_rows(stats: Sequence[CommandStats]) -> tuple[StatsRow, ...]:
     """Every program's commands: how many, how long typically and at worst, and failures."""
     if not stats:
         return note("no commands recorded")
-    return table_text(
+    return table_rows(
         ("program", "count", "typical", "worst", "failed"),
         [
             (
@@ -337,6 +421,7 @@ def commands_text(stats: Sequence[CommandStats]) -> Text:
             )
             for stat in stats
         ],
+        [program_commands(stat.program) for stat in stats],
     )
 
 
@@ -370,21 +455,21 @@ def event_log_rows(log: EventLog, size: int | None) -> tuple[tuple[str, str], ..
     )
 
 
-def process_text(
+def process_rows(
     log: EventLog,
     *,
     failures: int,
     window: str,
     size: int | None,
     memory: ResidentMemory,
-) -> Text:
+) -> tuple[StatsRow, ...]:
     """What the process is, how long it has run, and where its Event Log goes.
 
     ``failures`` counts the writes dropped within ``window``; the first
     failure's error stays named however long ago it was.
     """
     first = "" if log.write_failure is None else f", first {log.write_failure}"
-    return rows(
+    return labelled_rows(
         (
             *source_text(log.facts),
             ("uptime", long_duration_text(log.uptime_seconds())),
@@ -407,8 +492,115 @@ def next_level(level: EventLevel) -> EventLevel:
     return EVENT_LEVELS[(EVENT_LEVELS.index(level) + 1) % len(EVENT_LEVELS)]
 
 
-class RuntimeStatsPane(VerticalScroll):
+class StatsOption(Option):
+    """A section's row, as its list holds it."""
+
+    def __init__(self, row: StatsRow) -> None:
+        super().__init__(row.text, id=row.key, disabled=row.header)
+        self.row = row
+
+
+class StatsSection(OptionList, inherit_bindings=False, inherit_css=False):
+    """One Runtime Stats section: a list of rows whose cursor shows while focused.
+
+    The pane's own keys move the cursor and scroll, across every section;
+    ``Enter`` and a click both select the row.
+    """
+
+    # OptionList's own styles cap its height at the pane's, which would scroll
+    # a long section inside it. Without them Textual looks no further up for
+    # the component classes either.
+    COMPONENT_CLASSES: ClassVar[set[str]] = OptionList.COMPONENT_CLASSES
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("enter", "select", "Show Events", id="runtime.show-events"),
+    ]
+
+    def __init__(self, *, id: str) -> None:
+        super().__init__(id=id)
+        self.rows: tuple[StatsRow, ...] = ()
+
+    @property
+    def row(self) -> StatsRow | None:
+        """The row under the cursor, if any."""
+        option = self.highlighted_option
+        return option.row if isinstance(option, StatsOption) else None
+
+    def show(self, rows: tuple[StatsRow, ...]) -> None:
+        """Replace the rows, keeping the cursor on the row it was on.
+
+        A row that has gone leaves the cursor at its place in the list.
+        """
+        if rows == self.rows:
+            return
+        kept, place = self.row, self.highlighted
+        self.rows = rows
+        self.set_options(StatsOption(row) for row in rows)
+        if kept is None or place is None:
+            if self.has_focus:
+                # Focused before it had a row to put the cursor on.
+                self.action_first()
+            return
+        keys = [row.key for row in rows]
+        self.highlighted = (
+            keys.index(kept.key)
+            if kept.key in keys
+            else max(self.selectable[0], min(place, len(rows) - 1))
+        )
+
+    @property
+    def selectable(self) -> list[int]:
+        """The rows the cursor stops at: every section has one once it is drawn."""
+        return [index for index, row in enumerate(self.rows) if not row.header]
+
+    def row_region(self) -> Region | None:
+        """Where the row under the cursor lies within the section's pane.
+
+        ``None`` before the rows are laid out, when they lie nowhere yet.
+        """
+        if self.highlighted is None:
+            return None
+        # A row can wrap, and only the list's own index says where that
+        # puts the rows; Textual publishes no reading of it.
+        line = self._index_to_line.get(self.highlighted)
+        height = self._heights.get(self.highlighted)
+        if line is None or height is None:
+            return None
+        origin = self.virtual_region
+        return Region(origin.x, origin.y + line, origin.width, height)
+
+    def on_focus(self, _: events.Focus) -> None:
+        if self.highlighted is None:
+            self.action_first()
+
+    @override
+    def watch_highlighted(self, highlighted: int | None) -> None:
+        super().watch_highlighted(highlighted)
+        self.refresh_bindings()
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Offer to show events only on a row that counts some."""
+        if action == "select":
+            return self.row is not None and self.row.opens is not None
+        return True
+
+
+class RuntimeStatsPane(VerticalScroll, can_focus=False):
     """Every Runtime Stats section, redrawn when asked from what the dashboard holds."""
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding(
+            "up", "move_row(-1)", "Previous Row", show=False, id="runtime.previous-row"
+        ),
+        Binding("down", "move_row(1)", "Next Row", show=False, id="runtime.next-row"),
+    ]
+
+    @dataclass
+    class FigureSelected(Message):
+        """A person asked for the events behind a figure, which ``opens`` keeps."""
+
+        opens: EventFilter
 
     def __init__(self, subject: RuntimeStatsSubject, *, id: str | None = None) -> None:
         super().__init__(id=id)
@@ -418,11 +610,72 @@ class RuntimeStatsPane(VerticalScroll):
     def compose(self) -> ComposeResult:
         for name, label in SECTIONS:
             yield Static(label, classes="legend-heading", id=f"stats-{name}-heading")
-            yield Static("", classes="legend-section", id=f"stats-{name}")
+            yield StatsSection(id=f"stats-{name}")
 
-    def show(self, name: str, content: Text, heading: str | None = None) -> None:
+    def on_mount(self) -> None:
+        # The section a person was last in, which the tab returns them to.
+        self.section = self.sections[0]
+
+    @property
+    def sections(self) -> list[StatsSection]:
+        """Every section, from the top."""
+        return list(self.query(StatsSection))
+
+    def on_descendant_focus(self, event: events.DescendantFocus) -> None:
+        if isinstance(event.widget, StatsSection):
+            self.section = event.widget
+
+    def action_move_row(self, step: Literal[-1, 1]) -> None:
+        """Move the cursor a row, on into the next section past a section's edge."""
+        # The pane hears of a new focus after the screen has moved it, and a
+        # key can come in between.
+        focused = self.screen.focused
+        section = focused if isinstance(focused, StatsSection) else self.section
+        rows = section.selectable
+        if not rows:
+            # The tab takes keys before it is first drawn.
+            return
+        at = section.highlighted
+        # Focus puts the cursor on a row, so none means it has yet to.
+        place = 0 if at is None else rows.index(at) + step
+        if 0 <= place < len(rows):
+            section.highlighted = rows[place]
+        else:
+            sections = self.sections
+            index = sections.index(section) + step
+            if not 0 <= index < len(sections):
+                return
+            section = sections[index]
+            section.highlighted = section.selectable[0 if step == 1 else -1]
+            self.section = section
+            self.screen.set_focus(section, scroll_visible=False)
+        self.show_row(section)
+
+    def show_row(self, section: StatsSection) -> None:
+        """Scroll ``section``'s cursor into view, its heading too on its first row."""
+        region = section.row_region()
+        if region is None:
+            return
+        if section.highlighted == section.selectable[0]:
+            heading = self.query_one(f"#{section.id}-heading", Static)
+            region = region.union(heading.virtual_region)
+            if section is self.sections[0]:
+                # The first row there is comes with the space above it.
+                region = region.union(Region(region.x, 0, region.width, 1))
+        self.scroll_to_region(region, animate=False, force=True)
+
+    @on(OptionList.OptionSelected)
+    def row_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        option = event.option
+        if isinstance(option, StatsOption) and option.row.opens is not None:
+            self.post_message(self.FigureSelected(option.row.opens))
+
+    def show(
+        self, name: str, rows: tuple[StatsRow, ...], heading: str | None = None
+    ) -> None:
         """Replace one section, and its heading when the heading names a window."""
-        self.query_one(f"#stats-{name}", Static).update(content)
+        self.query_one(f"#stats-{name}", StatsSection).show(rows)
         if heading is not None:
             self.query_one(f"#stats-{name}-heading", Static).update(heading)
 
@@ -431,18 +684,19 @@ class RuntimeStatsPane(VerticalScroll):
         log = self.subject.event_log
         now = log.clock()
         buffered = log.recent_events()
-        since = covered_since(
-            buffered,
-            now=now,
-            window=DASHBOARD_RECENT_WINDOW,
-            limit=log.recent_limit,
-        )
+        since = buffer_since(log, buffered, now=now)
         window = events_since(buffered, since)
         covered = covered_text(log, since, now)
         shared = self.subject.rate_limit
+
+        def counted_by(chosen: EventFilter) -> tuple[RuntimeEvent, ...]:
+            """The events ``chosen`` keeps, which the Events tab shows for it."""
+            settled = settle_filter(chosen, buffered, level=log.level, since=since)
+            return settled.matching(buffered)
+
         self.show(
             "allowance",
-            allowance_text(
+            allowance_rows(
                 None if shared is None else shared.reading,
                 others=account_spend(window),
                 window=covered,
@@ -451,31 +705,32 @@ class RuntimeStatsPane(VerticalScroll):
                 attendance=self.subject.attendance,
             ),
         )
-        last = last_github_refresh(buffered)
         self.show(
             "refresh-spend",
-            spend_text(github_spend(() if last is None else last.requests)),
-            last_refresh_heading(last),
+            spend_rows(counted_by(LAST_REFRESH_REQUESTS), LAST_REFRESH_REQUESTS),
+            last_refresh_heading(last_github_refresh(buffered)),
         )
         self.show(
             "window-spend",
-            spend_text(github_spend(window)),
+            spend_rows(counted_by(WINDOW_REQUESTS), WINDOW_REQUESTS),
             f"{SPEND_LABEL} · {covered}",
         )
         self.show(
             "refreshes",
-            refreshes_text(refresh_health(window)),
+            refreshes_rows(
+                refresh_health(window), failed=len(counted_by(FAILED_REFRESHES))
+            ),
             f"{REFRESHES_LABEL} · {covered}",
         )
-        self.show("keys", keys_text(key_health(window)), f"{KEYS_LABEL} · {covered}")
+        self.show("keys", keys_rows(key_health(window)), f"{KEYS_LABEL} · {covered}")
         self.show(
             "commands",
-            commands_text(command_stats(window)),
+            commands_rows(command_stats(counted_by(WINDOW_COMMANDS))),
             f"{COMMANDS_LABEL} · {covered}",
         )
         self.show(
             "process",
-            process_text(
+            process_rows(
                 log,
                 failures=write_failures(window),
                 window=covered,
