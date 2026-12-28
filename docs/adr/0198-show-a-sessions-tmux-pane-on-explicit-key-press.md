@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md
 ---
 
 # Show a session's tmux pane on explicit key press
@@ -75,3 +76,11 @@ session is still listed, `Enter` on it shows that same terminal.
 A session inside another terminal, such as an editor's, a nested tmux server's
 or a Claude Code `--bg` worker's PTY host, has a terminal no pane of this
 server reports, and is refused.
+
+Amended by [ADR 0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)
+([#775](https://github.com/ned2/dashpot/issues/775)): an OpenCode session is
+found by the record its terminal client keeps, and its Host Process is not
+consulted. The rule that told a `--standalone` client's private server from a
+shared one is gone. When several terminals show one session, Dashpot goes to
+the one in its own tmux session if exactly one is there. For every harness, a
+terminal in a container is no longer taken for the host's of the same number.

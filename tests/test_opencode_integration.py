@@ -19,18 +19,24 @@ from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
     ISSUE_WORK_SKILL,
+    IncompleteIntegrationError,
     IncompleteRemovalError,
     IntegrationEnvironment,
     IntegrationError,
     configuration_directory,
     install_integration,
     integration,
+    integration_presence,
     integration_status,
     remove_integration,
     skill_directory,
     user_skills_directory,
 )
-from dashpot.sessions.integrate.opencode_plugin import render_plugin
+from dashpot.sessions.integrate.harness import has_update
+from dashpot.sessions.integrate.opencode_plugin import (
+    render_plugin,
+    render_terminal_plugin,
+)
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,
@@ -84,6 +90,10 @@ def helper(root: Path) -> Path:
 
 def plugin_file(home: Path) -> Path:
     return home / "plugins" / "dashpot.js"
+
+
+def terminal_plugin_file(home: Path) -> Path:
+    return home / "plugins" / "dashpot-tui" / "tui.js"
 
 
 def status(
@@ -190,6 +200,7 @@ def test_install_writes_the_plugin_bound_to_the_helper_and_the_skill(
     assert messages == [
         f"OpenCode release on PATH: {ACCEPTED}, the accepted release",
         f"installed the OpenCode plugin in {plugin_file(home)}",
+        f"installed the OpenCode terminal plugin in {terminal_plugin_file(home)}",
         f"hook publisher: {command}",
         f"installed Dashpot Issue work skill in {skill}",
         f"installed Dashpot Issue arc skill in {home / 'skills' / 'dashpot-execute-issues'}",
@@ -310,6 +321,182 @@ def test_install_refuses_a_helper_inside_a_linked_worktree(tmp_path: Path) -> No
         )
 
     assert not plugin_file(home).exists()
+    assert not terminal_plugin_file(home).exists()
+
+
+def test_an_installation_with_only_the_server_plugin_gains_the_terminal_plugin(
+    tmp_path: Path,
+) -> None:
+    home = opencode_home(tmp_path)
+    command = helper(tmp_path)
+    environment = IntegrationEnvironment(environ={}, version_probe=lambda: None)
+    install_integration("opencode", home, command_path=command)
+    spec = integration("opencode")
+    assert not has_update(spec, home, environment)
+    # As an earlier Dashpot left it.
+    shutil.rmtree(terminal_plugin_file(home).parent)
+
+    assert has_update(spec, home, environment)
+    assert integration_presence("opencode", home, environment=environment).state == (
+        "integrated"
+    )
+    assert f"terminal plugin not installed: no {terminal_plugin_file(home)}" in (
+        status(home, tmp_path)
+    )
+
+    messages = install_integration("opencode", home, command_path=command)
+
+    assert messages[1:3] == [
+        f"OpenCode plugin already installed in {plugin_file(home)}",
+        f"installed the OpenCode terminal plugin in {terminal_plugin_file(home)}",
+    ]
+    assert terminal_plugin_file(home).read_text() == render_terminal_plugin()
+    assert not has_update(spec, home, environment)
+
+
+def test_an_older_terminal_plugin_is_reported_and_updated(tmp_path: Path) -> None:
+    home = opencode_home(tmp_path)
+    command = helper(tmp_path)
+    environment = IntegrationEnvironment(environ={}, version_probe=lambda: None)
+    install_integration("opencode", home, command_path=command)
+    path = terminal_plugin_file(home)
+    path.write_text(path.read_text().replace("LOOK_MS = 250", "LOOK_MS = 500"))
+
+    assert has_update(integration("opencode"), home, environment)
+    assert (
+        f"terminal plugin update available at {path}; run 'dashpot integrate "
+        "opencode' to repair"
+    ) in status(home, tmp_path)
+
+    messages = install_integration("opencode", home, command_path=command)
+
+    assert f"updated the OpenCode terminal plugin in {path}" in messages
+    assert path.read_text() == render_terminal_plugin()
+
+
+@pytest.mark.parametrize("held_by", ["file", "directory", "dangling link"])
+def test_whatever_else_is_at_the_terminal_plugins_path_is_left_alone(
+    tmp_path: Path, held_by: str
+) -> None:
+    home = opencode_home(tmp_path)
+    path = terminal_plugin_file(home)
+    path.parent.mkdir(parents=True)
+    if held_by == "file":
+        path.write_text('export default { id: "mine", setup() {} }\n')
+    elif held_by == "directory":
+        path.mkdir()
+    else:
+        path.symlink_to(tmp_path / "nowhere")
+
+    # Nothing is written, the server's plugin included.
+    with pytest.raises(IntegrationError, match=f"{path}.*move it and retry"):
+        install_integration("opencode", home, command_path=helper(tmp_path))
+    assert not plugin_file(home).exists()
+    assert not (home / "skills").exists()
+
+    messages = status(home, tmp_path)
+    assert messages[0] == f"not installed: no {plugin_file(home)}"
+    assert messages[1].startswith("terminal plugin conflict: ")
+    environment = IntegrationEnvironment(
+        skills=(), agents=(), environ={}, version_probe=lambda: None
+    )
+    presence = integration_presence("opencode", home, environment=environment)
+    assert presence.state == "not integrated"
+
+    # An installation it kept from the terminal plugin has no update to make.
+    plugin_file(home).write_text(render_plugin(helper(tmp_path)))
+    assert not has_update(integration("opencode"), home, environment)
+    messages = remove_integration("opencode", home)
+    assert messages[0] == f"removed the OpenCode plugin {plugin_file(home)}"
+    assert messages[1].startswith(f"left {path} unchanged: ")
+    assert os.path.lexists(path)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
+def test_a_terminal_plugin_that_cannot_be_written_leaves_the_rest_written(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = opencode_home(tmp_path)
+    command = helper(tmp_path)
+    path = terminal_plugin_file(home)
+    path.parent.mkdir(parents=True)
+    # Refused before anything is written, while that can be told beforehand.
+    path.parent.chmod(0o555)
+    try:
+        with pytest.raises(IntegrationError, match=f"{path.parent} is not writable"):
+            install_integration("opencode", home, command_path=command)
+        assert not plugin_file(home).exists()
+        # A write that fails past the checks does not stop the others.
+        monkeypatch.setattr(
+            "dashpot.sessions.integrate.writes._unwritable", lambda _directory: None
+        )
+        with pytest.raises(IncompleteIntegrationError) as incomplete:
+            install_integration("opencode", home, command_path=command)
+    finally:
+        path.parent.chmod(0o755)
+    assert str(incomplete.value).startswith(
+        f"could not install the OpenCode terminal plugin in {path}: [Errno 13] "
+    )
+    assert plugin_file(home).read_text() == render_plugin(command)
+    assert (home / "agent" / "dashpot-worker.md").is_file()
+
+    install_integration("opencode", home, command_path=command)
+
+    assert path.read_text() == render_terminal_plugin()
+
+
+def test_remove_keeps_what_else_is_in_the_terminal_plugins_directory(
+    tmp_path: Path,
+) -> None:
+    home = opencode_home(tmp_path)
+    install_integration("opencode", home, command_path=helper(tmp_path))
+    notes = terminal_plugin_file(home).with_name("notes.md")
+    notes.write_text("mine\n")
+
+    remove_integration("opencode", home)
+
+    assert not terminal_plugin_file(home).exists()
+    assert notes.read_text() == "mine\n"
+
+
+def test_a_terminal_plugin_left_without_the_servers_is_a_partial_integration(
+    tmp_path: Path,
+) -> None:
+    home = opencode_home(tmp_path)
+    install_integration("opencode", home, command_path=helper(tmp_path))
+    plugin_file(home).unlink()
+    environment = IntegrationEnvironment(
+        skills=(), agents=(), environ={}, version_probe=lambda: None
+    )
+
+    presence = integration_presence("opencode", home, environment=environment)
+
+    assert presence.state == "partial"
+    assert presence.detail == (
+        f"no Dashpot plugin at {plugin_file(home)}, but the OpenCode terminal "
+        f"plugin at {terminal_plugin_file(home)}"
+    )
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
+def test_remove_carries_on_past_a_terminal_plugin_it_cannot_unlink(
+    tmp_path: Path,
+) -> None:
+    home = opencode_home(tmp_path)
+    install_integration("opencode", home, command_path=helper(tmp_path))
+    path = terminal_plugin_file(home)
+    path.parent.chmod(0o555)
+    try:
+        with pytest.raises(IncompleteRemovalError) as incomplete:
+            remove_integration("opencode", home)
+    finally:
+        path.parent.chmod(0o755)
+
+    assert str(incomplete.value).startswith(
+        f"could not remove the OpenCode terminal plugin {path}: [Errno 13] "
+    )
+    assert not plugin_file(home).exists()
+    assert not (home / "agent" / "dashpot-worker.md").exists()
 
 
 def test_remove_takes_only_what_opencodes_integration_owns(
@@ -326,6 +513,7 @@ def test_remove_takes_only_what_opencodes_integration_owns(
     skill = home / "skills" / "dashpot-issue-work"
     assert messages == [
         f"removed the OpenCode plugin {plugin_file(home)}",
+        f"removed the OpenCode terminal plugin {terminal_plugin_file(home)}",
         f"removed the Dashpot Issue work skill from {skill}",
         f"removed the Dashpot Issue arc skill from {home / 'skills' / 'dashpot-execute-issues'}",
         f"removed the Dashpot worker agent from {home / 'agent' / 'dashpot-worker.md'}",
@@ -333,9 +521,12 @@ def test_remove_takes_only_what_opencodes_integration_owns(
     assert not plugin_file(home).exists()
     assert not skill.exists()
     assert (claude_skill / "SKILL.md").is_file()
-    assert remove_integration("opencode", home)[0] == (
-        f"OpenCode integration is not installed: no {plugin_file(home)}"
-    )
+    # OpenCode reads every directory beside the plugin as one more plugin.
+    assert not terminal_plugin_file(home).parent.exists()
+    assert remove_integration("opencode", home)[:2] == [
+        f"OpenCode plugin is not installed: no {plugin_file(home)}",
+        f"OpenCode terminal plugin is not installed: no {terminal_plugin_file(home)}",
+    ]
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
@@ -377,9 +568,10 @@ def test_status_of_a_current_installation(tmp_path: Path) -> None:
 
     messages = status(home, tmp_path)
 
-    assert messages[:3] == [
+    assert messages[:4] == [
         f"plugin installed in {plugin_file(home)}",
         f"hook publisher: {command}",
+        f"terminal plugin installed in {terminal_plugin_file(home)}",
         f"Issue work skill installed in {home / 'skills' / 'dashpot-issue-work'} "
         f"for Dashpot {BUNDLED_SKILL_VERSION}",
     ]

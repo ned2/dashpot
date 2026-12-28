@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import pty
+import shutil
 import subprocess
 import sys
 import time
@@ -43,7 +44,7 @@ STARTED = "Mon Dec 28 03:59:56 2026"
 LATER = "Mon Dec 28 04:10:00 2026"
 CLIENT = "%0 100 $0 /dev/pts/1"
 RECORDED = RecordedHostProcess(pid=42, started_at=STARTED)
-TERMINAL = ProcessTerminal(STARTED, "/dev/pts/7")
+TERMINAL = ProcessTerminal(STARTED, "/dev/pts/7", True)
 
 
 def session_run(
@@ -65,7 +66,7 @@ def pane(
     session: str = "$0",
     current: int = 0,
     attached: int = 1,
-    label: str = "2 my work",
+    label: str = "2 0 my work",
 ) -> str:
     return f"{terminal} {dead} {active} {pane_id} {window} {session} {current} {attached} {label}"
 
@@ -221,7 +222,7 @@ def test_anything_but_one_matching_pane_stays_put(
         (ProcessAbsent(42), None, "(pid 42) is gone"),
         (
             ProcessPresent(ProcessIdentity(42, 1, "vim", LATER, "vim")),
-            ProcessTerminal(LATER, "/dev/pts/7"),
+            ProcessTerminal(LATER, "/dev/pts/7", True),
             "(pid 42) is gone",
         ),
         (
@@ -231,13 +232,13 @@ def test_anything_but_one_matching_pane_stays_put(
         ),
         # The process ended, or its pid was reused, between the two probes.
         (None, None, "(pid 42) is gone"),
-        (None, ProcessTerminal(LATER, "/dev/pts/7"), "(pid 42) is gone"),
+        (None, ProcessTerminal(LATER, "/dev/pts/7", True), "(pid 42) is gone"),
         (
             None,
             ProcessUnobservable(42, "ps-timeout"),
             "cannot be observed: ps-timeout",
         ),
-        (None, ProcessTerminal(STARTED, None), "(pid 42) has no terminal"),
+        (None, ProcessTerminal(STARTED, None, False), "(pid 42) has no terminal"),
     ],
 )
 def test_a_host_process_that_is_not_proved_the_recorded_one_is_refused(
@@ -270,9 +271,6 @@ def test_a_session_without_a_recorded_host_process_is_refused() -> None:
         ("codex", "codex app-server --listen unix:// --managed-daemon", True),
         ("codex", "codex app-server", True),
         ("codex", "codex resume 0199", False),
-        ("opencode", "opencode serve --service", True),
-        ("opencode", "opencode serve --port 4096", True),
-        ("opencode", "opencode serve --stdio --port 0", False),
         ("claude-code", "claude --resume app-server", False),
     ],
 )
@@ -281,8 +279,7 @@ def test_a_shared_servers_own_terminal_is_never_taken_for_the_sessions(
 ) -> None:
     # Even a server someone started by hand in a pane shows no session there.
     tmux = FakeTmux([pane()])
-    command = "opencode" if harness == "opencode" else harness
-    observed = ProcessPresent(ProcessIdentity(42, 1, command, STARTED, arguments))
+    observed = ProcessPresent(ProcessIdentity(42, 1, harness, STARTED, arguments))
     show = switcher(tmux, observed=observed)
     run = session_run(harness)
     if shared:
@@ -339,7 +336,7 @@ def test_a_processs_terminal_is_read_beside_its_start_time() -> None:
                 identity = local_process_lookup(process.pid)
                 assert isinstance(identity, ProcessPresent)
                 assert process_terminal(process.pid) == ProcessTerminal(
-                    identity.identity.started_at, path
+                    identity.identity.started_at, path, True
                 )
             finally:
                 process.kill()
@@ -352,24 +349,158 @@ def test_a_processs_terminal_is_read_beside_its_start_time() -> None:
 @pytest.mark.parametrize(
     ("output", "observed"),
     [
-        (f"{STARTED} pts/7\n", TERMINAL),
-        (f"{STARTED} ttys003\n", ProcessTerminal(STARTED, "/dev/ttys003")),
+        (f"{STARTED} pts/7 42 42\n", TERMINAL),
+        # Stopped by job control, it is behind its shell.
+        (f"{STARTED} pts/7 42 40\n", ProcessTerminal(STARTED, "/dev/pts/7", False)),
+        (
+            f"{STARTED} ttys003 42 42\n",
+            ProcessTerminal(STARTED, "/dev/ttys003", True),
+        ),
         # Linux and macOS each have their own sign for no terminal.
-        (f"{STARTED} ?\n", ProcessTerminal(STARTED, None)),
-        (f"{STARTED} ??\n", ProcessTerminal(STARTED, None)),
+        (f"{STARTED} ? 42 -1\n", ProcessTerminal(STARTED, None, False)),
+        (f"{STARTED} ?? 0 0\n", ProcessTerminal(STARTED, None, False)),
         ("garbage\n", ProcessUnobservable(42, "ps-unparseable")),
         (None, ProcessUnobservable(42, "ps-failed")),
     ],
 )
 def test_a_terminal_ps_cannot_report_is_never_guessed(
-    output: str | None, observed: ProcessTerminal | ProcessUnobservable
+    output: str | None,
+    observed: ProcessTerminal | ProcessUnobservable,
+    tmp_path: Path,
 ) -> None:
+    device = tmp_path.stat()
     completed = Mock(returncode=0 if output else 1, stdout=output or "")
     with (
         patch("dashpot.sessions.processes.os.kill"),
         patch("dashpot.sessions.processes.subprocess.run", return_value=completed),
+        patch("dashpot.sessions.processes.os.stat", return_value=device),
     ):
         assert process_terminal(42) == observed
+
+
+@pytest.mark.parametrize(
+    ("platform", "observed"),
+    [
+        pytest.param(
+            "linux", ProcessUnobservable(42, "isolated-terminal"), id="unreadable"
+        ),
+        pytest.param(
+            "darwin",
+            ProcessTerminal(STARTED, "/dev/ttys003", True),
+            id="macos-has-one-set-of-terminals",
+        ),
+    ],
+)
+def test_a_terminal_whose_device_cannot_be_read_is_refused_on_linux(
+    platform: str, observed: ProcessTerminal | ProcessUnobservable
+) -> None:
+    completed = subprocess.CompletedProcess([], 0, f"{STARTED} ttys003 42 42\n", "")
+    with (
+        patch("dashpot.sessions.processes.os.kill"),
+        patch("dashpot.sessions.processes.subprocess.run", return_value=completed),
+        patch("dashpot.sessions.processes.os.stat", side_effect=PermissionError),
+        patch("dashpot.sessions.processes.sys.platform", platform),
+    ):
+        assert process_terminal(42) == observed
+
+
+# Becomes a process whose controlling terminal is the first of the devpts
+# mount at ``sys.argv[1]``, with it or ``/dev/null`` as its descriptors.
+ON_OWN_TERMINAL = """
+import fcntl, os, struct, sys, termios
+master = os.open(sys.argv[1] + "/ptmx", os.O_RDWR | os.O_NOCTTY)
+os.set_inheritable(master, True)  # Closing it would hang up the terminal.
+fcntl.ioctl(master, 0x40045431, struct.pack("i", 0))  # TIOCSPTLCK
+terminal = fcntl.ioctl(master, 0x5441, os.O_RDWR | os.O_NOCTTY)  # TIOCGPTPEER
+os.setsid()
+fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+held = terminal if sys.argv[2] == "terminal" else os.open("/dev/null", os.O_RDWR)
+print("up", flush=True)
+for descriptor in range(3):
+    os.dup2(held, descriptor)
+os.execvp("sleep", ["sleep", "60"])
+"""
+# The host's terminal, with nothing under its name: as ``bwrap --dev /dev``.
+ON_HOSTS_TERMINAL = """
+import fcntl, os, sys, termios
+terminal = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY)
+os.setsid()
+fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+print("up", flush=True)
+for descriptor in range(3):
+    os.dup2(terminal, descriptor)
+os.execvp("unshare", ["unshare", "-Urm", "sh", "-c",
+    "mount -t tmpfs none /dev/pts && exec sleep 60"])
+"""
+
+
+def ready(process: subprocess.Popen[str]) -> None:
+    """Wait until the process is ``sleep``, or skip where the host forbids that."""
+    assert process.stdout is not None
+    process.stdout.readline()
+    for _ in range(500):
+        command = Path(f"/proc/{process.pid}/comm")
+        if process.poll() is not None or not command.exists():
+            pytest.skip("this host allows no user namespace with such a mount")
+        if command.read_text() == "sleep\n":
+            return
+        time.sleep(0.01)
+    pytest.fail("the process never became sleep")
+
+
+@pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
+@pytest.mark.parametrize(
+    ("mounted", "descriptors"),
+    [("host", "terminal"), ("elsewhere", "terminal"), ("host", "redirected")],
+)
+def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts(
+    tmp_path: Path, mounted: str, descriptors: str
+) -> None:
+    # In this PID namespace, as a container started with the host's is.
+    at = "/dev/pts" if mounted == "host" else str(tmp_path)
+    mount = f"mount -t devpts -o newinstance,ptmxmode=0666 devpts {at}"
+    command = f'{mount} && exec "$@"'
+    program = [sys.executable, "-c", ON_OWN_TERMINAL, at, descriptors]
+    # The host has a terminal of that number: the lowest free is taken first.
+    controllers = [os.openpty()] if not Path("/dev/pts/0").exists() else []
+    with subprocess.Popen(
+        ["unshare", "-Urm", "sh", "-c", command, "sh", *program],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ) as process:
+        try:
+            ready(process)
+            assert process_terminal(process.pid) == ProcessUnobservable(
+                process.pid, "isolated-terminal"
+            )
+        finally:
+            process.kill()
+            for descriptor in (one for pair in controllers for one in pair):
+                os.close(descriptor)
+
+
+@pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
+def test_a_sandbox_that_hides_the_hosts_terminals_keeps_its_own() -> None:
+    controller, terminal = os.openpty()
+    path = os.ttyname(terminal)
+    try:
+        with subprocess.Popen(
+            [sys.executable, "-c", ON_HOSTS_TERMINAL, path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ) as process:
+            try:
+                ready(process)
+                observed = process_terminal(process.pid)
+                assert isinstance(observed, ProcessTerminal)
+                assert (observed.path, observed.foreground) == (path, True)
+            finally:
+                process.kill()
+    finally:
+        os.close(controller)
+        os.close(terminal)
 
 
 def test_a_terminal_whose_process_cannot_be_probed_is_unobservable() -> None:

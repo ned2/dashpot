@@ -1,17 +1,23 @@
-"""Install, remove and report OpenCode's managed plugin, and the OpenCode it runs under.
+"""Install, remove and report OpenCode's managed plugins, and the OpenCode they run under.
 
-OpenCode loads the plugin in place of hook definitions (ADR 0079). Its
-report also names the OpenCode releases on PATH and in the shared service,
-other copies of the plugin OpenCode would load, and the other harnesses'
-skill copies OpenCode also discovers (ADR 0090).
+OpenCode's server loads one plugin in place of hook definitions (ADR 0079),
+and each of its terminal clients loads another, the terminal plugin, which
+records the session on its screen (ADR 0220). The report also names the
+OpenCode releases on PATH and in the shared service, other copies of the
+plugin OpenCode would load, and the other harnesses' skill copies OpenCode
+also discovers (ADR 0090).
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import re
 import stat
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import override
 
@@ -47,12 +53,21 @@ OPENCODE_RELEASE = re.compile(
     r"(?:opencode )?v?(?P<release>\d+\.\d+\.\d+\S*)", re.IGNORECASE
 )
 PLUGIN_MARKER = "// dashpot-managed-plugin: opencode"
+TERMINAL_PLUGIN_MARKER = "// dashpot-managed-tui-plugin: opencode"
+# A terminal client reads a plugin only from a directory of its own, and finds
+# its entry point by this name.
+TERMINAL_PLUGIN_FILE = Path("plugins", "dashpot-tui", "tui.js")
 PLUGIN_HELPER_PLACEHOLDER = '"__DASHPOT_OPENCODE_HELPER__"'
 PLUGIN_HELPER = re.compile(r'^const HELPER = (".*");$', re.MULTILINE)
 
 
 class OpenCodePlugin(HookInstaller):
-    """The managed plugin OpenCode loads from its configuration directory."""
+    """The managed plugins OpenCode loads from its configuration directory.
+
+    The server's plugin publishes every lifecycle event, so it alone decides
+    whether OpenCode is integrated. The terminal plugin serves only ``Enter``
+    in the Sessions pane: an integration without it has an update waiting.
+    """
 
     @property
     @override
@@ -68,10 +83,11 @@ class OpenCodePlugin(HookInstaller):
         *,
         version_probe: Callable[[], str | None],
     ) -> list[Planned]:
-        """The plugin bound to ``command``, after the release on PATH it would run under.
+        """Both plugins, after the release on PATH they would run under.
 
-        The plugin is refused while the ``opencode`` on PATH, which
-        ``version_probe`` asks, is a v1 release (ADR 0090).
+        The server's is bound to ``command``. Both are refused while the
+        ``opencode`` on PATH, which ``version_probe`` asks, is a v1 release
+        (ADR 0090).
         """
         reported = version_probe()
         release = None if reported is None else opencode_release(reported)
@@ -83,12 +99,28 @@ class OpenCodePlugin(HookInstaller):
             )
         return [
             *_opencode_release_status("OpenCode release on PATH", reported),
-            _plan_plugin(spec, home, command),
+            _plan_plugin(_server_plugin(spec, home), render_plugin(command)),
+            _plan_plugin(_terminal_plugin(spec, home), render_terminal_plugin()),
         ]
 
     @override
-    def remove(self, spec: HarnessIntegration, home: Path) -> str:
-        return _remove_plugin(spec, home)
+    def removals(
+        self, spec: HarnessIntegration, home: Path
+    ) -> Sequence[Callable[[], str]]:
+        return (
+            partial(_remove_plugin, _server_plugin(spec, home)),
+            partial(_remove_terminal_plugin, _terminal_plugin(spec, home)),
+        )
+
+    @override
+    def remains(self, spec: HarnessIntegration, home: Path) -> list[str]:
+        """The terminal plugin, when the server's is not there."""
+        terminal = _terminal_plugin(spec, home)
+        try:
+            installed = terminal.installed() is not None
+        except IntegrationError:
+            return []
+        return [f"the {terminal.name} at {terminal.path}"] if installed else []
 
     @override
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
@@ -108,17 +140,24 @@ class OpenCodePlugin(HookInstaller):
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
         try:
-            plugin = _managed_plugin(home / spec.hooks_file)
+            plugin = _server_plugin(spec, home).installed()
         # Asked only of an integrated harness, whose plugin
         # ``integration_presence`` has just read as Dashpot's.
         except IntegrationError:  # pragma: no cover
             return False
         helper = None if plugin is None else _plugin_helper(plugin)
-        return helper is not None and plugin != render_plugin(helper)
+        if helper is not None and plugin != render_plugin(helper):
+            return True
+        try:
+            terminal = _terminal_plugin(spec, home).installed()
+        # A file Dashpot does not manage is no update: refreshing refuses it.
+        except IntegrationError:
+            return False
+        return terminal != render_terminal_plugin()
 
     @override
     def status_lines(self, spec: HarnessIntegration, home: Path) -> list[str]:
-        return _plugin_status(spec, home)
+        return [*_plugin_status(spec, home), *_terminal_plugin_status(spec, home)]
 
     @override
     def approval_lines(
@@ -156,44 +195,73 @@ class OpenCodePlugin(HookInstaller):
 OPENCODE_PLUGIN = OpenCodePlugin()
 
 
-def _bundled_plugin() -> Path:
-    return Path(__file__).parents[2] / "plugins" / "opencode.js"
+def _bundled_plugin(name: str) -> str:
+    source = Path(__file__).parents[2] / "plugins" / name
+    return source.read_text(encoding="utf-8")
 
 
 def render_plugin(command: Path) -> str:
-    """The managed plugin, bound to the helper at ``command``."""
-    source = _bundled_plugin().read_text(encoding="utf-8")
-    return source.replace(PLUGIN_HELPER_PLACEHOLDER, json.dumps(str(command)), 1)
+    """The managed server plugin, bound to the helper at ``command``."""
+    return _bundled_plugin("opencode.js").replace(
+        PLUGIN_HELPER_PLACEHOLDER, json.dumps(str(command)), 1
+    )
 
 
-def _managed_plugin(path: Path) -> str | None:
-    """The managed plugin's text at ``path``; ``None`` when there is no file.
-
-    A file that is not Dashpot's is refused rather than overwritten or
-    removed: it is the user's plugin of the same name.
-    """
-    if not path.exists():
-        return None
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise IntegrationError(
-            f"cannot read the plugin at {path}: {exc}; move it and retry"
-        ) from exc
-    if not text.startswith(PLUGIN_MARKER):
-        raise IntegrationError(
-            f"{path} is not a plugin Dashpot manages; move it and retry"
-        )
-    return text
+def render_terminal_plugin() -> str:
+    """The managed terminal plugin, which runs no helper and so is bound to none."""
+    return _bundled_plugin("opencode-tui.js")
 
 
-def _plan_plugin(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
-    """The pending write of the plugin bound to ``command``, unless it is current."""
-    path = home / spec.hooks_file
-    current = _managed_plugin(path)
-    rendered = render_plugin(command)
+@dataclass(frozen=True, slots=True)
+class _ManagedPlugin:
+    """One plugin file Dashpot owns while it opens with the plugin's marker."""
+
+    # What ``integrate``'s messages call it, such as "OpenCode plugin".
+    name: str
+    path: Path
+    marker: str
+
+    def installed(self) -> str | None:
+        """The managed plugin's text; ``None`` when nothing is at its path.
+
+        Anything there that is not Dashpot's is refused rather than
+        overwritten or removed: it is the user's plugin of the same name.
+        """
+        if not os.path.lexists(self.path):
+            return None
+        try:
+            text = self.path.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as exc:
+            raise IntegrationError(
+                f"cannot read the plugin at {self.path}: {exc}; move it and retry"
+            ) from exc
+        if not text.startswith(self.marker):
+            raise IntegrationError(
+                f"{self.path} is not a plugin Dashpot manages; move it and retry"
+            )
+        return text
+
+
+def _server_plugin(spec: HarnessIntegration, home: Path) -> _ManagedPlugin:
+    return _ManagedPlugin(
+        f"{spec.display} plugin", home / spec.hooks_file, PLUGIN_MARKER
+    )
+
+
+def _terminal_plugin(spec: HarnessIntegration, home: Path) -> _ManagedPlugin:
+    return _ManagedPlugin(
+        f"{spec.display} terminal plugin",
+        home / TERMINAL_PLUGIN_FILE,
+        TERMINAL_PLUGIN_MARKER,
+    )
+
+
+def _plan_plugin(plugin: _ManagedPlugin, rendered: str) -> Planned:
+    """The pending write of a plugin's shipped text, unless it is current."""
+    path = plugin.path
+    current = plugin.installed()
     if current == rendered:
-        return f"{spec.display} plugin already installed in {path}"
+        return f"{plugin.name} already installed in {path}"
     action = "install" if current is None else "update"
 
     def write() -> str:
@@ -202,44 +270,56 @@ def _plan_plugin(spec: HarnessIntegration, home: Path, command: Path) -> Planned
             replace_atomically(path, rendered, temporary_prefix=f".{path.name}.")
         except OSError as exc:
             raise IntegrationError(
-                f"could not {action} the {spec.display} plugin in {path}: {exc}"
+                f"could not {action} the {plugin.name} in {path}: {exc}"
             ) from exc
         verb = "installed" if current is None else "updated"
-        return f"{verb} the {spec.display} plugin in {path}"
+        return f"{verb} the {plugin.name} in {path}"
 
     return PendingWrite(
-        subject=f"the {spec.display} plugin at {path}",
+        subject=f"the {plugin.name} at {path}",
         directories=(path.parent,),
         perform=write,
     )
 
 
-def _remove_plugin(spec: HarnessIntegration, home: Path) -> str:
-    """Remove the managed plugin, leaving any other file at its path alone.
+def _remove_plugin(plugin: _ManagedPlugin) -> str:
+    """Remove a managed plugin, leaving any other file at its path alone.
 
     Raises ``IntegrationError`` when the managed plugin cannot be unlinked.
     """
-    path = home / spec.hooks_file
+    path = plugin.path
     try:
-        current = _managed_plugin(path)
+        current = plugin.installed()
     except IntegrationError as exc:
         return f"left {path} unchanged: {exc}"
     if current is None:
-        return f"{spec.display} integration is not installed: no {path}"
+        return f"{plugin.name} is not installed: no {path}"
     try:
         path.unlink()
     except OSError as exc:
         raise IntegrationError(
-            f"could not remove the {spec.display} plugin {path}: {exc}"
+            f"could not remove the {plugin.name} {path}: {exc}"
         ) from exc
-    return f"removed the {spec.display} plugin {path}"
+    return f"removed the {plugin.name} {path}"
+
+
+def _remove_terminal_plugin(plugin: _ManagedPlugin) -> str:
+    """Remove the managed terminal plugin, and its directory once that is empty."""
+    installed = os.path.lexists(plugin.path)
+    message = _remove_plugin(plugin)
+    # Whatever else is in the directory is the user's, so it stays.
+    if installed and not os.path.lexists(plugin.path):
+        with contextlib.suppress(OSError):
+            plugin.path.parent.rmdir()
+    return message
 
 
 def _plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
     """Report whether the managed plugin is installed, current, and bound to a helper."""
-    path = home / spec.hooks_file
+    plugin = _server_plugin(spec, home)
+    path = plugin.path
     try:
-        current = _managed_plugin(path)
+        current = plugin.installed()
     except IntegrationError as exc:
         return [f"plugin conflict: {exc}"]
     if current is None:
@@ -258,6 +338,23 @@ def _plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
         )
     messages.extend(publisher_status(spec.harness, str(helper), helper))
     return messages
+
+
+def _terminal_plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
+    """Report whether the managed terminal plugin is installed and current."""
+    plugin = _terminal_plugin(spec, home)
+    try:
+        current = plugin.installed()
+    except IntegrationError as exc:
+        return [f"terminal plugin conflict: {exc}"]
+    if current is None:
+        return [f"terminal plugin not installed: no {plugin.path}"]
+    if current != render_terminal_plugin():
+        return [
+            f"terminal plugin update available at {plugin.path}; run 'dashpot "
+            f"integrate {spec.harness}' to repair"
+        ]
+    return [f"terminal plugin installed in {plugin.path}"]
 
 
 def _plugin_helper(plugin: str) -> Path | None:

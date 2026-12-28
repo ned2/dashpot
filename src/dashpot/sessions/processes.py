@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
+import sys
 from collections.abc import Callable, Generator, Iterable, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -128,7 +130,9 @@ class ProcessUnobservable:
     """The process could not be observed; nothing is known about its state.
 
     ``reason`` is one of ``isolated-namespace``, ``ps-unavailable``,
-    ``ps-timeout``, ``ps-failed``, ``ps-unparseable``, or ``kill-failed``.
+    ``ps-timeout``, ``ps-failed``, ``ps-unparseable``, ``kill-failed``, or
+    ``isolated-terminal``, for a process whose terminal is not shown to be
+    the one this command knows by that name, as in a container.
     ``isolated-namespace`` says the process was recorded in another PID
     namespace than this command's, or, for a process recorded without one,
     that this command runs where processes outside its namespace are hidden.
@@ -147,11 +151,13 @@ class ProcessTerminal:
     """The controlling terminal of the process that started at ``started_at``.
 
     ``path`` is the terminal's device path, or ``None`` for a process that
-    has none.
+    has none. ``foreground`` says whether the process is in the terminal's
+    foreground process group, which one stopped by job control is not.
     """
 
     started_at: str
     path: str | None
+    foreground: bool
 
 
 # ``None`` when no process has the PID.
@@ -416,23 +422,54 @@ def process_terminal(pid: int) -> ProcessTerminal | ProcessUnobservable | None:
     """Observe the controlling terminal of one process of this PID namespace.
 
     Its start time comes from the same ``ps`` row, so a caller can tell that
-    the terminal belongs to the process it recorded and not to a later one.
+    the terminal belongs to the process it recorded and not to a later one,
+    and so does the terminal's foreground process group.
     """
     presence = _host_process_presence(pid)
     if isinstance(presence, ProcessAbsent):
         return None
     if presence is not None:
         return presence
-    output = _ps_column_output(pid, ("lstart", "tty"))
+    output = _ps_column_output(pid, ("lstart", "tty", "pgid", "tpgid"))
     if isinstance(output, ProcessUnobservable):
         return output
     fields = output.split()
-    if len(fields) != 6:
+    if len(fields) != 8:
         return ProcessUnobservable(pid, "ps-unparseable")
     # Linux prints ``?`` for no terminal and macOS ``??``.
     name = fields[5]
     path = None if not name.strip("?-") else f"/dev/{name}"
-    return ProcessTerminal(" ".join(fields[:5]), path)
+    if path is not None and not _names_own_terminal(pid, path):
+        return ProcessUnobservable(pid, "isolated-terminal")
+    foreground = path is not None and fields[6] == fields[7]
+    return ProcessTerminal(" ".join(fields[:5]), path, foreground)
+
+
+def _names_own_terminal(pid: int, path: str) -> bool:
+    """Whether ``path`` is the same terminal for the process as for this command.
+
+    ``ps`` makes the path from a device number, and on Linux each devpts
+    mount numbers its terminals from 0. A process in a container that shares
+    this PID namespace can therefore report ``/dev/pts/0`` for a terminal
+    that is not this host's ``/dev/pts/0``.
+
+    A standard descriptor open on a terminal of that number is the terminal
+    itself, so it decides, also for a sandboxed process that has the host's
+    terminal but no name for it. With all three redirected, what the name
+    means from the process's own root does.
+    """
+    if sys.platform != "linux":
+        return True
+    try:
+        named = os.stat(path)
+        for descriptor in range(3):
+            with suppress(OSError):
+                held = os.stat(f"/proc/{pid}/fd/{descriptor}")
+                if stat.S_ISCHR(held.st_mode) and held.st_rdev == named.st_rdev:
+                    return os.path.samestat(held, named)
+        return os.path.samestat(os.stat(f"/proc/{pid}/root{path}"), named)
+    except OSError:
+        return False
 
 
 def process_started_at(started_at: str) -> datetime | None:

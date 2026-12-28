@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0197-record-the-hook-events-integrate-registers.md
+amended-by: 0197-record-the-hook-events-integrate-registers.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md
 ---
 
 # Integrate several harnesses, and every integrated one, in one command
@@ -139,6 +139,9 @@ harness, several, or `--installed` is refused.
   has all of them is integrated though this release subscribes another, which
   `--installed` adds. The consequence above holds for an installation without
   that record, or missing an event it names.
+- Amended by [ADR 0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md):
+  OpenCode's terminal plugin left without the server's is partial too, and
+  the server's without the terminal plugin is integrated, with an update.
 - [ADR 0110](0110-check-every-integrate-destination-before-writing-and-carry-on-past-a-failed-write.md)'s
   single-harness behaviour and its per-harness rule are unchanged, so it is
   not amended; neither is

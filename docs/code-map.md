@@ -164,7 +164,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/opencode_publisher_records.py`](../src/dashpot/sessions/opencode_publisher_records.py) | Keeps the Publisher Record of one hook store's OpenCode sessions. |
 | Agent Session labels | [`sessions/session_labels.py`](../src/dashpot/sessions/session_labels.py) | Formats an Agent Session's display label, never its identity. |
 | Leaving a Worktree, resuming a session | [`sessions/session_exits.py`](../src/dashpot/sessions/session_exits.py) | Names each harness's way to move or end a session, its resume command, and how to stop its Sub-agents, for every surface that tells a person. |
-| Showing a session's tmux pane | [`sessions/session_panes.py`](../src/dashpot/sessions/session_panes.py) | Finds the pane running an Agent Session's Host Process on `Enter` and switches the dashboard's tmux client to it; it changes no session. |
+| Showing a session's tmux pane | [`sessions/session_panes.py`](../src/dashpot/sessions/session_panes.py) | On `Enter`, finds the pane of an Agent Session's Host Process, or of the OpenCode terminal that displays it, and switches the dashboard's tmux client there; it changes no session. |
+| Displayed-Session Record | [`sessions/displayed_sessions.py`](../src/dashpot/sessions/displayed_sessions.py) | Reads the fresh records OpenCode's terminal clients keep of the session each displays; it writes and removes none. |
 | Agent Run | [`sessions/agent_runs.py`](../src/dashpot/sessions/agent_runs.py) | Observes Agent Runs and Agent Sessions across the Work Stores and hook stores. |
 | Orphaned Agent Run | [`sessions/orphaned_runs.py`](../src/dashpot/sessions/orphaned_runs.py) | Tells an Orphaned Agent Run by the one rule observation, `work` and Cleanup share. |
 | Issue Binding | [`sessions/agent_bindings.py`](../src/dashpot/sessions/agent_bindings.py) | Validates observed Agent Runs' Issue Bindings against the Issues. |
@@ -186,7 +187,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/installer.py`](../src/dashpot/sessions/integrate/installer.py) | The interface a hook installer implements. |
 | | [`sessions/integrate/hooks_file.py`](../src/dashpot/sessions/integrate/hooks_file.py) | Installs, removes and reports Dashpot's handlers in a Codex or Claude Code hooks file, and records the events it registered there. |
 | | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
-| | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed plugin, and the OpenCode it runs under. |
+| | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed server and terminal plugins, and the OpenCode they run under. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |
@@ -196,6 +197,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`skills/dashpot-execute-issues/`](../src/dashpot/skills/dashpot-execute-issues/) | The user-invoked skill a Lead runs to land an Arc of Issues through Workers. |
 | | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, and every other agent as a Sub-agent. |
 | | [`plugins/opencode.js`](../src/dashpot/plugins/opencode.js) | The OpenCode plugin that hands OpenCode's own session events to the hook publisher, in OpenCode's order. |
+| | [`plugins/opencode-tui.js`](../src/dashpot/plugins/opencode-tui.js) | The OpenCode terminal plugin that keeps the Displayed-Session Record of its own client, and clears those of dead ones. |
 
 ## Presentation
 

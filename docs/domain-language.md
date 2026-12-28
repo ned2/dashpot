@@ -509,12 +509,15 @@ Work Store and observation code speak to the adapters and never to one
 harness's internals.
 
 **Harness Integration**:
-The opt-in hooks, or for OpenCode the managed plugin, together with the
+The opt-in hooks, or for OpenCode the managed plugins, together with the
 managed skill copies and agents, that `dashpot integrate` installs for one
 harness. A harness is **integrated** when every one of Dashpot's lifecycle
 hooks is registered for it, however stale its skills or agents; **partial**
-when only some are, or when a managed skill or agent is left without any;
-and **not integrated** otherwise. A hook event this release adds does not
+when only some are, or when a managed skill, agent or OpenCode terminal
+plugin is left without any; and **not integrated** otherwise. OpenCode's
+lifecycle hooks are its server plugin's alone, so an installation without the
+terminal plugin is integrated, with an update available
+([ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)). A hook event this release adds does not
 make a harness partial while every event Dashpot recorded registering there
 is still registered
 ([ADR 0197](adr/0197-record-the-hook-events-integrate-registers.md)).
@@ -558,6 +561,20 @@ record, and holds no session's lifecycle, only how far each session's
 publications have reached.
 _Avoid_: incarnation, which is a span of one Host Process holding a session;
 plugin session or plugin identity
+
+**Displayed-Session Record**:
+What one OpenCode terminal client last reported of its own screen: the session
+it displays and that session's root, with the client's pid, start time and PID
+namespace. Dashpot's **terminal plugin**, which runs in the client, keeps it in
+the machine-local state directory; the **server plugin**, whose instances are
+Publisher Generations, runs in the Host Process and has no part in it. It is
+evidence of which terminal shows a session only while it is fresh and its
+client is in the foreground of that terminal, and `Enter` in the Sessions pane
+is its one reader. It is not a hook record, names no Host Process, and says
+nothing of whether a session is live
+([ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
+_Avoid_: attached session, current session, or active session, for the session
+a client displays; client record
 
 **Host Process**:
 The nearest harness process that executes an Agent Session's turns, keyed by

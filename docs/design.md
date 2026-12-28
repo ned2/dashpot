@@ -631,7 +631,8 @@ of the heading line, `opened 3d ago by ned2` on the right, and both panes'
 borders in the Issue's state colour). A refresh updates the open Issue view in
 place, changing only what it renders differently, so each pane keeps the place
 a person scrolled it to. `Enter` on a session shows its tmux pane
-([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)) and
+([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md),
+[ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)) and
 is unbound on Pull Requests. `d` on a session or a Worktree reviews what
 changed there since it left the Integration Branch
 ([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)). Each

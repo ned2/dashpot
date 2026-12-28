@@ -20,6 +20,7 @@ PACKAGE = ROOT / "src" / "dashpot"
 ASSETS = (
     "dashpot.tcss",
     "plugins/opencode.js",
+    "plugins/opencode-tui.js",
     "py.typed",
     *sorted(
         path.relative_to(PACKAGE).as_posix()

@@ -22,7 +22,7 @@ into a harness automatically; register the lifecycle hooks once per user with:
 ```bash
 dashpot integrate codex                 # hooks plus the bundled skills in ~/.agents/skills/
 dashpot integrate claude-code           # hooks plus the bundled skills in ~/.claude/skills/
-dashpot integrate opencode              # the managed plugin, the dashpot-worker agent and skills in OpenCode's config
+dashpot integrate opencode              # the managed plugins, the dashpot-worker agent and skills in OpenCode's config
 dashpot integrate --installed           # refresh every harness already integrated
 dashpot integrate <harness> --status    # diagnose hooks, skills, records, identity
 dashpot integrate <harness> --remove    # remove Dashpot's hooks and managed skills
@@ -1062,6 +1062,9 @@ managed plugin, `plugins/dashpot.js`, to OpenCode's global configuration
 directory, bound to this environment's `dashpot-opencode-hook` helper, and
 the bundled skills to that directory's `skills/`
 ([ADR 0079](adr/0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md)).
+Beside it goes a terminal plugin, `plugins/dashpot-tui/tui.js`, which
+publishes nothing about a session's state and is
+[described below](#opencode-hosting-modes).
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
 Sub-agent as, whose permissions deny `*session_move` and let it launch no
@@ -1071,7 +1074,7 @@ it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
 [ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
-The plugin is thin: it reports OpenCode's own session events, in each
+The server's plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
 
@@ -1088,10 +1091,14 @@ instances share one registry that publishes each event once:
 
 No server says which terminals show a session, and a `--standalone` client's
 private server has no terminal of its own. Its parent, the client, does, but
-may by then show another session. A
-[spike](spikes/shared-server-session-terminal-spike.md#opencode) at 2.6.7 found
-that a plugin inside each client can report the session on its screen. Dashpot
-does not install one yet ([#775](https://github.com/ned2/dashpot/issues/775)).
+may by then show another session. So Dashpot's terminal plugin, which
+`dashpot integrate opencode` installs, runs inside each client and keeps a
+record of the session on its screen. `Enter` in the Sessions pane finds an
+OpenCode session's tmux pane by that record alone
+([what it needs](installation.md#show-a-sessions-tmux-pane),
+[ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
+The record says nothing about the session's state, and no session is listed
+for it.
 
 In the dashboard, an OpenCode session's state means:
 
