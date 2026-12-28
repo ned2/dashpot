@@ -8,7 +8,7 @@ import os
 import re
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
@@ -95,7 +95,7 @@ class LockedRecordStore:
         return self.directory / f".{key}.lock"
 
     @contextmanager
-    def locked(self, key: str, *, create: bool = True) -> Iterator[bool]:
+    def locked(self, key: str, *, create: bool = True) -> Generator[bool]:
         """Hold the key's lock, yielding whether it is held.
 
         A writer creates the store directory when absent, and always holds

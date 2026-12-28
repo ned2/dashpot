@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Collection, Generator, Iterable, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -603,7 +603,7 @@ def ends_overtaken_turn(current: HookRecord, previous: HookRecord) -> bool:
     return (
         current.event in CUT_SHORT_EVENTS
         and current.prompt_id is not None
-        and current.prompt_id == previous.overtaken_prompt_id
+        and bool(current.prompt_id == previous.overtaken_prompt_id)
     )
 
 
@@ -979,7 +979,7 @@ class HookRecordStore(LockedRecordStore):
     @contextmanager
     def locked_identity(
         self, session_id: str, harness: str, *, create: bool = True
-    ) -> Iterator[bool]:
+    ) -> Generator[bool]:
         """Hold both record locks of one Agent Session Identity, in sorted key order.
 
         A record of the identity is named by its plain session id or by its

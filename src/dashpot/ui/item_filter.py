@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import cast, override
+from typing import override
 
 from textual.app import ComposeResult
 from textual.containers import Horizontal
@@ -117,7 +117,7 @@ class ItemFilterBar(Horizontal):
 
     @property
     def state(self) -> Select[str]:
-        return cast("Select[str]", self.query_one(f"#{self.item}-state", Select))
+        return self.query_one(f"#{self.item}-state", Select)
 
     @property
     def search(self) -> Input:

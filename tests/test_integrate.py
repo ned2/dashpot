@@ -8,7 +8,7 @@ import shutil
 import stat
 import subprocess
 import sysconfig
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from importlib.metadata import version
 from pathlib import Path
@@ -1720,7 +1720,7 @@ def test_installed_leaves_a_harness_missing_some_hooks_unchanged(
 
 
 @contextmanager
-def earlier_release(harness: Harness, **earlier: Any) -> Iterator[None]:
+def earlier_release(harness: Harness, **earlier: Any) -> Generator[None]:
     """Run as a release whose integration of ``harness`` subscribed ``earlier``."""
     with pytest.MonkeyPatch.context() as patch:
         spec = dataclasses.replace(integration(harness), **earlier)

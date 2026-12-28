@@ -212,7 +212,7 @@ class _Conversation:
 
     def hooks_list(self, directory: Path) -> _HooksListResult:
         """Codex's answer to ``hooks/list`` for one directory."""
-        client = {"name": "dashpot", "version": "0"}
+        client: dict[str, JsonValue] = {"name": "dashpot", "version": "0"}
         self._send(
             {
                 "id": _INITIALIZE,

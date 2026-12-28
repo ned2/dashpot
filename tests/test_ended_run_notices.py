@@ -10,7 +10,7 @@ from __future__ import annotations
 import io
 import json
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -346,7 +346,7 @@ def test_a_notice_another_hook_took_first_is_not_told_twice(
     @contextmanager
     def lost_race(
         self: EndedRunNotices, key: str, *, create: bool = True
-    ) -> Iterator[bool]:
+    ) -> Generator[bool]:
         self.record_path(key).unlink()
         with locked(self, key, create=create) as held:
             yield held

@@ -815,7 +815,7 @@ class IssuesPullRequestsScreen(Screen[None]):
 class DashpotApp(App[None]):
     TITLE = "Dashpot"
     CSS_PATH = "../dashpot.tcss"
-    MODES: ClassVar[dict[str, str]] = {
+    MODES: ClassVar[dict[str, str | Callable[[], Screen[Any]]]] = {
         "dashboard": "dashboard",
         "issues-pull-requests": "issues-pull-requests",
     }

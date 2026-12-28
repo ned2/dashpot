@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -72,7 +72,7 @@ def locked_session_stores(
     harness: str,
     *,
     create: bool = True,
-) -> Iterator[None]:
+) -> Generator[None]:
     """Hold the session's record locks in every one of ``stores``, in path order.
 
     Each store's are both keys of the identity, as ``locked_identity`` takes

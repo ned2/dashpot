@@ -11,7 +11,7 @@ its ``DashpotError`` code or class, never its message.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,7 +87,7 @@ def record_command_outcome(
     command: ManagementCommand,
     *,
     dry_run: bool | None = None,
-) -> Iterator[OutcomeNote]:
+) -> Generator[OutcomeNote]:
     """Time one management command and record its outcome when the block ends.
 
     Without an Event Log the note is filled and nothing is recorded. An

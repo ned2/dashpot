@@ -152,7 +152,7 @@ async def test_initial_refresh_populates_issues_and_detail() -> None:
         assert not diagnostics.display
         assert diagnostics.region.height == 0
     # Private loop state is the only witness that the executor was released.
-    assert asyncio.get_running_loop()._default_executor is None  # ty: ignore[unresolved-attribute]
+    assert asyncio.get_running_loop()._default_executor is None  # ty: ignore[missing-attribute]
 
 
 @pytest.mark.asyncio

@@ -25,7 +25,7 @@ import secrets
 import threading
 import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -177,7 +177,7 @@ def current_event_log() -> EventLog | None:
 
 
 @contextmanager
-def use_event_log(log: EventLog | None) -> Iterator[EventLog | None]:
+def use_event_log(log: EventLog | None) -> Generator[EventLog | None]:
     """Record the block's spans to ``log`` wherever no current span names one."""
     token = _current_log.set(log)
     try:
@@ -187,7 +187,7 @@ def use_event_log(log: EventLog | None) -> Iterator[EventLog | None]:
 
 
 @contextmanager
-def use_span(span: Span | None) -> Iterator[Span | None]:
+def use_span(span: Span | None) -> Generator[Span | None]:
     """Make ``span`` current for the block, without ending it."""
     token = _current_span.set(span)
     try:
@@ -220,7 +220,7 @@ def recorded_span(
     *,
     attributes: SpanAttributes | None = None,
     level: RecordedLevel = "full",
-) -> Iterator[Span | None]:
+) -> Generator[Span | None]:
     """Time a block as a span of the current Event Log, or record nothing without one.
 
     The span is a child of the current span. Code that runs with no Event
@@ -511,7 +511,7 @@ class EventLog:
         attributes: SpanAttributes | None = None,
         parent: Span | _Current | None = CURRENT,
         level: RecordedLevel = "full",
-    ) -> Iterator[Span]:
+    ) -> Generator[Span]:
         """Time a block of synchronous work as the current span.
 
         An exception leaving the block means its work could not be done, so
