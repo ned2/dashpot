@@ -50,6 +50,7 @@ from ..core.runtime_events import (
 from ..core.text import counted
 from ..core.timestamps import local_clock_text, observed_instant
 from .detail_fields import DetailFields, DetailItem
+from .focus_table import literal_cell
 from .marked_widgets import MarkedCheckbox
 from .runtime_stats_view import duration_text
 
@@ -313,10 +314,7 @@ class EventTable(DataTable[str | Text]):
                 self.events[key] = event
                 # A label or a field's value is text, never markup.
                 self.add_row(
-                    *(
-                        Text(cell) if isinstance(cell, str) else cell
-                        for cell in event_row(event, project_label)
-                    ),
+                    *(literal_cell(cell) for cell in event_row(event, project_label)),
                     key=key,
                 )
         self.next_number = first + len(buffered)

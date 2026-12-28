@@ -142,6 +142,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Show the dashboard's Open Worktree, copied resume command and refresh
   failure messages as written. Square brackets in a path or an error were read
   as formatting, which dropped the text or ended the dashboard.
+- Show Issue and Pull Request titles, Worktree paths, Diagnostics and errors as
+  written in every list, the Diagnostics box, the alert and the tooltips,
+  including those over a table in an Issue's body. An Issue titled `a[/x]`
+  ended the dashboard as soon as its row was drawn, and one titled `a[bold]b`
+  read `ab`. A title's `:bug:` now shows as typed rather than as an emoji.
 - Install as an isolated Python application with `uv tool install dashpot`.
   Hook publishers work when their installation path contains spaces or shell
   metacharacters. `dashpot integrate` refuses to bind the hooks to a publisher

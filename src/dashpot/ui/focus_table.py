@@ -4,20 +4,35 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, ClassVar, Literal, Self, override
+from typing import Any, ClassVar, Literal, Self, cast, override
 
 from rich.segment import Segment
 from rich.style import Style
-from rich.text import TextType
+from rich.text import Text, TextType
 from textual import events
 from textual.message import Message
 from textual.reactive import reactive
 from textual.widgets import DataTable
-from textual.widgets.data_table import CellType, ColumnKey
+from textual.widgets.data_table import CellType, ColumnKey, RowKey
+
+
+def literal_cell[Cell](cell: Cell) -> Cell:
+    """The cell as a list table holds it: a string as the ``Text`` that spells it.
+
+    A ``DataTable`` reads a string cell as markup, and a cell can quote an
+    Issue title or a path: a bracketed part would vanish, or end the dashboard
+    where it reads as a closing tag. A cell that carries style is a ``Text``
+    already and is kept as it is.
+    """
+    return cast("Cell", Text(cell)) if isinstance(cell, str) else cell
 
 
 class FocusCursorTable(DataTable[CellType]):
     """Show the table cursor only while this table has focus.
+
+    A string cell is shown as written, never read as markup, however it is
+    set, so a pane need not know which of its cells quote outside text. The
+    table holds it as the ``Text`` ``literal_cell`` makes of it.
 
     A column added with a ``tooltip`` explains itself to a mouse resting on
     its header; the tooltip follows the hovered header and clears over the
@@ -53,12 +68,42 @@ class FocusCursorTable(DataTable[CellType]):
         default: CellType | None = None,
         tooltip: str | None = None,
     ) -> ColumnKey:
-        column_key = super().add_column(label, width=width, key=key, default=default)
+        column_key = super().add_column(
+            label, width=width, key=key, default=literal_cell(default)
+        )
         if tooltip is not None:
             if self._header_tooltips is None:
                 self._header_tooltips = {}
             self._header_tooltips[column_key] = tooltip
         return column_key
+
+    @override
+    def add_row(
+        self,
+        *cells: CellType,
+        height: int | None = 1,
+        key: str | None = None,
+        label: TextType | None = None,
+    ) -> RowKey:
+        return super().add_row(
+            *(literal_cell(cell) for cell in cells),
+            height=height,
+            key=key,
+            label=literal_cell(label),
+        )
+
+    @override
+    def update_cell(
+        self,
+        row_key: RowKey | str,
+        column_key: ColumnKey | str,
+        value: CellType,
+        *,
+        update_width: bool = False,
+    ) -> None:
+        super().update_cell(
+            row_key, column_key, literal_cell(value), update_width=update_width
+        )
 
     @override
     def clear(self, columns: bool = False) -> Self:

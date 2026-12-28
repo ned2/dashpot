@@ -424,7 +424,8 @@ class CleanupTargetView(Horizontal):
             yield Static(target.label, markup=False, classes="cleanup-primary")
         else:
             yield CleanupChoice(
-                target.label,
+                # A target's label names a remote, which is text, never markup.
+                Content(target.label),
                 self.chosen and target.available,
                 id=f"cleanup-target-{self.index}",
                 disabled=not target.available,
