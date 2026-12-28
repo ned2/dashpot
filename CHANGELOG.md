@@ -339,6 +339,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   arc going on Codex and Claude Code, how to recover from a Codex worker that
   was interrupted, and that Codex's own `create_worktree` never stands in for
   `dashpot worktree create`.
+- Have each Codex worker of the `dashpot-execute-issues` skill first report
+  its shell's cache variables and whether `gh auth status` succeeds there,
+  never a credential. A lead whose own shell differs, or whose worker cannot
+  use `gh`, holds the workers it has not dispatched yet and reports one
+  remedy.
+- Have each worker of the `dashpot-execute-issues` skill run the repository's
+  quickest gate before its first edit, and report a failing baseline instead
+  of fixing it. A lead short of cores can skip it. The lead also offers a
+  choice of model for each class of Issue, and passes one to a worker only
+  where the user directed it.
 - Read GitHub's refusal of a request that `gh` sent without a token, as when
   its stored login's keyring is locked, as an authentication failure. GitHub
   words it as a rate limit, so Dashpot told the person to wait for a reset

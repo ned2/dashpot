@@ -430,6 +430,12 @@ In this Repository:
   cores evenly unless the operator sets other shares, and each Worker's
   `N` comes out of its Arc's share: with two Arcs on 32 cores, each runs
   two Workers at `--workers 8`, or four at `--workers 4`.
+- The brief's baseline gate is
+  `uv run --locked python scripts/check_quality.py --skip-tests`, which
+  takes seconds and changes no tracked file, then `uv run pytest -q -n N`,
+  with the Worker's own `N`, on the test files covering what the Issue
+  changes. Nothing runs CI on `main`
+  itself, so a base can fail a test no PR's own run showed.
 - CI checks out a PR's head alone, not its merge with `main`
   ([ADR 0045](docs/adr/0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md)),
   so a green run tested what will land only when the head contains

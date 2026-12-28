@@ -67,6 +67,8 @@ goes on. Documented unless marked:
   with a `name` launches a teammate instead, in your session's working
   directory. `isolation: "worktree"` runs the worker in a worktree Claude
   Code creates, not in its Issue Worktree.
+- **A model the user directed** for the Issue goes in `model`, which the
+  tool offers (measured on 2.1.358; a worker launched with it was not).
 
 **Worker ID.** The agentId. Assign the worker by it once the launch returns.
 
@@ -671,7 +673,11 @@ launched with `"none"`. On 0.180.0, workers launched that way ran their gate,
 commit and push (measured); their messages to you and their completion were
 not measured there. A full-history fork is not what those runs measured. A
 worker launched with `"none"` sees nothing of your conversation, so its brief
-must carry everything it needs.
+must carry everything it needs. A model the user directed for the Issue goes
+in `model`, and a reasoning effort they directed in `reasoning_effort`; Codex
+takes either only without a full-history fork (documented, not measured).
+Tell the user when the model they name has no v2, since its workers could not
+report.
 
 **Codex's own worktree tool.** `create_worktree` never stands in for
 `<dashpot> worktree create`, so never use it for an Issue Worktree, or let a
@@ -705,12 +711,47 @@ handed back. When a wait times out or your turn was interrupted, call
 omits a worker Codex has unloaded, so check your own list of the workers
 you launched against it.
 
+**A worker's first report.** Each worker first reports what its own shell
+has. In both `{REPORTING}` texts below, v2 and v1, put this in place of
+`<shell check>`: "what these two commands print, each run in your Worktree:
+`echo "UV_CACHE_DIR=$UV_CACHE_DIR PRE_COMMIT_HOME=$PRE_COMMIT_HOME"` and
+`gh auth status >/dev/null 2>&1; echo "gh auth status exit: $?"`. Never send
+a token, or anything `gh auth status` itself prints. Give it no short timeout
+and never interrupt it, since it may be renewing the stored login. If its
+exit is not 0, report `gh` unusable from the worker, as a blocker; it exits 1
+offline too, so don't call it a credentials problem. Never switch to or
+borrow credentials you were not given: don't load the environment of a
+checkout other than the one a command works in, export a token yourself,
+point `GH_CONFIG_DIR` at another store, or run `gh auth login` on the user's
+behalf. Any arrangement the user set up, or mechanism the repository's agent
+instructions name, still applies."
+
+Launch the wave at once all the same: no worker waits for another's report.
+Compare each report, as it arrives, with your own fourth check. Under v1 no
+report wakes you: wait with a short `timeout_ms`, and read the worker files
+between waits, until each worker's first entry is there. If a value differs
+or the exit is not 0, hold every worker you have not dispatched yet. Read the
+first report of each worker already launched, then give the user one message
+with every failure and a single remedy, as for your own checks:
+
+- **A cache that differs** suggests your session was launched another way,
+  since both launches above set the caches in each worker's shell
+  (inference). One of them is the remedy. It means exiting this client, so
+  let the workers already running hand back first.
+- **`gh` unusable.** Run `gh auth status` yourself first, and say whether it
+  fails for you too. Ask the user to check the network and their login.
+
+Once the user has applied the remedy, dispatch the held workers, whose first
+reports check it again, and have each worker you resume run the two commands
+again and report them first. A report is what one worker saw: cite it as
+observed, never as measured.
+
 **Worker reports (v2).** `{REPORTING}`: "Before anything else, call
 `send_message` to `/root` with `worker-id: ` followed by the output of
-`echo "$CODEX_THREAD_ID"`. To tell the lead something mid-flight, call
-`send_message` to `/root`, then carry on. Run each gate, commit and push as
-a command of its own, so that the lead's messages reach you between them.
-Your final message is your hand-back."
+`echo "$CODEX_THREAD_ID"` and, in the same message, <shell check> To tell the
+lead something mid-flight, call `send_message` to `/root`, then carry on. Run
+each gate, commit and push as a command of its own, so that the lead's
+messages reach you between them. Your final message is your hand-back."
 
 **Messaging a worker (v2).** `send_message` to a worker's path queues the
 message for it. A running worker gets it at its next model request, which
@@ -738,11 +779,13 @@ from a follow-up that names its ID
 
 **Fallback: v1.** On a model without v2, `spawn_agent` returns an
 `agent_id`, which is the worker's ID to assign, and `wait_agent` takes `targets` and `timeout_ms` and returns
-each finished worker's final text. A v1 session holds 6 workers by default,
+each finished worker's final text. Whether a v1 launch takes a model is not
+established here: when the user directed one, tell them so. A v1 session holds 6 workers by default,
 through the same `max_concurrent_threads_per_session` under `[agents]`. Workers have no tool to message
 you, so they report in their files in your arc's ledger
 ([Worker files](arc-ledger.md#worker-files)). `{REPORTING}`: "You cannot
-message the lead. To tell it something mid-flight, append an entry to
+message the lead. Before anything else, append an entry, as below, with
+<shell check> To tell it something mid-flight, append an entry to
 `<arc directory>/workers/<worker name>.md` with one command,
 `{ date -u '+### %FT%TZ'; cat <<'EOF'; } >> <arc directory>/workers/<worker name>.md`, followed by your report, opening with your key line, then a line
 `-- end`, then the line `EOF`. Write nothing else outside your Worktree
@@ -835,7 +878,8 @@ session at once, which has not been measured.
 **Launch.** Call `subagent` with `agent: "dashpot-worker"`, a
 `description` and a short `prompt` pointing at the brief. Before OpenCode
 2.3.0 add `background: true`; since then every sub-agent runs in the
-background. It returns at once with the worker's `sessionID`.
+background. It returns at once with the worker's `sessionID`. A model the
+user directed for the Issue goes in `model` (documented, not measured).
 
 **Worker ID.** The `sessionID`. Assign the worker by it once the launch
 returns. Dashpot records a worker working only while it runs, so between

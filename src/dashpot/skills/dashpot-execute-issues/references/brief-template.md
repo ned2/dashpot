@@ -21,6 +21,10 @@ does not record, into the brief.
   from, then the exact commands with `{BASE}` and `{TEST_WORKERS}` in place.
   Keep any lighter variant the repository itself sanctions, such as one for
   documentation-only changes, beside it.
+- `{BASELINE}`: the command of the repository's quickest gate that can show
+  a base already failing, with `{TEST_WORKERS}` in place where it runs
+  tests. Where the arc's cores are too short for every worker to run it,
+  `skipped`.
 - `{TEST_WORKERS}`: each worker's share of the machine's cores, in the
   repository's own flag for test parallelism.
 - `{REVIEW}`: the repository's review process, quoted from its instructions.
@@ -74,7 +78,7 @@ You are a worker agent on {REPO}. A lead agent is executing {ARC} with several w
 
 ## Ground rules
 
-1. Before changing anything, read the repository's agent instructions, its contribution workflow, its glossary, and every design record your change touches. They govern your work; use their vocabulary.
+1. Before changing anything, read the repository's agent instructions, its contribution workflow, its glossary, and every design record your change touches. They govern your work; use their vocabulary. Then, before your first edit, run the baseline gate at {BASE}, unless this says `skipped`: {BASELINE}. If it fails, report the failing baseline to the lead instead of fixing it: the failure was there before you. If an earlier worker already left commits or edits in the Worktree, skip the baseline gate, since it would test those and not {BASE}.
 2. The lead's session holds the Issue work and the Worktree lifecycle. Your git actions are committing to and pushing your own branch. Leave these to the lead: every Dashpot `work` command, harness integration commands, creating or removing any Worktree or Branch, moving any agent session, installing git hooks, and merging or enabling auto-merge.
 3. Keep the dependency lockfiles as they are. Use a work-in-progress commit, not the stash, to set work aside.
 4. Follow the repository's gates, pinning the review base to {BASE} (a rebase moves it to the new integration-branch tip):

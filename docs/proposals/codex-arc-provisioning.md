@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Codex Arc provisioning and preflight
@@ -15,8 +15,9 @@ validation. This document owns the Dashpot-facing account, and links that
 work as coordination only, not as a prerequisite.
 
 This is now a living friction and delivery record. Proposal 2 is implemented
-as the explicit Dashpot preflight below; proposals still marked proposed
-and unresolved maintainer choices remain open.
+as the explicit Dashpot preflight below, and proposal 3 as text in the
+skill; proposals still marked proposed and unresolved maintainer choices
+remain open.
 
 The shipped guidance is the
 [`dashpot-execute-issues` Codex reference](../../src/dashpot/skills/dashpot-execute-issues/references/harnesses.md#codex).
@@ -453,7 +454,7 @@ as current.
 | Git transport | F9 |
 | Fixture placement | F10 |
 | Settled policy | F5 |
-| Unresolved decisions | the Worker-side check, `worktree_root`, transport, fixture launch, `default_permissions` support (see [Maintainer choices](#maintainer-choices)) |
+| Unresolved decisions | `worktree_root`, transport, fixture launch, `default_permissions` support (see [Maintainer choices](#maintainer-choices)) |
 
 ## Minimum capabilities by operation
 
@@ -541,17 +542,36 @@ call the preflight while keeping credential loading outside Dashpot.
 #678 has passed. The operator must still settle the Worktree Root before
 writing a profile that grants it; the checker reports the root it resolved.
 
-### 3. A Worker-side check (proposed)
+### 3. A Worker-side check (skill, #682)
 
-A Worker shares the Lead's sandbox, but nothing yet shows that a 0.162.x
-Worker's shell has what the Lead's has. The brief template would open each
-Worker's cycle with the fourth check and `gh auth status`, run in its
-Issue Worktree, and have the Worker report the result in its first message.
-On a failure, the Lead holds the rest of the wave and reports it with the
-same consolidated remedy. This adds one command to every Worker's start and
-needs no new grant. Until the maintainer approves it, Worker
-verification stays incomplete: neither the Lead's own checks nor the
-Dashpot preflight covers a fresh Worker.
+A Worker shares the Lead's sandbox, but neither the Lead's own checks nor
+the Dashpot preflight covers a fresh Worker's shell. On 2026-11-03 the
+maintainer chose to have each Worker report it, without a canary
+([#682](https://github.com/ned2/dashpot/issues/682)). The skill's Codex
+reference now carries the check:
+
+- **The report.** Each Codex Worker's first report carries the fourth
+  check's output and the exit status of `gh auth status`, both run in its
+  Issue Worktree. It never carries a token or what `gh auth status` prints.
+  Under v2 it is the first `send_message`, and under v1 the first entry in
+  the Worker's Arc Ledger file.
+- **The Lead's comparison.** The Lead compares each report, as it arrives,
+  with its own fourth check. On a mismatch, or a failing `gh auth status`,
+  it holds the Workers it has not dispatched yet and reports a single
+  remedy.
+- **No canary.** The first wave is not held back for one Worker's report.
+  `shell_environment_policy.set` was measured reaching a fresh Worker's
+  shell under both qualified launches, on 0.166.0 and again on 0.180.0. So
+  the check catches only a launch that differs from those, which is too
+  rare to justify slowing every first wave.
+- **What a failure means.** `gh auth status` exits 1 offline as well as on a
+  bad token, so a failure reads as `gh` unusable from the Worker, not as a
+  credentials problem. The Worker never switches to or borrows credentials
+  it was not given.
+- **What a report proves.** It is observed evidence, not measured. `gh`'s
+  own API calls under the sandbox grant are still unmeasured (F9 measured
+  only `gh` as Git's credential helper), so these reports are the first
+  evidence of them.
 
 ### 4. A persistent launch configuration (offered, qualified on 0.166.0 and 0.180.0)
 
@@ -631,8 +651,10 @@ escalated push.
    [ADR 0159](../adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)
    and `dashpot preflight codex`
    ([#679](https://github.com/ned2/dashpot/issues/679), proposal 2).
-2. Whether to add the Worker-side check to the brief template
-   (proposal 3, [#682](https://github.com/ned2/dashpot/issues/682)).
+2. Whether to add the Worker-side check (proposal 3). **Decided**
+   (2026-11-03): add the report and the Lead's comparison, without a
+   canary. **Done** in the skill's Codex reference
+   ([#682](https://github.com/ned2/dashpot/issues/682)).
 3. Whether to qualify the profile-file launch (proposal 4). **Decided**:
    qualify it with the resume command. **Done** on codex-cli 0.166.0
    (#678's
@@ -693,8 +715,6 @@ What remains:
 - Decide how a sandboxed Lead launches the pinned runners, and implement
   any runner change with renewed evidence
   ([#685](https://github.com/ned2/dashpot/issues/685)).
-- Add the Worker-side check, if chosen
-  ([#682](https://github.com/ned2/dashpot/issues/682)).
 - Document the machine-wide scope of `worktree_root`
   ([#683](https://github.com/ned2/dashpot/issues/683)).
 - Measure `gh` under the sandbox grant, which the 0.160.0 experiment could
