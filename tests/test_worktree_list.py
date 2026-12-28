@@ -149,10 +149,10 @@ def test_active_sessions_join_the_target_they_are_located_at() -> None:
     assert [run.id for run in rows["/project:alpha"].sessions] == ["three"]
     cells = worktree_cells(rows["/project:alpha/linked"], dark=True)
     assert str(cells[0]) == "●"
-    assert cells[1] == "2"
+    assert cells[2] == "2"
     main_cells = worktree_cells(rows["/project:alpha"], dark=True)
     assert str(main_cells[0]) == "○"
-    assert main_cells[1] == "1"
+    assert main_cells[2] == "1"
 
 
 def test_unavailable_and_stale_targets_stay_listed_with_honest_state() -> None:
@@ -166,12 +166,12 @@ def test_unavailable_and_stale_targets_stay_listed_with_honest_state() -> None:
     assert fresh["/project:alpha/missing"].freshness == "unavailable"
     assert fresh["/project:alpha"].freshness == "available"
     missing_cells = worktree_cells(fresh["/project:alpha/missing"], dark=False)
-    assert missing_cells[3] == "linked"
-    assert missing_cells[4] == "main"
-    assert isinstance(missing_cells[5], Text) and missing_cells[5].plain == "unknown"
-    assert isinstance(missing_cells[2], Text)
-    assert missing_cells[2].plain == "/project:alpha/missing · unavailable"
-    assert missing_cells[2].spans[0].style == "#cf222e"
+    assert missing_cells[4] == "linked"
+    assert missing_cells[5] == "main"
+    assert isinstance(missing_cells[6], Text) and missing_cells[6].plain == "unknown"
+    assert isinstance(missing_cells[3], Text)
+    assert missing_cells[3].plain == "/project:alpha/missing · unavailable"
+    assert missing_cells[3].spans[0].style == "#cf222e"
 
     # A failed topology refresh retains the last good targets as stale; the
     # Project's other rows are not blanked.
@@ -188,7 +188,7 @@ def test_unavailable_and_stale_targets_stay_listed_with_honest_state() -> None:
     rows = {row.target.path: row for row in store.query_worktrees().rows}
     assert rows["/project:alpha"].freshness == "stale"
     assert rows["/project:alpha/missing"].freshness == "stale"
-    path_cell = worktree_cells(rows["/project:alpha"], dark=True)[2]
+    path_cell = worktree_cells(rows["/project:alpha"], dark=True)[3]
     assert isinstance(path_cell, Text)
     assert path_cell.plain == "/project:alpha · stale"
     assert path_cell.spans[0].style == "#d29922"
@@ -247,14 +247,14 @@ def test_worktree_cells_carry_every_scan_level_fact_without_clipping_paths() -> 
         "worktree", "project:alpha", "/home/agent/projects/alpha"
     )
     assert main_row.issue_id is None
-    activity, sessions, path, kind, branch, tree = main_row.cells
+    activity, _finished, sessions, path, kind, branch, tree = main_row.cells
     assert path == "~/projects/alpha"
     assert kind == "main"
     assert branch == "main"
     assert isinstance(tree, Text) and tree.plain == "dirty"
     assert sessions == "-"
 
-    activity, sessions, path, kind, branch, tree = linked_row.cells
+    activity, _finished, sessions, path, kind, branch, tree = linked_row.cells
     assert path == "~/projects/very/deeply/nested/linked/worktree/checkout"
     assert kind == "linked"
     assert isinstance(branch, str)
@@ -268,7 +268,7 @@ def test_detached_targets_say_so() -> None:
     (row,) = worktree_rows(
         WorkspaceObservationStore(workspace(alpha)).query_worktrees(), dark=False
     )
-    assert row.cells[4] == "detached @ abcdef1"
+    assert row.cells[5] == "detached @ abcdef1"
 
     without_head = project(
         "project:alpha",
@@ -277,4 +277,4 @@ def test_detached_targets_say_so() -> None:
     (row,) = worktree_rows(
         WorkspaceObservationStore(workspace(without_head)).query_worktrees(), dark=False
     )
-    assert row.cells[4] == "detached"
+    assert row.cells[5] == "detached"

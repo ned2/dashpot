@@ -39,7 +39,7 @@ from .list_rows import build_list_rows
 from .pull_request_cells import PULL_REQUEST_COLUMNS, pull_request_cells
 from .session_cells import SESSION_COLUMNS, session_cells, session_columns
 from .session_table import SessionTable
-from .worktree_cells import WORKTREE_COLUMNS, worktree_cells
+from .worktree_cells import WORKTREE_COLUMNS, finished_summary, worktree_cells
 from .worktree_table import WorktreeTable
 
 
@@ -131,10 +131,11 @@ def branch_pane_rows(context: PaneContext) -> PaneRows:
 
 
 def worktree_pane_rows(context: PaneContext) -> PaneRows:
-    """List every observed Worktree in the Repository's topology order."""
+    """List every observed Worktree in topology order, counting the finished-looking."""
     worktrees = context.store.query_worktrees()
     return PaneRows(
         build_list_rows(worktrees.rows, partial(worktree_cells, dark=context.dark)),
+        title_summary=finished_summary(worktrees.rows),
         records=worktrees.rows,
     )
 

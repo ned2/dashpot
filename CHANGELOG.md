@@ -84,6 +84,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   gives a person is `dashpot worktree remove` rather than Git's. The Cleanup
   and `worktree check` JSON gain `subAgentWarnings`, `finished` and
   `personDoubt`.
+- See which Worktrees look finished, and remove them together. The Worktrees
+  pane marks each with `⚑` and counts them in its title, from what is already
+  observed. `X` there checks every linked Worktree of the Project against the
+  conditions above, lists those that pass, all ticked, with the Branches and
+  ignored content that go with each, and removes the ones left ticked after one
+  confirmation. Each is checked again just before its removal: one that changed
+  is skipped with its reason and the others go on. `Escape` stops after the
+  Worktree in progress, and quitting then prints the result in the terminal. A
+  person has this in the dashboard only; there is no command for it.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
   through an opt-in plugin. OpenCode is supported at 2.6.7 on Linux, the
   release its acceptance run passed on; the plugin warns on another 2.x

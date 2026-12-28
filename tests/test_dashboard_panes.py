@@ -529,12 +529,13 @@ async def test_worktrees_pane_lists_observed_targets_and_follows_the_topology() 
         assert pane_title(app, "#worktrees-pane") == "WORKTREES · 1"
         columns = list(pane.table.columns.values())
         labels = [str(column.label) for column in columns]
-        assert labels == ["◈", "SESSIONS", "PATH", "KIND", "BRANCH", "TREE"]
-        sessions_header = columns[1].label
+        assert labels == ["◈", "⚑", "SESSIONS", "PATH", "KIND", "BRANCH", "TREE"]
+        sessions_header = columns[2].label
         assert isinstance(sessions_header, Text)
         assert sessions_header.justify == "center"
         main_cells = [str(cell) for cell in pane.table.get_row_at(0)]
         assert main_cells == [
+            "",
             "",
             "-",
             "/repo",
@@ -542,7 +543,7 @@ async def test_worktrees_pane_lists_observed_targets_and_follows_the_topology() 
             "main",
             "clean",
         ]
-        sessions_value = pane.table.get_row_at(0)[1]
+        sessions_value = pane.table.get_row_at(0)[2]
         assert isinstance(sessions_value, Text)
         assert sessions_value.justify == "center"
 
@@ -559,6 +560,7 @@ async def test_worktrees_pane_lists_observed_targets_and_follows_the_topology() 
         )
         linked_cells = [str(cell) for cell in pane.table.get_row_at(1)]
         assert linked_cells == [
+            "",
             "",
             "-",
             "/repo-linked · unavailable",
@@ -580,7 +582,7 @@ async def test_worktrees_pane_lists_observed_targets_and_follows_the_topology() 
         await wait_until(lambda: observation_landed(app, 3))
         await pilot.pause()
         stale_cells = [str(cell) for cell in pane.table.get_row_at(1)]
-        assert stale_cells[2] == "/repo-linked · stale"
+        assert stale_cells[3] == "/repo-linked · stale"
 
         # The linked worktree is removed: the cursor moves to a neighbour.
         app.request_refresh("manual")

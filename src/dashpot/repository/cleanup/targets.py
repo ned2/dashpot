@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import computed_field
+from pydantic import Field, computed_field
 
 from ...core.errors import DashpotError
 from ...core.harness_names import Harness
@@ -169,10 +169,16 @@ FinishedCondition = Literal[
 
 
 class UnmetCondition(PublishedModel):
-    """One condition of a Finished Worktree that is not known to hold, and why."""
+    """One condition of a Finished Worktree that is not known to hold, and why.
+
+    ``everywhere`` says the reason is about the Repository, so it keeps every
+    Worktree there from being finished; a list of several says it once. It is
+    for that list alone and is not published (ADR 0214).
+    """
 
     condition: FinishedCondition
     reason: str
+    everywhere: bool = Field(default=False, exclude=True)
 
 
 class FinishedVerdict(PublishedModel):

@@ -99,7 +99,7 @@ listing stay fresh on every observation; a failed or incomplete analysis is
 retried on the next. Nothing is persisted, and Cleanup still assesses its
 targets afresh rather than using the observation cache.
 
-`x` is the other mutating key, a Cleanup
+`x` is another mutating key, a Cleanup
 ([`repository/cleanup/`](../src/dashpot/repository/cleanup/),
 [`cleanup_flow.py`](../src/dashpot/ui/cleanup_flow.py),
 [`cleanup_view.py`](../src/dashpot/ui/cleanup_view.py),
@@ -497,6 +497,26 @@ over Textual: the native `DataTable` behaviour restored by
 scroll when focus leaves and returns, while reconciliation continues to use
 stable row keys when data changes.
 
+`X` in the Worktrees pane is a Cleanup with several subjects, the Finished
+Worktrees of the row's Project
+([`finished_worktrees.py`](../src/dashpot/repository/cleanup/finished_worktrees.py),
+[`finished_flow.py`](../src/dashpot/ui/finished_flow.py),
+[`finished_view.py`](../src/dashpot/ui/finished_view.py),
+[ADR 0214](adr/0214-remove-finished-worktrees-together-after-one-confirmation.md)).
+The list is made of ordinary Worktree previews, taken off the event loop in two
+passes: the first holds every linked Worktree to the conditions this host can
+check, and the second previews those whose Pull Request GitHub says merged, in
+one request about them all. One process scan serves both. Reasons that hold for
+the whole Repository are carried apart from a Worktree's own, so the dialog says
+them once. Confirmation runs one ordinary Cleanup per Worktree, required to be
+finished before each step, on a thread that outlives the dashboard. Each outcome
+is posted as it is known, the Project is held until the last, and
+[`launch.py`](../src/dashpot/ui/launch.py) prints the outcomes of a run the
+person quit. The adapter is injected apart from the one `x` uses, and both
+share one check, so both hold to one Rate Limit Pause. The `⚑` mark and the
+count in the pane's title come from the
+[Worktrees read model](../src/dashpot/observation/worktree_list.py) alone.
+
 Screen actions follow ownership rather than whichever handler happens to see a
 key:
 
@@ -506,6 +526,7 @@ key:
 | `Ctrl+Shift+Left`, `Ctrl+Shift+Right` | Move through peers with wrapping | Move through peers with wrapping |
 | `r`, `?`, `q` | Refresh, Legend, quit | Refresh, Legend, quit |
 | `f`, `x` | Remote Fetch; Cleanup of the selected Branch or Worktree | Unavailable |
+| `X` | Cleanup of the Finished Worktrees of the Project a Worktrees row belongs to | Unavailable |
 | `/`, `o`, `n`, `p`, `g` | Unavailable | Search, lifecycle and page action of the pane that owns focus, including its controls |
 | `c` | Unavailable | Issue columns, only while the Issues pane owns focus |
 | `y` | Copies the Worktree path from the Worktrees table, and on an Orphaned Agent Run's Sessions row the command that resumes its session | Unavailable |
@@ -723,7 +744,7 @@ planned or duplicate) sit under their columns the same way, and the `✖`
 error, `⚠` warning and `↻` observation severities the alert line and
 Diagnostics share close the list. What is not a column has a section of
 its own: the Sessions pane's `Enter · d · y` and the Worktrees pane's
-`x · Enter · d · y` actions, the Issues
+`x · X · Enter · d · y` actions, the Issues
 `column headers` note that carries the `↕ ↑ ↓` sort markers and lists the
 columns `c` can add, and the relationship emphasis under `RELATED ROWS`. The Legend is generated from the same column
 definitions the panes build their tables from and the `Glyph` values the

@@ -23,6 +23,8 @@ from .glyphs import (
     ACTIVITY_WIDTH,
     ATTENTION_COLORS,
     BAD_COLORS,
+    DONE_COLORS,
+    Glyph,
     activity_glyph_cell,
     liveliest,
 )
@@ -57,6 +59,14 @@ def sessions_description(where: str) -> str:
 # What each column shows, said once for the header tooltip and the Legend.
 ACTIVITY_DESCRIPTION = activity_description("at this Worktree")
 SESSIONS_DESCRIPTION = sessions_description("at this Worktree")
+LOOKS_FINISHED = Glyph("⚑", "the Worktree looks finished", DONE_COLORS)
+FINISHED_DESCRIPTION = (
+    "⚑ when what the dashboard observes suggests the Worktree is finished: it "
+    "is linked and clean, no Agent Session is located there and no Worker "
+    "assigned to it, and the Integration Branch holds its Branch's work; a "
+    "hint only, since X checks everything else, its merged Pull Request "
+    "included, before it lists a Worktree"
+)
 PATH_DESCRIPTION = (
     "the Worktree's path, ~-abbreviated and never clipped, so the pane "
     "scrolls sideways for a long one; followed by stale while the topology "
@@ -89,6 +99,12 @@ WORKTREE_COLUMNS: tuple[ListColumn, ...] = (
         glyphs=ACTIVITY_LEGEND,
     ),
     ListColumn(
+        "finished",
+        LOOKS_FINISHED.symbol,
+        description=FINISHED_DESCRIPTION,
+        glyphs=(LOOKS_FINISHED,),
+    ),
+    ListColumn(
         "sessions", "SESSIONS", justify="center", description=SESSIONS_DESCRIPTION
     ),
     ListColumn("path", "PATH", description=PATH_DESCRIPTION),
@@ -104,12 +120,28 @@ def worktree_cells(
     target = row.target
     return (
         activity_cell(row.sessions, dark=dark),
+        finished_cell(row.looks_finished, dark=dark),
         sessions_cell(row.sessions),
         path_cell(row, dark=dark, home=home),
         target.role,
         branch_cell(target),
         tree_cell(target.dirty, dark=dark),
     )
+
+
+def finished_cell(looks_finished: bool, *, dark: bool) -> Text:
+    """Mark a Worktree that looks finished by a shape, blank for any other."""
+    if not looks_finished:
+        return Text("")
+    return Text(LOOKS_FINISHED.symbol, style=LOOKS_FINISHED.style(dark=dark))
+
+
+def finished_summary(rows: Sequence[WorktreeListRow]) -> str | None:
+    """Count the Worktrees beside those that look finished, or None when none does."""
+    marked = sum(row.looks_finished for row in rows)
+    if not marked:
+        return None
+    return f"{len(rows)} · {marked} {'looks' if marked == 1 else 'look'} finished"
 
 
 def path_cell(

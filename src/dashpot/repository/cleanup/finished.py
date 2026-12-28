@@ -12,20 +12,25 @@ is a condition that fails.
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Literal, Protocol
 
 from ...core.git import Git, GitError
 from ...core.text import counted
 from ...core.worktree_paths import same_path
 from ...github.github import LatestRateLimit
 from ...issues.merged_pull_requests import (
+    MergeAnswer,
     MergedPullRequest,
     MergedPullRequestError,
     MergedPullRequestReader,
+    MergedPullRequestsReader,
+    MergeQuestion,
     github_merged_pull_requests,
+    read_merged_pull_requests,
 )
 from ...sessions.hook_scan import reachable_hook_stores, scan_hook_stores
 from ...sessions.liveness import LivenessProbe
@@ -50,19 +55,46 @@ class FinishedCheck:
 
     ``merged`` asks for the Branch's merged Pull Request, and ``doubt`` says
     why the command may be an agent's. A Cleanup given none keeps the block.
+    ``required`` holds the Worktree to being finished whether or not
+    sub-agents are listed, as the Cleanup of every Finished Worktree does
+    (ADR 0214). ``merged_together`` asks about several Branches in one
+    request, which that Cleanup's preview does.
     """
 
     merged: MergedPullRequestReader
     doubt: Callable[[], str | None] = person_doubt
+    required: bool = False
+    merged_together: MergedPullRequestsReader | None = None
 
     @classmethod
     def asking_github(
         cls, timeout: float, *, latest_rate_limit: LatestRateLimit | None = None
     ) -> FinishedCheck:
         """The production check, which holds to the Rate Limit Pause it is given."""
+        shared = latest_rate_limit or LatestRateLimit()
         return cls(
-            github_merged_pull_requests(timeout, latest_rate_limit=latest_rate_limit)
+            github_merged_pull_requests(timeout, latest_rate_limit=shared),
+            merged_together=partial(
+                read_merged_pull_requests, timeout=timeout, latest_rate_limit=shared
+            ),
         )
+
+
+def answer_together(
+    finished: FinishedCheck, root: Path, questions: Sequence[MergeQuestion]
+) -> Mapping[MergeQuestion, MergeAnswer]:
+    """Ask GitHub about several Branches: together where ``finished`` can, else each."""
+    if questions and finished.merged_together is not None:
+        return finished.merged_together(root, questions)
+    answers: dict[MergeQuestion, MergeAnswer] = {}
+    for asked in questions:
+        try:
+            answers[asked] = finished.merged(
+                root, branch=asked.branch, base=asked.base, head=asked.head
+            )
+        except MergedPullRequestError as exc:
+            answers[asked] = exc
+    return answers
 
 
 def holding(answer: MergedPullRequest, branch: str) -> MergedPullRequestReader:
@@ -85,6 +117,14 @@ def holding(answer: MergedPullRequest, branch: str) -> MergedPullRequestReader:
     return read
 
 
+class _Fail(Protocol):
+    """Record a condition that is not known to hold."""
+
+    def __call__(
+        self, condition: FinishedCondition, reason: str, *, everywhere: bool = False
+    ) -> None: ...
+
+
 def assess_finished(
     located: LocatedWorktree,
     blockers: Sequence[CleanupBlocker],
@@ -102,15 +142,19 @@ def assess_finished(
     """
     unmet: list[UnmetCondition] = []
 
-    def fail(condition: FinishedCondition, reason: str) -> None:
-        unmet.append(UnmetCondition(condition=condition, reason=reason))
+    def fail(
+        condition: FinishedCondition, reason: str, *, everywhere: bool = False
+    ) -> None:
+        unmet.append(
+            UnmetCondition(condition=condition, reason=reason, everywhere=everywhere)
+        )
 
     others = [blocker for blocker in blockers if blocker.kind != "sub-agent"]
     if others:
         kinds = ", ".join(dict.fromkeys(blocker.kind for blocker in others))
         fail("unobstructed", f"something else blocks it: {kinds}")
     if unchecked_processes is not None:
-        fail("processes-checked", unchecked_processes.rstrip("."))
+        fail("processes-checked", unchecked_processes.rstrip("."), everywhere=True)
     _assess_assignments(located, fail)
     _assess_sessions(located, fail)
     branch = located.branch
@@ -127,7 +171,7 @@ def assess_finished(
         fail("branch", f"Branch {branch} is not at the commit checked out here")
     integration_ref = refs.integration_ref()
     if integration_ref is None:
-        fail("integrated", NO_INTEGRATION_BRANCH)
+        fail("integrated", NO_INTEGRATION_BRANCH, everywhere=True)
     if unmet or integration_ref is None:
         return FinishedVerdict(unmet=tuple(unmet))
 
@@ -161,9 +205,7 @@ def assess_finished(
     )
 
 
-def _assess_assignments(
-    located: LocatedWorktree, fail: Callable[[FinishedCondition, str], None]
-) -> None:
+def _assess_assignments(located: LocatedWorktree, fail: _Fail) -> None:
     """Require that no Worker is assigned here, by records that were all read.
 
     An assignment says where a Lead sent a Worker, never where it is, so one
@@ -203,6 +245,7 @@ def _assess_assignments(
             f"{counted(len(moved), 'Worker')} ({workers}) assigned to {paths}, no "
             "longer a Worktree of this Repository, which may have been moved here: "
             "the Lead's dashpot work unassign, or its Agent Run's end, clears it",
+            everywhere=True,
         )
     unread = _unread_stores(located)
     if unread or not recorded.complete:
@@ -211,12 +254,11 @@ def _assess_assignments(
             "assignments-read",
             f"an Agent Run record{where} could not be read, and it may assign a "
             "Worker to this Worktree",
+            everywhere=True,
         )
 
 
-def _assess_sessions(
-    located: LocatedWorktree, fail: Callable[[FinishedCondition, str], None]
-) -> None:
+def _assess_sessions(located: LocatedWorktree, fail: _Fail) -> None:
     """Require every hook record that could place an Agent Session here to be read.
 
     Observation skips a record it cannot read, and drops a malformed field.
@@ -247,6 +289,7 @@ def _assess_sessions(
             "sessions-read",
             f"{', '.join(map(str, unread))} could not be read in full, and may place "
             "an Agent Session in this Worktree",
+            everywhere=True,
         )
 
 

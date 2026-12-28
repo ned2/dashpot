@@ -70,7 +70,7 @@ from dashpot.queries.pages import (
     verify_continuation,
 )
 from dashpot.repository.change_review import ChangeReviewer
-from dashpot.repository.cleanup import CleanupAdapter
+from dashpot.repository.cleanup import CleanupAdapter, FinishedCleanupAdapter
 from dashpot.repository.fetch import RemoteFetcher
 from dashpot.repository.worktree_launcher import LauncherConfiguration
 from dashpot.sessions.session_panes import PaneShower
@@ -585,6 +585,7 @@ def dashboard_app(
     refresh_indicator_seconds: float = 0.75,
     fetcher: RemoteFetcher | None = None,
     cleaner: CleanupAdapter | None = None,
+    finished_cleaner: FinishedCleanupAdapter | None = None,
     launcher_configuration: LauncherConfiguration | None = None,
     pane_shower: PaneShower | None = None,
     reviewer: ChangeReviewer | None = None,
@@ -621,6 +622,7 @@ def dashboard_app(
         refresh_indicator_seconds=refresh_indicator_seconds,
         fetcher=fetcher,
         cleaner=cleaner,
+        finished_cleaner=finished_cleaner,
         launcher_configuration=launcher_configuration,
         pane_shower=pane_shower,
         reviewer=reviewer,

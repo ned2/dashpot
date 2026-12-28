@@ -2103,6 +2103,8 @@ whether the file keeps its shape in a later release.
   can block a Worktree and never clear one, as the `process` blocker of
   [ADR 0104](adr/0104-block-worktree-removal-while-a-process-runs-inside-it.md)
   already does, at the cost of a hook on every tool call.
+  [ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)
+  has since let a person past the block for a Finished Worktree.
 - **What would have to change.** Claude Code would have to both start a
   sub-agent in a named Worktree and keep it there, shell commands included.
   Only then could amending ADR 0066, and with it what ADR 0112 lets a person

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from rich.text import Text
-from textual.binding import BindingType
+from textual.binding import Binding, BindingType
 from textual.message import Message
 from textual.reactive import reactive
 
@@ -19,6 +19,12 @@ class WorktreeTable(ReviewTable[str | Text]):
         ("enter", "open_worktree", "Open Worktree"),
         REVIEW_BINDING,
         ("y", "copy_path", "Copy path"),
+        Binding(
+            "X",
+            "remove_finished",
+            "Remove finished",
+            id="worktrees.remove-finished",
+        ),
     ]
     opening = reactive(False, bindings=True)
     launch_available = reactive(False, bindings=True)
@@ -35,9 +41,15 @@ class WorktreeTable(ReviewTable[str | Text]):
 
         key: str
 
+    @dataclass(eq=False)
+    class RemoveFinishedRequested(Message):
+        """List the Finished Worktrees of the Project the row ``key`` is in."""
+
+        key: str
+
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in {"open_worktree", "copy_path"}:
+        if action in {"open_worktree", "copy_path", "remove_finished"}:
             available = bool(self.row_count)
             if action == "open_worktree":
                 available = available and self.launch_available and not self.opening
@@ -55,3 +67,9 @@ class WorktreeTable(ReviewTable[str | Text]):
         key, _ = capture_selection(self)
         if key is not None:
             self.post_message(self.CopyRequested(key))
+
+    def action_remove_finished(self) -> None:
+        """Request the Finished Worktrees of the selected row's Project."""
+        key, _ = capture_selection(self)
+        if key is not None:
+            self.post_message(self.RemoveFinishedRequested(key))
