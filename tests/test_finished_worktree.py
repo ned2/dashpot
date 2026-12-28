@@ -1599,6 +1599,7 @@ def test_the_dashboards_check_shares_its_rate_limit_pause(
 
     class Dashboard:
         return_code = 0
+        finished_cleanups = mock.Mock()
 
         def __init__(self, _collector: object, **options: object) -> None:
             built.update(options)

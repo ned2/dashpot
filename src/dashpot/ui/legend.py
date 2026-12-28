@@ -54,7 +54,7 @@ STATUS_BAR_LABEL = "STATUS BAR"
 # The sections that are not one column: a pane's keys, the Issue table's
 # choice of columns, and the emphasis the panes share.
 SESSION_ACTIONS_SECTION = "Enter · d · y"
-WORKTREE_ACTIONS_SECTION = "x · Enter · d · y"
+WORKTREE_ACTIONS_SECTION = "x · X · Enter · d · y"
 ISSUE_COLUMNS_SECTION = "column headers"
 RELATED_ROWS_SECTION = "emphasis"
 RELATED_ROWS_NOTE = (
@@ -92,7 +92,10 @@ WORKTREE_ACTIONS_NOTE = (
     "Repository has a sub-agent working, since Dashpot cannot tell where one "
     "works; it retains its Branch unless that is selected too; the primary "
     "Worktree needs no checkbox, and f fetches and "
-    "rebuilds the preview before confirmation; Enter opens the selected "
+    "rebuilds the preview before confirmation; X lists every Worktree of the "
+    "selected row's Project that is finished, with its Pull Request merged and "
+    "nothing left in it, and removes those left selected after one "
+    "confirmation; Enter opens the selected "
     "Worktree in tmux or a custom launcher, "
     f"{REVIEW_NOTE}, and y sends its full path to the terminal clipboard"
 )

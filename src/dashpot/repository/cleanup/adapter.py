@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 from .finished import FinishedCheck
+from .finished_worktrees import (
+    FinishedWorktree,
+    FinishedWorktreeList,
+    WorktreeRemoval,
+    list_finished_worktrees,
+    remove_finished_worktrees,
+)
 from .perform import (
     CleanupConfirmation,
     CleanupReport,
     cleanup_git,
+    cleanup_git_at,
     perform_cleanup,
 )
 from .preview import inspect_cleanup
@@ -64,4 +72,62 @@ class GitCleanupAdapter:
             timeout=self.timeout,
             git=cleanup_git(confirmation.request, self.timeout),
             finished=self.finished,
+        )
+
+
+class FinishedCleanupAdapter(Protocol):
+    """What the dashboard injects to list and remove a Project's Finished Worktrees.
+
+    Both calls run off the event loop. ``anchors`` are the Project's
+    Repository Anchors. A removal asks ``stopping`` between two Worktrees and
+    gives ``progress`` each outcome, on the thread it runs on (ADR 0214).
+    """
+
+    def list(
+        self, anchors: Sequence[Path], *, protected: Sequence[Path]
+    ) -> FinishedWorktreeList: ...
+
+    def remove(
+        self,
+        confirmed: Sequence[FinishedWorktree],
+        *,
+        protected: Sequence[Path],
+        stopping: Callable[[], bool],
+        progress: Callable[[WorktreeRemoval], None],
+    ) -> tuple[WorktreeRemoval, ...]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class GitFinishedCleanupAdapter:
+    """The production adapter: the check a single Cleanup makes, over real Git."""
+
+    timeout: float
+    finished: FinishedCheck
+
+    def list(
+        self, anchors: Sequence[Path], *, protected: Sequence[Path]
+    ) -> FinishedWorktreeList:
+        return list_finished_worktrees(
+            anchors,
+            finished=self.finished,
+            protected=protected,
+            timeout=self.timeout,
+            git=cleanup_git_at(anchors[0], self.timeout, preview=True),
+        )
+
+    def remove(
+        self,
+        confirmed: Sequence[FinishedWorktree],
+        *,
+        protected: Sequence[Path],
+        stopping: Callable[[], bool],
+        progress: Callable[[WorktreeRemoval], None],
+    ) -> tuple[WorktreeRemoval, ...]:
+        return remove_finished_worktrees(
+            confirmed,
+            finished=self.finished,
+            protected=protected,
+            timeout=self.timeout,
+            stopping=stopping,
+            progress=progress,
         )

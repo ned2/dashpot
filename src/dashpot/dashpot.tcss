@@ -721,7 +721,8 @@ StatsSection:focus > .option-list--option-highlighted {
 }
 
 /* The Cleanup modals: a preview to select from, then the outcomes. */
-CleanupScreen, CleanupReportScreen {
+CleanupScreen, CleanupReportScreen,
+FinishedWorktreesScreen, FinishedRemovalScreen {
     align: center middle;
     background: $background 70%;
 }
@@ -966,6 +967,98 @@ CleanupScreen, CleanupReportScreen {
 }
 
 #cleanup-actions Button, #cleanup-report-actions Button {
+    width: auto;
+    min-width: 8;
+    margin-left: 1;
+}
+
+/* The finished Worktrees of a Project: the list to confirm once, then each
+   outcome. Only the body scrolls, so the count and the buttons stay in view. */
+.finished-dialog {
+    width: 96;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    padding: 1 2;
+    border: round $error;
+    background: $surface;
+}
+
+.finished-dialog.-report {
+    border: round $primary;
+}
+
+.finished-title, .finished-subject {
+    height: auto;
+    text-style: bold;
+}
+
+.finished-body {
+    height: auto;
+    max-height: 1fr;
+    min-height: 3;
+}
+
+.finished-note {
+    height: auto;
+    margin-top: 1;
+}
+
+.finished-note.-warning {
+    color: $warning;
+}
+
+.finished-note.-muted {
+    color: $text-muted;
+    text-style: italic;
+}
+
+.finished-body .cleanup-sub-agents {
+    margin-top: 1;
+}
+
+.finished-body .cleanup-sub-agents > .cleanup-blocker {
+    margin-left: 0;
+}
+
+#finished-left-out {
+    margin-top: 1;
+    padding: 0;
+    border: none;
+}
+
+.finished-left-out {
+    height: auto;
+    margin-bottom: 1;
+}
+
+#finished-report {
+    height: auto;
+}
+
+.finished-footer {
+    dock: bottom;
+    height: auto;
+    background: $surface;
+    padding-top: 1;
+}
+
+.finished-footer Footer {
+    dock: none;
+    height: 1;
+}
+
+#finished-count, #finished-progress {
+    height: auto;
+    text-style: bold;
+}
+
+.finished-actions {
+    height: 3;
+    align-horizontal: right;
+}
+
+.finished-actions Button {
     width: auto;
     min-width: 8;
     margin-left: 1;

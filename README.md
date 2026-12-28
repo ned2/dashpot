@@ -15,8 +15,8 @@ Issues, change the Git Repository, or control agent sessions. Dashpot's named
 management commands — `init`, `integrate`, `work start`, `work relocate`,
 `work stop`, `work forget-subagents`, `work assign`, `work unassign`,
 `branch delete`, `worktree create`, `worktree remove`, and
-`events remove` — and its two mutating keys — `f`, which fetches Git remotes, and `x`, which deletes a Branch or
-removes a Worktree — mutate only what their name says, on explicit invocation,
+`events remove` — and its three mutating keys — `f`, which fetches Git remotes, `x`, which deletes a Branch or
+removes a Worktree, and `X`, which removes a Project's finished Worktrees — mutate only what their name says, on explicit invocation,
 and report what they changed
 ([ADR 0008](docs/adr/0008-let-management-commands-mutate-on-explicit-invocation.md),
 [ADR 0014](docs/adr/0014-fetch-remotes-on-explicit-key-press.md)). A Cleanup
@@ -189,6 +189,7 @@ the management commands `init`, `integrate`, `work start` / `relocate` /
 | `d` in Sessions or Worktrees | Review everything changed on the row's Worktree since it left the Integration Branch, in [hunk](https://hunk.dev) in a new tmux window or through the configured command ([what it needs](docs/installation.md#review-a-worktrees-changes)) |
 | `f` on Dashboard | Fetch and prune the Git remotes of the Repository Anchor behind the Branches pane; also available inside both Cleanup dialogs |
 | `x` on Dashboard | Preview removing the highlighted Worktree or deleting the highlighted Branch, then confirm; `Escape` cancels. Optional additional targets start unchecked ([ADR 0036](docs/adr/0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md)) |
+| `X` in Worktrees | List the finished Worktrees of the row's Project, all ticked, and remove those left ticked after one confirmation ([below](#remove-finished-worktrees-together)) |
 | `Tab` / `Shift+Tab` | Cycle through only the active peer's tables: Sessions → Worktrees → Branches, or Pull Requests → Issues |
 | `/` on Issues & Pull Requests | Focus the active query pane's search |
 | `o` on Issues & Pull Requests | Cycle the focused query pane's lifecycle — open, Ready (Issues only), closed, and all records (the selector beside its search does the same) |
@@ -288,6 +289,35 @@ implicitly.
 Fetch completion after cancellation only updates observation. Confirmed Cleanup
 and Remote Fetch remain mutually exclusive for a Project; every deletion still
 re-inspects and requires the ordinary explicit confirmation.
+
+#### Remove finished Worktrees together
+
+In the Worktrees pane, `⚑` marks a row that looks finished, and the pane's
+title counts them. The mark uses only what the dashboard already observes: a
+clean linked Worktree with no session, no assigned Worker and no Worktree
+inside it, whose Branch was pushed and is on the Integration Branch. It asks
+GitHub nothing and changes nothing, so it is a hint and can be wrong either way.
+
+`X` checks each linked Worktree of the row's Project against every condition of
+[a Finished Worktree](docs/agent-sessions.md#a-finished-worktree), the merged
+Pull Request included, and lists those that pass. For each it shows the
+Branches and the ignored content that go with it, chosen as for a single
+Worktree. All start ticked: `Space` unticks one, `a` ticks all or none, and
+**Remove Worktrees** confirms once for those left ticked. **Not listed** names
+every other linked Worktree and why it is not there. When GitHub cannot be
+asked, the list says so in place of the Worktrees it could not check. A
+Worktree whose merge is not fetched yet is counted: close the list, press `f`,
+and press `X` again.
+
+Each Worktree is checked again just before its own removal. One that changed
+since the list is skipped, and the others go on. The result says what happened
+to each. `Escape` during the removals stops after the Worktree in progress and
+leaves the rest in place. If you quit meanwhile, Dashpot finishes that Worktree
+and then prints the result in the terminal.
+
+There is no command for this, and a dashboard an agent may have started lists
+nothing. A Local Markdown Project has no Pull Requests, so its list is empty
+([ADR 0214](docs/adr/0214-remove-finished-worktrees-together-after-one-confirmation.md)).
 
 Both source queries submit on `Enter`; typing leaves the submitted query intact.
 Lifecycle changes use the submitted expression and start at page one. GitHub

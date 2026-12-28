@@ -33,6 +33,8 @@ from ..repository.cleanup import (
     CleanupPreview,
     CleanupReport,
     CleanupRequest,
+    FinishedWorktreeList,
+    WorktreeRemoval,
 )
 from ..repository.fetch import FetchReport
 
@@ -109,6 +111,32 @@ class CleanupFinished(Message):
     project_id: str
     confirmation: CleanupConfirmation
     report: CleanupReport | None = None
+    error: str | None = None
+
+
+@dataclass(eq=False)
+class FinishedWorktreesFound(Message):
+    """A Project's Finished Worktrees were listed off the event loop, or not."""
+
+    project_id: str
+    found: FinishedWorktreeList | None = None
+    error: str | None = None
+
+
+@dataclass(eq=False)
+class FinishedWorktreeRemoved(Message):
+    """One confirmed Finished Worktree came to its outcome while others wait."""
+
+    project_id: str
+    removal: WorktreeRemoval
+
+
+@dataclass(eq=False)
+class FinishedRemovalEnded(Message):
+    """The confirmed Finished Worktrees' removals ended, or the adapter failed."""
+
+    project_id: str
+    done: None = None
     error: str | None = None
 
 

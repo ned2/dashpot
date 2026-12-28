@@ -141,6 +141,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`repository/worktrees/removability.py`](../src/dashpot/repository/worktrees/removability.py) | The `dashpot worktree check` report, built on the Cleanup preview's Worktree verdict. |
 | Sub-agent Override | [`repository/cleanup/override.py`](../src/dashpot/repository/cleanup/override.py) | Lets a person's acknowledgement lift the `sub-agent` blockers a preview names. |
 | Finished Worktree | [`repository/cleanup/finished.py`](../src/dashpot/repository/cleanup/finished.py) | Tells whether a Worktree is finished, and names each condition it fails. |
+| | [`repository/cleanup/finished_worktrees.py`](../src/dashpot/repository/cleanup/finished_worktrees.py) | Lists a Project's Finished Worktrees, and removes the confirmed ones in turn. |
 
 ## Agent Sessions
 
@@ -240,6 +241,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | Opening a Worktree | [`repository/worktree_launcher.py`](../src/dashpot/repository/worktree_launcher.py) | Opens the selected Worktree on `Enter` through one bounded launcher request; it changes nothing. |
 | Cleanup on `x` | [`ui/cleanup_flow.py`](../src/dashpot/ui/cleanup_flow.py) | Runs a Cleanup: preview, confirm, perform, re-observe. |
 | | [`ui/cleanup_view.py`](../src/dashpot/ui/cleanup_view.py) | The Cleanup dialog: each target's choice, blockers, consequences and evidence. |
+| Cleanup of Finished Worktrees on `X` | [`ui/finished_flow.py`](../src/dashpot/ui/finished_flow.py) | Runs it: list, confirm once, remove each, report. |
+| | [`ui/finished_view.py`](../src/dashpot/ui/finished_view.py) | The list of Finished Worktrees, and the report of their removals. |
 | Runtime screen | [`ui/runtime_view.py`](../src/dashpot/ui/runtime_view.py) | The Runtime screen that holds the Events and Stats tabs. |
 | | [`ui/runtime_events_view.py`](../src/dashpot/ui/runtime_events_view.py) | The Events tab: this dashboard's buffered Runtime Events, one per row. |
 | | [`ui/runtime_stats_view.py`](../src/dashpot/ui/runtime_stats_view.py) | The Stats tab: this dashboard's Runtime Stats. |

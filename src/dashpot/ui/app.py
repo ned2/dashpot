@@ -53,7 +53,7 @@ from ..project.settings import default_settings_path
 from ..queries.page_navigation import totals_text
 from ..queries.pages import QuerySource, ResourceKind
 from ..repository.change_review import ChangeReviewer, ReviewLauncher
-from ..repository.cleanup import CleanupAdapter
+from ..repository.cleanup import CleanupAdapter, FinishedCleanupAdapter
 from ..repository.fetch import RemoteFetcher
 from ..repository.worktree_launcher import LauncherConfiguration, WorktreeOpener
 from ..sessions.session_panes import PaneShower, SessionPaneSwitcher
@@ -68,6 +68,8 @@ from .cleanup_flow import CleanupFlow, CleanupSelection
 from .cleanup_view import CleanupReportScreen, CleanupScreen
 from .column_editor import IssueColumnEditor
 from .fetch_flow import RemoteFetchFlow
+from .finished_flow import FinishedCleanupFlow
+from .finished_view import FinishedRemovalScreen, FinishedWorktreesScreen
 from .focus_table import FocusCursorTable
 from .issue_cells import issue_state_colors
 from .issue_table import COLUMNS_BY_KEY, ColumnKey, IssueTable, shown_columns
@@ -85,6 +87,9 @@ from .messages import (
     CleanupInspected,
     EventLogMeasured,
     FetchFinished,
+    FinishedRemovalEnded,
+    FinishedWorktreeRemoved,
+    FinishedWorktreesFound,
     IdentitiesFinished,
     ObservationFinished,
     ObservationTrigger,
@@ -418,6 +423,12 @@ class DashboardScreen(Screen[None]):
         if path is not None:
             self.app.copy_to_clipboard(str(path))
             self.app.notify("Path sent to clipboard")
+
+    def on_worktree_table_remove_finished_requested(
+        self, event: WorktreeTable.RemoveFinishedRequested
+    ) -> None:
+        """List the finished Worktrees of the Project the selected row is in."""
+        self.dashpot.request_finished_cleanup(event.key)
 
     def on_session_table_pane_requested(
         self, event: SessionTable.PaneRequested
@@ -883,6 +894,7 @@ class DashpotApp(App[None]):
         refresh_indicator_seconds: float = 0.75,
         fetcher: RemoteFetcher | None = None,
         cleaner: CleanupAdapter | None = None,
+        finished_cleaner: FinishedCleanupAdapter | None = None,
         launcher_configuration: LauncherConfiguration | None = None,
         pane_shower: PaneShower | None = None,
         reviewer: ChangeReviewer | None = None,
@@ -961,11 +973,15 @@ class DashpotApp(App[None]):
             running=self.running_commands,
             event_log=self.event_log,
         )
-        # The two named mutations, each holding its Projects while it runs:
-        # the Remote Fetch behind ``f`` and the Cleanup behind ``x``.
+        # The named mutations, each holding its Projects while it runs: the
+        # Remote Fetch behind ``f``, the Cleanup behind ``x``, and that of
+        # every Finished Worktree of a Project behind ``X``.
         self.fetches = RemoteFetchFlow(fetcher, self.store, self.observations, self)
         self.cleanups = CleanupFlow(
             cleaner, self.store, self.observations, self.fetches, self
+        )
+        self.finished_cleanups = FinishedCleanupFlow(
+            finished_cleaner, self.store, self.cleanups, self
         )
         self.selected_identity: str | None = None
         self.requested_identities: frozenset[str] = frozenset()
@@ -1177,6 +1193,9 @@ class DashpotApp(App[None]):
         # it writes after this has an app to report to.
         self.event_log.on_write_failure = None
         self.event_log.forward = None
+        # A run of removals outlives the app: it ends after the Worktree in
+        # progress, and whoever ran the app reports what came of it.
+        self.finished_cleanups.stop()
         self.observations.shutdown()
         self.queries.shutdown()
         # Shutting a pool down leaves a running command to finish; the
@@ -1708,6 +1727,19 @@ class DashpotApp(App[None]):
     def on_cleanup_finished(self, message: CleanupFinished) -> None:
         self.cleanups.finish_cleanup(message)
 
+    def request_finished_cleanup(self, key: str) -> None:
+        """List the Finished Worktrees of a row's Project; nothing is deleted here."""
+        self.finished_cleanups.request(key)
+
+    def on_finished_worktrees_found(self, message: FinishedWorktreesFound) -> None:
+        self.finished_cleanups.show_list(message)
+
+    def on_finished_worktree_removed(self, message: FinishedWorktreeRemoved) -> None:
+        self.finished_cleanups.show_progress(message)
+
+    def on_finished_removal_ended(self, message: FinishedRemovalEnded) -> None:
+        self.finished_cleanups.finish(message)
+
     def on_observation_finished(self, message: ObservationFinished) -> None:
         # A late completion can be dispatched during shutdown while widgets
         # are being unmounted one by one; any missing widget means the result
@@ -1786,6 +1818,8 @@ def legend_keys() -> tuple[KeyGroup, ...]:
         KeyGroup("column editor", tuple(IssueColumnEditor.BINDINGS)),
         KeyGroup("Cleanup preview", tuple(CleanupScreen.BINDINGS)),
         KeyGroup("Cleanup report", tuple(CleanupReportScreen.BINDINGS)),
+        KeyGroup("Finished Worktrees", tuple(FinishedWorktreesScreen.BINDINGS)),
+        KeyGroup("Finished Worktree removals", tuple(FinishedRemovalScreen.BINDINGS)),
         KeyGroup("Legend", tuple(LegendScreen.BINDINGS)),
         KeyGroup(
             "Runtime",

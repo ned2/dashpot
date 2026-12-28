@@ -85,6 +85,17 @@ class MergedPullRequestError(DashpotError):
     """No Pull Request is known to have merged the commit, and why."""
 
 
+class MergeLookupError(MergedPullRequestError):
+    """GitHub could not be asked at all, so it would answer for no Branch.
+
+    ``reason`` is why without the Branch, for a caller that asked of several.
+    """
+
+    def __init__(self, message: str, reason: str) -> None:
+        super().__init__(message)
+        self.reason = reason
+
+
 class MergedPullRequest(PublishedModel):
     """The Pull Request that merged a Branch at ``head_commit`` into ``base_branch``.
 
@@ -122,6 +133,14 @@ class MergedPullRequestReader(Protocol):
     def __call__(
         self, root: Path, /, *, branch: str, base: str, head: str
     ) -> MergedPullRequest: ...
+
+
+class MergedPullRequestsReader(Protocol):
+    """Answer several questions about the Project at ``root`` together."""
+
+    def __call__(
+        self, root: Path, questions: Sequence[MergeQuestion], /
+    ) -> Mapping[MergeQuestion, MergeAnswer]: ...
 
 
 class _Commit(WireModel):
@@ -198,9 +217,10 @@ def read_merged_pull_requests(
     except GitHubRequestError as exc:
         reason = diagnostic_text(exc, environ=os.environ)
         return {
-            question: MergedPullRequestError(
+            question: MergeLookupError(
                 "GitHub could not say whether a Pull Request merged "
-                f"{question.branch}: {reason}"
+                f"{question.branch}: {reason}",
+                reason,
             )
             for question in questions
         }
@@ -214,13 +234,11 @@ def _repository_id(root: Path) -> str:
     try:
         config = load_project_config(root)
     except ProjectConfigError as exc:
-        raise MergedPullRequestError(
-            f"the Project's GitHub repository could not be read: {exc}"
-        ) from exc
+        reason = f"the Project's GitHub repository could not be read: {exc}"
+        raise MergeLookupError(reason, reason) from exc
     if not isinstance(config.issue_source, GitHubIssueSourceConfig):
-        raise MergedPullRequestError(
-            "a Project with Local Markdown Issues has no Pull Requests to read"
-        )
+        reason = "a Project with Local Markdown Issues has no Pull Requests to read"
+        raise MergeLookupError(reason, reason)
     return config.repository_id
 
 

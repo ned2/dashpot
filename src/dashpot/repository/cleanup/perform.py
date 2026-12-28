@@ -174,8 +174,13 @@ def cleanup_git(
     starting directory, from which each command retargets, never at the
     working directory, which may be gone.
     """
+    return cleanup_git_at(request.starting_directory, timeout, preview=preview)
+
+
+def cleanup_git_at(directory: Path, timeout: float, *, preview: bool = False) -> Git:
+    """The adapter ``cleanup_git`` gives, rooted at ``directory``."""
     return Git(
-        request.starting_directory,
+        directory,
         timeout if preview else mutation_timeout(timeout),
         git_runner(CLEANUP_ENVIRONMENT, non_interactive=True, interruptible=preview),
     )
@@ -213,6 +218,9 @@ def perform_cleanup(
     that no longer holds refuses that step. GitHub is asked once, by the
     re-inspection. The listed sub-agents themselves are held to nothing: one
     that has started counts only by what it does to a condition (ADR 0213).
+    A ``finished`` that is ``required`` holds the Worktree to it whether or
+    not sub-agents are listed, and one that is not finished performs nothing
+    (ADR 0214).
 
     ``starting`` is given the re-inspected preview just before the first step,
     and is not called when nothing is attempted.
@@ -227,7 +235,10 @@ def perform_cleanup(
         scan=scan,
         finished=finished,
     )
-    if preview.fingerprint != confirmation.fingerprint:
+    required = finished is not None and finished.required
+    if preview.fingerprint != confirmation.fingerprint or (
+        required and (preview.finished is None or not preview.finished.finished)
+    ):
         return _report(
             preview, dry_run, changed=True, refusals=(CHANGED_SINCE_PREVIEW,)
         )
@@ -261,7 +272,7 @@ def perform_cleanup(
     # Once the Worktree is gone no sub-agent can work in it, so the steps
     # after its removal need no acknowledgement to stand.
     vouched = located
-    despite_warnings = bool(preview.sub_agent_warnings)
+    held_finished = required or bool(preview.sub_agent_warnings)
     warnings = tuple(preview.sub_agent_warnings)
     for target in ordered:
         if halted is not None:
@@ -278,7 +289,7 @@ def perform_cleanup(
             if vouched is None
             else _acknowledged_occupancy(vouched, acknowledged, lookup, scan)
         )
-        if problem is None and despite_warnings:
+        if problem is None and held_finished:
             problem, warnings = _still_finished(
                 confirmation.request,
                 preview,
@@ -296,7 +307,7 @@ def perform_cleanup(
         results.append(result)
         if target.kind == "worktree":
             vouched = None
-            despite_warnings = False
+            held_finished = False
         if result.outcome in {"refused", "unknown"}:
             halted = result
     if located is not None:
@@ -742,7 +753,12 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
                     for warning in unlisted_worker_notes(report.preview)
                 )
         return lines
-    lines.append("Results")
+    return [*lines, "Results", *result_lines(report)]
+
+
+def result_lines(report: CleanupReport) -> list[str]:
+    """Render what happened to each target of a Cleanup that ran."""
+    lines: list[str] = []
     for result in report.results:
         target = report.preview.target(result.identity)
         lines.append(

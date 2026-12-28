@@ -449,6 +449,11 @@ warning: Claude Code session 6f0c… at /repo (live, bound to example/project#47
   - 1 sub-agent assigned to no Issue
 ```
 
+The dashboard's `X` key lists every Worktree of a Project that meets the same
+conditions, whether or not sub-agents are listed, and removes the ones left
+ticked after one confirmation
+([Remove finished Worktrees together](../README.md#remove-finished-worktrees-together)).
+
 Every condition must be known to hold. The JSON names each one that does not:
 
 | `condition` | What must hold |
@@ -462,8 +467,8 @@ Every condition must be known to hold. The JSON names each one that does not:
 | `assignments-read` | Every Agent Run record that could assign a Worker there could be read |
 | `sessions-read` | Every hook record that could place an Agent Session there could be read in full |
 
-GitHub is asked for the Pull Request only when sub-agents are listed and every
-other condition but `integrated` holds. When it is unreachable, signed out,
+GitHub is asked for the Pull Request only when sub-agents are listed, or for
+the `X` list, and every other condition but `integrated` holds. When it is unreachable, signed out,
 [rate limited](github-rate-limits.md) or has no such Pull Request, the block
 stays, and the message gives the reason. When the Pull Request merged but Git
 does not find the work, the block stays too, and the message goes by the commit

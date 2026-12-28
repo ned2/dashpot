@@ -71,7 +71,8 @@ def assess_worktree(
 
     Where sub-agents are listed, ``finished`` lets them warn a person rather
     than block, if the Worktree is a Finished Worktree. Without it, for an
-    agent, and for any other Worktree, they block (ADR 0213).
+    agent, and for any other Worktree, they block (ADR 0213). A ``finished``
+    that is ``required`` gives its verdict whether or not any is listed.
     """
     path = located.path
     blockers = assess_worktree_safety(located, lookup)
@@ -99,7 +100,7 @@ def assess_worktree(
     listed = [blocker for blocker in blockers if blocker.kind == "sub-agent"]
     verdict: FinishedVerdict | None = None
     doubt: str | None = None
-    if listed and finished is not None:
+    if finished is not None and (listed or finished.required):
         doubt = finished.doubt()
         if doubt is None:
             verdict = assess_finished(

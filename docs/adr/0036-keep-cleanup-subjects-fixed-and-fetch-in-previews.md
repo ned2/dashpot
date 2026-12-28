@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-12
-amended-by: 0054-finish-a-worktree-with-its-branch-by-default.md
+amended-by: 0054-finish-a-worktree-with-its-branch-by-default.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md
 ---
 
 # Keep Cleanup subjects fixed and fetch inside their previews
@@ -10,6 +10,11 @@ Amended by [ADR 0054](0054-finish-a-worktree-with-its-branch-by-default.md): a
 Worktree's attached Branches start selected on a first preview, ignored content
 is disclosed rather than acknowledged, and the retention rule below governs
 every refresh but not a first preview's defaults.
+
+Amended by [ADR 0214](0214-remove-finished-worktrees-together-after-one-confirmation.md):
+the Cleanup of Finished Worktrees has no fixed primary target. It lists several
+Worktrees, each selected and each free to be unticked, and does not fetch: it
+is closed and opened again after `f`.
 
 A person pressing `x` has already selected a Worktree or Branch row. Requiring
 another checkbox for that same concrete target adds no useful choice. Remote

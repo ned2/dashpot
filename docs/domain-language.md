@@ -192,7 +192,10 @@ mutation is never rolled back, and the Project is re-observed afterwards
 Invoked from the dashboard's `x` key on a Branches or Worktrees row and from
 the `branch delete` and `worktree remove` commands.
 The dashboard keeps its concrete primary target fixed; optional additional
-targets require selection. A Worktree Cleanup's targets are the Worktree, its
+targets require selection. Its `X` key on a Worktrees row is a Cleanup of the
+Project's Finished Worktrees: one preview lists them all selected, one
+confirmation covers those left selected, and each is then removed as a Cleanup
+of its own ([ADR 0214](adr/0214-remove-finished-worktrees-together-after-one-confirmation.md)). A Worktree Cleanup's targets are the Worktree, its
 local Branch, and the same Branch at its push remote — the remote a plain
 `git push` of it reaches. On a first preview the local Branch starts
 selected, and the Branch at the remote only at the local Branch's tip
@@ -229,6 +232,9 @@ otherwise was read. Listed Sub-agents warn a person who removes one, whether
 they start before or after the preview, and still block an agent. A condition
 that is not known fails, so the verdict is never a guess
 ([ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
+A Worktree the pane marks `⚑` only looks finished: the mark uses what is
+already observed, and the Cleanup preview gives the verdict
+([ADR 0214](adr/0214-remove-finished-worktrees-together-after-one-confirmation.md)).
 _Avoid_: finished for a Worktree whose Branch only reads as integrated, as a
 new Branch does; merged or landed Worktree, since a Branch lands and a
 Worktree does not; reading it as proof that no Sub-agent works there

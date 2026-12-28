@@ -1,10 +1,21 @@
 """Expose Cleanup preview, default and retained choices, and confirmed execution through one seam."""
 
 from .adapter import CleanupAdapter as CleanupAdapter
+from .adapter import FinishedCleanupAdapter as FinishedCleanupAdapter
 from .adapter import GitCleanupAdapter as GitCleanupAdapter
+from .adapter import (
+    GitFinishedCleanupAdapter as GitFinishedCleanupAdapter,
+)
 from .finished import FinishedCheck as FinishedCheck
 from .finished import finished_line as finished_line
 from .finished import kept_block_note as kept_block_note
+from .finished_worktrees import FinishedWorktree as FinishedWorktree
+from .finished_worktrees import FinishedWorktreeList as FinishedWorktreeList
+from .finished_worktrees import UnfinishedWorktree as UnfinishedWorktree
+from .finished_worktrees import WorktreeRemoval as WorktreeRemoval
+from .finished_worktrees import describe_removal as describe_removal
+from .finished_worktrees import describe_removals as describe_removals
+from .finished_worktrees import removal_summary as removal_summary
 from .override import DESPITE_SUBAGENTS_FLAG as DESPITE_SUBAGENTS_FLAG
 from .override import NO_ACKNOWLEDGEMENT as NO_ACKNOWLEDGEMENT
 from .override import Acknowledgement as Acknowledgement

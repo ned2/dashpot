@@ -189,6 +189,20 @@ class CleanupFlow:
             )
             return
         project_id, request = resolved
+        if not self.hold(project_id, cleanup_subject(request)):
+            return
+        self.host.run_off_loop(
+            f"inspect cleanup {project_id}",
+            f"cleanup:{project_id}",
+            partial(protected_inspection, cleaner, request, self.anchors(project_id)),
+            partial(CleanupInspected, project_id, request),
+        )
+
+    def hold(self, project_id: str, subject: str) -> bool:
+        """Take the Project for a Cleanup about ``subject``, or say why it cannot be.
+
+        A Project being fetched, or already in a Cleanup, is refused.
+        """
         label = self.fetches.label(project_id)
         if project_id in self.fetches.fetching:
             self.host.notify(
@@ -197,7 +211,7 @@ class CleanupFlow:
                 title="Dashpot cleanup",
                 markup=False,
             )
-            return
+            return False
         if project_id in self.cleaning:
             self.host.notify(
                 f"Already cleaning up {label}",
@@ -205,14 +219,9 @@ class CleanupFlow:
                 title="Dashpot cleanup",
                 markup=False,
             )
-            return
-        self.cleaning[project_id] = cleanup_subject(request)
-        self.host.run_off_loop(
-            f"inspect cleanup {project_id}",
-            f"cleanup:{project_id}",
-            partial(protected_inspection, cleaner, request, self.anchors(project_id)),
-            partial(CleanupInspected, project_id, request),
-        )
+            return False
+        self.cleaning[project_id] = subject
+        return True
 
     def resolve_request(
         self, selection: CleanupSelection

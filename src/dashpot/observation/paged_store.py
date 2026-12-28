@@ -32,6 +32,7 @@ from .issue_list import (
 from .list_result import ListResult
 from .observation_store import ObservedDiagnostic, WorkspaceObservationStore
 from .session_list import SessionListRow, query_indexed_session_list
+from .worktree_list import WorktreeListRow
 
 
 def _overrules(outcome: ResolvedIssue | None, page: QueryPage) -> bool:
@@ -179,6 +180,29 @@ class PagedObservationStore(WorkspaceObservationStore):
             issues=issues,
             agent_runs=self._state.agent_runs,
             issue_runs=self._state.issue_runs,
+        )
+
+    @override
+    def query_worktrees(self) -> ListResult[WorktreeListRow]:
+        """Query every Worktree; none looks finished where no Pull Request can merge.
+
+        A Finished Worktree needs its Branch's merged Pull Request, which a
+        Project with Local Markdown Issues never has.
+        """
+        without_pull_requests = {
+            totals.context.project_id
+            for totals in self.totals.values()
+            if totals.context.source == "local-markdown"
+        }
+        found = super().query_worktrees()
+        return replace(
+            found,
+            rows=tuple(
+                replace(row, looks_finished=False)
+                if row.project.project_id in without_pull_requests
+                else row
+                for row in found.rows
+            ),
         )
 
     def detail_for(self, row: IssueListRow) -> IssueListRow | None:

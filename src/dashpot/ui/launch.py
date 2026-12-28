@@ -11,7 +11,11 @@ from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
 from ..queries.pages import QuerySource
 from ..repository.change_review import configure_change_reviewer
-from ..repository.cleanup import FinishedCheck, GitCleanupAdapter
+from ..repository.cleanup import (
+    FinishedCheck,
+    GitCleanupAdapter,
+    GitFinishedCleanupAdapter,
+)
 from ..repository.fetch import remote_fetcher
 from ..repository.worktree_launcher import configure_worktree_launcher
 from ..sessions.session_panes import tmux_pane_switcher
@@ -48,6 +52,7 @@ def run_dashboard(
         if unattended_seconds is not None
         else None
     )
+    finished = FinishedCheck.asking_github(timeout, latest_rate_limit=rate_limit)
     dashboard = DashpotApp(
         collector,
         sources=sources,
@@ -57,15 +62,18 @@ def run_dashboard(
         refresh_seconds=refresh_seconds,
         query_refresh_seconds=query_refresh_seconds,
         fetcher=remote_fetcher(timeout),
-        cleaner=GitCleanupAdapter(
-            timeout,
-            FinishedCheck.asking_github(timeout, latest_rate_limit=rate_limit),
-        ),
+        cleaner=GitCleanupAdapter(timeout, finished),
+        finished_cleaner=GitFinishedCleanupAdapter(timeout, finished),
         launcher_configuration=configure_worktree_launcher(timeout),
         reviewer=configure_change_reviewer(os.environ, timeout),
         pane_shower=tmux_pane_switcher(os.environ, timeout),
     )
-    dashboard.run()
+    try:
+        dashboard.run()
+    finally:
+        # Quitting while finished Worktrees were being removed ends that after
+        # the one in progress; its outcomes had nowhere left to be shown.
+        dashboard.finished_cleanups.settle(print)
     # Textual prints the traceback of a handler that raised and returns
     # from ``run`` with return code 1 rather than raising, so the crash
     # reaches the shell and ``process.end`` only through this status.
