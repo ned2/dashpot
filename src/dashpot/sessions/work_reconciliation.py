@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Generator, Iterable, Sequence
+import os
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -317,16 +318,47 @@ def _declares_relocation_to(
     Read without a lock: a record replaced meanwhile is read again under the
     locks before anything moves.
     """
-    identity = SessionEvidence("codex", session_id)
+    return _holds_run(
+        worktrees,
+        SessionEvidence("codex", session_id),
+        lambda work: _intends_relocation_to(work, target),
+        # Completion refuses while any record is unreadable.
+        unreadable=False,
+    )
+
+
+def _holds_run(
+    worktrees: Iterable[Path],
+    identity: SessionEvidence,
+    wanted: Callable[[ActiveWork], bool],
+    *,
+    unreadable: bool,
+) -> bool:
+    """Whether a Worktree holds a run of ``identity`` that ``wanted`` accepts.
+
+    Read without a lock, to decide whether taking one is worthwhile.
+    ``unreadable`` is the answer for a Work Store, or a record in one, that
+    cannot be read.
+    """
     for worktree in worktrees:
+        store = WorkStore(worktree)
         try:
-            active, _diagnostics = WorkStore(worktree).active()
-        except OSError:
+            # Listed here because ``active`` reads a directory it cannot list
+            # as an empty one.
+            if not any(name.endswith(".json") for name in os.listdir(store.directory)):
+                continue
+            active, diagnostics = store.active()
+        except FileNotFoundError:
             continue
+        except OSError:
+            if unreadable:
+                return True
+            continue
+        # A record listed but not read went, or its directory failed, between.
+        if unreadable and (diagnostics or not active):
+            return True
         if any(
-            identity.match(work.evidence) == "same"
-            and _intends_relocation_to(work, target)
-            for work in active
+            identity.match(work.evidence) == "same" and wanted(work) for work in active
         ):
             return True
     return False
@@ -426,15 +458,23 @@ def carry_live_session_work(
     )
     if target is None:
         return None
+    session_id = record.session_id
     # Most designated events come from a session with no run elsewhere; they
-    # stop here rather than locking and reading every store.
+    # stop at this read rather than locking and reading every hook store.
+    # Everything is read again under the locks. A run moving between two other
+    # Worktrees meanwhile is written at its destination before it leaves its
+    # origin, so one pass can miss it at both; the second then finds it.
+    elsewhere = [worktree for worktree in worktrees if worktree != target]
     if not any(
-        WorkStore(worktree).directory.is_dir()
-        for worktree in worktrees
-        if worktree != target
+        _holds_run(
+            elsewhere,
+            SessionEvidence(harness, session_id),
+            lambda work: work.evidence.process_key == process.key,
+            unreadable=True,
+        )
+        for _pass in range(2)
     ):
         return None
-    session_id = record.session_id
     # The store H was written to is one of these: the publisher routes only to
     # a reachable store.
     stores = [

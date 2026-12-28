@@ -293,7 +293,10 @@ removes the session's older records elsewhere in the Repository; any other
 session-scoped event takes at most one of declared relocation completion
 (ADR 0029), Live Relocation
 (`carry_live_session_work`), and orphan continuation (ADR 0053). A
-child-scoped event reconciles nothing. Each route rereads the stores it
+child-scoped event reconciles nothing. The two that move a run between
+Worktrees first read the Work Stores without a lock, and take no lock when
+none holds a run of the session they could move; Live Relocation still takes
+its locks when it cannot read one. Each route rereads the stores it
 depends on under their locks and moves a run only through the Work Store's
 compare-and-replace, so a concurrent hook or command loses cleanly rather
 than duplicating a run.
