@@ -324,6 +324,24 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
     return record.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
+def unlist_subagents(stored: dict[str, Any], agents: Collection[str]) -> None:
+    """Take ``agents`` out of a stored JSON record that lists them, tags included.
+
+    Every other field keeps the form it was written in, and
+    ``subagentProcesses`` goes with its last tag, as ``stored_document``
+    leaves it out.
+    """
+    stored["liveSubagents"] = [
+        agent for agent in stored["liveSubagents"] if agent not in agents
+    ]
+    hosts = stored.get("subagentProcesses")
+    if isinstance(hosts, dict):
+        for agent in agents:
+            hosts.pop(agent, None)
+        if not hosts:
+            del stored["subagentProcesses"]
+
+
 def is_child_record(record: HookRecord) -> bool:
     """Whether a hook record was published for a Sub-agent's event, not its session's."""
     return record.delegate is not None
@@ -1314,6 +1332,55 @@ class HookRecordStore(LockedRecordStore):
                     ),
                 )
             return True
+
+    def forget_subagents(
+        self, key: str, agents: Collection[str], *, session_id: str, harness: Harness
+    ) -> list[str]:
+        """Stop listing ``agents`` in one session's record ``key``, as a person asked.
+
+        Whatever the record's state and whichever Host Process runs them, the
+        record is re-read under its identity's locks, so a hook's concurrent
+        update is kept, and is changed as the JSON object it is, so every
+        other field stays as it was written, one this Dashpot cannot read
+        included. An ended record left listing none goes, as its last
+        ``SubagentStop`` would take it. A record that read running only for
+        these sub-agents waits, since no stop will say so. Their start
+        prompts stay: the ends of those starts have not come, and one that
+        does must not end a later start (ADR 0192). Returns the sub-agents it
+        forgot, in the order the record listed them; one it does not list is
+        none of them. Raises ``HookRecordError`` or ``ValueError`` for a
+        record that cannot be read.
+        """
+        destination = self.record_path(key)
+        with self.locked_identity(session_id, harness, create=False) as held:
+            stored = self._read(destination) if held else None
+            if stored is None:
+                return []
+            record = _readable(stored)
+            if record is None:
+                raise HookRecordError("its fields cannot be read")
+            if (record.harness, record.session_id) != (harness, session_id):
+                return []
+            forgotten = [
+                agent
+                for agent in dict.fromkeys(record.live_subagents)
+                if agent in agents
+            ]
+            if not forgotten:
+                return []
+            unlist_subagents(stored, forgotten)
+            remaining = stored["liveSubagents"]
+            if record.ended and not remaining:
+                destination.unlink(missing_ok=True)
+                return forgotten
+            if (
+                not remaining
+                and record.state == "running"
+                and record.turn_started_at is None
+            ):
+                stored["state"] = "waiting"
+            self.replace(key, stored)
+            return forgotten
 
     def prune(self, key: str, observed: Mapping[str, Any]) -> bool:
         """Delete the stale record ``key`` only if it still equals ``observed``.

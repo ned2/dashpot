@@ -70,12 +70,16 @@ step 2.
   your workers, and any reviewer or helper you launch yourself. Stop a
   worker the way [harnesses.md](references/harnesses.md) says for your
   harness: a stop Dashpot never hears of keeps that refusal up until your
-  session ends.
+  session ends or the user forgets the worker.
 - **Leave the sub-agent override to the user.** A refused
   `dashpot worktree remove` offers `--despite-subagents` with your
   workers' IDs. It asserts that none of them works in that Worktree, which
   only the user can check: show the user the refusal and let them decide.
   Never pass it yourself, and never brief a worker to.
+- **Leave forgetting a sub-agent to the user.** Never run
+  `<dashpot> work forget-subagents` yourself, with or without `--agent`, on
+  a worker or any other sub-agent, and never brief a worker to: it asserts
+  that the sub-agent no longer works, which only the user can check.
 - **Hold the code your hooks run at one revision.** Your harness's hooks
   run Dashpot's publisher from wherever it was integrated
   (`<dashpot> integrate <harness> --status` names it). When that is a

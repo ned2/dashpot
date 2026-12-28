@@ -294,6 +294,32 @@ between two harnesses' ended sessions that share the id.
 `dashpot integrate <harness> --status` reports such a record as stale,
 naming the sub-agents that keep it and the process it waits for.
 
+With `--agent`, the same command forgets only the sub-agents a person names,
+and the session need not have ended
+([ADR 0207](adr/0207-let-a-person-forget-named-sub-agents-of-any-session.md)):
+
+```bash
+dashpot work forget-subagents SESSION_ID --agent AGENT_ID --agent AGENT_ID
+```
+
+It is the way out for a sub-agent of a live session that was stopped or
+interrupted and never reported it, while the session and its other sub-agents
+work on. Only a person runs it, having checked that each one no longer works:
+Dashpot cannot tell, and an agent never runs it on its own sub-agents or its
+siblings. The blocker's JSON lists the IDs. The command works whether the
+session's Host Process is live, unknown or gone, and takes the IDs out of
+every record of the session that lists them, those it left at other Worktrees
+included. A session that read running only because of them then reads waiting.
+Its Agent Run, Issue Binding and Worker Assignments stay as they are. An ID
+the session does not list changes nothing and is not refused. A later
+`SubagentStart` lists a forgotten sub-agent again, and so does a follow-up
+call that starts a Codex sub-agent's next turn.
+
+A forgotten Claude Code Worker that is still assigned no longer blocks, but an
+offer to remove its declared Worktree
+[warns of it](#an-assigned-worker-that-is-not-listed) until its Lead runs
+`work unassign`; the command says so.
+
 #### What a `sub-agent` blocker says
 
 There is one blocker for each session, and it tells the person refused whose
@@ -410,8 +436,9 @@ A Codex session's sub-agents block the same way: the 0.159.3 trace of
 [#373](https://github.com/ned2/dashpot/pull/373) (`d0a0a52`) and its 0.160.0
 rerun show the blocker naming live Codex children. A Codex child whose own
 turn is interrupted publishes no hook, so it keeps the block up until the
-Host Process that runs it exits, or until `dashpot work forget-subagents`
-after the session has ended.
+Host Process that runs it exits, or until a person runs
+`dashpot work forget-subagents`, which needs `--agent` while the session is
+live.
 That was measured on 0.160.0 for a controller's interrupt of the child's
 turn and for the parent model's `interrupt_agent` tool
 ([#420](spikes/codex-worker-mechanics-spike.md#7-interruption)), which upstream
@@ -622,12 +649,14 @@ In the dashboard, a Codex session's state means:
   publishes no hook when a sub-agent's own turn is interrupted, by a
   controller, by the parent model's `interrupt_agent`, or by Esc with the
   sub-agent chosen in the terminal's agent picker. A sub-agent interrupted
-  that way holds the session running until the thread unloads or
-  its Host Process is gone. It blocks Cleanup across the Repository for
-  longer: until its Host Process is gone, or until
-  `dashpot work forget-subagents` after the
-  session has ended, so a daemon-hosted thread's unload ends the run but
-  leaves the block. `dashpot work show` and the `sub-agent` blocker say so
+  that way holds the session running until the thread unloads,
+  its Host Process is gone, or a person forgets it. It blocks Cleanup across
+  the Repository for longer: until its Host Process is gone, or until a
+  person runs `dashpot work forget-subagents`, naming it with `--agent` while
+  the session is live. The session's end is not enough, so a daemon-hosted
+  thread's unload ends the run but leaves the block. `dashpot work show` and
+  the `sub-agent` blocker say that one may never report its stop; for a live
+  session they name the session's end as the way out, not the command
   ([#374](https://github.com/ned2/dashpot/issues/374),
   [#399](https://github.com/ned2/dashpot/issues/399)). Interrupting the
   parent's turn, by Esc with its own thread on screen in a daemon-attached
@@ -791,14 +820,17 @@ In the dashboard, a Claude Code session's state means:
   Claude Code publishes no `SubagentStop` for a sub-agent
   its session stops with `TaskStop`, or for one a headless SDK interrupt
   kills, so a sub-agent stopped either way holds the session running until
-  the session ends or its Host Process is gone. It blocks
-  Cleanup across the Repository for longer: a session that ends keeps it
+  the session ends, its Host Process is gone, or a person forgets it. It
+  blocks Cleanup across the Repository for longer: a session that ends keeps it
   listed while its Host Process lives, so its end alone does not clear the
-  block. That goes when the Host Process is gone, or with
-  `dashpot work forget-subagents` after the session that lists it has ended,
-  which after `/clear`, `/resume` or `/branch` is the session switched to
+  block. That goes when the Host Process is gone, or when a person runs
+  `dashpot work forget-subagents`, with `--agent` while the session that
+  lists it is live. After `/clear`, `/resume` or `/branch` that is the
+  session switched to
   ([ADR 0095](adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)).
-  `dashpot work show` and the `sub-agent` blocker say so
+  `dashpot work show` and the `sub-agent` blocker say that one may never
+  report its stop; for a live session they name the session's end as the way
+  out, not the command
   ([#419](https://github.com/ned2/dashpot/issues/419)). Esc in an
   interactive terminal strands no sub-agent: it works on to its own
   `SubagentStop`. A compaction keeps the state: `/compact` publishes no
@@ -1273,6 +1305,7 @@ dashpot work relocate .        # cancel a pending move after resuming here
 dashpot work stop              # end this session's run; the session stays alive
 dashpot work stop --session KEY  # end the orphaned run of a session that is gone
 dashpot work forget-subagents SESSION_ID  # forget an ended session's sub-agents
+dashpot work forget-subagents SESSION_ID --agent ID  # or one, of a live session too
 dashpot work assign 124 --worker ID --worktree ../w124  # a Lead assigns a Worker
 dashpot work unassign ID       # end that Worker Assignment
 ```

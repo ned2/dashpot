@@ -11,7 +11,7 @@ its ``DashpotError`` code or class, never its message.
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -25,6 +25,7 @@ from .runtime_events import (
     ManagementCommand,
     OutcomeResult,
     fitting,
+    fitting_identities,
 )
 
 
@@ -49,6 +50,12 @@ class OutcomeNote:
     session_id: str | None = None
     issue_id: str | None = None
     project_id: str | None = None
+    # The sub-agents the command has forgotten, by ID, each once.
+    agents: tuple[str, ...] = ()
+
+    def forgot(self, agents: Iterable[str]) -> None:
+        """Name sub-agents the command has just forgotten, whatever comes of the rest."""
+        self.agents = tuple(dict.fromkeys((*self.agents, *agents)))
 
     def identify(
         self,
@@ -148,6 +155,7 @@ def _record(
                 else str(note.target_path),
                 "target_branch": note.target_branch,
                 "target_harness": note.target_harness,
+                "agents": fitting_identities(note.agents) or None,
             },
         )
     )

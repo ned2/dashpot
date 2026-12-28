@@ -1433,6 +1433,11 @@ def test_issue_work_skill_leaves_the_sub_agent_override_to_the_user(
         text
     )
     assert "never pass the flag or tick the toggle yourself" in text
+    # Forgetting a sub-agent asserts that it no longer works (ADR 0207).
+    assert (
+        "Never run `<dashpot> work forget-subagents` either, on your own "
+        "sub-agents or, as a sub-agent, on your siblings"
+    ) in text
 
 
 def test_claude_code_remove_keeps_unrelated_settings(tmp_path: Path) -> None:

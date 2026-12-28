@@ -1,7 +1,8 @@
 """Declare, relocate, end, and show Issue work for the enclosing Agent Session.
 
 ``work forget-subagents`` lives here too: it forgets the sub-agents an ended
-Agent Session still lists, which hold Worktree Cleanup as its Issue work did.
+Agent Session still lists, or those a person names of any session, which hold
+Worktree Cleanup as its Issue work did.
 Every command that acts for the enclosing session finds it with
 :func:`~dashpot.sessions.session_identity.enclosing_session`, and one that
 changes its runs across the Repository finds them with :func:`session_runs`,
@@ -12,7 +13,7 @@ then applies its own policy to what they find and writes with
 
 from __future__ import annotations
 
-from collections.abc import Generator, Mapping, Sequence
+from collections.abc import Callable, Collection, Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -30,10 +31,11 @@ from ..core.event_log_files import (
 )
 from ..core.git import Git
 from ..core.harness_names import HARNESS_DISPLAY, Harness
+from ..core.json_records import HookRecordError
 from ..core.text import counted
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
-from .hook_records import HookRecordStore
+from .hook_records import HookRecord, HookRecordStore
 from .hook_scan import (
     SessionLocation,
     StoredSessionRecord,
@@ -469,36 +471,25 @@ def forget_session_subagents(
     gone (ADR 0095). One that was stopped, was interrupted or ended with its
     session may report nothing, so a person who has checked that none still
     works removes those records here. Only ended records are touched: a live
-    session's sub-agents stay listed until it ends. Each removal is a
-    compare-and-delete, so a record a hook changed since it was read is kept.
+    session's sub-agents are forgotten by name alone, with
+    :func:`forget_named_subagents`. Each removal is a compare-and-delete, so
+    a record a hook changed since it was read is kept.
     """
     note = outcome if outcome is not None else OutcomeNote()
     root = worktree_root(current)
     stores = reachable_hook_stores(repository_worktrees(root))
-    found: dict[Harness, list[StoredSessionRecord]] = {}
-    unreadable = 0
-    for candidate in (harness,) if harness is not None else tuple(HARNESS_DISPLAY):
-        records, count = stored_session_records(stores, candidate, session_id)
-        unreadable += count
-        ended = [
-            item
-            for item in records
-            if item.record.state == "ended" and item.record.live_subagents
-        ]
-        if ended:
-            found[candidate] = ended
+    found, warnings = _listing_records(
+        stores,
+        harness,
+        session_id,
+        lambda record: record.ended and bool(record.live_subagents),
+    )
     if len(found) > 1:
         raise IssueWorkError(
             f"ended sessions of {' and '.join(HARNESS_DISPLAY[one] for one in found)} "
             f"are named {session_id}; choose one with --harness"
         )
     retained = [item for items in found.values() for item in items]
-    warnings: list[str] = []
-    if unreadable:
-        warnings.append(
-            f"{unreadable} hook record(s) named {session_id} cannot be read and "
-            f"were left as they are"
-        )
     if not retained:
         return [
             f"no ended session {session_id} lists sub-agents in this Repository",
@@ -509,6 +500,7 @@ def forget_session_subagents(
     for item in retained:
         agents = item.record.live_subagents
         if HookRecordStore(item.store).prune(item.path.stem, item.raw):
+            note.forgot(agents)
             messages.append(
                 f"forgot {named_subagents(agents)} of ended session {session_id} at {item.worktree}"
             )
@@ -522,6 +514,123 @@ def forget_session_subagents(
     if not note.incomplete:
         note.action = "forgotten"
     return messages + warnings
+
+
+def forget_named_subagents(
+    current: Path,
+    session_id: str,
+    agents: Sequence[str],
+    *,
+    harness: Harness | None = None,
+    outcome: OutcomeNote | None = None,
+) -> list[str]:
+    """Forget the sub-agents a person names of one Agent Session, live or not.
+
+    One that was stopped or interrupted may publish no ``SubagentStop``, and
+    its session may go on for days, so a person who has checked that it no
+    longer works names it here (ADR 0207). Every record of the session the
+    Repository's sessions can publish to stops listing it, whether the
+    session's Host Process is live, unknown or gone, so no process is probed.
+    One the session does not list is left alone and is no refusal. The
+    session's Agent Run and Worker Assignments are not changed, and a later
+    ``SubagentStart`` lists the sub-agent again.
+    """
+    note = outcome if outcome is not None else OutcomeNote()
+    root = worktree_root(current)
+    worktrees = repository_worktrees(root)
+    named = tuple(dict.fromkeys(agents))
+    found, warnings = _listing_records(
+        reachable_hook_stores(worktrees),
+        harness,
+        session_id,
+        lambda record: not set(named).isdisjoint(record.live_subagents),
+    )
+    if len(found) > 1:
+        raise IssueWorkError(
+            f"sessions of {' and '.join(HARNESS_DISPLAY[one] for one in found)} "
+            f"named {session_id} list these sub-agents; choose one with --harness"
+        )
+    messages: list[str] = []
+    for candidate, records in found.items():
+        note.identify(harness=candidate, session_id=session_id)
+        for item in records:
+            store = HookRecordStore(item.store)
+            with _hook_record_write(item.path, done=messages):
+                forgotten = store.forget_subagents(
+                    item.path.stem, named, session_id=session_id, harness=candidate
+                )
+            if not forgotten:
+                # A hook stopped listing them since the record was read.
+                continue
+            note.forgot(forgotten)
+            ended = "ended " if item.record.ended else ""
+            messages.append(
+                f"forgot {named_subagents(forgotten)} of {ended}session "
+                f"{session_id} at {item.worktree}"
+            )
+    if note.agents:
+        note.action = "forgotten"
+    messages.extend(
+        f"no record of session {session_id} in this Repository lists sub-agent {agent}"
+        for agent in named
+        if agent not in note.agents
+    )
+    chosen = next(iter(found), harness)
+    messages.extend(_still_assigned(worktrees, chosen, session_id, named))
+    return messages + warnings
+
+
+def _listing_records(
+    stores: Sequence[Path],
+    harness: Harness | None,
+    session_id: str,
+    lists: Callable[[HookRecord], bool],
+) -> tuple[dict[Harness, list[StoredSessionRecord]], list[str]]:
+    """The session's records ``lists`` accepts, by harness, and a warning of unreadable ones.
+
+    More than one harness means the session ID alone does not say whose
+    sub-agents a person means.
+    """
+    found: dict[Harness, list[StoredSessionRecord]] = {}
+    unreadable = 0
+    for candidate in (harness,) if harness is not None else tuple(HARNESS_DISPLAY):
+        records, count = stored_session_records(stores, candidate, session_id)
+        unreadable += count
+        if listing := [item for item in records if lists(item.record)]:
+            found[candidate] = listing
+    if not unreadable:
+        return found, []
+    return found, [
+        f"{unreadable} hook record(s) named {session_id} cannot be read and "
+        f"were left as they are"
+    ]
+
+
+def _still_assigned(
+    worktrees: Sequence[Path],
+    harness: Harness | None,
+    session_id: str,
+    agents: Collection[str],
+) -> list[str]:
+    """Say which of ``agents``, no longer listed, are Workers still assigned.
+
+    A harness that stops listing a sub-agent while it waits has its assigned
+    Workers warned of once they are not listed (ADR 0206), and a forgotten
+    one reads the same until its Lead unassigns it. Without a ``harness``,
+    the session is any harness's of that ID.
+    """
+    return [
+        f"Worker {worker.worker_id} is still assigned to {worker.issue_reference}, "
+        f"so Cleanup may warn of it at {worker.worktree} until its Lead runs "
+        f"'dashpot work unassign {worker.worker_id}'"
+        for worktree in worktrees
+        for work in WorkStore(worktree).active()[0]
+        if work.session_id == session_id
+        and work.harness in WAITING_SUBAGENTS_UNLISTED
+        and harness in (None, work.harness)
+        for worker in work.workers
+        if worker.worker_id in agents
+    ]
 
 
 def _orphaned(work: ActiveWork, lookup: ProcessLookup) -> bool:
@@ -784,11 +893,33 @@ def _work_store_write(
     try:
         yield
     except (OSError, ValueError) as exc:
-        raise IssueWorkError(
-            f"cannot change Work Store record {store.record_path(session_key)}: {exc}"
-            + (f"; this command already {', '.join(done)}" if done else "")
-            + "; fix the cause, then run this command again"
+        raise _failed_write(
+            "Work Store record", store.record_path(session_key), exc, done
         ) from exc
+
+
+@contextmanager
+def _hook_record_write(record: Path, *, done: Sequence[str]) -> Generator[None]:
+    """Refuse, naming the hook record, when a change of it fails.
+
+    As :func:`_work_store_write` does, the refusal states what the command
+    had already ``done``, which running it again completes.
+    """
+    try:
+        yield
+    except (OSError, ValueError, HookRecordError) as exc:
+        raise _failed_write("hook record", record, exc, done) from exc
+
+
+def _failed_write(
+    kind: str, record: Path, exc: Exception, done: Sequence[str]
+) -> IssueWorkError:
+    """The refusal of a write that failed, after what the command had already ``done``."""
+    return IssueWorkError(
+        f"cannot change {kind} {record}: {exc}"
+        + (f"; this command already {', '.join(done)}" if done else "")
+        + "; fix the cause, then run this command again"
+    )
 
 
 def _ended_run(worktree: Path, work: ActiveWork) -> list[str]:

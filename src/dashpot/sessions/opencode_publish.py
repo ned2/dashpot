@@ -46,6 +46,7 @@ from .hook_records import (
     HookRecordStore,
     session_directory,
     subagents_hosted_by,
+    unlist_subagents,
 )
 from .hook_scan import stored_session_records
 from .opencode_publisher_records import (
@@ -351,18 +352,7 @@ def _forget_subagents(raw: dict[str, Any]) -> bool:
     forgotten = set(subagents_hosted_by(record, record.session_process))
     if not forgotten:
         return False
-    raw["liveSubagents"] = [
-        agent for agent in record.live_subagents if agent not in forgotten
-    ]
-    tags = {
-        agent: tag
-        for agent, tag in raw.get("subagentProcesses", {}).items()
-        if agent not in forgotten
-    }
-    if tags:
-        raw["subagentProcesses"] = tags
-    else:
-        raw.pop("subagentProcesses", None)
+    unlist_subagents(raw, forgotten)
     return True
 
 

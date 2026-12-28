@@ -128,9 +128,9 @@ ends, read the state before you act, and start it again if the work goes
 on."
 
 **Stopping a worker.** Avoid `TaskStop`: it publishes no stop to Dashpot,
-which leaves the `sub-agent` blocker up until your session ends. It also
-leaves the worker's Issue reading `running` until you unassign it. Message
-the worker to stop and hand back instead. A headless host that interrupts you stops
+which leaves the `sub-agent` blocker up until your session ends or the user
+forgets the worker. It also leaves the worker's Issue reading `running`
+until you unassign it. Message the worker to stop and hand back instead. A headless host that interrupts you stops
 your workers without telling you; treat a worker you never hear from again
 as a blocker.
 
@@ -701,9 +701,9 @@ hand-back." Read the worker files between waits, and broadcast by
 appending to `broadcast.md`. Resume a finished worker with `send_input`.
 
 **Stopping a worker.** `interrupt_agent` on a worker mid-command publishes
-no stop, which leaves the `sub-agent` blocker up until your session ends,
-and the worker's Issue reading `running` until you unassign it. Use it only
-on a worker that has gone quiet; otherwise `followup_task` it, by its
+no stop, which leaves the `sub-agent` blocker up until your session ends
+or the user forgets the worker, and the worker's Issue reading `running`
+until you unassign it. Use it only on a worker that has gone quiet; otherwise `followup_task` it, by its
 thread ID, with an instruction to stop and hand back. A worker is a sub-agent of your
 thread, not a `codex exec` process of its own, so no signal reaches it
 alone, and the SIGINT rule below for a `codex exec` does not apply to it.

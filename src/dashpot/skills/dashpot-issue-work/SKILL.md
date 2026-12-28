@@ -139,7 +139,10 @@ When listed sub-agents block a Worktree's removal, show the user the
 preview, including the `--despite-subagents` value it offers, and leave that
 flag and the Cleanup dialog's matching toggle to the user. Each asserts that
 none of those sub-agents works in the Worktree, which only the user can
-check, so never pass the flag or tick the toggle yourself.
+check, so never pass the flag or tick the toggle yourself. Never run
+`<dashpot> work forget-subagents` either, on your own sub-agents or, as a
+sub-agent, on your siblings: it asserts that they no longer work, which is
+the user's to check too.
 
 ## Recover a refusal
 
