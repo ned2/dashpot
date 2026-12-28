@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md
+amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md
 ---
 
 # Observe OpenCode v2 through its own session identity and event order
@@ -323,7 +323,9 @@ instance is set up. It no longer owns publication:
   that session's deletion. A timeout or an error is never read as deletion
   (ADR 0067). This repairs a deletion that arrived while no instance was
   live. The session's running state is not recovered this way, because
-  OpenCode's session record does not hold it.
+  OpenCode's session record does not hold it. Since 2.2.2 the record does, and
+  [ADR 0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)
+  recovers it.
 - **Liveness.** A Host Process proven gone reads gone, as ADR 0080 decided.
   A live one never ends a session.
 

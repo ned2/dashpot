@@ -392,6 +392,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   gain `listed` and `descendants`; in a `sub-agent` blocker's `listing`,
   `workers` gain `listed` and `subAgents`, and the listing gains
   `unknownParentage`.
+- Show an OpenCode session whose turn a restarted service resumed as running,
+  and let that turn's `dashpot work start` bind, without a fresh prompt. The
+  session read unknown under the service that had exited, and `work start` was
+  refused as stale. Rerun `dashpot integrate opencode` to update the plugin.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

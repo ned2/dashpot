@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Agent sessions
@@ -1017,17 +1017,26 @@ In the dashboard, an OpenCode session's state means:
   run. A root that is created or forked reads waiting until its first
   execution starts
   ([ADR 0106](adr/0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md)).
+  A restarted service resumes the turns its stop or crash cut off, before it
+  loads the plugin. The plugin catches up on them as it loads, so each such
+  root then reads running on the new server. One whose permission ask the
+  restart cancelled is among them: its turn goes on without that tool. A
+  resumed Sub-agent is not listed again until it starts another turn
+  ([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md),
+  [measured at 2.6.7](agent-harness-server-client-reference.md#a-service-restart-with-turns-running-at-267)).
 - **Unknown.** When the server's last plugin instance is cleaned up and none
   is set up again within a second, as when the plugin is removed, its running
   sessions, and those holding Sub-agents, read unknown while the server runs,
-  until their next event; the session and its Issue work are unchanged.
+  until their next event, or until the plugin is loaded again, which catches
+  up on a root's turn; the session and its Issue work are unchanged.
   Cleanup names that server. `opencode reload` cleans every instance up
   before setting any up again, but at 2.0.22 sets them up within that
   second, so a reload changes no session's state. As for every harness,
   unknown also means Dashpot cannot observe the server at all.
 - **Gone.** The server exited. A bound run is listed as an
   [Orphaned Agent Run](domain-language.md) (`◌`) under the gone server
-  ([ADR 0080](adr/0080-keep-a-retired-opencode-generations-backend-on-its-sessions.md)).
+  ([ADR 0080](adr/0080-keep-a-retired-opencode-generations-backend-on-its-sessions.md)),
+  even while another server has resumed its session.
 - **Deleted.** `opencode session delete <id>`, or the server's API, ends the
   session and its run. A deletion that reached no live instance is
   recovered when an instance is next set up at the session's location.
@@ -1087,10 +1096,13 @@ its server and orphans the run. A measurement of either flow on a
 or [#455](https://github.com/ned2/dashpot/issues/455) for the servers it
 adds) can lift its restriction.
 
-To recover an orphaned run, resume the session in a running server, with
-`opencode <worktree> --session <id>`, and run `dashpot work start <issue>`
-from it: it reports that it restarted the run, and binds a new run to the
-new server. To abandon the run instead, run
+To recover an orphaned run, have its session run `dashpot work start <issue>`
+on a running server: it reports that it restarted the run, and binds a new
+run to the new server. A turn that a restarted service resumed can run it at
+once, with no fresh prompt. A session that was idle at the restart needs a
+prompt first: open it with `opencode <worktree> --session <id>`. The run stays
+orphaned until then, whatever state its session reads. To abandon the run
+instead, run
 `dashpot work stop --session <key>` in the run's Worktree, as Cleanup's
 `agent-run` blocker names it.
 

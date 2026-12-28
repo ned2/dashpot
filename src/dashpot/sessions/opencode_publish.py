@@ -14,7 +14,10 @@ module decides what they mean (ADR 0090):
   where its hook store holds no record of the session or one that names
   another Host Process; a move does only in the store of another Project it
   takes the session to, which takes over the session's Sub-agents from the
-  store it left (ADR 0109).
+  store it left (ADR 0109);
+- a root session the plugin finds busy when it loads, with no start of its
+  own received, is written as an execution's start is, so a turn a restarted
+  server resumed reads running (ADR 0218).
 
 A publication is written to the hook store of the Worktree holding its root
 session's OpenCode location, under that store's Publisher Record lock, so
@@ -66,7 +69,7 @@ from .processes import (
 from .session_matching import session_storage_key
 
 PLUGIN_PROTOCOL = 2
-RequestKind = Literal["register", "event", "gone", "unobserved"]
+RequestKind = Literal["register", "event", "busy", "gone", "unobserved"]
 EventType = Literal[
     "session.created",
     "session.forked",
@@ -144,8 +147,14 @@ class PluginRequest(PublishedModel):
     def _complete(self) -> Self:
         if self.kind == "register" and self.location is None:
             raise ValueError("a registration names its instance's location")
-        if self.kind in {"event", "gone"} and self.session is None:
+        if self.kind in {"event", "busy", "gone"} and self.session is None:
             raise ValueError(f"a {self.kind} publication names its session")
+        if (
+            self.kind == "busy"
+            and self.session is not None
+            and self.session.id != self.session.root
+        ):
+            raise ValueError("only a root session is caught up as busy")
         if (self.kind == "event") != (self.event is not None):
             raise ValueError("only an event publication carries an event")
         if self.event is not None and (self.event.type == "session.moved") != (
@@ -436,13 +445,18 @@ def _route(session: PluginSession, event: PluginEvent | None) -> Route | None:
 def _publish(
     request: PluginRequest, host: ProcessIdentity, lookup: ProcessLookup
 ) -> OpenCodeOutcome:
-    """Write one session's event, or its recovered deletion, under its store's lock."""
+    """Write one session's event, catch-up or recovered deletion, under its store's lock."""
     session, event = request.session, request.event
     if session is None:
         # Unreachable past validation, which requires it here.
         return _acknowledge("rejected", "incomplete-publication")
     child = session.id != session.root
-    if event is None:
+    caught_up = request.kind == "busy"
+    if caught_up:
+        # Its execution began before any instance of this server listened, so
+        # it is written as the start none of them received (ADR 0218).
+        name = TRANSLATION["session.execution.started"][0]
+    elif event is None:
         # A recovered deletion: OpenCode answered that it has no such session.
         name = "SubagentStop" if child else "SessionEnd"
     else:
@@ -457,13 +471,15 @@ def _publish(
         # Recovery may clear another Host Process's retained child after
         # the root was deleted. Activity and a deleted child's own id stay
         # refused; the hook store still checks the stopping child's host.
-        recovering_child = child and event is None
+        recovering_child = child and request.kind == "gone"
         if record.refuses(session.id, session.root) and (
             not recovering_child or session.id in record.deleted
         ):
             return _acknowledge("refused", "session-deleted")
         entry = record.sessions.get(session.id)
         if event is not None and entry is not None and event.sequence <= entry.sequence:
+            return _acknowledge("stale")
+        if caught_up and _reads_running(route.place.store, session.root, host):
             return _acknowledge("stale")
         names: list[str] = []
         if name is not None:
@@ -494,18 +510,21 @@ def _publish(
             )
             for written in names
         )
-        sessions = dict(record.sessions)
-        deleted = list(record.deleted)
-        sessions.pop(session.id, None)
-        if event is None or event.type == "session.deleted":
-            deleted.append(session.id)
-        else:
-            sessions[session.id] = SessionEntry(
-                sequence=event.sequence, root=session.root if child else None
+        # A catch-up carries no sequence, so the session's next event is
+        # judged against the last one published.
+        if not caught_up:
+            sessions = dict(record.sessions)
+            deleted = list(record.deleted)
+            sessions.pop(session.id, None)
+            if event is None or event.type == "session.deleted":
+                deleted.append(session.id)
+            else:
+                sessions[session.id] = SessionEntry(
+                    sequence=event.sequence, root=session.root if child else None
+                )
+            publishers.write(
+                record.model_copy(update={"sessions": sessions, "deleted": deleted})
             )
-        publishers.write(
-            record.model_copy(update={"sessions": sessions, "deleted": deleted})
-        )
     if route.arrival is not None and event is not None and names:
         arrived = _arrive(route, route.arrival, session, event, host, lookup)
         if arrived is not None:
@@ -578,6 +597,21 @@ def _begins_incarnation(
         return not unreadable and name != "SubagentStop"
     process = records[0].record.session_process
     return process is None or process.identity.key != host.key
+
+
+def _reads_running(store: Path, root: str, host: ProcessIdentity) -> bool:
+    """Whether ``root`` already reads running on ``host``, leaving nothing to catch up."""
+    records, _unreadable = stored_session_records([store], "opencode", root)
+    if not records:
+        return False
+    record = records[0].record
+    process = record.session_process
+    return (
+        record.state == "running"
+        and record.session_process_unobservable is None
+        and process is not None
+        and process.identity.key == host.key
+    )
 
 
 def _hook_event(name: str, session: PluginSession, cwd: Path) -> dict[str, Any]:

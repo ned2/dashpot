@@ -4,10 +4,11 @@
 // is overwritten by the next integration.
 //
 // It is deliberately thin. It reports OpenCode's own session events, in
-// OpenCode's own order, to the installed Dashpot helper, one bounded
-// subprocess per event, and prepares every shell so that only OpenCode's own
-// step for a model's shell can give it a session identity. Every decision
-// about what the events mean is the helper's. A failed publication never
+// OpenCode's own order, and the turns already running when it loads, to the
+// installed Dashpot helper, one bounded subprocess per publication, and
+// prepares every shell so that only OpenCode's own step for a model's shell
+// can give it a session identity. Every decision about what a publication
+// means is the helper's. A failed publication never
 // fails an OpenCode tool or prompt.
 //
 // One server sets up one instance of this plugin per OpenCode location, and
@@ -30,6 +31,10 @@ const CLEANUP_DRAIN_MS = 1000;
 const QUEUE_LIMIT = 16;
 const HELPER_LIMIT = 8;
 const PARENT_DEPTH_LIMIT = 8;
+// How long a listed session's `wait` has to answer that nothing runs it here,
+// and how many of a location's most recently updated sessions catch-up reads.
+const CATCH_UP_SETTLE_MS = 200;
+const CATCH_UP_LIMIT = 200;
 // Bounds on what the registry remembers: event ids are admitted within
 // moments of each other by every instance, and sessions are re-read on demand.
 const SEEN_LIMIT = 4096;
@@ -63,8 +68,8 @@ const directoryOf = (location) => (typeof location?.directory === "string" ? loc
 
 // The server-wide state every instance of this plugin shares. Each instance
 // is its own module evaluation, so module state is never shared.
-const registry = () =>
-  (globalThis[REGISTRY] ??= {
+const registry = () => {
+  const shared = (globalThis[REGISTRY] ??= {
     live: new Map(),
     seen: new Map(),
     sessions: new Map(),
@@ -75,6 +80,12 @@ const registry = () =>
     waiters: [],
     barrier: Promise.resolve(),
   });
+  // Each session's latest execution known here: when OpenCode says its last
+  // event was created, and whether catch-up found it rather than an event.
+  // Set apart, because a reload after an upgrade keeps the older registry.
+  shared.turns ??= new Map();
+  return shared;
+};
 
 // Run the helper once, killing it at its deadline; resolve its
 // acknowledgment, or null for anything else.
@@ -226,7 +237,7 @@ const enqueue = (shared, key, task) => {
   }
   // A full queue loses the event; the session's next accepted publication
   // corrects its state.
-  if (queue.pending >= QUEUE_LIMIT) return;
+  if (queue.pending >= QUEUE_LIMIT) return undefined;
   queue.pending++;
   const run = queue.tail
     .then(() => shared.barrier)
@@ -239,12 +250,21 @@ const enqueue = (shared, key, task) => {
     });
   queue.tail = run;
   shared.pending.add(run);
+  return run;
 };
 
 const routed = (shared, location) => {
   shared.routed.delete(location);
   shared.routed.add(location);
   while (shared.routed.size > ROUTED_LIMIT) shared.routed.delete(shared.routed.values().next().value);
+};
+
+// Keep when a session's latest execution last changed.
+const learn = (shared, sessionID, at, caughtUp) => {
+  if (typeof at !== "number") return;
+  shared.turns.delete(sessionID);
+  shared.turns.set(sessionID, { at, caughtUp });
+  bounded(shared.turns, SESSION_LIMIT);
 };
 
 // Admit one event: place its session from what the event says, and queue its
@@ -257,6 +277,12 @@ const admit = (shared, generation, event) => {
   const sessionID = data.sessionID;
   const sequence = event.durable?.seq;
   if (typeof sessionID !== "string" || !SESSION.test(sessionID) || !Number.isInteger(sequence)) return;
+  if (event.type.startsWith("session.execution.")) {
+    const turn = shared.turns.get(sessionID);
+    // The start catch-up has published already.
+    if (event.type === "session.execution.started" && turn?.caughtUp && turn.at === event.created) return;
+    learn(shared, sessionID, event.created, false);
+  }
   let from = null;
   let to = null;
   if (event.type === "session.created") {
@@ -314,6 +340,67 @@ const recover = async (shared, generation, location, sessions) => {
   }
 };
 
+// When a session's execution began, if OpenCode records none of its ends
+// since: `time.busy` and `time.idle` are its latest start and end. A release
+// that records no `busy`, such as 2.0.22, has nothing to catch up.
+const busySince = (info) => {
+  const { busy, idle } = info?.time ?? {};
+  return typeof busy === "number" && busy > (idle ?? -1) ? busy : null;
+};
+
+// Whether this process is running the execution that began at `busy`, in a
+// session still at `location`.
+const runningHere = async (ctx, sessionID, busy, location) => {
+  const waiting = new AbortController();
+  let running = true;
+  const settle = () => {
+    running = false;
+  };
+  try {
+    ctx.session.wait({ sessionID }, { signal: waiting.signal }).then(settle, settle);
+    await sleep(CATCH_UP_SETTLE_MS);
+    const answer = await ctx.session.get({ sessionID });
+    const now = answer?.data ?? answer;
+    return running && busySince(now) === busy && directoryOf(now.location) === location;
+  } finally {
+    waiting.abort();
+  }
+};
+
+// Publish the turn of each root session that was already running here when
+// this instance loaded: a restarted server resumes the turns its stop cut
+// off before it loads any plugin, so no instance receives their starts
+// (ADR 0218). The recorded times are shared by every server on the same
+// data, so they only name candidates: `wait`, which answers at once for a
+// session this process is not running and never starts one, must still be
+// pending when the times are read again. An execution event that arrived
+// meanwhile settles the session itself.
+const catchUp = async (shared, ctx, generation, location) => {
+  const answer = await ctx.session.list({ directory: location, limit: CATCH_UP_LIMIT });
+  const listed = answer?.data ?? answer;
+  if (!Array.isArray(listed)) return;
+  const catchUpOne = async (info) => {
+    const id = info?.id;
+    const busy = busySince(info);
+    if (busy === null || info.parentID || typeof id !== "string" || !SESSION.test(id)) return;
+    const learned = () => (shared.turns.get(id)?.at ?? -1) >= busy;
+    if (learned() || !(await runningHere(ctx, id, busy, location))) return;
+    if (learned() || !shared.live.has(generation)) return;
+    // A move that arrived meanwhile took it from here. The registry holds no
+    // location for a session it has not placed yet, only the move's queue.
+    const known = shared.sessions.get(id);
+    if (known ? known.location !== location : shared.queues.has(id)) return;
+    // Nothing yields between those checks and the queue, so an end is admitted
+    // either before them or behind this publication.
+    learn(shared, id, busy, true);
+    await enqueue(shared, id, () => {
+      routed(shared, location);
+      return invoke(shared, generation, { kind: "busy", session: { id, root: id, location } });
+    });
+  };
+  await Promise.all(listed.map((info) => catchUpOne(info).catch(() => {})));
+};
+
 const majorVersion = (version) => Number.parseInt(String(version ?? "").split(".")[0], 10);
 
 // Why a shell OpenCode v1 prepared cannot opt in: Dashpot observes v2 only.
@@ -366,6 +453,16 @@ export default {
       } catch {}
     })();
 
+    if (location) {
+      // Asked after the subscription above began, so an end the times read
+      // here do not show yet arrives as an event. A shell waits for this too,
+      // so a resumed turn's first command finds its session running here.
+      const catching = Promise.race([catchUp(shared, ctx, generation, location), sleep(SHELL_WAIT_MS)])
+        .catch(() => {})
+        .finally(() => shared.pending.delete(catching));
+      shared.pending.add(catching);
+    }
+
     await ctx.shell.hook("create.before", async (invocation) => {
       const env = invocation?.env;
       if (!env) return;
@@ -390,6 +487,9 @@ export default {
       // unless an instance was set up meanwhile.
       await Promise.race([Promise.allSettled([...shared.pending]), sleep(CLEANUP_DRAIN_MS)]);
       if (shared.live.size > 0 || shared.routed.size === 0) return;
+      // The marked sessions read unknown, so the next instance catches up on
+      // those still running, though their starts were received.
+      shared.turns.clear();
       const marking = invoke(shared, generation, { kind: "unobserved", locations: [...shared.routed] }).catch(() => null);
       shared.barrier = marking.then(() => {});
       await shared.barrier;

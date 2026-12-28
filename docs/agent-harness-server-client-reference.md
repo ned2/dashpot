@@ -254,6 +254,10 @@ and keeping both sides' entries resolves it
   [#770](https://github.com/ned2/dashpot/issues/770): a TUI plugin's view of
   its client's session, the shared tab strip, titles, the service's API, and a
   `--standalone` server's terminal and parent.
+- The [#526 run](#a-service-restart-with-turns-running-at-267) on `2.6.7`
+  (2026-12-29), through Dashpot's real plugin and helper: the shared service
+  stopped, and killed, with sessions working, waiting on an ask, interrupted
+  and idle, what the next service resumes, and what a plugin can ask of it.
 
 ## Shared concepts
 
@@ -2976,6 +2980,45 @@ OpenCode's release notes; the outcomes were measured at 2.6.7.
 | A Sub-agent launching its own | Allowed since 2.6.0, two deep: a worker's Sub-agent starts, and has no `subagent` tool itself. It runs under its own agent's permissions, not its parent's ([ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)) |
 | A Sub-agent going idle | Its parent is sent `<background-result kind="subagent" …>` each time, with `state="running"` while background work the Sub-agent started goes on, then `state="completed"` |
 | A Code Mode tool's failure | Reads `Error: ` and the message, then where the program stopped |
+
+### A service restart with turns running at 2.6.7
+
+The [#526](https://github.com/ned2/dashpot/issues/526) run stopped the shared
+service of OpenCode 2.6.7 on Linux while root sessions were in different
+states, with `opencode service stop` and with SIGKILL, and started it again
+with `opencode service start`. It used isolated configuration, a loopback
+model, a probe plugin, and Dashpot's installed plugin and helper, as they were
+before [ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)
+and after it. Its
+[trace](spikes/measurements/issue-526-opencode-trace.jsonl) is metadata only.
+The [#479 run](spikes/root-session-workers-spike.md#opencode-2022) had measured
+the same resumption on 2.0.22.
+
+| Session when the service went | What the next service does |
+| --- | --- |
+| A tool running | Resumes the turn at once, with that tool reported as interrupted and the message "The server restarted while you were working. Continue from where you left off without repeating completed work." |
+| Waiting on a permission ask | Resumes the turn the same way. The ask is gone: its tool reads "Permission request cancelled because the location shut down." after a stop, and as interrupted after a kill |
+| A Sub-agent running, and its parent's own turn too | Resumes each separately |
+| Interrupted, or idle | Nothing |
+
+What a plugin can learn of the resumed turns:
+
+- **It receives no start.** Each resumed turn began before the first plugin
+  instance at its location was set up. Its end is received.
+- **The sessions' records tell.** `ctx.session.list` gives each session's
+  `time.busy`, equal to the `created` time of its latest
+  `session.execution.started`, and `time.idle`, its latest end. The first was
+  checked on a turn whose start a plugin received. For each resumed turn
+  `busy` was later than `idle`; for every other session it was not.
+- **`ctx.session.wait` tells what this server runs.** 250 ms after it was called
+  at set-up, it was pending for each session still running, and had answered
+  for every other.
+- **No `ctx.session` method lists the running sessions.** The service lists
+  them over HTTP, at `GET /api/session/active`.
+
+Before ADR 0218, a resumed session read unknown under the service that had
+exited, and its `dashpot work start` was refused as stale until a fresh
+prompt. After it, the session read running and the same command exited 0.
 
 ## Identity and lifecycle verification checklist
 

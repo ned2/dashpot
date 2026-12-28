@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Domain language
@@ -503,7 +503,11 @@ A Publisher Generation is one instance of Dashpot's OpenCode plugin, named by
 a random value it draws when OpenCode sets the instance up. One OpenCode
 server sets up an instance per location it serves, and every live instance
 on a Host Process may publish any of its sessions: a generation no longer
-owns publication, and OpenCode's own per-session sequence orders it. A
+owns publication, and OpenCode's own per-session sequence orders it. As it is
+set up, a generation catches up on the turns its Host Process is already
+running at its location, publishing each root session's as a start unless that
+start is already known
+([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)). A
 Host Process whose last live instance is cleaned up leaves its running
 sessions unobserved
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).

@@ -191,6 +191,12 @@ class Server:
             session={"id": session, "root": root or session, "location": str(at)},
         ).result
 
+    def busy(self, at: Path, session: str = ROOT) -> OpenCodeOutcome:
+        """Catch up a root the plugin found running when it loaded."""
+        return self.send(
+            "busy", session={"id": session, "root": session, "location": str(at)}
+        )
+
     def unobserved(self, *locations: Path) -> str:
         return self.send(
             "unobserved", locations=[str(location) for location in locations]
@@ -275,6 +281,11 @@ def test_a_server_the_npm_install_names_opencode_exe_is_the_host_process(
         pytest.param({"protocol": 1}, id="protocol-1"),
         pytest.param({"kind": "register"}, id="register-without-location"),
         pytest.param({"kind": "gone"}, id="gone-without-session"),
+        pytest.param({"kind": "busy"}, id="busy-without-session"),
+        pytest.param(
+            {"kind": "busy", "session": {"id": CHILD, "root": ROOT, "location": "/"}},
+            id="busy-child",
+        ),
         pytest.param(
             {"kind": "event", "session": {"id": ROOT, "root": ROOT, "location": "/"}},
             id="event-without-event",
@@ -483,6 +494,146 @@ def test_a_session_resumed_by_another_server_begins_an_incarnation_there(
     (held,) = WorkStore(project).active()[0]
     assert held.session_process is not None
     assert held.session_process.pid == REPLACEMENT.pid
+
+
+# --- A turn already running when the plugin loads -----------------------------
+
+
+def test_a_resumed_turn_caught_up_reads_running_and_keeps_its_run(
+    project: Path, server: Server, below: Callable[..., ProcessLookup]
+) -> None:
+    server.turn(project)
+    start_issue_work(
+        project, "build-observer", lookup=server.lookup, environ=server.claim()
+    )
+    (before,) = WorkStore(project).active()[0]
+    server.unobserved(project)
+    # The service restarted, and resumed the turn before it loaded the plugin.
+    restarted = Server(below(REPLACEMENT), host=REPLACEMENT)
+    restarted.sequences = dict(server.sequences)
+
+    caught_up = restarted.busy(project)
+
+    assert answer(caught_up) == {"result": "accepted"}
+    assert caught_up.written == ("SessionStart", "UserPromptSubmit")
+    # Catching up continues no Agent Run: only the session's command does.
+    assert all(item.work == "unchanged" for item in caught_up.publications)
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["state"] == "running"
+    assert observed_again["sessionProcess"]["pid"] == REPLACEMENT.pid
+    assert observed_again["sessionProcessUnobservable"] is None
+    (orphaned,) = [run for run in runs(project, restarted.lookup) if run.issue_id]
+    assert orphaned.orphaned is True
+
+    start_issue_work(
+        project,
+        "build-observer",
+        lookup=restarted.lookup,
+        environ=restarted.claim(),
+    )
+
+    (held,) = WorkStore(project).active()[0]
+    assert held.issue_id == before.issue_id
+    assert held.session_process is not None
+    assert held.session_process.pid == REPLACEMENT.pid
+    (run,) = [run for run in runs(project, restarted.lookup) if run.issue_id]
+    assert (run.state, run.orphaned) == ("running", False)
+
+    # The turn's end carries the sequence after the last one published.
+    assert restarted.finish(project) == "accepted"
+    ended = record(project)
+    assert ended is not None
+    assert ended["state"] == "waiting"
+
+
+def test_a_catch_up_never_restarts_a_turn_already_running(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    before = record(project)
+
+    repeated = server.busy(project)
+
+    assert answer(repeated) == {"result": "stale"}
+    assert repeated.publications == ()
+    assert record(project) == before
+
+
+def test_a_catch_up_after_a_crash_replaces_a_record_still_running(
+    project: Path, server: Server, below: Callable[..., ProcessLookup]
+) -> None:
+    # A killed service marked nothing: its record says running, on its pid.
+    server.turn(project)
+    restarted = Server(below(REPLACEMENT), host=REPLACEMENT)
+
+    assert restarted.busy(project).written == ("SessionStart", "UserPromptSubmit")
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["state"] == "running"
+    assert observed_again["sessionProcess"]["pid"] == REPLACEMENT.pid
+
+
+def test_a_catch_up_on_a_session_never_observed_begins_its_record(
+    project: Path, server: Server
+) -> None:
+    # As when the plugin is first loaded into a server already at work.
+    assert server.busy(project).written == ("SessionStart", "UserPromptSubmit")
+
+    observed = record(project)
+    assert observed is not None
+    assert observed["state"] == "running"
+    assert observed["sessionProcess"]["pid"] == server.host.pid
+
+
+def test_a_catch_up_on_a_turn_whose_start_was_missed_reads_running(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.finish(project)
+
+    assert server.busy(project).written == ("UserPromptSubmit",)
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["state"] == "running"
+
+
+def test_a_catch_up_clears_the_mark_a_reload_left(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.unobserved(project)
+
+    assert server.busy(project).written == ("UserPromptSubmit",)
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["state"] == "running"
+    assert observed_again["sessionProcessUnobservable"] is None
+
+
+def test_a_catch_up_of_a_deleted_session_is_refused(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.event("deleted", project)
+
+    assert answer(server.busy(project)) == {
+        "result": "refused",
+        "reason": "session-deleted",
+    }
+    assert record(project) is None
+
+
+def test_a_catch_up_outside_every_project_is_not_published(
+    tmp_path: Path, server: Server
+) -> None:
+    assert answer(server.busy(tmp_path)) == {
+        "result": "refused",
+        "reason": "outside-project",
+    }
 
 
 # --- Delegated work ---------------------------------------------------------
