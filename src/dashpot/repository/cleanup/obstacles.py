@@ -41,7 +41,8 @@ from ..observe import assess_content_integration, lock_holder
 from ..refs import REMOTE_REF_PREFIX, RefIndex, remotes_for, short_ref, tracked_branch
 from ..worktrees.records import INITIALIZING_LOCK, registered_at, short_branch
 from .sub_agents import RecordedRuns, sub_agent_blocker
-from .targets import CleanupBlocker, CleanupError, IntegrationFact
+from .targets import CleanupBlocker, CleanupError, IntegrationFact, UnlistedWorker
+from .unlisted_workers import unlisted_workers
 
 # Why a checkout a Cleanup protects is never removable.
 PROTECTED_DETAIL = (
@@ -781,11 +782,13 @@ class WorktreeAssessment:
     ``blockers`` are every reason it cannot, ``ignored`` the ignored paths
     an unforced removal deletes with it, and ``unchecked_processes`` why the
     processes inside it could not all be checked, when they could not.
+    ``unlisted_workers`` warn and block nothing (ADR 0206).
     """
 
     blockers: tuple[CleanupBlocker, ...]
     ignored: tuple[str, ...]
     unchecked_processes: str | None
+    unlisted_workers: tuple[UnlistedWorker, ...]
 
 
 def assess_worktree(
@@ -826,4 +829,9 @@ def assess_worktree(
         )
     ignored, inventory_blockers = ignored_content(located.git, path)
     blockers.extend(inventory_blockers)
-    return WorktreeAssessment(tuple(blockers), tuple(ignored), unchecked)
+    return WorktreeAssessment(
+        tuple(blockers),
+        tuple(ignored),
+        unchecked,
+        unlisted_workers(path, located.worktrees, lookup),
+    )

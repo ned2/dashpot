@@ -840,6 +840,27 @@ def test_the_unloaded_lead_gap_gives_its_deadline_and_recovery() -> None:
     assert "assign each running worker again" in recovery
 
 
+def test_a_finished_workers_assignment_is_ended_and_a_waiting_ones_kept() -> None:
+    # Dashpot warns beside the Worktree of any assigned worker it does not list,
+    # finished or waiting, until the lead unassigns it (ADR 0206).
+    text = shipped("SKILL.md")
+    maintain = text.split("Maintain them as workers come and go:", 1)[1]
+    entries = " ".join(maintain.split("\n## ", 1)[0].split()).split("- **")
+    (finished,) = [one for one in entries if one.startswith("A finished worker**")]
+    assert "handed back its PR, or that nothing needs changing" in finished
+    assert "none of its background work is running" in finished
+    assert "Run `<dashpot> work unassign <worker-id>`" in finished
+    assert "Keep the assignment of a worker that handed back at a checkpoint" in (
+        finished
+    )
+    (resumed,) = [one for one in entries if one.startswith("A resumed worker**")]
+    assert "Assign it again if you had unassigned it." in resumed
+    gap = " ".join(section(text, "Known Dashpot gaps").split("- **")[3].split())
+    assert "the Cleanup preview and `<dashpot> worktree check` warn" in gap
+    assert "tell the person to check with you" in gap
+    assert "a warning and blocks nothing" in gap
+
+
 def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
     # Dashpot lists a followed-up worker only from a follow-up naming its
     # thread ID (ADR 0161), which reached unloaded and restored workers too.

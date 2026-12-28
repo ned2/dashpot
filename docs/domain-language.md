@@ -643,6 +643,9 @@ activity only while the Lead's hook records report it working, so an
 assignment alone shows nothing. The Worktree it names is a declaration,
 never evidence that the Worker is there
 ([ADR 0096](adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).
+An offered removal of that Worktree warns of a Claude Code Worker that is not
+listed as working, and nothing is blocked by it
+([ADR 0206](adr/0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md)).
 _Avoid_: binding or Agent Run for an assignment; assignment for an Issue's
 assignees on its Issue Source; inferring an assignment from a Branch, a
 Worktree name or a hook `cwd`; reading an assignment as occupancy, drainage or

@@ -86,6 +86,23 @@ class SubagentListing(PublishedModel):
     run_known: bool = True
 
 
+class UnlistedWorker(PublishedModel):
+    """A Worker its Lead declared to work in this Worktree, not listed as working.
+
+    It may have finished, or may be waiting on background work of its own,
+    which its harness reports as a stop (ADR 0188). It is a warning and no
+    blocker (ADR 0206). ``harness``, ``session_id`` and ``lead_worktree``
+    name the Lead to ask, by its Agent Run.
+    """
+
+    worker_id: str
+    issue_id: str
+    issue_reference_hint: str
+    harness: Harness
+    session_id: str
+    lead_worktree: str
+
+
 class CleanupBlocker(PublishedModel):
     """One reason a Cleanup target is unavailable, with the command that acts on it.
 
@@ -171,7 +188,10 @@ class CleanupPreview(PublishedModel):
     they differ. ``ignored`` lists the ignored paths a Worktree removal would
     delete, which a confirmation covers only with ``delete_ignored``.
     ``unchecked_processes`` says why the processes inside a Worktree could
-    not all be checked, when they could not (ADR 0104).
+    not all be checked, when they could not (ADR 0104). ``unlisted_workers``
+    are the Workers a Lead declared to work in a Worktree and that are not
+    listed as working, which warn and are left out of ``fingerprint``
+    (ADR 0206).
     """
 
     kind: Literal["branch", "worktree"]
@@ -181,6 +201,7 @@ class CleanupPreview(PublishedModel):
     ignored: LaxSequence[str] = ()
     refusals: LaxSequence[str] = ()
     unchecked_processes: str | None = None
+    unlisted_workers: LaxSequence[UnlistedWorker] = ()
     fingerprint: str = ""
 
     @property
@@ -237,9 +258,13 @@ def fingerprint(preview: CleanupPreview) -> str:
     Every preview field counts — its targets by ``disclosed_facts``, its
     ignored paths, refusals, and whether the processes inside were all
     checked — so a confirmation and a retained choice agree on what
-    changed (ADR 0019).
+    changed (ADR 0019). The unlisted Workers are left out: they warn of what
+    a Lead declared, and hold nothing, as a ``sub-agent`` blocker's
+    assignments do not (ADR 0206).
     """
-    facts = preview.model_dump(mode="json", exclude={"fingerprint", "targets"})
+    facts = preview.model_dump(
+        mode="json", exclude={"fingerprint", "targets", "unlisted_workers"}
+    )
     facts["targets"] = [disclosed_facts(target) for target in preview.targets]
     encoded = json.dumps(facts, sort_keys=True).encode()
     return hashlib.sha256(encoded).hexdigest()[:16]

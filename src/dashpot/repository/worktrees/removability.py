@@ -19,7 +19,8 @@ from ..cleanup.obstacles import (
 )
 from ..cleanup.preview import SUB_AGENT_SCOPE, ignored_consequence
 from ..cleanup.sub_agents import blocker_lines
-from ..cleanup.targets import CleanupBlocker
+from ..cleanup.targets import CleanupBlocker, UnlistedWorker
+from ..cleanup.unlisted_workers import unlisted_worker_warnings
 
 
 class WorktreeRemovability(PublishedModel):
@@ -28,7 +29,8 @@ class WorktreeRemovability(PublishedModel):
     ``unchecked_processes`` says why the processes inside the Worktree could
     not all be checked, when they could not (ADR 0104). ``ignored`` lists
     the ignored paths an unforced removal deletes with it, as the Cleanup
-    preview does.
+    preview does. ``unlisted_workers`` are the Workers declared to work here
+    that are not listed as working, which leave it ``removable`` (ADR 0206).
     """
 
     path: str
@@ -40,6 +42,7 @@ class WorktreeRemovability(PublishedModel):
     remove_commands: LaxSequence[str] = ()
     unchecked_processes: str | None = None
     ignored: LaxSequence[str] = ()
+    unlisted_workers: LaxSequence[UnlistedWorker] = ()
 
 
 def linked_worktrees(current: Path, *, timeout: float = 10) -> list[Path]:
@@ -100,6 +103,7 @@ def check_worktree(
         remove_commands=remove_commands,
         unchecked_processes=assessment.unchecked_processes,
         ignored=assessment.ignored,
+        unlisted_workers=assessment.unlisted_workers,
     )
 
 
@@ -110,8 +114,8 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
     obstacles and the commands to run are indented beneath them so a block
     scans as one Worktree and the commands stand apart from the facts. A
     removable verdict carries the occupancy gaps the Cleanup preview states
-    (#357, ADR 0104), aligned beneath it; a blocked one claims no absence of
-    occupants.
+    (#357, ADR 0104) and its warning of an unlisted Worker (ADR 0206),
+    aligned beneath it; a blocked one claims no absence of occupants.
     """
     lines = [
         f"Worktree   {report.path}",
@@ -122,6 +126,10 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
         lines.append(f"           {SUB_AGENT_SCOPE}")
         if report.unchecked_processes:
             lines.append(f"           {report.unchecked_processes}")
+        lines.extend(
+            f"           {warning}"
+            for warning in unlisted_worker_warnings(report.unlisted_workers)
+        )
     if report.obstacles:
         lines.append("Obstacles")
         for obstacle in report.obstacles:

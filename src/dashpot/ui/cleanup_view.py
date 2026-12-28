@@ -43,6 +43,7 @@ from ..repository.cleanup import (
     retained_choices,
     sub_agent_scope,
     unchecked_processes_note,
+    unlisted_worker_notes,
     worktree_target,
 )
 from ..repository.refs import REMOTE_REF_PREFIX, short_ref
@@ -438,6 +439,9 @@ class CleanupTargetView(Horizontal):
                 markup=False,
                 classes="cleanup-blocker",
             )
+        if target.kind == "worktree":
+            for warning in unlisted_worker_notes(self.preview):
+                yield Static(warning, markup=False, classes="cleanup-warning")
         if self.unverified_remote:
             yield Static(
                 f"The latest fetch did not verify {target.remote}; these are retained Remote-Tracking facts.",
