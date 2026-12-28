@@ -1063,6 +1063,15 @@ follows the repository workflow, and stops the Agent Run only after delivery
 and CI are complete. Dispatch and refusal recovery are separate references so
 an ordinary in-place opt-in does not load Worktree and harness detail.
 
+`work start` resolves the Issue before it writes anything, so a new Issue
+Binding fails early when the session cannot reach the Issue Source. `work
+show` reads only local state, so a session that keeps its Agent Run, after a
+move or a resume, reruns `issue show` before it continues. On a credentials
+failure ([Credentials in a linked Worktree](installation.md#credentials-in-a-linked-worktree))
+the skill has the agent stop and tell the person, and never switch to or
+borrow credentials it was not given. Any arrangement the person set up, or
+mechanism the repository's agent instructions name, still applies.
+
 Once the run has stopped, the skill takes the session out of its Issue
 Worktree, which a live or idle session keeps from
 [Cleanup](#agent-sessions-and-worktree-cleanup). A Claude Code session that

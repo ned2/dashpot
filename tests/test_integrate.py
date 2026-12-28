@@ -1229,6 +1229,92 @@ def test_claude_code_skill_returns_before_entering_and_hands_off_a_refusal(
     assert "Hand the work to a fresh session" in flowed(refusal)
 
 
+def test_issue_work_skill_checks_the_issue_source_when_it_keeps_an_agent_run(
+    tmp_path: Path,
+) -> None:
+    # ``work show`` never reaches the Issue Source, so a session that keeps its
+    # Agent Run would first meet a missing credential at its Pull Request.
+    home = codex_home(tmp_path)
+    install_integration("codex", home, command_path=publisher(tmp_path))
+
+    skill = installed_skill(home)
+    establish = flowed(skill_section(skill / "SKILL.md", "Establish the workflow"))
+    bind = establish.split(" 5. ", 1)[1].split(" 6. ", 1)[0]
+    assert (
+        "Whenever the session keeps an Agent Run instead of starting one, here or "
+        "after a move or a resume, rerun `<dashpot> issue show <reference> --json` "
+        "from that Worktree and continue only when it succeeds"
+    ) in bind
+    assert "`work show` reads only local state" in bind
+
+    resume = skill_section(
+        skill / "references" / "dispatch.md", "Resume a Codex session"
+    )
+    (command,) = (
+        line.strip()
+        for line in resume.splitlines()
+        if line.strip().startswith("codex resume <session-id> -C <worktree-path>")
+    )
+    prompt = shlex.split(command)[-1]
+    assert (
+        "retain that Agent Run, run <dashpot> issue show <reference> --json, and "
+        "stop and tell me if it fails; otherwise run <dashpot> work start "
+        "<reference>"
+    ) in prompt
+
+    orphan = flowed(
+        skill_section(skill / "references" / "recovery.md", "Orphaned Agent Run")
+    )
+    assert "confirm with `work show`, then rerun `issue show` as step 5" in orphan
+
+
+def test_issue_work_skill_stops_on_a_credentials_failure() -> None:
+    text = flowed(
+        skill_section(ISSUE_WORK_SKILL.source / "SKILL.md", "Establish the workflow")
+    )
+    rule = text.split("When `issue show`, `work start`, `gh` or a push fails", 1)[1]
+    assert rule.startswith(" for credentials, stop and tell the user what failed.")
+    assert "docs/installation.md#credentials-in-a-linked-worktree" in rule
+    assert (
+        "Never switch to or borrow credentials you were not given: don't load the "
+        "environment of a checkout other than the one a command works in, export a "
+        "token yourself, point `GH_CONFIG_DIR` at another store, or run "
+        "`gh auth login` on the user's behalf. Any arrangement the user set up, or "
+        "mechanism the repository's agent instructions name, still applies."
+    ) in rule
+
+
+def test_issue_work_skill_loads_claude_codes_worktree_tools_before_calling_them(
+    tmp_path: Path,
+) -> None:
+    home = claude_home(tmp_path)
+    install_integration("claude-code", home, command_path=claude_publisher(tmp_path))
+
+    skill = installed_skill(home, "claude-code")
+    dispatch = skill / "references" / "dispatch.md"
+    move = flowed(skill_section(dispatch, "Move a Claude Code session"))
+    load = "Load each with a `ToolSearch` `select:` query before its first call."
+    assert "docs/agent-harness-server-client-reference.md#" in move
+    assert move.index(load) < move.index("1. If this session entered a Worktree")
+    assert "missing from the first tool list is not a refusal" in move
+    finish = flowed(skill_section(skill / "SKILL.md", "Finish the engagement"))
+    load_exit = (
+        "Under Claude Code, load `ExitWorktree` first if only its name is listed, "
+        "as [dispatch](references/dispatch.md#move-a-claude-code-session) says; a "
+        "tool not yet loaded is not a refusal."
+    )
+    assert finish.index(load_exit) < finish.index("**Claude Code, entered with")
+    refusal = flowed(
+        skill_section(
+            skill / "references" / "recovery.md", "Claude Code refuses `EnterWorktree`"
+        )
+    )
+    assert refusal.startswith(
+        "A tool missing from the first tool list is not a refusal: load it as "
+        "[dispatch](dispatch.md#move-a-claude-code-session) says."
+    )
+
+
 def test_issue_work_skill_checks_codex_hook_approval_when_no_hook_published(
     tmp_path: Path,
 ) -> None:
