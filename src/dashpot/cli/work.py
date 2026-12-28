@@ -7,8 +7,9 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
-from ..core.model import Harness
+from ..core.harness_names import Harness
 from ..core.working_directory import current_directory
+from ..sessions.processes import one_process_observation
 from ..sessions.work import (
     forget_session_subagents,
     relocate_issue_work,
@@ -196,6 +197,7 @@ def show() -> int:
     the Event Log: at most 20, from the last 7 days.
     """
     current = current_directory()
-    print_lines(show_issue_work(current))
-    print_lines(show_session_events(current))
+    with one_process_observation():
+        print_lines(show_issue_work(current))
+        print_lines(show_session_events(current))
     return 0

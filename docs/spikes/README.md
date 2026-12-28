@@ -6,7 +6,8 @@ date: 2026-12-28
 # Spikes
 
 Dated experiments that measure a harness, GitHub, the terminal and SSH
-setup a dashboard runs in, or the development suite in disposable fixtures.
+setup a dashboard runs in, Dashpot's own start-up, or the development suite
+in disposable fixtures.
 Each records its method, its evidence boundary, and how to reproduce it;
 the runners and verifiers live under
 [`scripts/experiments/`](../../scripts/experiments/), and the retained traces
@@ -20,6 +21,7 @@ stays as it was written.
 | Document | Status | Date |
 | --- | --- | --- |
 | [Which terminal shows a session on a shared server](shared-server-session-terminal-spike.md) | research | 2026-12-28 |
+| [Dashpot start-up time](start-up-time-measurements.md) | research | 2026-12-28 |
 | [Claude Code turns cut short experiment](claude-code-cut-short-turns-spike.md) | research | 2026-12-27 |
 | [Codex managed daemon restart with a turn running](codex-daemon-restart-busy-spike.md) | research | 2026-11-03 |
 | [Codex follow-up tool hooks experiment](codex-followup-tool-hooks-spike.md) | research | 2026-11-03 |

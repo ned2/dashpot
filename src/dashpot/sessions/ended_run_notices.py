@@ -17,7 +17,7 @@ from typing import Literal
 
 from pydantic import Field
 
-from ..core.model import Harness
+from ..core.harness_names import Harness
 from ..core.pydantic import NonEmptyString, PersistedRecord
 from ..core.record_store import LockedRecordStore
 from ..core.state_paths import project_state_directory

@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import math
 import os
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
 from pydantic import ConfigDict, PlainValidator, ValidationError, field_validator
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
-from ..core.model import Diagnostic
 from ..core.pydantic import (
     LaxSequence,
     NonBlankString,
@@ -120,18 +119,26 @@ def default_settings_path() -> Path:
     return machine_config_directory() / SETTINGS_FILE_NAME
 
 
+def _unreadable(settings_path: Path, exc: Exception) -> SettingsError:
+    return SettingsError(f"cannot read Dashpot settings {settings_path}: {exc}")
+
+
 def load_settings(path: Path | None = None) -> Settings:
     """Read machine-local TOML settings, using defaults for an absent file."""
     settings_path = path if path is not None else default_settings_path()
     try:
-        with settings_path.open("rb") as stream:
-            raw = tomllib.load(stream)
+        content = settings_path.read_bytes()
     except FileNotFoundError:
         return Settings()
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
-        raise SettingsError(
-            f"cannot read Dashpot settings {settings_path}: {exc}"
-        ) from exc
+    except OSError as exc:
+        raise _unreadable(settings_path, exc) from exc
+    # Every hook reads the settings, and most machines have no settings file.
+    import tomllib
+
+    try:
+        raw = tomllib.loads(content.decode())
+    except (UnicodeDecodeError, tomllib.TOMLDecodeError) as exc:
+        raise _unreadable(settings_path, exc) from exc
     try:
         file = SettingsFile.model_validate(raw)
     except ValidationError as exc:

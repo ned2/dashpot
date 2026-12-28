@@ -20,9 +20,15 @@ from pydantic.alias_generators import to_camel
 
 
 class DashpotModel(BaseModel):
-    """Validate strictly at a Dashpot seam, with camelCase wire aliases."""
+    """Validate strictly at a Dashpot seam, with camelCase wire aliases.
+
+    A model builds its validator when it is first used, since one hook or
+    command uses few of the models it imports (ADR 0190). A process that
+    validates on several threads calls ``build_deferred_models`` first.
+    """
 
     model_config = ConfigDict(
+        defer_build=True,
         strict=True,
         validate_default=True,
         populate_by_name=True,
@@ -30,10 +36,27 @@ class DashpotModel(BaseModel):
     )
 
 
+def build_deferred_models(base: type[DashpotModel] = DashpotModel) -> None:
+    """Build the validator of every model defined so far that still waits for its first use.
+
+    Pydantic before 2.14 does not lock that first build, so two threads that
+    share it could read a half-built model. A headless snapshot calls this
+    before it observes on several threads, and the dashboard again once its
+    own modules are loaded, before it starts its thread pools.
+    """
+    for model in base.__subclasses__():
+        model.model_rebuild()
+        build_deferred_models(model)
+
+
 class PublishedModel(DashpotModel):
     """Freeze a validated value published across module boundaries."""
 
     model_config = ConfigDict(frozen=True)
+
+
+class ObservationModel(PublishedModel):
+    """Freeze a published observation value on the shared model base."""
 
 
 class PersistedRecord(PublishedModel):

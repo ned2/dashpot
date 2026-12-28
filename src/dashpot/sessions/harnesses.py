@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import AfterValidator, BeforeValidator
 
 from ..core.errors import DashpotError
-from ..core.model import Harness, is_harness
+from ..core.harness_names import Harness, is_harness
 
 # ``processes`` imports this module's adapters to walk a command's ancestry,
 # and each adapter's host-process predicate is typed on the ``ProcessIdentity``

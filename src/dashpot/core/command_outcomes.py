@@ -18,7 +18,7 @@ from pathlib import Path
 
 from .errors import DashpotError
 from .event_log import EventLog, error_type
-from .model import Harness
+from .harness_names import Harness
 from .runtime_events import (
     CommandAction,
     CommandOutcome,

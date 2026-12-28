@@ -33,7 +33,7 @@ from pydantic import (
     model_validator,
 )
 
-from .model import Harness
+from .harness_names import Harness
 from .pydantic import LaxSequence, PublishedModel, Rfc3339Timestamp
 
 SCHEMA_VERSION = 1
@@ -372,7 +372,9 @@ class CommandOutcome(EventBody):
 CleanupOutcome = Literal["deleted", "already-absent", "refused", "unknown"]
 
 
-_OPAQUE_IDENTITY: TypeAdapter[str] = TypeAdapter(OpaqueIdentity)
+_OPAQUE_IDENTITY: TypeAdapter[str] = TypeAdapter(
+    OpaqueIdentity, config=ConfigDict(defer_build=True)
+)
 
 
 def fitting_identities(values: Iterable[str]) -> tuple[str, ...]:

@@ -28,9 +28,14 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, computed_field
 
-from .errors import DashpotError
-from .event_log import EVENTS_DIRECTORY, EventLogDestination, event_log_file_day
-from .model import Diagnostic, Harness
+from .diagnostics import Diagnostic
+from .event_log import (
+    EVENTS_DIRECTORY,
+    EventLogDestination,
+    EventLogError,
+    event_log_file_day,
+)
+from .harness_names import Harness
 from .pydantic import LaxSequence, PublishedModel
 from .runtime_events import (
     EVENT_BODIES,
@@ -95,10 +100,6 @@ _HEADLINE_FIELDS = frozenset(
         _on_disk(ProcessIdentity, "kind"),
     }
 )
-
-
-class EventLogError(DashpotError):
-    """A refusal to remove Event Log files: nowhere to remove them from, or a directory that cannot be listed."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -18,8 +18,9 @@ from pydantic import (
     model_validator,
 )
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
-from ..core.model import Diagnostic, Harness
+from ..core.harness_names import Harness
 from ..core.pydantic import (
     FrozenDict,
     NonEmptyString,

@@ -16,7 +16,7 @@ from pathlib import Path
 
 from ..core.command_outcomes import OutcomeNote
 from ..core.errors import DashpotError
-from ..core.model import HARNESS_DISPLAY, Harness, harness_alternatives
+from ..core.harness_names import HARNESS_DISPLAY, Harness, harness_alternatives
 from .harnesses import (
     SESSION_OVERRIDE_VARIABLE,
     SessionIdentityClaim,
@@ -37,6 +37,7 @@ from .processes import (
     ProcessLookup,
     host_process_lookup,
     observe_agent_ancestry,
+    one_process_observation,
 )
 from .session_labels import work_session_label
 from .session_matching import SessionEvidence
@@ -121,6 +122,17 @@ def identify_agent_session(
     a caller that changes Issue work refuses it, as :func:`enclosing_session`
     does.
     """
+    # The ancestry and the claim are two readings of one Host Process.
+    with one_process_observation():
+        return _identify_agent_session(lookup, environ, worktree, stores)
+
+
+def _identify_agent_session(
+    lookup: ProcessLookup,
+    environ: Mapping[str, str] | None,
+    worktree: Path | None,
+    stores: Sequence[Path] | None,
+) -> AgentSessionIdentity:
     environment = environ if environ is not None else os.environ
     ancestry = observe_agent_ancestry(lookup)
     claims = _session_claims(environment)

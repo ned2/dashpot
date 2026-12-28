@@ -6,7 +6,7 @@ import hashlib
 from dataclasses import dataclass
 from typing import Literal
 
-from ..core.model import Harness
+from ..core.harness_names import Harness
 from .processes import ProcessKey
 
 

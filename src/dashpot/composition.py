@@ -6,8 +6,9 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from .core.diagnostics import Diagnostic
 from .core.git import GitError
-from .core.model import Diagnostic
+from .core.pydantic import build_deferred_models
 from .core.state_paths import is_configured_checkout
 from .core.working_directory import current_directory
 from .core.worktree_paths import worktree_root
@@ -188,6 +189,8 @@ def create_collector(
     options: ObservationOptions, *, recurring: bool = True
 ) -> ObservationCoordinator:
     """Resolve the Workspaces one run observes into its coordinator."""
+    # The coordinator observes on several threads, which share models.
+    build_deferred_models()
     inventory_diagnostics: Sequence[Diagnostic] = ()
     if options.workspaces:
         workspaces = merge_workspaces(list(options.workspaces))

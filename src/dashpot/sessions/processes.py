@@ -5,8 +5,10 @@ from __future__ import annotations
 import os
 import re
 import subprocess
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Iterable, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import cache
 from pathlib import Path
@@ -15,7 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, SerializerFunctionWrapHandler, model_serializer
 
 from ..core.commands import recording_command
-from ..core.model import Harness
+from ..core.harness_names import Harness
 from ..core.pydantic import PublishedModel
 from .harnesses import ADAPTERS
 
@@ -191,13 +193,56 @@ def host_process_lookup(pid: int) -> ProcessObservation:
     return local_process_lookup(pid)
 
 
+@dataclass(frozen=True, slots=True)
+class _Observed:
+    """What the host has been asked inside one ``one_process_observation``."""
+
+    # By pid, as ``local_process_lookup`` observes a process.
+    processes: dict[int, ProcessObservation]
+    # By pid, as ``host_process_identities`` does, without its arguments.
+    identities: dict[int, ProcessObservation]
+
+
+_OBSERVED: ContextVar[_Observed | None] = ContextVar("observed_processes", default=None)
+
+
+@contextmanager
+def one_process_observation() -> Generator[None]:
+    """Observe each process once while one question is answered, however often it is asked.
+
+    Answering a question about one moment reads the same Host Process
+    several times, and each reading starts ``ps`` twice. This is for a
+    question that ends with the command asking it, never for a recurring
+    observation, which has to see a process exit.
+    """
+    if _OBSERVED.get() is not None:
+        yield
+        return
+    observing = _OBSERVED.set(_Observed({}, {}))
+    try:
+        yield
+    finally:
+        _OBSERVED.reset(observing)
+
+
 def local_process_lookup(pid: int) -> ProcessObservation:
     """Observe one process of this command's own PID namespace with ``kill -0`` and ``ps``.
 
     Absent is reported only when the host itself says no such process exists.
     Every failure to observe is reported as unobservable with its reason, so a
-    broken probe is never mistaken for an exited process.
+    broken probe is never mistaken for an exited process. Inside
+    ``one_process_observation`` a process already observed is not observed
+    again.
     """
+    observed = _OBSERVED.get()
+    if observed is None:
+        return _observe_local_process(pid)
+    if pid not in observed.processes:
+        observed.processes[pid] = _observe_local_process(pid)
+    return observed.processes[pid]
+
+
+def _observe_local_process(pid: int) -> ProcessObservation:
     presence = _host_process_presence(pid)
     if presence is not None:
         return presence
@@ -272,7 +317,28 @@ def host_process_identities(pids: Iterable[int]) -> dict[int, ProcessObservation
     Start times have exactly the single-process probe's representation. Only
     kill-0 can prove absence; missing or malformed ps rows are unobservable.
     The caller owns this point-in-time batch, never a cross-refresh cache.
+    Inside ``one_process_observation`` only the processes not observed yet
+    are observed.
     """
+    wanted = set(pids)
+    observed = _OBSERVED.get()
+    if observed is None:
+        return _observe_identities(wanted)
+    for pid in wanted & observed.processes.keys():
+        observed.identities.setdefault(pid, _identity(observed.processes[pid]))
+    if unobserved := wanted - observed.identities.keys():
+        observed.identities.update(_observe_identities(unobserved))
+    return {pid: observed.identities[pid] for pid in sorted(wanted)}
+
+
+def _identity(observation: ProcessObservation) -> ProcessObservation:
+    """An observation as a batch reports it, without the process's arguments."""
+    if not isinstance(observation, ProcessPresent):
+        return observation
+    return ProcessPresent(replace(observation.identity, arguments=None))
+
+
+def _observe_identities(pids: Iterable[int]) -> dict[int, ProcessObservation]:
     observations: dict[int, ProcessObservation] = {}
     pending: list[int] = []
     for pid in sorted(set(pids)):

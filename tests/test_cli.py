@@ -283,7 +283,7 @@ def test_json_mode_prints_snapshot() -> None:
 
     with (
         mock.patch.object(
-            cli_observe, "create_collector", return_value=collector
+            composition, "create_collector", return_value=collector
         ) as create_collector,
         mock.patch("sys.stdout", new_callable=io.StringIO) as stdout,
     ):
@@ -313,10 +313,10 @@ def test_tui_mode_constructs_a_recurring_collector(
 
     with (
         mock.patch.object(
-            cli_observe, "create_collector", return_value=collector
+            composition, "create_collector", return_value=collector
         ) as create_collector,
         mock.patch.object(
-            cli_observe, "create_query_sources", return_value=sources
+            composition, "create_query_sources", return_value=sources
         ) as create_query_sources,
         mock.patch.object(launch, "DashpotApp") as app,
     ):
@@ -362,8 +362,8 @@ def test_tui_mode_paces_each_refresh_from_its_flag_or_setting(
     sources = {key: source_of("github") for key in QUERY_SOURCE_KEYS}
 
     with (
-        mock.patch.object(cli_observe, "create_collector") as create_collector,
-        mock.patch.object(cli_observe, "create_query_sources", return_value=sources),
+        mock.patch.object(composition, "create_collector") as create_collector,
+        mock.patch.object(composition, "create_query_sources", return_value=sources),
         mock.patch.object(launch, "DashpotApp") as app,
     ):
         assert cli.main(["--workspace", "/repo", *argv]) == 0
@@ -390,8 +390,8 @@ def test_tui_mode_watches_attendance_from_its_flag_or_setting(
     sources = {key: source_of("github") for key in QUERY_SOURCE_KEYS}
 
     with (
-        mock.patch.object(cli_observe, "create_collector"),
-        mock.patch.object(cli_observe, "create_query_sources", return_value=sources),
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value=sources),
         mock.patch.object(launch, "DashpotApp") as app,
     ):
         assert cli.main(["--workspace", "/repo", *argv]) == 0
@@ -410,8 +410,8 @@ def test_tui_mode_without_tmux_watches_only_idleness(
     sources = {key: source_of("github") for key in QUERY_SOURCE_KEYS}
 
     with (
-        mock.patch.object(cli_observe, "create_collector"),
-        mock.patch.object(cli_observe, "create_query_sources", return_value=sources),
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value=sources),
         mock.patch.object(launch, "DashpotApp") as app,
     ):
         assert cli.main(["--workspace", "/repo"]) == 0
@@ -429,8 +429,8 @@ def test_tui_mode_without_a_github_query_source_never_pauses(
     sources = {key: source_of("local-markdown") for key in QUERY_SOURCE_KEYS}
 
     with (
-        mock.patch.object(cli_observe, "create_collector"),
-        mock.patch.object(cli_observe, "create_query_sources", return_value=sources),
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value=sources),
         mock.patch.object(launch, "DashpotApp") as app,
     ):
         assert cli.main(["--workspace", "/repo"]) == 0
@@ -592,7 +592,7 @@ def test_compact_json_mode_has_no_recurring_polling_schedule() -> None:
 
     with (
         mock.patch.object(
-            cli_observe, "create_collector", return_value=collector
+            composition, "create_collector", return_value=collector
         ) as create_collector,
         mock.patch("sys.stdout", new_callable=io.StringIO),
     ):
@@ -610,7 +610,7 @@ def test_compact_json_mode_has_no_recurring_polling_schedule() -> None:
 def test_cli_reports_startup_error_without_traceback() -> None:
     with (
         mock.patch.object(
-            cli_observe,
+            composition,
             "create_collector",
             side_effect=ProjectConfigError("bad config"),
         ),
@@ -627,17 +627,17 @@ def test_cli_reports_startup_error_without_traceback() -> None:
     [
         (
             ["--json"],
-            "dashpot.cli.observe.create_collector",
+            "dashpot.composition.create_collector",
             ProjectConfigError("bad config"),
         ),
         (
             ["--json"],
-            "dashpot.cli.observe.create_collector",
+            "dashpot.composition.create_collector",
             DashpotError("stated refusal"),
         ),
         (
             ["--json"],
-            "dashpot.cli.observe.create_collector",
+            "dashpot.composition.create_collector",
             GitError(("rev-parse", "--show-toplevel"), Path("/r"), detail="no git"),
         ),
         (
@@ -864,7 +864,7 @@ def test_a_programmer_fault_is_not_stated_as_a_refusal(
 
     with (
         mock.patch.object(
-            cli_observe, "create_collector", side_effect=RuntimeError("closed union")
+            composition, "create_collector", side_effect=RuntimeError("closed union")
         ),
         pytest.raises(RuntimeError, match="closed union"),
     ):
@@ -2337,7 +2337,7 @@ def test_timeout_is_accepted_after_the_subcommand_it_applies_to(
 def test_invalid_input_fails_with_a_diagnostic_and_no_traceback(
     argv: list[str], diagnostic: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    with mock.patch.object(cli_observe, "create_collector") as create_collector:
+    with mock.patch.object(composition, "create_collector") as create_collector:
         code = cli.main(argv)
 
     captured = capsys.readouterr()

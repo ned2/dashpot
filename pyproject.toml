@@ -34,10 +34,10 @@ Repository = "https://github.com/ned2/dashpot"
 Issues = "https://github.com/ned2/dashpot/issues"
 
 [project.scripts]
-dashpot = "dashpot.cli:main"
-dashpot-codex-hook = "dashpot.hook:main"
-dashpot-claude-code-hook = "dashpot.hook:claude_code_main"
-dashpot-opencode-hook = "dashpot.hook:opencode_main"
+dashpot = "dashpot.entry:dashpot"
+dashpot-codex-hook = "dashpot.entry:codex_hook"
+dashpot-claude-code-hook = "dashpot.entry:claude_code_hook"
+dashpot-opencode-hook = "dashpot.entry:opencode_hook"
 
 [dependency-groups]
 dev = [

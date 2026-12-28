@@ -6,6 +6,7 @@ import os
 from collections.abc import Mapping
 
 from ..core.event_log import EventLog
+from ..core.pydantic import build_deferred_models
 from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
 from ..queries.pages import QuerySource
@@ -35,6 +36,8 @@ def run_dashboard(
     event pauses the automatic GitHub refreshes, or ``None`` when no Query
     Source reads GitHub and nothing needs pausing.
     """
+    # The dashboard's modules define models that its thread pools share.
+    build_deferred_models()
     # Inside tmux, a detached session also shows nobody watching.
     attendance = (
         Attendance(

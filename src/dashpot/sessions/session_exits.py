@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from ..core.model import HARNESS_DISPLAY, Harness
+from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.shell import in_directory, shell_command
 from ..core.text import counted
 

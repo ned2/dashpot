@@ -34,8 +34,9 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | --- | --- | --- |
 | Package | [`__init__.py`](../src/dashpot/__init__.py) | Exports the values a library caller reads: the Workspace Snapshot and its parts, and the Issue Profile. |
 | | [`py.typed`](../src/dashpot/py.typed) | Marks the package as typed for type checkers. |
+| Installed commands | [`entry.py`](../src/dashpot/entry.py) | The console scripts: loads the module a command or hook runs, then runs it. |
 | Command line | [`__main__.py`](../src/dashpot/__main__.py) | Runs `python -m dashpot`. |
-| | [`cli/__init__.py`](../src/dashpot/cli/__init__.py) | Re-exports `main`, the `dashpot` console script. |
+| | [`cli/__init__.py`](../src/dashpot/cli/__init__.py) | Re-exports `main`, which the `dashpot` console script runs. |
 | | [`cli/__main__.py`](../src/dashpot/cli/__main__.py) | Runs `python -m dashpot.cli`. |
 | | [`cli/root.py`](../src/dashpot/cli/root.py) | Gathers the command groups on the root App and maps a command line to its exit status. |
 | | [`cli/shared.py`](../src/dashpot/cli/shared.py) | The options, Event Log hand-off and outcome recording every command group shares. |
@@ -49,7 +50,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
-| Hook publisher | [`hook.py`](../src/dashpot/hook.py) | The entry point every lifecycle hook runs: reads one hook event from standard input and publishes it. |
+| Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook runs: reads one hook event from standard input and publishes it. |
 | Composition | [`composition.py`](../src/dashpot/composition.py) | Builds the collector and Query Sources for an entry point, and composes Cleanup's preview, selection and execution into a report. |
 | Headless output | [`serialization.py`](../src/dashpot/serialization.py) | The published JSON contract: one document shape per command. |
 
@@ -59,7 +60,8 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | --- | --- | --- |
 | Project | [`project/init.py`](../src/dashpot/project/init.py) | Writes a new Project configuration into the current Repository. |
 | | [`project/project_config.py`](../src/dashpot/project/project_config.py) | Reads the Project configuration tracked at a Worktree's root. |
-| Workspace, Repository Anchor | [`project/workspace.py`](../src/dashpot/project/workspace.py) | Loads the Workspace inventory and resolves its Repository Anchors to one Project. |
+| Workspace, Repository Anchor | [`project/anchors.py`](../src/dashpot/project/anchors.py) | The Workspace and Repository Anchor values. |
+| | [`project/workspace.py`](../src/dashpot/project/workspace.py) | Loads the Workspace inventory and resolves its Repository Anchors to one Project. |
 | | [`project/settings.py`](../src/dashpot/project/settings.py) | Machine-local settings — the Worktree Root, Refresh Periods, idle period and Event Level — and the configuration directory they share with the Workspace inventory. |
 | Issue Profile | [`core/issue_profile.py`](../src/dashpot/core/issue_profile.py) | Validates the source-neutral facts every Issue Source conforms its Issues to. |
 | Issue Source | [`issues/issue_sources.py`](../src/dashpot/issues/issue_sources.py) | The Issue Source seam, and the parser of the Issue Hints that name Issues. |
@@ -91,7 +93,8 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 
 | Concept | Module | Role |
 | --- | --- | --- |
-| Workspace Snapshot, Diagnostic | [`core/model.py`](../src/dashpot/core/model.py) | The published observation read model: the Workspace Snapshot, its Projects, Agent Runs and Diagnostics. |
+| Workspace Snapshot | [`core/model.py`](../src/dashpot/core/model.py) | The published observation read model: the Workspace Snapshot, its Projects and Agent Runs. |
+| Diagnostic | [`core/diagnostics.py`](../src/dashpot/core/diagnostics.py) | The published Diagnostic, apart from the read model so a hook loads it alone. |
 | | [`core/observation_errors.py`](../src/dashpot/core/observation_errors.py) | Names the expected failures an observation boundary contains. |
 | Observation scheduling | [`observation/collect.py`](../src/dashpot/observation/collect.py) | The `ObservationCoordinator`: observes each Project's keys, generation by generation, and publishes the Workspace Snapshot. |
 | | [`observation/keys.py`](../src/dashpot/observation/keys.py) | Names the scheduled observations, and carries their tickets and outcomes. |
@@ -138,7 +141,8 @@ calls them. The `work` commands, which change the Work Store, are under
 
 | Concept | Module | Role |
 | --- | --- | --- |
-| Harness, Harness Adapter | [`sessions/harnesses.py`](../src/dashpot/sessions/harnesses.py) | The Harness Adapters: how each harness identifies an Agent Session and which events locate it. |
+| Harness | [`core/harness_names.py`](../src/dashpot/core/harness_names.py) | The closed set of Harnesses, and the names a person reads. |
+| Harness Adapter | [`sessions/harnesses.py`](../src/dashpot/sessions/harnesses.py) | The Harness Adapters: how each harness identifies an Agent Session and which events locate it. |
 | Host Process, Session Liveness | [`sessions/processes.py`](../src/dashpot/sessions/processes.py) | Observes host processes, harness ancestry and PID-namespace isolation. |
 | | [`sessions/liveness.py`](../src/dashpot/sessions/liveness.py) | Derives Session Liveness from a session's recorded Host Process. |
 | | [`sessions/session_matching.py`](../src/dashpot/sessions/session_matching.py) | Keeps Agent Session Identity apart from shared Host Process evidence. |
@@ -162,6 +166,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | Work Store | [`sessions/work_store.py`](../src/dashpot/sessions/work_store.py) | Persists and reads each Agent Session's active Issue work at one Worktree. |
 | Relocation Intent, Live Relocation | [`sessions/work_reconciliation.py`](../src/dashpot/sessions/work_reconciliation.py) | Reconciles Agent Runs from published hook events: ends, continues, carries and completes relocations. |
 | Worker Assignment | [`sessions/worker_assignments.py`](../src/dashpot/sessions/worker_assignments.py) | Assigns a Lead's working Sub-agents, as Workers, to Issues, and ends those assignments. |
+| | [`sessions/worker_evidence.py`](../src/dashpot/sessions/worker_evidence.py) | Reads what a Lead's hook records report of its assigned Workers. |
+| | [`core/assigned_worker.py`](../src/dashpot/core/assigned_worker.py) | The published Worker, with its assignment and observed state. |
 | Harness Integration | [`sessions/integrate/__init__.py`](../src/dashpot/sessions/integrate/__init__.py) | The integration seam the CLI imports. |
 | | [`sessions/integrate/registry.py`](../src/dashpot/sessions/integrate/registry.py) | What each harness's integration installs and where, and the skills and agents it bundles. |
 | | [`sessions/integrate/environment.py`](../src/dashpot/sessions/integrate/environment.py) | What one `integrate` command installs and asks of its host: the bundled skills and agents, the OpenCode version probe, the Codex hook probe, the process lookup and the environment variables, the process's own by default. |

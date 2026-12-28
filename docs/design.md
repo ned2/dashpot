@@ -18,7 +18,7 @@ the layout and its staged scope, and the [code map](code-map.md) lists every
 module under the domain concept it serves. Pydantic bases live in
 [`core/pydantic.py`](../src/dashpot/core/pydantic.py); observation models in
 [`core/model.py`](../src/dashpot/core/model.py); trusted Workspace values in
-[`project/workspace.py`](../src/dashpot/project/workspace.py).
+[`project/anchors.py`](../src/dashpot/project/anchors.py).
 
 Root-level [`composition.py`](../src/dashpot/composition.py) constructs the
 collector and Query Sources and composes Cleanup into a report; the CLI parses

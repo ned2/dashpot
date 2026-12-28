@@ -1,7 +1,8 @@
 """The default command: open the dashboard, or print a headless snapshot.
 
-Textual and the dashboard load only when the dashboard opens, so every
-other command, and a snapshot, runs without them.
+The coordinator loads only when this command runs, so no other command pays
+for it, and Textual and the dashboard only when the dashboard opens, so a
+snapshot runs without them.
 """
 
 from __future__ import annotations
@@ -13,17 +14,8 @@ from typing import Annotated
 
 from cyclopts import Parameter, Token, validators
 
-from ..composition import (
-    ObservationOptions,
-    create_collector,
-    create_query_sources,
-    reads_github,
-    refresh_periods,
-)
 from ..core.working_directory import current_directory
-from ..github.github import LatestRateLimit
-from ..project.workspace import RepositoryAnchor, Workspace
-from ..serialization import render_json, snapshot_document
+from ..project.anchors import RepositoryAnchor, Workspace
 from .shared import EVENT_LOG, Timeout
 
 
@@ -133,6 +125,18 @@ def observe(
     ] = False,
 ) -> int:
     """Open the TUI for one Project, or print a headless snapshot."""
+    # The root App names this command in every command line, so what only
+    # observing needs loads once it runs (ADR 0190).
+    from ..composition import (
+        ObservationOptions,
+        create_collector,
+        create_query_sources,
+        reads_github,
+        refresh_periods,
+    )
+    from ..github.github import LatestRateLimit
+    from ..serialization import render_json, snapshot_document
+
     headless = json_output or compact_json
     periods = refresh_periods(
         refresh_seconds, github_refresh_seconds, unattended_seconds

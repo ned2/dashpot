@@ -14,7 +14,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from ...core.model import HARNESS_DISPLAY, Harness
+from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.shell import shell_command, then
 from ...core.text import counted
 from ...core.worktree_paths import same_path

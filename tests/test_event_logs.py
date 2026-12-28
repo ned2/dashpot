@@ -15,8 +15,7 @@ import pytest
 from cyclopts import CycloptsError
 from textual.app import App
 
-from dashpot import cli, event_logs, hook
-from dashpot.cli import observe as cli_observe
+from dashpot import cli, composition, event_logs, hook
 from dashpot.cli import root as cli_root
 from dashpot.cli import shared as cli_shared
 from dashpot.cli import work as cli_work
@@ -379,8 +378,8 @@ def test_the_dashboard_is_handed_the_command_lines_event_log(
         return mock.Mock()
 
     with (
-        mock.patch.object(cli_observe, "create_collector"),
-        mock.patch.object(cli_observe, "create_query_sources", return_value={}),
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value={}),
         mock.patch.object(launch, "DashpotApp", side_effect=app),
     ):
         assert (
@@ -421,8 +420,8 @@ def test_a_crashed_dashboard_exits_1_and_records_it(
     monkeypatch.setenv(LEVEL_VARIABLE, "standard")
 
     with (
-        mock.patch.object(cli_observe, "create_collector"),
-        mock.patch.object(cli_observe, "create_query_sources", return_value={}),
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value={}),
         mock.patch.object(launch, "DashpotApp", CrashingDashboard),
     ):
         code = cli.main(

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ..core.model import Harness
+from ..core.harness_names import Harness
 
 
 def work_session_label(harness: Harness, session_id: str, *, pid: int | None) -> str:

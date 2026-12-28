@@ -458,7 +458,7 @@ OpenCode. Each is supported at the release its acceptance run last passed
 on, OpenCode at 2.6.7; another OpenCode v2 release is observed with a
 warning, and OpenCode v1 is refused
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
-The closed `Harness` union in `core/model.py` names each one by its identifier
+The closed `Harness` union in `core/harness_names.py` names each one by its identifier
 (`codex`, `claude-code`, `opencode`) and `HARNESS_DISPLAY` holds the name a person reads,
 so every model, record, and label spells a harness the same way. _Avoid_:
 "agent" or "tool" for the harness, and a bare string where the union fits.

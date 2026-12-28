@@ -14,13 +14,12 @@ from pathlib import Path
 from ..core.command_outcomes import OutcomeNote
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
-from ..issues.issue_resolution import resolve_issue
-from .agent_runs import WorkerEvidence
 from .harnesses import SESSION_ID, adapter
 from .processes import ProcessLookup, host_process_lookup
 from .session_identity import AgentSessionIdentity, IssueWorkError, enclosing_session
 from .work import refuse_other_host_process, session_runs
 from .work_store import ActiveWork, WorkerAssignment, WorkStore
+from .worker_evidence import WorkerEvidence
 
 
 def assign_worker(
@@ -90,6 +89,9 @@ def assign_worker(
             "this session's Agent Run is still recorded under its earlier Host "
             f"Process, which is gone; {recovery}, so nothing was written"
         )
+    # Loaded here because only a command that names an Issue asks its source.
+    from ..issues.issue_resolution import resolve_issue
+
     issue = resolve_issue(root, reference, timeout)
     note.identify(issue_id=issue.id)
     if (

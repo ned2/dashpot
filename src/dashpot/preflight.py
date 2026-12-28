@@ -21,8 +21,7 @@ from pydantic import (
 
 from .core.commands import CommandError, CommandRunner, run_command
 from .core.git import Git
-from .core.model import ObservationModel
-from .core.pydantic import LaxSequence, PublishedModel
+from .core.pydantic import LaxSequence, ObservationModel, PublishedModel
 from .core.worktree_paths import main_worktree, worktree_root
 from .project.settings import Settings, load_settings
 from .repository.worktrees.create import resolve_worktree_root
