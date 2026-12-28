@@ -569,6 +569,11 @@ A Sub-agent can outlive its parent: a session that ends while it lists live
 Sub-agents keeps them in an ended record until each one's stop, until their
 Host Process is gone, or until a person runs `dashpot work forget-subagents`
 ([ADR 0095](adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)).
+A person can also forget a Sub-agent by name, with `--agent`, whether or not
+its session has ended; it is then not a live Sub-agent until a
+`SubagentStart`, or the follow-up call that starts a Codex Sub-agent's turn,
+lists it again
+([ADR 0207](adr/0207-let-a-person-forget-named-sub-agents-of-any-session.md)).
 A Sub-agent belongs to the Host Process that runs it, which another Host
 Process taking its session on does not end: it stays listed while that
 process lives, and its own events never change the Host Process a parent's

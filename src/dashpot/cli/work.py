@@ -11,6 +11,7 @@ from ..core.harness_names import Harness
 from ..core.working_directory import current_directory
 from ..sessions.processes import one_process_observation
 from ..sessions.work import (
+    forget_named_subagents,
     forget_session_subagents,
     relocate_issue_work,
     show_issue_work,
@@ -28,7 +29,7 @@ work = App(
         "Start, switch, relocate, stop, or show explicit Issue work for the agent "
         "session enclosing this command, recorded at the current Worktree's "
         ".dashpot/state/; assign a Lead's Workers to Issues; or forget the "
-        "sub-agents an ended session still lists."
+        "sub-agents an ended session still lists, or ones a person names."
     ),
 )
 
@@ -102,25 +103,51 @@ def stop(
 def forget_subagents(
     session_id: Annotated[
         str,
-        Parameter(help="the ended Agent Session whose listed sub-agents to forget"),
+        Parameter(
+            help=(
+                "the ended Agent Session whose listed sub-agents to forget, or, "
+                "with --agent, any Agent Session"
+            )
+        ),
     ],
     /,
     *,
+    agent: Annotated[
+        list[str] | None,
+        Parameter(
+            show_default=False,
+            negative="",
+            help=(
+                "ID: forget only this sub-agent, whether or not the session has "
+                "ended; repeat it for each one. A person's own assertion that it "
+                "no longer works: an agent never passes it"
+            ),
+        ),
+    ] = None,
     harness: Annotated[
         Harness | None,
         Parameter(help="the session's harness, when two harnesses share its id"),
     ] = None,
 ) -> int:
-    """Forget the sub-agents an ended session still lists as working.
+    """Forget the sub-agents a session still lists as working.
 
     A session that ends while it lists sub-agents keeps them listed, and
     blocking Worktree Cleanup, until each reports that it stopped or the
     session's process exits. Run this once none of them is still working.
+
+    A sub-agent that was stopped or interrupted may never report it, and a
+    live session goes on listing it. Name each such one with --agent; the
+    session's other sub-agents stay listed.
     """
     with command_outcome("work forget-subagents") as outcome:
+        current = current_directory()
         print_lines(
             forget_session_subagents(
-                current_directory(), session_id, harness=harness, outcome=outcome
+                current, session_id, harness=harness, outcome=outcome
+            )
+            if agent is None
+            else forget_named_subagents(
+                current, session_id, agent, harness=harness, outcome=outcome
             )
         )
     return USAGE_EXIT_CODE if outcome.incomplete else 0

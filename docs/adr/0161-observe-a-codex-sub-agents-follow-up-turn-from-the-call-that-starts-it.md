@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-11-03
+amended-by: 0207-let-a-person-forget-named-sub-agents-of-any-session.md
 ---
 
 # Observe a Codex Sub-agent's follow-up turn from the call that starts it
@@ -243,3 +244,7 @@ its Known Dashpot gap.
   Rerunning the
   [`codex-674` experiment](../../scripts/experiments/codex-674/run.mjs)
   and its verifier on the new release shows it.
+- Amended by [ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md):
+  `dashpot work forget-subagents` with `--agent` ends a listing on a live
+  session's record too, not only on an ended one. A later follow-up call lists
+  the Sub-agent again.

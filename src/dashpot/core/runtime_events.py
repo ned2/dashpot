@@ -366,6 +366,11 @@ class CommandOutcome(EventBody):
         default=None, alias="dashpot.target.branch"
     )
     target_harness: Harness | None = Field(default=None, alias="dashpot.target.harness")
+    # The sub-agents ``work forget-subagents`` forgot, those forgotten before
+    # a refusal included.
+    agents: LaxSequence[OpaqueIdentity] | None = Field(
+        default=None, alias="dashpot.sub_agent.ids"
+    )
 
 
 # What became of one Cleanup target, as its report says.

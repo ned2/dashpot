@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0100-keep-a-compacted-sessions-turn-state.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md
+amended-by: 0100-keep-a-compacted-sessions-turn-state.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0207-let-a-person-forget-named-sub-agents-of-any-session.md
 ---
 
 # Carry a live session's sub-agents through its own SessionStart
@@ -133,3 +133,6 @@ or until a person forgets it after the session ends.
   Sub-agents its Host Process runs into the record it begins there, and the
   record it left stops listing them, closing the "Not changed" item for
   that move.
+- Amended by [ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md):
+  a person can forget a sub-agent whose stop is never reported while its
+  session lives, by naming it with `dashpot work forget-subagents --agent`.

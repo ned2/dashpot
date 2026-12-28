@@ -244,6 +244,11 @@ def test_the_lead_binds_through_the_issue_work_skill_before_any_worktree() -> No
     assert "**Leave the sub-agent override to the user.**" in override
     assert "offers `--despite-subagents` with your workers' IDs" in override
     assert "Never pass it yourself, and never brief a worker to." in override
+    # So is forgetting a sub-agent (ADR 0207).
+    assert (
+        "Never run `<dashpot> work forget-subagents` yourself, with or without "
+        "`--agent`, on a worker or any other sub-agent, and never brief a worker to"
+    ) in override
 
 
 def test_the_lead_merges_only_with_granted_authority() -> None:

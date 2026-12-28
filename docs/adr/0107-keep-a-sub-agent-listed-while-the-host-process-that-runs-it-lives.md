@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0207-let-a-person-forget-named-sub-agents-of-any-session.md
 ---
 
 # Keep a Sub-agent listed while the Host Process that runs it lives
@@ -210,3 +211,6 @@ that process lives, whichever process the session's own events come from.
   process still running, and a `SessionEnd` keeps those too.
 - Amends ADR 0016: a sub-agent leaves a session's listing when the process
   that runs it is gone, as well as at its `SubagentStop`.
+- Amended by [ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md):
+  `dashpot work forget-subagents` with `--agent` reaches a kept gone record
+  too. Without it the command still reads only ended ones.
