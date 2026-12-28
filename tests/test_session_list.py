@@ -11,10 +11,10 @@ from rich.text import Text
 
 import factories
 from app_harness import issue_rows
+from dashpot.core.harness_names import Harness
 from dashpot.core.issue_profile import IssueProfile
 from dashpot.core.model import (
     AgentRun,
-    Harness,
     ObservationTarget,
     ProjectObservation,
     RunState,

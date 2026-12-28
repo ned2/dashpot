@@ -19,7 +19,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, Checkbox, Collapsible, Footer, Static
 
 from ..core.ages import relative_age
-from ..core.model import HARNESS_DISPLAY
+from ..core.harness_names import HARNESS_DISPLAY
 from ..core.text import counted
 from ..repository.cleanup import (
     CHANGED_SINCE_PREVIEW,

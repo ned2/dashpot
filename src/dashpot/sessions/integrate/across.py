@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from ...core.model import HARNESS_DISPLAY, Harness
+from ...core.harness_names import HARNESS_DISPLAY, Harness
 from .diagnostics import record_store_status
 from .environment import PROCESS_ENVIRONMENT, IntegrationEnvironment
 from .harness import (

@@ -559,7 +559,8 @@ measurement: sixteen failed locally despite eight passing repeatedly; see
 
 The dashboard aside, a command starts often enough for its start-up time to
 matter: [ADR 0190](docs/adr/0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md)
-gives each kind a target. The suite checks what each path imports, through
+gives a command bound to a key, an ordinary command and a hook event a target
+each. The suite checks what each path imports, through
 `LIGHT_PATHS` in `tests/test_module_boundaries.py`, and never a time. To
 measure the times, compare non-editable installations, each in an environment
 of its own, with

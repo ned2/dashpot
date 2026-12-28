@@ -33,12 +33,11 @@ from dashpot.hook import publish_from_stream
 from dashpot.issues.issue_resolution import IssueResolutionError
 from dashpot.issues.issue_sources import IssueSourceRefreshError
 from dashpot.issues.local_markdown_issues import LocalMarkdownIssueError
+from dashpot.project.anchors import RepositoryAnchor, Workspace
 from dashpot.project.init import InitError
 from dashpot.project.project_config import ProjectConfigError
 from dashpot.project.workspace import (
-    RepositoryAnchor,
     ResolvedProject,
-    Workspace,
     WorkspaceInventory,
     WorkspaceResolution,
 )

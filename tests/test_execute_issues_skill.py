@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
 from dashpot.sessions.integrate import (
     BUNDLED_SKILLS,

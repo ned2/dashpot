@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-17
-amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md
+amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md
 ---
 
 # Group leaf and domain modules into subpackages
@@ -243,6 +243,11 @@ judgement suggestion is mandatory. These dispositions accompany #191:
   readout, beside the alert's in `ui/alerts.py`. The assessment is complete;
   a layout, focus, query-submission or Issue-opening seam is rejected until a
   screen method grows a decision the pilot cannot reach.
+- [ADR 0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md)
+  moves `RepositoryAnchor` and `Workspace` to `project/anchors.py`, and
+  `Diagnostic`, the harness names and `AssignedWorker` out of `core/model.py`
+  into modules of their own, so that a hook or command can load them alone.
+  The top-level exports keep their names and load when first read.
 - The review's proposed compatibility re-export shims are superseded by the
   alpha internal-interface decision above. Other point-in-time judgement
   smells remain advisory; they do not reopen the structural arc.

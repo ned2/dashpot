@@ -24,8 +24,8 @@ from typing import Any
 import pytest
 
 from dashpot import hook
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import EventLogDestination
-from dashpot.core.model import Diagnostic
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions import opencode_publish

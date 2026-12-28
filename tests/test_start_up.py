@@ -7,13 +7,19 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from unittest import mock
 
 import pytest
 
 import dashpot
 from dashpot import entry
-from dashpot.cli.root import app
+from dashpot.cli.root import app, main
 from dashpot.core.pydantic import DashpotModel, PublishedModel, build_deferred_models
+from dashpot.github.github import LatestRateLimit
+from dashpot.observation.collect import ObservationScheduler
+from dashpot.sessions.processes import ProcessObservation, local_process_lookup
+from dashpot.sessions.session_identity import IssueWorkError, identify_agent_session
+from dashpot.ui import launch
 
 
 @pytest.fixture
@@ -50,7 +56,7 @@ def test_the_package_lists_its_exports_before_they_load() -> None:
 
 def test_the_package_has_no_other_attribute() -> None:
     with pytest.raises(AttributeError, match="has no attribute 'Snapshot'"):
-        vars(dashpot)["__getattr__"]("Snapshot")
+        getattr(dashpot, "Snapshot")  # ruff: ignore[getattr-with-constant] - ty knows it has none
 
 
 def test_a_model_builds_its_validator_when_it_is_first_used() -> None:
@@ -75,6 +81,106 @@ def test_every_deferred_model_can_be_built_before_threads_share_it() -> None:
     assert not Base.__pydantic_complete__
     build_deferred_models()
     assert Base.__pydantic_complete__
+
+
+def test_a_snapshots_threads_neither_define_nor_build_a_model(checkout: Path) -> None:
+    probe = """
+import json
+from pathlib import Path
+from dashpot.composition import ObservationOptions, create_collector
+from dashpot.core.pydantic import DashpotModel
+from dashpot.project.init import initialize_project
+
+def models(base):
+    for model in base.__subclasses__():
+        yield model
+        yield from models(model)
+
+initialize_project(Path.cwd(), markdown_path="issues")
+collector = create_collector(ObservationOptions(), recurring=False)
+shared = set(models(DashpotModel))
+waiting = [model.__name__ for model in shared if not model.__pydantic_complete__]
+collector.refresh()
+defined = [model.__name__ for model in set(models(DashpotModel)) - shared]
+print(json.dumps([len(shared) > 50, waiting, defined]))
+"""
+    (checkout / "issues").mkdir()
+
+    printed = subprocess.check_output(
+        [sys.executable, "-c", probe], cwd=checkout, text=True
+    )
+
+    assert json.loads(printed) == [True, [], []]
+
+
+def test_the_dashboards_models_are_built_before_its_app_starts_threads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Waiting(PublishedModel):
+        count: int
+
+    built: list[bool] = []
+
+    class Stopped(Exception):
+        pass
+
+    def start(*_arguments: object, **_options: object) -> None:
+        built.append(Waiting.__pydantic_complete__)
+        raise Stopped
+
+    monkeypatch.setattr(launch, "DashpotApp", start)
+    collector = mock.create_autospec(ObservationScheduler, instance=True)
+
+    with pytest.raises(Stopped):
+        launch.run_dashboard(
+            collector,
+            {},
+            rate_limit=LatestRateLimit(),
+            refresh_seconds=0,
+            query_refresh_seconds=0,
+            unattended_seconds=None,
+            timeout=1,
+            event_log=None,
+        )
+
+    assert built == [True]
+
+
+def observe_twice(pid: int) -> ProcessObservation:
+    """Observe a process, failing unless a second observation is the first again."""
+    observed = local_process_lookup(pid)
+    assert local_process_lookup(pid) is observed
+    return observed
+
+
+def test_identifying_the_session_observes_each_process_once(tmp_path: Path) -> None:
+    asked: list[int] = []
+
+    def lookup(pid: int) -> ProcessObservation:
+        asked.append(pid)
+        return observe_twice(pid)
+
+    with pytest.raises(IssueWorkError, match="no supported agent session"):
+        identify_agent_session(lookup, environ={}, worktree=tmp_path, stores=[])
+
+    assert asked
+
+
+def test_work_show_observes_each_process_once(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    observed: list[ProcessObservation] = []
+
+    def show(_current: Path) -> list[str]:
+        observed.append(observe_twice(os.getpid()))
+        return []
+
+    monkeypatch.chdir(checkout)
+    monkeypatch.setattr("dashpot.cli.work.show_issue_work", show)
+    monkeypatch.setattr("dashpot.cli.work.show_session_events", show)
+
+    assert main(["work", "show"]) == 0
+    assert observed[0] is observed[1]
 
 
 @pytest.mark.usefixtures("collector_restored")

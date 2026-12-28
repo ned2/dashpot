@@ -11,7 +11,7 @@ from app_harness import (
     with_first_project,
     workspace_snapshot,
 )
-from dashpot.core.model import Diagnostic
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.observation.paged_store import PagedObservationStore
 from dashpot.queries.markdown_queries import PULL_REQUESTS_NOT_CONFIGURED
 from dashpot.queries.pages import (

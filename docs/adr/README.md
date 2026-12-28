@@ -57,11 +57,11 @@ of date.
 | 0039 | [Anchor the default Worktree Root on the main working tree](0039-anchor-the-default-worktree-root-on-the-main-working-tree.md) | accepted | — |
 | 0040 | [Summarize integration across a Branch row's refs](0040-summarize-integration-across-a-branch-rows-refs.md) | amended | [0050](0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md) |
 | 0041 | [Distinguish GitHub wire models from configuration](0041-distinguish-github-wire-models-from-configuration.md) | accepted | — |
-| 0042 | [Group leaf and domain modules into subpackages](0042-group-leaf-and-domain-modules-into-subpackages.md) | amended | [0137](0137-hold-only-what-was-published-last-in-the-observation-store.md) |
+| 0042 | [Group leaf and domain modules into subpackages](0042-group-leaf-and-domain-modules-into-subpackages.md) | amended | [0137](0137-hold-only-what-was-published-last-in-the-observation-store.md), [0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) |
 | 0043 | [Retain distinct query and collection adapters](0043-retain-distinct-query-and-collection-adapters.md) | amended | [0139](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md), [0137](0137-hold-only-what-was-published-last-in-the-observation-store.md) |
 | 0044 | [Integrate pull requests through a merge queue](0044-integrate-pull-requests-through-a-merge-queue.md) | amended | [0045](0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md), [0089](0089-leave-the-pr-merge-to-the-operator.md) |
 | 0045 | [Drop the up-to-date rule where a merge queue is unavailable](0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md) | amended | [0089](0089-leave-the-pr-merge-to-the-operator.md) |
-| 0046 | [Raise every refusal as a DashpotError subclass](0046-raise-every-refusal-as-a-dashpoterror-subclass.md) | accepted | — |
+| 0046 | [Raise every refusal as a DashpotError subclass](0046-raise-every-refusal-as-a-dashpoterror-subclass.md) | amended | [0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) |
 | 0047 | [Keep the dashboard screen as one Textual adapter](0047-keep-the-dashboard-screen-as-one-textual-adapter.md) | accepted | — |
 | 0048 | [Adopt Python 3.13 typing backports on the 3.12 baseline](0048-adopt-python-3-13-typing-backports-on-the-3-12-baseline.md) | superseded | [0105](0105-raise-the-python-floor-to-3-13.md) |
 | 0049 | [Interrupt observation commands at dashboard exit](0049-interrupt-observation-commands-at-dashboard-exit.md) | accepted | — |

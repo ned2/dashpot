@@ -36,7 +36,7 @@ from dashpot.core.event_log_files import (
     recent_events,
     remove_event_logs,
 )
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.core.runtime_events import (
     CommandAttributes,
     EventBody,

@@ -9,7 +9,7 @@ import pytest
 
 from dashpot.core.model import AgentRun
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
-from dashpot.sessions.agent_runs import WorkerEvidence, observe_agent_runs
+from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_records import (
     HookRecordStore,
     session_directory,
@@ -25,6 +25,7 @@ from dashpot.sessions.hook_scan import (
 )
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.session_matching import session_storage_key
+from dashpot.sessions.worker_evidence import WorkerEvidence
 from factories import CODEX, EARLIER, LATER, hook_record_document
 from helpers import present, table_lookup
 from test_work import CODEX_SESSION, target, two_worktrees

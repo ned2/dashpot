@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import override
 
-from ..core.model import Diagnostic, PullRequest, SourceStatus
+from ..core.diagnostics import Diagnostic
+from ..core.model import PullRequest, SourceStatus
 from .retaining_source import RetainingSource, SourceRefreshError
 
 

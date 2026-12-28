@@ -15,7 +15,8 @@ import pytest
 from dashpot.core.command_outcomes import OutcomeNote
 from dashpot.core.errors import DashpotError
 from dashpot.core.event_log import EVENTS_DIRECTORY, EventLog, EventLogDestination
-from dashpot.core.model import Harness, ObservationTarget
+from dashpot.core.harness_names import Harness
+from dashpot.core.model import ObservationTarget
 from dashpot.core.runtime_events import ProcessIdentity as EventProcessIdentity
 from dashpot.core.runtime_events import ProcessStart
 from dashpot.core.state_paths import project_state_directory

@@ -11,7 +11,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from .across import HarnessReport
 from .writes import IntegrationError
 

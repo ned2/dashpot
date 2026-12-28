@@ -9,15 +9,10 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..core.model import (
-    AgentRun,
-    AssignedWorker,
-    Diagnostic,
-    Harness,
-    ObservationTarget,
-    RecordedHostProcess,
-    RunState,
-)
+from ..core.assigned_worker import AssignedWorker
+from ..core.diagnostics import Diagnostic
+from ..core.harness_names import Harness
+from ..core.model import AgentRun, ObservationTarget, RecordedHostProcess, RunState
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import is_within, same_path
 from .hook_records import HookRecordStore

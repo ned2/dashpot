@@ -37,7 +37,8 @@ from app_harness import (
     with_first_target,
     workspace_snapshot,
 )
-from dashpot.core.model import AgentRun, Diagnostic, WorkspaceSnapshot
+from dashpot.core.diagnostics import Diagnostic
+from dashpot.core.model import AgentRun, WorkspaceSnapshot
 from dashpot.github.github import GitHubRequestError, LatestRateLimit
 from dashpot.observation.issue_list import row_key
 from dashpot.observation.keys import (

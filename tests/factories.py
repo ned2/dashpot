@@ -16,13 +16,13 @@ from typing import Any
 import pytest
 
 from dashpot.core.commands import CommandResult
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.git import Git
+from dashpot.core.harness_names import Harness
 from dashpot.core.issue_profile import IssueProfile
 from dashpot.core.model import (
     AgentRun,
     Branch,
-    Diagnostic,
-    Harness,
     ObservationTarget,
     ProjectObservation,
     ProjectSnapshot,

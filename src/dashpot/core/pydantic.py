@@ -42,7 +42,9 @@ def build_deferred_models(base: type[DashpotModel] = DashpotModel) -> None:
     Pydantic before 2.14 does not lock that first build, so two threads that
     share it could read a half-built model. A headless snapshot calls this
     before it observes on several threads, and the dashboard again once its
-    own modules are loaded, before it starts its thread pools.
+    own modules are loaded, before it starts its thread pools. The deferred
+    ``TypeAdapter``s of the Event Log are not among them: an adapter keeps its
+    parts to itself, so threads that race build it twice and read it whole.
     """
     for model in base.__subclasses__():
         model.model_rebuild()

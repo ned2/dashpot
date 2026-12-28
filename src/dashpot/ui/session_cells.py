@@ -14,11 +14,8 @@ from pathlib import Path
 from rich.text import Text
 
 from ..core.ages import relative_age
-from ..core.model import (
-    HARNESS_DISPLAY,
-    AgentRun,
-    harness_alternatives,
-)
+from ..core.harness_names import HARNESS_DISPLAY, harness_alternatives
+from ..core.model import AgentRun
 from ..observation.list_result import ListResult
 from ..observation.session_list import (
     OUTSIDE_PROJECT_TEXT,

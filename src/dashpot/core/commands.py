@@ -113,7 +113,8 @@ class RunningCommands:
 
     def pool(self, *, max_workers: int, thread_name_prefix: str) -> ThreadPoolExecutor:
         """A thread pool whose every thread adopts this registry."""
-        # Only the dashboard has pools, and this import brings in ``logging``.
+        # A hook or ordinary command has no pool, and this import brings in
+        # ``logging``.
         from concurrent.futures import ThreadPoolExecutor
 
         return ThreadPoolExecutor(

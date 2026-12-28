@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from dashpot.core.event_log import unrecorded_event_log, use_event_log
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.core.runtime_events import SpanEnded
 from dashpot.sessions.integrate import (
     IncompleteIntegrationError,

@@ -11,6 +11,7 @@ from functools import partial
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.event_log import carry_current_span
 from ..core.git import Git
@@ -18,7 +19,6 @@ from ..core.issue_profile import IssueProfile
 from ..core.model import (
     AgentRun,
     Branch,
-    Diagnostic,
     IssueActivity,
     ObservationTarget,
     ProjectObservation,

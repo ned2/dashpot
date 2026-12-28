@@ -6,11 +6,11 @@ import pydantic
 import pytest
 
 import factories
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.issue_profile import IssueProfile
 from dashpot.core.model import (
     AgentRun,
     Branch,
-    Diagnostic,
     ObservationTarget,
     ProjectObservation,
     SourceStatus,

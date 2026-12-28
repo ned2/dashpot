@@ -8,11 +8,7 @@ from pydantic import Field, model_validator
 
 from .assigned_worker import AssignedWorker
 from .diagnostics import Diagnostic
-
-# Offered here too: an observer reads the harnesses' names with the model.
-from .harness_names import HARNESS_DISPLAY as HARNESS_DISPLAY
-from .harness_names import Harness as Harness
-from .harness_names import harness_alternatives as harness_alternatives
+from .harness_names import Harness
 from .issue_profile import IssueProfile
 from .pydantic import (
     FrozenMapping,

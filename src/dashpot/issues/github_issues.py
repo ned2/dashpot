@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any, override
 
 from ..core.commands import CommandRunner, run_command
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile, IssueProfileError, conform_issue
-from ..core.model import Diagnostic, IssueActivity, LinkedPullRequest, OpenBlocker
+from ..core.model import IssueActivity, LinkedPullRequest, OpenBlocker
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,

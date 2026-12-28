@@ -16,8 +16,8 @@ from pathlib import Path
 import pytest
 
 from dashpot.core.commands import CommandError, CommandResult, run_command
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.git import MUTATION_TIMEOUT, Git, GitError
-from dashpot.core.model import Diagnostic
 from dashpot.project.settings import Settings, SettingsError
 from dashpot.repository.cleanup import SUB_AGENT_SCOPE, CleanupError
 from dashpot.repository.worktrees import create as worktrees

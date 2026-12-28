@@ -7,8 +7,9 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import override
 
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
-from ..core.model import Diagnostic, ProjectObservation
+from ..core.model import ProjectObservation
 from ..issues.lifecycle import collection_open_blockers, in_lifecycle
 from ..issues.local_markdown_issues import LocalMarkdownIssuesSource
 from ..issues.ordering import is_issue_sort_column, sort_issues

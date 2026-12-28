@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, override
 
-from ...core.model import HARNESS_DISPLAY, Harness
+from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ..harnesses import CODEX_FOLLOW_UP_TOOLS, HarnessError
 from .writes import IntegrationError
 

@@ -20,8 +20,8 @@ from functools import partial
 from typing import Protocol
 
 from ..core.commands import RunningCommands, start_pool
+from ..core.diagnostics import Diagnostic
 from ..core.event_log import EventLog, unrecorded_event_log
-from ..core.model import Diagnostic
 from ..core.runtime_events import KeyOutcome, ObservationAttributes, span_attributes
 from ..observation.collect import ObservationScheduler
 from ..observation.keys import WORKSPACE_SCOPE, ObservationKey, ObservationTicket

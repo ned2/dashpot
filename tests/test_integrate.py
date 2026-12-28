@@ -16,7 +16,7 @@ from typing import Any, cast
 
 import pytest
 
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.repository.cleanup import DESPITE_SUBAGENTS_FLAG
 from dashpot.repository.cleanup.obstacles import session_exit
 from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION, HarnessError

@@ -545,5 +545,9 @@ def test_a_question_that_failed_does_not_answer_the_next() -> None:
         assert local_process_lookup(os.getpid()) == ProcessUnobservable(
             os.getpid(), "ps-unavailable"
         )
+        # A batch in the same question repeats that answer.
+        assert host_process_identities([os.getpid()]) == {
+            os.getpid(): ProcessUnobservable(os.getpid(), "ps-unavailable")
+        }
 
     assert isinstance(local_process_lookup(os.getpid()), ProcessPresent)

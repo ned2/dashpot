@@ -97,22 +97,103 @@ def without(*loaded: str) -> tuple[str, ...]:
 # nor Textual. The command line loads Textual only to open the dashboard, the
 # coordinator only to observe, and a command group only for its own commands,
 # so ``dashpot work``, run constantly by agents, never pays for another's.
+# A module several groups share can still bring in what only one of them runs:
+# ``composition`` loads Cleanup for a query command too.
 LIGHT_PATHS = (
     ("dashpot", ("pydantic", "dashpot.core")),
     ("dashpot.entry", ("pydantic", "dashpot.core")),
-    ("dashpot.composition", ("dashpot.cli", *DASHBOARD)),
+    (
+        "dashpot.composition",
+        ("dashpot.cli", *DASHBOARD, "dashpot.observation.collect"),
+    ),
     ("dashpot.cli", (*DASHBOARD, *OBSERVING, *COMMAND_GROUPS)),
     (
         "dashpot.cli.work",
         (
+            *without("dashpot.cli.work"),
             *DASHBOARD,
             *OBSERVING,
-            *without("dashpot.cli.work"),
             "dashpot.core.model",
-            "dashpot.github.github",
             "dashpot.issues",
             "dashpot.repository",
             "dashpot.sessions.integrate",
+        ),
+    ),
+    (
+        "dashpot.cli.events",
+        (
+            *without("dashpot.cli.events"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.observation",
+            "dashpot.core.model",
+            "dashpot.github",
+            "dashpot.issues",
+            "dashpot.queries",
+            "dashpot.repository",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.init",
+        (
+            *without("dashpot.cli.init"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.observation",
+            "dashpot.queries",
+            "dashpot.repository",
+            "dashpot.serialization",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.integrate",
+        (
+            *without("dashpot.cli.integrate"),
+            *DASHBOARD,
+            *OBSERVING,
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.queries",
+            "dashpot.repository",
+        ),
+    ),
+    (
+        "dashpot.cli.preflight",
+        (
+            *without("dashpot.cli.preflight"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.observation",
+            "dashpot.queries",
+            "dashpot.repository.cleanup",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.sources",
+        (
+            *without("dashpot.cli.sources"),
+            *DASHBOARD,
+            "dashpot.observation",
+            "dashpot.preflight",
+            "dashpot.repository.worktrees.create",
+            "dashpot.sessions.integrate",
+            "dashpot.sessions.work",
+        ),
+    ),
+    (
+        "dashpot.cli.worktrees",
+        (
+            *without("dashpot.cli.worktrees"),
+            *DASHBOARD,
+            "dashpot.observation",
+            "dashpot.preflight",
+            "dashpot.sessions.integrate",
+            "dashpot.sessions.work",
         ),
     ),
     ("dashpot.repository.cleanup", ("dashpot.repository.worktrees.create",)),

@@ -52,13 +52,24 @@ with the 90th percentile after the stroke.
 | `dashpot work start` | 300 ms | 468 / 509 ms | 266 / 284 ms | 1646 M | 1068 M |
 | `UserPromptSubmit` hook | 200 ms | 271 / 282 ms | 178 / 186 ms | 984 M | 694 M |
 
-**The targets hold on a machine that is not busy.** The Issue's own baseline
-was slower: 331 ms for the hook and 530 ms for `work show`, at a load average
-of 3 to 6. An earlier, shorter measurement at a load average of 10 to 13 gave
-that same hook baseline, and there the changed hook took 213 ms, over its
-target. That is the same saving, 36%, on a slower machine. In the same runs
-`work show` went from 570 to 314 ms and `work start` from 575 to 331 ms,
-before the change that observes a process once.
+**The targets hold on a quiet machine, with little to spare for the hook.** A
+review's own twenty runs, taken while it ran other checks at a load average of
+4.5 to 11.5, gave 249 ms for the hook, 335 ms for `work start` and 336 ms for
+`work show`.
+
+On a busy machine nothing meets them. Twenty interleaved runs at a load
+average of 12.7 to 17.2, where the bare interpreter itself takes nearly twice
+as long, gave:
+
+| | Target | Before | After |
+| --- | ---: | ---: | ---: |
+| Bare interpreter | | 24 / 30 ms | 24 / 29 ms |
+| `dashpot work show` | 300 ms | 843 / 973 ms | 468 / 510 ms |
+| `dashpot work start` | 300 ms | 859 / 953 ms | 516 / 538 ms |
+| `UserPromptSubmit` hook | 200 ms | 503 / 628 ms | 349 / 379 ms |
+
+The saving is much the same at either load: about a third for the hook, and
+40 to 50% for the two commands.
 
 ## Where the time went
 
@@ -85,6 +96,7 @@ modules about 235, and the run and the standard library the rest. The largest
 of Dashpot's are the Runtime Event models (61), the hook scan (27), the Work
 Store (20) and the process adapter (19). No single one is worth a departure
 from the design, so the hook's floor with Pydantic is near where it is now.
+That is what keeps a hook over its target on a busy machine.
 
 `work show` adds Cyclopts, about 220 more. `work start` also loads the Issue
 Source its Project configures.
@@ -103,4 +115,5 @@ session. Twenty runs each, at a load average of 2 to 5:
 
 Pydantic and Cyclopts together take 141 ms before either reads anything. The
 target is 150 ms, and a real jump also runs `ps` and tmux. ADR 0190
-therefore recommends the standard library for it, within limits.
+therefore decides on the standard library for it, within limits. The probes were
+throwaway and are not committed.

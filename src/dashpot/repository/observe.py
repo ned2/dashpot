@@ -12,14 +12,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from ..core.commands import nonzero_exit_fails
+from ..core.diagnostics import Diagnostic
 from ..core.git import Git, GitError
-from ..core.model import (
-    Branch,
-    Diagnostic,
-    ObservationTarget,
-    RepositoryStateInventory,
-    TargetRole,
-)
+from ..core.model import Branch, ObservationTarget, RepositoryStateInventory, TargetRole
 from ..core.timestamps import utc_timestamp
 from ..sessions.processes import ProcessLiveness
 from .refs import (

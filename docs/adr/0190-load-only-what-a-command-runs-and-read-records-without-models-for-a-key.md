@@ -26,15 +26,18 @@ went.
 
 ## Decision
 
-**A command loads its own group's modules, and a model builds when used.**
+**A command loads no other group's module, and a model builds when used.**
 
 - Importing `dashpot` loads none of the models it exports. Each loads when it
   is first read from the package.
 - The root App names each command group by its module's path, and Cyclopts
   loads the one chosen. Root help loads them all, since it describes them.
+- A module that several groups share loads what only one of them needs when
+  that one runs. The exception is `composition.py`, through which a query
+  command still loads Cleanup, and which no command with a target loads.
 - `DashpotModel` defers its validator to first use. A process that validates
-  on several threads builds them all first, because Pydantic before 2.14 does
-  not lock a first build.
+  on several threads first loads and builds every one they share, because
+  Pydantic before 2.14 does not lock a first build.
 - A name that a hook or `dashpot work` needs lives in a module of its own
   when the module that owned it brings in the read model, the coordinator or
   GitHub.
@@ -52,9 +55,9 @@ two `ps` runs a time. Within either, a process already observed is not
 observed again. No recurring observation and no write that must see a process
 exit does this.
 
-**A command bound to a key will load neither Pydantic nor Cyclopts.** Those
-two imports alone take 140 of its 150 ms, before any of Dashpot's code. No such
-command exists yet. When one is built, it reads the hook records and Work Store
+**A command bound to a key will load neither Pydantic nor Cyclopts.** Starting
+Python and importing those two takes 140 of its 150 ms, before any of Dashpot's
+code. No such command exists yet. When one is built, it reads the hook records and Work Store
 records with the standard library, as the one exception to
 [ADR 0013](0013-adopt-pydantic-models-by-seam.md)'s rule that persisted state
 is read through a model, on these terms:
@@ -85,8 +88,9 @@ is read through a model, on these terms:
 - **Writing a small index for keys to read.** Every hook would pay to keep it,
   and it could disagree with the records it copies.
 - **Dropping Pydantic from the hook.** The hook writes the records every
-  other command trusts, and it meets its target with Pydantic on a machine
-  that is not busy.
+  other command trusts, and it meets its target with Pydantic on a quiet
+  machine. On a busy one it does not, and Pydantic is the largest part of what
+  is left.
 - **Checking times in CI.** A runner's speed varies more than the changes
   worth catching.
 - **Turning off Pydantic's plugin lookup** through its environment variable

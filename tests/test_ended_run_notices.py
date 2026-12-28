@@ -20,7 +20,7 @@ import pytest
 
 from dashpot import hook
 from dashpot.core.event_log import EventLogDestination
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.sessions.deferred_end import Settlement, settle_session_end
 from dashpot.sessions.ended_run_notices import (
     EndedRunNotice,
