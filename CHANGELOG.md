@@ -134,6 +134,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   errors, follow new events or read back through them, and see every field
   of one. Its Stats tab, on `s`, shows what the dashboard spends on GitHub
   and how its refreshes run.
+- Say when a GitHub rate limit reading was taken. The `github-rate-limit-low`
+  Diagnostic and the Stats tab's allowance rows stay until a newer reading
+  arrives, so they now give the points left "as of" a time, and no longer
+  read as current once the hour has reset. A reading whose reset time cannot
+  be read is ignored; it could end the dashboard when the Stats tab showed it.
 - Show the dashboard's Open Worktree, copied resume command and refresh
   failure messages as written. Square brackets in a path or an error were read
   as formatting, which dropped the text or ended the dashboard.

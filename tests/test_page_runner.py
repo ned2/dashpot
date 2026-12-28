@@ -120,7 +120,7 @@ def test_what_the_sources_report_about_themselves_lands_once() -> None:
         source="github",
         severity="warning",
         code="github-rate-limit-low",
-        message="GitHub GraphQL rate limit is low: 400 of 5000 points remain",
+        message="GitHub GraphQL rate limit low",
     )
     # Sources sharing one reading report the same warning; it is one line.
     for source in pages.sources.values():

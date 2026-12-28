@@ -65,6 +65,8 @@ them describes all of them.
 - **A warning can outlive its hour while nothing is asked.** With the GitHub
   Refresh Period off, no query is sent, and the last warning stays, naming a
   reset time already past, until `r` or another query brings a new reading.
+  Since [#621](https://github.com/ned2/dashpot/issues/621) it says when that
+  reading was taken, so it stays true.
 
 ## Considered options
 

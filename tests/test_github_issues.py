@@ -1364,7 +1364,9 @@ class GitHubIssuesSourceTests(unittest.TestCase):
             (diagnostic.source, diagnostic.code, diagnostic.severity),
         )
         self.assertIn(
-            "499 of 5000 points remain until 21:00:00 +10:00", diagnostic.message
+            "499 of 5000 points remained; the window was due to reset at "
+            "21:00:00 +10:00;",
+            diagnostic.message,
         )
 
         # A tenth of the hour left is not yet low.

@@ -1471,11 +1471,17 @@ def test_a_low_rate_limit_warns_from_the_latest_response(tmp_path):
         "github-rate-limit-low",
         "warning",
     )
-    assert "480 of 5000 points remain until 23:00:00 +10:00" in warning.message
+    assert (
+        "480 of 5000 points remained; the window was due to reset at 23:00:00 +10:00"
+        in warning.message
+    )
     # A Resolved Issues response is read the same way.
     source.resolve_identities(["I_issue_1"])
     (warning,) = source.source_diagnostics()
-    assert "470 of 5000 points remain until 00:00:00 +10:00" in warning.message
+    assert (
+        "470 of 5000 points remained; the window was due to reset at 00:00:00 +10:00"
+        in warning.message
+    )
     # The next hour's reading, with its points restored, clears the warning.
     source.resolve_identities(["I_issue_1"])
     assert source.source_diagnostics() == ()
@@ -1498,7 +1504,7 @@ def test_github_sources_sharing_a_reading_warn_from_the_latest_of_any(tmp_path):
     # Whichever source is asked reports the one most recent reading.
     assert pages.source_diagnostics() == identities.source_diagnostics()
     (warning,) = pages.source_diagnostics()
-    assert "300 of 5000 points remain" in warning.message
+    assert "300 of 5000 points remained" in warning.message
 
 
 def test_a_failed_page_still_warns_from_the_reading_before_it(tmp_path):
@@ -1511,7 +1517,7 @@ def test_a_failed_page_still_warns_from_the_reading_before_it(tmp_path):
     assert observation.page.status == "unavailable"
     # The refusal also pauses the source's queries; the warning stays.
     warning, paused = source.source_diagnostics()
-    assert "440 of 5000 points remain" in warning.message
+    assert "440 of 5000 points remained" in warning.message
     assert paused.code == "github-rate-limit-paused"
 
 
@@ -1537,7 +1543,7 @@ def test_a_partial_answer_that_fails_the_page_still_warns_from_its_reading(
     observation = source.query_page(QueryRequest())
     assert observation.page.status == "unavailable"
     (warning,) = source.source_diagnostics()
-    assert "420 of 5000 points remain" in warning.message
+    assert "420 of 5000 points remained" in warning.message
 
 
 @pytest.mark.usefixtures("local_clock_ten_hours_ahead")
