@@ -14,9 +14,9 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 
 | Component | Release target and evidence |
 | --- | --- |
-| Python | CPython 3.13–3.14. CI tests both on Linux and macOS. Later Python versions remain unvalidated. |
+| Python | CPython 3.13–3.14. CI tests both on Linux for every code change, and on macOS too for a release or manual run. Later Python versions remain unvalidated. |
 | Linux | x86-64; Ubuntu CI plus a real-host checklist before publication. |
-| macOS | Apple Silicon; macOS CI plus real-host acceptance on `omar` in [#5](https://github.com/ned2/dashpot/issues/5). Host acceptance is pending. |
+| macOS | Apple Silicon; macOS CI for each release, though not for each pull request ([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)), plus real-host acceptance on `omar` in [#5](https://github.com/ned2/dashpot/issues/5). Host acceptance is pending. |
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
 | Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
@@ -34,7 +34,8 @@ belongs in [#5](https://github.com/ned2/dashpot/issues/5); complete the
 
 The Git baseline is the maintained Debian 12 (Bookworm) package, rather than
 unpatched upstream 2.39.0. CI installs current Bookworm updates and checks the
-2.39.x series; ordinary Linux and macOS jobs exercise newer Git versions.
+2.39.x series; the other Linux jobs, and the macOS jobs of a release or manual
+run, exercise newer Git versions.
 Git has [no guaranteed upstream long-term support policy](https://github.com/git/git/security/policy)
 for older feature series. Vendor maintenance supplies the baseline's security
 updates. Revisit this baseline by [Debian 12 LTS end, 30 June 2028](https://www.debian.org/releases/bookworm/),

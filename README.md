@@ -597,7 +597,8 @@ checkout:
   [`scripts/check_quality.py`](scripts/check_quality.py), which verifies the
   lockfile, Ruff lint and formatting, ty, the documents, and the distribution
   build for the exact revision being pushed, in a temporary detached worktree. The test suite
-  runs in CI across the documented platform matrix.
+  runs in CI, on the platforms [Continuous integration](#continuous-integration)
+  gives for each kind of run.
 
 Run the commit hooks across every tracked file:
 
@@ -742,18 +743,36 @@ so it needs network access.
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on pull requests
 targeting `main` and on manual dispatch.
 Integration into `main` does not trigger a duplicate run. It runs the all-files
-pre-commit quality gate once on Ubuntu, tests the locked environment on Ubuntu
-and macOS under Python 3.13 and 3.14,
-exercises Debian 12’s maintained Git 2.39.x package in a container, and builds
+pre-commit quality gate once on Ubuntu, tests the locked environment under
+Python 3.13 and 3.14, exercises Debian 12’s maintained Git 2.39.x package in a container, and builds
 the package once per run. Installed-artifact jobs
 install the wheel and source distribution
-independently on the Python/OS matrix, including TUI and hook-publisher checks. No
+independently on the same platforms and Python versions as the tests,
+including TUI and hook-publisher checks. No
 credentials are provided and no live GitHub collection happens in CI; the test
 suite exercises Issue collection against fakes. Ubuntu/Python 3.14 collects
 line coverage during its test run and writes the report to the job summary.
 Coverage has no percentage threshold; tests and report generation must pass.
 The CI report is additional diagnostic evidence; unchanged reviewed code does
 not need another review when that report becomes available.
+
+The tests and the installed-artifact jobs run on Ubuntu only for a pull
+request. A manual dispatch and a release run them on Ubuntu and macOS, and
+`CI required` then needs the macOS jobs too
+([ADR 0189](docs/adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)).
+A defect that only macOS has can therefore pass a pull request's CI. To check
+a change that touches macOS-specific code, such as reading processes through
+`lsof` or signalling a process group, run the full set on the pushed branch by
+hand:
+
+```bash
+gh workflow run ci.yml --ref <branch>
+```
+
+Its jobs do not appear among the pull request's checks and do not satisfy
+`CI required` there
+([GitHub's documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)),
+so record the run's URL and result in the pull request.
 
 A pull-request run checks out the exact branch head and does not require the
 branch to contain `main`
@@ -773,6 +792,7 @@ skipped. The root Markdown the build reads is not documentation to the lane:
 (including both sides of renames) is classified by
 [`scripts/ci_lane.py`](scripts/ci_lane.py). Mixed, empty, unavailable, or
 non-Markdown diffs run full verification; manual and reusable invocations do too.
+Full verification means every job, on the platforms that kind of run covers.
 `CI required` accepts only successful jobs and the exact skips authorized by a
 successful classification; failures, cancellations, and unexpected skips fail.
 
@@ -1157,8 +1177,8 @@ it:
    [`scripts/check_quality.py`](scripts/check_quality.py) against the pushed
    revision in a detached worktree, so a red gate stops the push. That gate
    deliberately skips the test suite; local coverage has already run it and
-   pull-request CI confirms it across every platform, except for a
-   documentation-only change, which touches no code and runs neither. Fill in the PR template
+   pull-request CI confirms it on Ubuntu under both Python versions, except for
+   a documentation-only change, which touches no code and runs neither. Fill in the PR template
    with the review base, source digest, final commit, checks, coverage
    observations, and review findings/dispositions.
 4. Watch the latest pull-request CI run to completion with

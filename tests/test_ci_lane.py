@@ -1,6 +1,7 @@
 """Exercise CI lane selection across real diffs and aggregate job outcomes."""
 
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -66,6 +67,92 @@ def test_complete_diff_classification(checkout, name, expected):
 def test_the_package_description_is_a_build_input():
     project = tomllib.loads((PROJECT_ROOT / "pyproject.toml").read_text())["project"]
     assert project["readme"] in ci_lane.BUILD_INPUTS
+
+
+WORKFLOWS = PROJECT_ROOT / ".github" / "workflows"
+
+# The one form a platform matrix takes: the runners of a pull request, then
+# those of every other event.
+PLATFORMS = re.compile(
+    r"\$\{\{ fromJSON\(github\.event_name == 'pull_request'"
+    r" && '(?P<pull_request>[^']*)' \|\| '(?P<other>[^']*)'\) \}\}"
+)
+
+
+def workflow_text(name):
+    """A workflow with its comments removed."""
+    text = (WORKFLOWS / name).read_text()
+    return re.sub(r"^\s*#.*\n", "", text, flags=re.MULTILINE)
+
+
+def workflow_jobs():
+    """Each job of ci.yml by its id, as text."""
+    _, _, jobs = workflow_text("ci.yml").partition("\njobs:\n")
+    parts = re.split(r"^  ([\w-]+):\n", jobs, flags=re.MULTILINE)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+@pytest.mark.parametrize("job", ["test", "install"])
+def test_only_a_pull_request_leaves_macos_out(job):
+    text = workflow_jobs()[job]
+    [matrix] = re.findall(r"^      matrix:\n((?:        .*\n)+)", text, re.MULTILINE)
+    axes = dict(line.strip().split(": ", 1) for line in matrix.splitlines())
+    # No `include` or `exclude` adds or drops a platform behind the axes.
+    assert set(axes) == {"os", "python-version"}
+    assert json.loads(axes["python-version"]) == ["3.13", "3.14"]
+    platforms = PLATFORMS.fullmatch(axes["os"])
+    assert platforms is not None, axes["os"]
+    assert json.loads(platforms["pull_request"]) == ["ubuntu-latest"]
+    assert json.loads(platforms["other"]) == ["ubuntu-latest", "macos-latest"]
+    # The lane alone decides whether the job runs.
+    [condition] = re.findall(r"^    if: (.*)$", text, re.MULTILINE)
+    assert condition == "needs.changes.outputs.lane == 'full'"
+
+
+def test_macos_runs_the_suite_and_its_failure_counts():
+    [condition] = re.findall(
+        r"- name: Run tests\n +if: (.*)\n +run: uv run pytest ",
+        workflow_jobs()["test"],
+    )
+    assert condition == (
+        "env.BENCHMARK != 'true' && "
+        "(matrix.os != 'ubuntu-latest' || matrix.python-version != '3.14')"
+    )
+    # It would report a failed job to `CI required` as a success.
+    assert "continue-on-error" not in workflow_text("ci.yml")
+
+
+def test_ci_runs_for_a_pull_request_a_dispatch_or_a_caller_only():
+    # Another event would run macOS: `push` on a branch, or
+    # `pull_request_target` for the pull request itself.
+    _, _, rest = workflow_text("ci.yml").partition("\non:\n")
+    triggers, _, _ = rest.partition("\npermissions:\n")
+    assert re.findall(r"^  ([\w-]+):", triggers, re.MULTILINE) == [
+        "pull_request",
+        "workflow_dispatch",
+        "workflow_call",
+    ]
+
+
+def test_no_other_job_chooses_its_runner():
+    runners = {
+        job: re.findall(r"^    runs-on: (.*)$", text, re.MULTILINE)
+        for job, text in workflow_jobs().items()
+    }
+    matrixed = {job for job, named in runners.items() if named == ["${{ matrix.os }}"]}
+    assert matrixed == {"test", "install"}
+    assert all(
+        named == ["ubuntu-latest"]
+        for job, named in runners.items()
+        if job not in matrixed
+    )
+
+
+def test_a_release_verifies_through_ci_and_only_ci_serves_pull_requests():
+    assert "    uses: ./.github/workflows/ci.yml\n" in workflow_text("release.yml")
+    for path in WORKFLOWS.iterdir():
+        if path.name != "ci.yml":
+            assert "pull_request" not in workflow_text(path.name), path.name
 
 
 def test_earlier_code_change_is_not_hidden_by_latest_docs_commit(checkout):

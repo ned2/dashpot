@@ -49,7 +49,7 @@ of date.
 | 0031 | [Observe complete Pull Request lifecycle history](0031-observe-complete-pull-request-lifecycle-history.md) | amended | [0032](0032-submit-pull-request-queries-to-github-advanced-search.md), [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0032 | [Submit Pull Request queries to GitHub advanced search](0032-submit-pull-request-queries-to-github-advanced-search.md) | amended | [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0033 | [Query pages and independent Issue resolution](0033-query-pages-and-independent-issue-resolution.md) | amended | [0055](0055-verify-the-query-context-in-the-response-that-carries-it.md), [0057](0057-observe-project-totals-in-the-query-page-request.md), [0139](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md) |
-| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md) |
+| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md), [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) |
 | 0035 | [Open Worktrees on explicit key press](0035-open-worktrees-on-explicit-key-press.md) | accepted | — |
 | 0036 | [Keep Cleanup subjects fixed and fetch inside their previews](0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md) | amended | [0054](0054-finish-a-worktree-with-its-branch-by-default.md) |
 | 0037 | [Review locally and verify the PR head before integration](0037-review-locally-and-verify-pr-head-before-integration.md) | amended | [0044](0044-integrate-pull-requests-through-a-merge-queue.md), [0045](0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md) |
@@ -108,7 +108,7 @@ of date.
 | 0102 | [Clear a stopped sub-agent from the records a moved session left behind](0102-clear-a-stopped-sub-agent-from-the-records-a-moved-session-left-behind.md) | amended | [0109](0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md) |
 | 0103 | [Record the files of a managed skill copy in a manifest](0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md) | amended | [0110](0110-check-every-integrate-destination-before-writing-and-carry-on-past-a-failed-write.md), [0130](0130-write-integrates-configuration-where-each-harness-reads-it.md) |
 | 0104 | [Block Worktree removal while a process runs inside it](0104-block-worktree-removal-while-a-process-runs-inside-it.md) | amended | [0112](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md), [0160](0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md) |
-| 0105 | [Raise the Python floor to 3.13](0105-raise-the-python-floor-to-3-13.md) | accepted | — |
+| 0105 | [Raise the Python floor to 3.13](0105-raise-the-python-floor-to-3-13.md) | amended | [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) |
 | 0106 | [Record a session waiting after a SessionStart that begins no turn](0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md) | accepted | — |
 | 0107 | [Keep a Sub-agent listed while the Host Process that runs it lives](0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md) | accepted | — |
 | 0108 | [Keep OpenCode self-move and leading Workers on the shared service](0108-keep-opencode-self-move-and-leading-workers-on-the-shared-service.md) | accepted | — |
@@ -141,5 +141,6 @@ of date.
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | accepted | — |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
 | 0188 | [Leave a Claude Code Sub-agent unlisted while it waits on its own background work](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md) | accepted | — |
+| 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | accepted | — |
 | 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |
 | 0198 | [Show a session's tmux pane on explicit key press](0198-show-a-sessions-tmux-pane-on-explicit-key-press.md) | accepted | — |

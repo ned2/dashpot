@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-28
 ---
 
 # Dashpot development integration
@@ -29,7 +29,10 @@ The aggregate explicitly rejects failed, cancelled, and unexpectedly skipped
 prerequisites. Documentation-only
 PRs still run quality checks and publish the revision artifact, but may skip the
 test, build, installation, and minimum-Git jobs after successful classification.
-Mixed changes and manual/reusable invocations run full verification. The
+Mixed changes and manual/reusable invocations run full verification. A pull
+request runs the test and installation jobs on Ubuntu only; manual and release
+runs add macOS, and the aggregate then requires it
+([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)). The
 [CI performance guide](ci-performance.md) describes the lane and parallel test
 execution; the required-check name and artifact checks below are unchanged.
 
@@ -110,7 +113,8 @@ the evidence recorded in steps 1 and 2, and performs steps 3 and 4.
 A textual conflict with `main` blocks merging. Resolve it by the rebase the
 [agent instructions](../AGENTS.md#integration-and-rebase)
 authorize, which also say when a conflict resolution needs follow-up review.
-Release verification still checks out the release revision through reusable CI.
+Release verification still checks out the release revision through reusable CI,
+which runs the macOS jobs a pull request leaves out.
 
 References: [merge queue availability](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue),
 [required checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks),

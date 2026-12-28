@@ -1,12 +1,15 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-28
 ---
 
 # CI and test performance
 
-CI keeps the supported Python/platform matrix and full suite. It reduces waiting
-through documentation-only verification and process-parallel tests. The same
+CI runs the full suite on both supported Python versions: on Ubuntu for a pull
+request, and on Ubuntu and macOS for a release or a manual dispatch
+([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)).
+It reduces waiting through documentation-only verification and process-parallel
+tests. The same
 parallel execution is the local default for pytest and the development gates.
 
 ## Documentation lane
@@ -17,7 +20,8 @@ both paths of renames. Only Markdown at the root or under `docs/` and
 (`README-pypi.md` and `CHANGELOG.md`, whose checks run in the build job).
 Other files, mixed changes, empty diffs, and an unavailable comparison select
 full verification. Manual and reusable workflow invocations always select full
-verification.
+verification. The lane decides which jobs run; the kind of run decides whether
+`test` and `install` cover macOS.
 
 Quality checks, PR ancestry validation, and the revision artifact run in both
 lanes. The aggregate gate accepts the expensive jobs' skipped results only after
@@ -87,7 +91,8 @@ Use a fixed, clean revision and avoid concurrent test runs when comparing timing
 executed/missing lines as well as counts; timing-dependent paths can vary, so
 unexplained differences require investigation.
 
-Manual CI dispatch accepts `test-workers` for ordinary full-matrix comparisons.
+Manual CI dispatch, which includes the macOS jobs, accepts `test-workers` for
+ordinary full-matrix comparisons.
 Its optional `benchmark` input compares serial execution with `test-workers`
 (two by default), three times each, on macOS's minimum
 Python, Ubuntu/Python 3.14 with coverage, and Debian minimum-Git. Remaining jobs

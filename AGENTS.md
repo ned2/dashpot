@@ -152,7 +152,10 @@ no evidence, and a [content-preserving rebase](#integration-and-rebase),
 whose evidence stays that of the head it rebased; a commit that leaves the
 digest unchanged does not invalidate review. Changes to the reviewed diff/base need appropriate follow-up review.
 Green CI on unchanged reviewed code finishes verification without another
-routine review. Follow the README's [integration sequence](README.md#contributing)
+routine review. A PR's CI runs no macOS job;
+[Continuous integration](README.md#continuous-integration) says how to run the
+full set on a branch by hand, for a change that touches macOS-specific code.
+Follow the README's [integration sequence](README.md#contributing)
 and keep the Issue Binding through all delegated work and green PR CI.
 
 ### Integration and rebase

@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-28
 ---
 
 # Release Dashpot
@@ -67,8 +67,18 @@ development dependency. [README-pypi.md](../README-pypi.md) is the compact PyPI
 description; its links are absolute so they work on the package index. Preview
 that page after TestPyPI publication as well as checking metadata locally.
 
-CI runs the source suite on both endpoint Python versions, 3.13 and 3.14, for
-Ubuntu/macOS, and on Debian 12’s maintained Git 2.39.x package. The build job creates
+A release run of CI, for a tag or a manual candidate, runs the source suite on
+both endpoint Python versions, 3.13 and 3.14, for Ubuntu/macOS, and on Debian 12’s
+maintained Git 2.39.x package. A pull request's CI leaves macOS out
+([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)),
+so the candidate's run may be the first to test some merged changes there. To
+find a macOS defect before preparing the candidate, dispatch CI on `main`:
+
+```bash
+gh workflow run ci.yml --ref main
+```
+
+The build job creates
 the source distribution and its wheel with `uv build --no-sources`, checks
 metadata, and uploads one `distributions` artifact containing:
 
@@ -130,7 +140,8 @@ gh workflow run release.yml --ref main -f candidate-tag=v0.1.0
 ```
 
 Manual dispatch verifies the selected revision belongs to `main` and matches
-the candidate version. It runs the same CI workflow as a tag release. It never
+the candidate version. It runs the same CI workflow as a tag release, including
+the macOS jobs. It never
 publishes to production. After separate authorization, request TestPyPI upload:
 
 ```bash
