@@ -570,11 +570,13 @@ For a stored login, `gh` 2.108.0's help and source add:
   and the second token replaces the first.
 - **One token per project for the same account** needs every login of that
   account kept out of the keyring, with `gh auth login --with-token
-  --insecure-storage` in each project. While the keyring holds a token for the
-  account, `gh`
+  --insecure-storage` in each project. If the keyring holds a token that does
+  not expire, `gh`
   [uses that one](https://github.com/cli/cli/blob/v2.108.0/internal/config/config.go#L725-L758)
-  and still reports that the new login succeeded. Check with `gh auth status`
-  in the project: it should name that project's `hosts.yml`, not the keyring.
+  and still reports that the new login succeeded. If it holds a browser login
+  that expires, the new login deletes it, for every project that used it.
+  Check with `gh auth status` in the project: it should name that project's
+  `hosts.yml`, not the keyring.
 - **A browser login expires by default, and `gh` renews it.** Whether that
   works in a harness's sandbox, which may not let `gh` write its store, was
   not measured. `--no-expiring` asks for a login that does not expire.
@@ -657,7 +659,7 @@ and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-ses
   | Do this | Effect | Cost |
   | --- | --- | --- |
   | `chmod 700` the `shell_snapshots` directory | Other users cannot reach the files, across daemon starts too | The token is still on disk |
-  | Start the daemon from a terminal under `umask 077`, and any launch that runs in its own client | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
+  | Start the daemon, and any launch that runs in its own client, from a terminal under `umask 077` | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
   | Set `shell_snapshot = false` under `[features]` in Codex's `config.toml` | New threads write no file | Every command runs your login files, and loses what only `.bashrc` exports if `.profile` does not source it. Files already there stay until you delete them |
 
   No file mode stops the agent's own sandboxed commands from reading a
