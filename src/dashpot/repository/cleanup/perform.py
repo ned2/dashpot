@@ -26,10 +26,13 @@ from ...core.runtime_events import (
 )
 from ...core.shell import shell_command
 from ...core.text import counted
+from ...issues.merged_pull_requests import MergedPullRequestError
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
 from ..refs import LOCAL_REF_PREFIX, REMOTE_REF_PREFIX
 from ..worktrees.records import registered_at
+from .assessment import assess_worktree
+from .finished import FinishedCheck, assess_finished, holding, unmet_reasons
 from .obstacles import (
     LocatedWorktree,
     assess_processes_inside,
@@ -44,18 +47,22 @@ from .override import (
     listed_by,
     override_offer,
     override_refusal,
+    warned_of,
     worktree_target,
 )
 from .preview import (
     describe_cleanup_preview,
     inspect_cleanup,
+    kept_block_lines,
     override_lines,
     sub_agent_scope,
+    sub_agent_warning_lines,
     unchecked_processes_note,
     unlisted_worker_notes,
 )
 from .sub_agents import explain_sub_agents
 from .targets import (
+    CleanupError,
     CleanupPreview,
     CleanupRequest,
     CleanupTarget,
@@ -179,6 +186,7 @@ def perform_cleanup(
     git: Git | None = None,
     dry_run: bool = False,
     scan: ProcessScan | None = None,
+    finished: FinishedCheck | None = None,
 ) -> CleanupReport:
     """Perform a confirmed Cleanup after re-inspecting it, or say why not.
 
@@ -194,6 +202,10 @@ def perform_cleanup(
     revised preview. Before each step it lets proceed, the Worktree is
     inspected again for occupants and processes, and anything but exactly the
     acknowledged sub-agents refuses that step (ADR 0112).
+
+    A Finished Worktree offered while sub-agents are listed is held to
+    ``finished`` again before each step up to its removal, GitHub included,
+    and any condition that no longer holds refuses that step (ADR 0213).
     """
     adapter = git if git is not None else cleanup_git(confirmation.request, timeout)
     preview = inspect_cleanup(
@@ -203,6 +215,7 @@ def perform_cleanup(
         timeout=timeout,
         git=adapter,
         scan=scan,
+        finished=finished,
     )
     if preview.fingerprint != confirmation.fingerprint:
         return _report(
@@ -236,6 +249,7 @@ def perform_cleanup(
     # Once the Worktree is gone no sub-agent can work in it, so the steps
     # after its removal need no acknowledgement to stand.
     vouched = located
+    despite_warnings = bool(preview.sub_agent_warnings)
     for target in ordered:
         if halted is not None:
             results.append(
@@ -251,6 +265,17 @@ def perform_cleanup(
             if vouched is None
             else _acknowledged_occupancy(vouched, acknowledged, lookup, scan)
         )
+        if problem is None and despite_warnings:
+            problem = _no_longer_finished(
+                confirmation.request,
+                preview,
+                adapter,
+                finished,
+                lookup=lookup,
+                protected=protected,
+                timeout=timeout,
+                scan=scan,
+            )
         result = (
             _perform(scoped, target)
             if problem is None
@@ -259,6 +284,7 @@ def perform_cleanup(
         results.append(result)
         if target.kind == "worktree":
             vouched = None
+            despite_warnings = False
         if result.outcome in {"refused", "unknown"}:
             halted = result
     if located is not None:
@@ -296,6 +322,80 @@ def _acknowledged_occupancy(
     return None
 
 
+def _no_longer_finished(
+    request: CleanupRequest,
+    preview: CleanupPreview,
+    git: Git,
+    finished: FinishedCheck | None,
+    *,
+    lookup: ProcessLookup,
+    protected: Sequence[Path],
+    timeout: float,
+    scan: ProcessScan | None,
+) -> str | None:
+    """Why a Worktree offered as finished may no longer go, if it may not.
+
+    GitHub is asked first, so that everything on this host is read after its
+    answer and as close to the step as it can be. The Worktree is located
+    again, since its Branch or HEAD may have moved. A sub-agent the preview
+    did not name refuses the step too; one that has stopped does not.
+    """
+    worktree = worktree_target(preview)
+    offered = preview.finished.pull_request if preview.finished is not None else None
+    if (
+        finished is None
+        or worktree is None
+        or worktree.ref is None
+        or offered is None
+        or not isinstance(request, WorktreeCleanupRequest)
+    ):
+        return "the Worktree cannot be checked again as finished"
+    branch = worktree.ref.removeprefix(LOCAL_REF_PREFIX)
+    try:
+        answer = finished.merged(
+            Path(preview.anchor),
+            branch=branch,
+            base=offered.base_branch,
+            head=worktree.expected,
+        )
+        located = locate_worktree(
+            request.current, request.path, timeout=timeout, git=git
+        )
+        assessment = assess_worktree(
+            located, lookup=lookup, protected=protected, scan=scan
+        )
+        verdict = assess_finished(
+            located,
+            assessment.blockers,
+            unchecked_processes=assessment.unchecked_processes,
+            merged=holding(answer, branch),
+        )
+    except (MergedPullRequestError, CleanupError) as exc:
+        return f"the Worktree is no longer known to be finished: {exc}"
+    except GitError as exc:
+        return f"the Worktree is no longer known to be finished: {exc.detail}"
+    if not verdict.finished:
+        return (
+            f"the Worktree is no longer known to be finished: {unmet_reasons(verdict)}"
+        )
+    named = {
+        (one.session_id, agent) for one in warned_of(preview) for agent in one.agents
+    }
+    started = sorted(
+        agent
+        for one in listed_by(assessment.blockers)
+        for agent in one.agents
+        if (one.session_id, agent) not in named
+    )
+    if started:
+        return (
+            f"{counted(len(started), 'sub-agent')} the preview did not name "
+            f"{'is' if len(started) == 1 else 'are'} now listed as working: "
+            f"{', '.join(started)}"
+        )
+    return None
+
+
 def _record_acknowledgement(
     preview: CleanupPreview, results: Sequence[TargetResult]
 ) -> None:
@@ -303,6 +403,7 @@ def _record_acknowledgement(
 
     The acknowledgement is exactly the sub-agents the preview lists, so each
     ``sub-agent`` blocker names one session's share of it, with its harness.
+    So does each warning of a Finished Worktree, which needed none.
     """
     log = current_event_log()
     worktree = next((result for result in results if result.kind == "worktree"), None)
@@ -310,7 +411,10 @@ def _record_acknowledgement(
     if log is None or worktree is None or target is None:
         return
     listed = sorted(
-        (blocker for blocker in target.blockers if blocker.kind == "sub-agent"),
+        (
+            *(blocker for blocker in target.blockers if blocker.kind == "sub-agent"),
+            *preview.sub_agent_warnings,
+        ),
         key=lambda blocker: (blocker.session_id or "", blocker.harness or ""),
     )
     for blocker in listed:
@@ -601,7 +705,9 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
     lines.extend(f"{'Refused':<16}{refusal}" for refusal in report.refusals)
     if report.refusals:
         lines.extend(_refused_sub_agents(report, " " * 16))
+        lines.extend(kept_block_lines(report.preview, " " * 16))
         lines.extend(override_lines(report.preview, " " * 16))
+        lines.extend(sub_agent_warning_lines(report.preview, " " * 16))
         # The next command may be the removal itself, with a flag this names.
         lines.extend(
             f"{' ' * 16}{warning}" for warning in unlisted_worker_notes(report.preview)
@@ -618,6 +724,7 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
                 and target.kind == "worktree"
                 and (scope := sub_agent_scope(report.preview))
             ):
+                lines.extend(sub_agent_warning_lines(report.preview, "     "))
                 lines.append(f"     {scope}")
                 if unchecked := unchecked_processes_note(report.preview):
                     lines.append(f"     {unchecked}")
@@ -636,6 +743,8 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
         lines.append(f"      {result.detail}")
         if result.recovery and result.outcome == "deleted":
             lines.append(f"      recover: {result.recovery}")
+        if result.kind == "worktree":
+            lines.extend(sub_agent_warning_lines(report.preview, "      "))
         # The check a removal went ahead on, said where its outcome is read.
         if result.kind == "worktree" and (
             unchecked := unchecked_processes_note(report.preview)

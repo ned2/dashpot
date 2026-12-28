@@ -140,7 +140,12 @@ When listed sub-agents block a Worktree's removal, show the user the
 preview, including the `--despite-subagents` value it offers, and leave that
 flag and the Cleanup dialog's matching toggle to the user. Each asserts that
 none of those sub-agents works in the Worktree, which only the user can
-check, so never pass the flag or tick the toggle yourself. Never run
+check, so never pass the flag or tick the toggle yourself. For a Worktree
+whose Branch's own Pull Request has merged at its tip, Dashpot may let the
+user remove it with only a warning, but keeps the block for you: only a person
+can weigh a sub-agent that may still be working there. Tell the user they can
+run the removal from a shell of their own, and never run it for them outside
+your harness or without its variables to get past the block. Never run
 `<dashpot> work forget-subagents` either, on your own sub-agents or, as a
 sub-agent, on your siblings: it asserts that they no longer work, which is
 the user's to check too.

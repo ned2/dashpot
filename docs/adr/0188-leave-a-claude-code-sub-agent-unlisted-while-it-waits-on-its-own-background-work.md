@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-28
-amended-by: 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md
+amended-by: 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md, 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
 ---
 
 # Leave a Claude Code Sub-agent unlisted while it waits on its own background work

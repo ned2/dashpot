@@ -12,15 +12,20 @@ from ...core.shell import shell_command
 from ...core.worktree_paths import worktree_paths, worktree_root
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
-from ..cleanup.obstacles import (
-    assess_branch_preservation,
-    assess_worktree,
-    locate_worktree,
-)
+from ..cleanup.assessment import assess_worktree
+from ..cleanup.finished import FinishedCheck, finished_line, kept_block_note
+from ..cleanup.obstacles import assess_branch_preservation, locate_worktree
 from ..cleanup.preview import SUB_AGENT_SCOPE, ignored_consequence
-from ..cleanup.sub_agents import blocker_lines
-from ..cleanup.targets import CleanupBlocker, UnlistedWorker
+from ..cleanup.sub_agents import blocker_lines, warning_lines
+from ..cleanup.targets import (
+    CleanupBlocker,
+    FinishedVerdict,
+    SubagentWarning,
+    UnlistedWorker,
+)
 from ..cleanup.unlisted_workers import unlisted_worker_warnings
+from ..refs import LOCAL_REF_PREFIX
+from .records import branch_in_use
 
 
 class WorktreeRemovability(PublishedModel):
@@ -31,6 +36,9 @@ class WorktreeRemovability(PublishedModel):
     the ignored paths an unforced removal deletes with it, as the Cleanup
     preview does. ``unlisted_workers`` are the Workers declared to work here
     that are not listed as working, which leave it ``removable`` (ADR 0206).
+    ``sub_agent_warnings``, ``finished`` and ``person_doubt`` are the Cleanup
+    preview's: the listed sub-agents a person may remove a Finished Worktree
+    despite, and that verdict or why it was withheld (ADR 0213).
     """
 
     path: str
@@ -43,6 +51,9 @@ class WorktreeRemovability(PublishedModel):
     unchecked_processes: str | None = None
     ignored: LaxSequence[str] = ()
     unlisted_workers: LaxSequence[UnlistedWorker] = ()
+    sub_agent_warnings: LaxSequence[SubagentWarning] = ()
+    finished: FinishedVerdict | None = None
+    person_doubt: str | None = None
 
 
 def linked_worktrees(current: Path, *, timeout: float = 10) -> list[Path]:
@@ -64,6 +75,7 @@ def check_worktree(
     protected: Sequence[Path] = (),
     timeout: float = 10,
     scan: ProcessScan | None = None,
+    finished: FinishedCheck | None = None,
 ) -> WorktreeRemovability:
     """Report whether a Worktree could be removed, and each reason it cannot.
 
@@ -73,20 +85,38 @@ def check_worktree(
     then held to more: commits it has that no upstream or Integration
     Branch has are obstacles too, since the remove commands delete it.
     Dashpot removes nothing; each obstacle names the command that acts on it.
+    A Finished Worktree's commits have all landed, so its Branch is held to
+    nothing more. While sub-agents are listed it is removed with Dashpot's
+    own command, which checks it again, as raw Git would not (ADR 0213).
     """
     located = locate_worktree(current, target, timeout=timeout)
     git, path = located.git, located.path
     branch = located.branch
-    assessment = assess_worktree(located, lookup=lookup, protected=protected, scan=scan)
+    assessment = assess_worktree(
+        located, lookup=lookup, protected=protected, scan=scan, finished=finished
+    )
+    warned = bool(assessment.sub_agent_warnings)
     obstacles = list(assessment.blockers)
     content_integrated = False
-    if branch is not None:
+    if branch is not None and not warned:
         branch_obstacles, content_integrated = assess_branch_preservation(
             git, path, branch
         )
         obstacles.extend(branch_obstacles)
     remove_commands: tuple[str, ...] = ()
-    if located.role == "linked":
+    if warned:
+        # A Branch another Worktree uses is one the command refuses to delete.
+        shared = branch is not None and branch_in_use(
+            git, located.records, f"{LOCAL_REF_PREFIX}{branch}", besides=path
+        )
+        flags = (
+            *(() if shared else ("--delete-branch",)),
+            *(("--delete-ignored",) if assessment.ignored else ()),
+        )
+        remove_commands = (
+            shell_command("dashpot", "worktree", "remove", path, *flags),
+        )
+    elif located.role == "linked":
         # ``branch -d`` refuses a squash-merged Branch, whose commits are not
         # reachable; the forced form is the command that acts on it.
         delete = "-D" if content_integrated else "-d"
@@ -104,6 +134,9 @@ def check_worktree(
         unchecked_processes=assessment.unchecked_processes,
         ignored=assessment.ignored,
         unlisted_workers=assessment.unlisted_workers,
+        sub_agent_warnings=assessment.sub_agent_warnings,
+        finished=assessment.finished,
+        person_doubt=assessment.person_doubt,
     )
 
 
@@ -123,6 +156,11 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
         f"Removable  {'yes' if report.removable else 'no'}",
     ]
     if report.removable:
+        if report.sub_agent_warnings and (merged := finished_line(report.finished)):
+            lines.append(f"           {merged}")
+            lines.extend(
+                warning_lines(report.sub_agent_warnings, report.path, " " * 11)
+            )
         lines.append(f"           {SUB_AGENT_SCOPE}")
         if report.unchecked_processes:
             lines.append(f"           {report.unchecked_processes}")
@@ -138,6 +176,10 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
             )
             if obstacle.command:
                 lines.append(f"      run: {obstacle.command}")
+        if note := kept_block_note(
+            report.obstacles, report.finished, report.person_doubt
+        ):
+            lines.append(f"  {note}")
     if report.removable and report.remove_commands:
         lines.append("Remove with")
         lines.extend(f"  $ {command}" for command in report.remove_commands)

@@ -12,7 +12,7 @@ Worktree is quoted as the Lead's statement, never as where the Worker is (ADR
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from ...core.harness_names import HARNESS_DISPLAY, Harness
@@ -30,7 +30,7 @@ from ...sessions.session_exits import (
     unreported_subagent_stop,
 )
 from ...sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
-from .targets import CleanupBlocker, ListedWorker, SubagentListing
+from .targets import CleanupBlocker, ListedWorker, SubagentListing, SubagentWarning
 
 # The one way past the block that ends no sub-agent. It is a person's
 # assertion, so it is worded as what a person may do and names no flag:
@@ -151,6 +151,61 @@ def sub_agent_blocker(
     )
 
 
+# What a person risks by removing a Finished Worktree while they are listed.
+WARNING_CAVEAT = (
+    "Dashpot cannot tell which Worktree a sub-agent works in. One still working "
+    "here would lose its checkout and the ignored files in it."
+)
+
+
+def sub_agent_warning(blocker: CleanupBlocker, path: Path) -> SubagentWarning:
+    """The warning a ``sub-agent`` blocker of a Finished Worktree becomes (ADR 0213)."""
+    if blocker.listing is None or blocker.harness is None or blocker.session_id is None:
+        raise ValueError(f"a {blocker.kind} blocker lists no sub-agents")
+    explanation = _explain(
+        blocker.listing,
+        blocker.harness,
+        blocker.session_id,
+        len(blocker.agents),
+        path,
+    )
+    return SubagentWarning(
+        detail=f"{explanation.opening}: {'; '.join(explanation.groups)}. "
+        f"{WARNING_CAVEAT}",
+        session_id=blocker.session_id,
+        harness=blocker.harness,
+        agents=blocker.agents,
+        listing=blocker.listing,
+    )
+
+
+def explain_warning(
+    warning: SubagentWarning, path: str | Path | None, *, brief: bool = False
+) -> SubagentExplanation:
+    """Explain a warning's sub-agents as their blocker would, but for how it ends."""
+    explanation = _explain(
+        warning.listing,
+        warning.harness,
+        warning.session_id,
+        len(warning.agents),
+        path,
+        brief=brief,
+    )
+    return replace(explanation, caveat=WARNING_CAVEAT, way_out="")
+
+
+def warning_lines(
+    warnings: Iterable[SubagentWarning], path: str | None, indent: str
+) -> list[str]:
+    """Each warned session on a terminal: its opening, then its Workers and the rest."""
+    lines: list[str] = []
+    for warning in warnings:
+        explanation = explain_warning(warning, path)
+        lines.append(f"{indent}warning: {explanation.opening}:")
+        lines.extend(explanation.lines(f"{indent}    ", offered=True))
+    return lines
+
+
 @dataclass(frozen=True, slots=True)
 class SubagentExplanation:
     """What a ``sub-agent`` blocker says, in the parts each surface lays out.
@@ -160,7 +215,7 @@ class SubagentExplanation:
     Binding. ``groups`` is each assigned Worker with the count of its
     sub-agents, then the counts of the rest.
     ``caveat`` says what Dashpot cannot tell and ``way_out`` how the block
-    ends.
+    ends, which is empty for a warning.
     """
 
     reason: str
@@ -184,7 +239,7 @@ class SubagentExplanation:
         that goes on to offer it.
         """
         body = [f"- {group}" for group in self.groups]
-        body += [self.caveat, self.way_out]
+        body += [line for line in (self.caveat, self.way_out) if line]
         if not offered:
             body.append(OVERRIDE_POINTER)
         return [f"{indent}{line}" for line in body]

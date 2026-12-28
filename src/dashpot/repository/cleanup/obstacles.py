@@ -41,8 +41,7 @@ from ..observe import assess_content_integration, lock_holder
 from ..refs import REMOTE_REF_PREFIX, RefIndex, remotes_for, short_ref, tracked_branch
 from ..worktrees.records import INITIALIZING_LOCK, registered_at, short_branch
 from .sub_agents import RecordedRuns, sub_agent_blocker
-from .targets import CleanupBlocker, CleanupError, IntegrationFact, UnlistedWorker
-from .unlisted_workers import unlisted_workers
+from .targets import CleanupBlocker, CleanupError, IntegrationFact
 
 # Why a checkout a Cleanup protects is never removable.
 PROTECTED_DETAIL = (
@@ -773,65 +772,3 @@ def ignored_content(git: Git, path: Path) -> tuple[list[str], list[CleanupBlocke
         if code == "!!":
             ignored.append(name)
     return ignored, []
-
-
-@dataclass(frozen=True, slots=True)
-class WorktreeAssessment:
-    """Whether a Worktree can be removed: one verdict for Cleanup and ``worktree check``.
-
-    ``blockers`` are every reason it cannot, ``ignored`` the ignored paths
-    an unforced removal deletes with it, and ``unchecked_processes`` why the
-    processes inside it could not all be checked, when they could not.
-    ``unlisted_workers`` warn and block nothing (ADR 0206).
-    """
-
-    blockers: tuple[CleanupBlocker, ...]
-    ignored: tuple[str, ...]
-    unchecked_processes: str | None
-    unlisted_workers: tuple[UnlistedWorker, ...]
-
-
-def assess_worktree(
-    located: LocatedWorktree,
-    *,
-    lookup: ProcessLookup = host_process_lookup,
-    protected: Sequence[Path] = (),
-    scan: ProcessScan | None = None,
-) -> WorktreeAssessment:
-    """Assess removing one Worktree, the one sequence the preview and the check share.
-
-    Git's own obstacles, its occupants, the processes inside it, the
-    Worktrees inside it, an unreachable detached HEAD, the checkouts a
-    Cleanup never removes, a record Git reports prunable or whose directory
-    is gone, and its ignored content, whose inventory blocks only when Git
-    refuses it. ``protected`` names the checkouts never removable.
-    """
-    path = located.path
-    blockers = assess_worktree_safety(located, lookup)
-    blockers.extend(assess_worktree_occupancy(path, located.worktrees, lookup))
-    found, unchecked = assess_processes_inside(located, scan, lookup)
-    blockers.extend(found)
-    blockers.extend(assess_nested_worktrees(located))
-    if located.detached:
-        blockers.extend(assess_detached_head_preservation(located.git, located.head))
-    if any(same_path(path, candidate.expanduser()) for candidate in protected):
-        blockers.append(CleanupBlocker(kind="protected", detail=PROTECTED_DETAIL))
-    prunable = located.record.get("prunable")
-    if prunable is not None or not path.is_dir():
-        blockers.append(
-            CleanupBlocker(
-                kind="unavailable",
-                detail=f"prunable: {prunable or 'no reason reported'}"
-                if prunable is not None
-                else f"{path} does not exist",
-                command=shell_command("git", "worktree", "prune"),
-            )
-        )
-    ignored, inventory_blockers = ignored_content(located.git, path)
-    blockers.extend(inventory_blockers)
-    return WorktreeAssessment(
-        tuple(blockers),
-        tuple(ignored),
-        unchecked,
-        unlisted_workers(path, located.worktrees, lookup),
-    )

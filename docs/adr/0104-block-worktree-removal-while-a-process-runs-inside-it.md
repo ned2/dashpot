@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md
+amended-by: 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md, 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
 ---
 
 # Block Worktree removal while a process runs inside it

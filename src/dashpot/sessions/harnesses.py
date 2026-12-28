@@ -631,6 +631,22 @@ def adapter(harness: Harness) -> HarnessAdapter:
     return found
 
 
+# Every variable by which Dashpot recognizes a shell a harness prepared. A
+# claim needs more than one of them, while any one is enough to doubt that a
+# person runs a command (ADR 0213).
+HARNESS_SHELL_VARIABLES = (
+    SESSION_OVERRIDE_VARIABLE,
+    CODEX_THREAD_VARIABLE,
+    CODEX_SESSION_VARIABLE,
+    "CLAUDE_CODE_SESSION_ID",
+    "CLAUDE_PID",
+    OPENCODE_SESSION_VARIABLE,
+    OPENCODE_MARKER_VARIABLE,
+    OPENCODE_PID_VARIABLE,
+    OPENCODE_REFUSAL_VARIABLE,
+)
+
+
 def override_claim(environ: Mapping[str, str]) -> SessionIdentityClaim | None:
     """The explicit ``DASHPOT_AGENT_SESSION`` claim, if the environment sets one."""
     raw = environ.get(SESSION_OVERRIDE_VARIABLE)

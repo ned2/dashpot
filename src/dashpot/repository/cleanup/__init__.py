@@ -2,6 +2,9 @@
 
 from .adapter import CleanupAdapter as CleanupAdapter
 from .adapter import GitCleanupAdapter as GitCleanupAdapter
+from .finished import FinishedCheck as FinishedCheck
+from .finished import finished_line as finished_line
+from .finished import kept_block_note as kept_block_note
 from .override import DESPITE_SUBAGENTS_FLAG as DESPITE_SUBAGENTS_FLAG
 from .override import NO_ACKNOWLEDGEMENT as NO_ACKNOWLEDGEMENT
 from .override import Acknowledgement as Acknowledgement
@@ -13,6 +16,7 @@ from .override import override_offer as override_offer
 from .override import (
     parse_despite_subagents as parse_despite_subagents,
 )
+from .override import warned_of as warned_of
 from .override import worktree_target as worktree_target
 from .perform import (
     CHANGED_SINCE_PREVIEW as CHANGED_SINCE_PREVIEW,
@@ -42,6 +46,7 @@ from .selection import primary_target as primary_target
 from .selection import retained_choices as retained_choices
 from .sub_agents import SubagentExplanation as SubagentExplanation
 from .sub_agents import explain_sub_agents as explain_sub_agents
+from .sub_agents import explain_warning as explain_warning
 from .targets import (
     BranchCleanupRequest as BranchCleanupRequest,
 )
@@ -51,6 +56,7 @@ from .targets import CleanupPreview as CleanupPreview
 from .targets import CleanupRequest as CleanupRequest
 from .targets import CleanupTarget as CleanupTarget
 from .targets import IntegrationFact as IntegrationFact
+from .targets import SubagentWarning as SubagentWarning
 from .targets import TargetKind as TargetKind
 from .targets import UnlistedWorker as UnlistedWorker
 from .targets import (

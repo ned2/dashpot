@@ -254,6 +254,9 @@ REMOVABILITY_KEYS = {
     "uncheckedProcesses",
     "ignored",
     "unlistedWorkers",
+    "subAgentWarnings",
+    "finished",
+    "personDoubt",
 }
 REMOVAL_OBSTACLE_KEYS = {
     "kind",

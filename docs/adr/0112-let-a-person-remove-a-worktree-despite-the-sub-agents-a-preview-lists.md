@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
 ---
 
 # Let a person remove a Worktree despite the sub-agents a preview lists

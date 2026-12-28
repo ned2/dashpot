@@ -11,7 +11,7 @@ from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
 from ..queries.pages import QuerySource
 from ..repository.change_review import configure_change_reviewer
-from ..repository.cleanup import GitCleanupAdapter
+from ..repository.cleanup import FinishedCheck, GitCleanupAdapter
 from ..repository.fetch import remote_fetcher
 from ..repository.worktree_launcher import configure_worktree_launcher
 from ..sessions.session_panes import tmux_pane_switcher
@@ -57,7 +57,10 @@ def run_dashboard(
         refresh_seconds=refresh_seconds,
         query_refresh_seconds=query_refresh_seconds,
         fetcher=remote_fetcher(timeout),
-        cleaner=GitCleanupAdapter(timeout),
+        cleaner=GitCleanupAdapter(
+            timeout,
+            FinishedCheck.asking_github(timeout, latest_rate_limit=rate_limit),
+        ),
         launcher_configuration=configure_worktree_launcher(timeout),
         reviewer=configure_change_reviewer(os.environ, timeout),
         pane_shower=tmux_pane_switcher(os.environ, timeout),

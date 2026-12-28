@@ -17,6 +17,7 @@ from ...core.model import (
     integration_state,
 )
 from ...core.pydantic import LaxSequence, PublishedModel
+from ...issues.merged_pull_requests import MergedPullRequest
 from ...sessions.hook_scan import HookRecordOutcome
 
 
@@ -132,6 +133,64 @@ class CleanupBlocker(PublishedModel):
     listing: SubagentListing | None = None
 
 
+class SubagentWarning(PublishedModel):
+    """The sub-agents one session lists, where they warn of a removal and block nothing.
+
+    It names what a ``sub-agent`` blocker names, for a Finished Worktree a
+    person may remove while they are listed (ADR 0213).
+    """
+
+    detail: str
+    session_id: str
+    harness: Harness
+    agents: LaxSequence[str]
+    listing: SubagentListing
+
+
+# What must be known to hold for a Finished Worktree (ADR 0213):
+# ``branch``: a Branch is checked out, and the Worktree is at its tip;
+# ``unobstructed``: nothing but listed sub-agents blocks its removal;
+# ``processes-checked``: the processes inside it were all checked;
+# ``unassigned``: no Worker is assigned to it, listed or not;
+# ``assignments-read``: every record that could hold an assignment was read;
+# ``sessions-read``: every hook record that could place a session here was read;
+# ``integrated``: Git finds its Branch's work on the Integration Branch;
+# ``pull-request``: a Pull Request of the Branch's own merged that tip into it.
+FinishedCondition = Literal[
+    "branch",
+    "unobstructed",
+    "processes-checked",
+    "unassigned",
+    "assignments-read",
+    "sessions-read",
+    "integrated",
+    "pull-request",
+]
+
+
+class UnmetCondition(PublishedModel):
+    """One condition of a Finished Worktree that is not known to hold, and why."""
+
+    condition: FinishedCondition
+    reason: str
+
+
+class FinishedVerdict(PublishedModel):
+    """Whether a Worktree is finished, with each condition not known to hold.
+
+    ``pull_request`` is the one that merged its Branch at its tip. It can be
+    known while another condition fails.
+    """
+
+    unmet: LaxSequence[UnmetCondition] = ()
+    pull_request: MergedPullRequest | None = None
+
+    @computed_field
+    @property
+    def finished(self) -> bool:
+        return not self.unmet and self.pull_request is not None
+
+
 def held_by_blocked_worktree(worktree: str | Path, *, remote: bool) -> CleanupBlocker:
     """The blocker of a Branch a Worktree preview offers while that Worktree cannot go.
 
@@ -202,7 +261,10 @@ class CleanupPreview(PublishedModel):
     not all be checked, when they could not (ADR 0104). ``unlisted_workers``
     are the Workers a Lead declared to work in a Worktree and that are not
     listed as working, which warn and are left out of ``fingerprint``
-    (ADR 0206).
+    (ADR 0206). ``sub_agent_warnings`` are the sub-agents a Finished Worktree
+    is offered despite, ``finished`` the verdict on that when sub-agents are
+    listed, and ``person_doubt`` why it was withheld from a command that may
+    be an agent's (ADR 0213).
     """
 
     kind: Literal["branch", "worktree"]
@@ -213,6 +275,9 @@ class CleanupPreview(PublishedModel):
     refusals: LaxSequence[str] = ()
     unchecked_processes: str | None = None
     unlisted_workers: LaxSequence[UnlistedWorker] = ()
+    sub_agent_warnings: LaxSequence[SubagentWarning] = ()
+    finished: FinishedVerdict | None = None
+    person_doubt: str | None = None
     fingerprint: str = ""
 
     @property
@@ -271,10 +336,24 @@ def fingerprint(preview: CleanupPreview) -> str:
     checked — so a confirmation and a retained choice agree on what
     changed (ADR 0019). The unlisted Workers are left out: they warn of what
     a Lead declared, and hold nothing, as a ``sub-agent`` blocker's
-    assignments do not (ADR 0206).
+    assignments do not (ADR 0206). The sub-agents a Finished Worktree is
+    offered despite count by who they are, so one that starts makes the
+    preview stale. Why a block was kept narrates the block (ADR 0213).
     """
     facts = preview.model_dump(
-        mode="json", exclude={"fingerprint", "targets", "unlisted_workers"}
+        mode="json",
+        exclude={
+            "fingerprint",
+            "targets",
+            "unlisted_workers",
+            "sub_agent_warnings",
+            "finished",
+            "person_doubt",
+        },
+    )
+    facts["sub_agent_warnings"] = sorted(
+        [warning.harness, warning.session_id, *sorted(warning.agents)]
+        for warning in preview.sub_agent_warnings
     )
     facts["targets"] = [disclosed_facts(target) for target in preview.targets]
     encoded = json.dumps(facts, sort_keys=True).encode()

@@ -63,6 +63,17 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Details and the JSON's `agents`. The blockers in the Cleanup and
   `worktree check` JSON gain `listing`, which holds the same facts on a
   `sub-agent` blocker and is `null` on every other.
+- Remove a finished Worktree while sub-agents are listed as working, without
+  the Sub-agent Override. When the Branch's own Pull Request merged its tip
+  into the Integration Branch, Git finds the work there, nothing else holds
+  the Worktree, no Worker is assigned to it and every record that could say
+  otherwise was read, the Cleanup preview and
+  dialog, `dashpot worktree check` and `dashpot worktree remove` name the
+  sub-agents as a warning instead of a blocker. GitHub is asked at the preview
+  and again before each step; whatever cannot be told keeps the block, and the
+  message says why. Only a person gets this: for an agent the block stands.
+  The Cleanup and `worktree check` JSON gain `subAgentWarnings`, `finished`
+  and `personDoubt`.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
   through an opt-in plugin. OpenCode is supported at 2.6.7 on Linux, the
   release its acceptance run passed on; the plugin warns on another 2.x

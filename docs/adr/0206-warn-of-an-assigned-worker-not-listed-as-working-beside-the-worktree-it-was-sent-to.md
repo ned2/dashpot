@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
 ---
 
 # Warn of an assigned Worker not listed as working beside the Worktree it was sent to
