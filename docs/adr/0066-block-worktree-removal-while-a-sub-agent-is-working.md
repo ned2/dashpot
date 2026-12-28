@@ -202,3 +202,7 @@ might be working in it.
   sub-agent waiting on its own background work is not in the live set, so it
   blocks nothing until it resumes. The blocker says so, and a Cleanup preview
   that offers a removal says that such sub-agents are not checked.
+- Measured again on Claude Code 2.1.358 for
+  [#474](https://github.com/ned2/dashpot/issues/474): still no source says
+  which Worktree a sub-agent works in, or rules one out, so the block stands
+  ([placement and parentage](../agent-harness-server-client-reference.md#sub-agent-placement-and-parentage-at-21358)).
