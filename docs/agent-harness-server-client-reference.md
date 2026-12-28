@@ -153,6 +153,9 @@ and keeping both sides' entries resolves it
   terminal's title, arguments, files and connection say about the thread it
   displays, through `/new`, `/resume`, exit, a killed client and a second client
   on the same terminal.
+- The [#659 run](#shell-snapshots-at-01800) on `0.180.0` (2026-12-28): which
+  inherited variables Codex writes to its shell snapshot files, who can read
+  them, when they go, and what each way of avoiding them costs.
 
 ### Claude Code evidence
 
@@ -1341,6 +1344,102 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
   open in no client, for 30 minutes. 0.180.0 published it after about 58 s.
   Neither the settler nor the notice counts that time, but the skills' "wait
   about a minute" does.
+
+### Shell snapshots at 0.180.0
+
+Codex saves the shell environment each thread starts with, so that a command
+does not have to run the shell's login files again. By default it saves it to
+a file, which includes any token the session inherited.
+[#659](https://github.com/ned2/dashpot/issues/659) measured that file on
+`codex-cli` 0.180.0 on Linux with bash (2026-12-28): one isolated managed
+daemon at a time, a loopback fixture model, and synthetic variables only. The
+[trace](spikes/measurements/issue-659-codex-trace.jsonl) records names, modes,
+counts and lengths, never a value, and the runner's verifier checks each claim
+below that does not cite the source:
+
+```bash
+node scripts/experiments/codex-659/verify.mjs docs/spikes/measurements/issue-659-codex-trace.jsonl
+```
+
+**What is written.** Each thread gets
+`$CODEX_HOME/shell_snapshots/<thread id>.<nonce>.sh`, 0.1 s after
+`thread/start` and before any prompt. It held every synthetic variable the
+daemon had inherited, whatever its name, and those `.profile` and `.bashrc`
+export, with their values. After a turn, no other file under the fixture's root
+held one of the values, apart from the shell files and configuration that set
+them. Codex's copy of its own release was not searched.
+
+**Who can read it.** Codex sets no mode of its own
+([`shell_snapshot.rs`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/shell_snapshot.rs#L570-L583)),
+so the umask of the process that writes the file decides:
+
+| Umask of the daemon | File | Directory, when Codex creates it | A file a command creates |
+| --- | --- | --- | --- |
+| `0002` | `0664` | `0775` | `0664` |
+| `0022` | `0644` | `0755` | `0644` |
+| `0077` | `0600` | `0700` | `0600` |
+
+- **The daemon's umask counts, not the terminal's.** A daemon has the umask of
+  the terminal that started it, by `daemon start`, `daemon restart` or opening
+  Codex. A terminal under `0077` that joined a daemon started under `0002` got
+  a `0664` file. `codex exec` writes its snapshot itself, under its own umask.
+- **A directory that exists keeps its mode**, through later daemon starts too.
+  A `shell_snapshots` directory set to `0700` stayed so under a `0002` daemon.
+  Its files were still `0664`, but other users cannot reach them through it,
+  and commands kept the `0002` umask.
+- **No mode keeps it from the agent's own commands.** A command in a
+  `workspace-write` or a `read-only` sandbox read another thread's snapshot,
+  including a variable its own thread's policy excluded, and could not write
+  to it. A `workspace-write` command read a `0600` snapshot too.
+
+**When it goes.**
+
+| Event | The file |
+| --- | --- |
+| The thread's last client disconnects | Removed when the daemon unloads the thread, 60 s later |
+| `thread/archive` | Removed at once |
+| `daemon stop`, `daemon restart` or `SIGTERM` | Removed; a restart writes new ones for the threads it loads again |
+| `SIGKILL` | Left, and still there after the daemon starts again |
+
+A file left behind waits for the next new thread that writes a snapshot. That
+thread removes it if the file's own thread has no rollout, as when it never
+had a turn or was archived, or if the rollout has not changed for three days
+([`cleanup_stale_snapshots`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/shell_snapshot.rs#L1146-L1210)).
+The run set rollouts' modification times back: a two-day-old one kept its
+file, and a four-day-old one did not. Resuming the thread writes a second file
+and leaves the first.
+
+**How to avoid it.** The running daemon applied each of these edits to
+`config.toml` to the next thread it started. A thread already loaded kept its
+file.
+
+| Setting | The file | Commands |
+| --- | --- | --- |
+| `[shell_environment_policy]` `exclude` | Omits the variables named | Lose them too |
+| `[shell_environment_policy]` `ignore_default_excludes = false` | Omits names containing `KEY`, `SECRET` or `TOKEN` | Lose them too, so `gh` has no `GH_TOKEN` |
+| `[shell_environment_policy]` `set` | Omits the value set, which is in `config.toml` | Get the value |
+| `[features]` `shell_snapshot = false` | None | Keep every inherited variable, and run the login files each time |
+| `[features]` `shell_snapshot_v2 = true` | None | Keep every variable; 0.180.0 marks the feature [under development](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/features/src/lib.rs#L1441-L1447) |
+
+An exclusion also drops a variable that only `.profile` or `.bashrc` exports.
+
+What `shell_snapshot = false` costs:
+
+- **Time.** Each command is a login shell and runs the login files. With a
+  trivial `.bashrc` the median command took 0.12 s, against 0.09 s with the
+  snapshot. With one that takes 0.3 s it took 0.42 s, against 0.08 s. Both
+  include the fixture model's round trip.
+- **Variables only `.bashrc` exports**, where `.profile` does not source it.
+  The snapshot reads `.bashrc` itself; a login shell does not.
+- **Not functions or aliases.** The file holds them, but a command did not have
+  them, since Codex [replaces the shell that read the snapshot](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/tools/runtimes/mod.rs#L262-L270)
+  with a new one. With the setting off, a command had them where `.profile`
+  sources `.bashrc`.
+
+A command the model runs with `login: false` read no login file, with the file,
+without it or with `shell_snapshot_v2`, and had only the inherited variables.
+
+zsh, macOS, and a `shell_snapshot_v2` thread's memory were not measured.
 
 ### Changes on `main` after `rust-v0.154.0`
 
