@@ -8,6 +8,7 @@ import sys
 import time
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -345,22 +346,32 @@ SSH = "git@example.invalid:repository"
     "accounts,works,due",
     [
         pytest.param([WORKING], True, False, id="working"),
-        pytest.param([expires(WORKING, login=3600)], True, False, id="renewable"),
+        pytest.param(
+            [partial(expires, WORKING, login=3600)], True, False, id="renewable"
+        ),
         # ``gh`` renews from 600 s before the expiry, and Git may ask at any
         # point of the 5 s it is given here.
-        pytest.param([expires(WORKING, login=603)], True, True, id="due-in-time"),
-        pytest.param([expires(WORKING, login=630)], True, False, id="due-later"),
-        pytest.param([{**WORKING, "refreshable": True}], True, True, id="no-expiry"),
-        pytest.param([expires(EXPIRED, login=-3600)], None, True, id="expired"),
         pytest.param(
-            [expires(EXPIRED, login=-3600, renewal=-60)],
+            [partial(expires, WORKING, login=603)], True, True, id="due-in-time"
+        ),
+        pytest.param(
+            [partial(expires, WORKING, login=630)], True, False, id="due-later"
+        ),
+        pytest.param([{**WORKING, "refreshable": True}], True, True, id="no-expiry"),
+        pytest.param(
+            [partial(expires, EXPIRED, login=-3600)], None, True, id="expired"
+        ),
+        pytest.param(
+            [partial(expires, EXPIRED, login=-3600, renewal=-60)],
             False,
             True,
             id="past-renewal",
         ),
         pytest.param([REJECTED], False, False, id="rejected"),
         pytest.param([TOKEN_REJECTED], False, False, id="token-rejected"),
-        pytest.param([expires(EXPIRED, login=3600)], False, False, id="revoked"),
+        pytest.param(
+            [partial(expires, EXPIRED, login=3600)], False, False, id="revoked"
+        ),
         pytest.param([OFFLINE], None, False, id="offline"),
         pytest.param([{**OFFLINE, "state": "timeout"}], None, False, id="timeout"),
         pytest.param([WORKING, OFFLINE], None, False, id="one-out-of-reach"),
@@ -370,7 +381,10 @@ SSH = "git@example.invalid:repository"
 def test_a_login_is_judged_without_renewing_it(
     tmp_path, monkeypatch, accounts, works, due
 ):
-    answer = {"hosts": {f"host-{n}": [each] for n, each in enumerate(accounts)}}
+    # An expiry is worked out here, since a long suite outlives one worked out
+    # when the tests were collected.
+    current = [each() if callable(each) else each for each in accounts]
+    answer = {"hosts": {f"host-{n}": [each] for n, each in enumerate(current)}}
     log = fake_tools(tmp_path, monkeypatch, answer, url=HTTPS)
 
     result = probe(str(tmp_path), str(tmp_path), "origin", 5)
