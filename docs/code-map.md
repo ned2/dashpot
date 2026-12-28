@@ -229,6 +229,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/keyed_table.py`](../src/dashpot/ui/keyed_table.py) | Keeps a keyed table's selection across refreshes. |
 | | [`ui/marked_widgets.py`](../src/dashpot/ui/marked_widgets.py) | `MarkedSelectionList` and `MarkedCheckbox`: toggles whose `X` shows only when on. |
 | Remote Fetch on `f` | [`ui/fetch_flow.py`](../src/dashpot/ui/fetch_flow.py) | Runs the Remote Fetch a person asks for, one Project at a time. |
+| Reviewing a Worktree's changes | [`repository/change_review.py`](../src/dashpot/repository/change_review.py) | Works out the commit to compare with and opens the review on `d`, through `review_command` or hunk; it changes nothing. |
+| | [`ui/review_table.py`](../src/dashpot/ui/review_table.py) | Requests a review of the Worktree a Sessions or Worktrees row names. |
 | Opening a Worktree | [`repository/worktree_launcher.py`](../src/dashpot/repository/worktree_launcher.py) | Opens the selected Worktree on `Enter` through one bounded launcher request; it changes nothing. |
 | Cleanup on `x` | [`ui/cleanup_flow.py`](../src/dashpot/ui/cleanup_flow.py) | Runs a Cleanup: preview, confirm, perform, re-observe. |
 | | [`ui/cleanup_view.py`](../src/dashpot/ui/cleanup_view.py) | The Cleanup dialog: each target's choice, blockers, consequences and evidence. |
@@ -267,6 +269,7 @@ holds the design they implement.
 | Concept | Module | Role |
 | --- | --- | --- |
 | Interruptible Command | [`core/commands.py`](../src/dashpot/core/commands.py) | Runs one external command to completion through a replaceable runner that a dashboard's exit can interrupt. |
+| tmux | [`core/tmux.py`](../src/dashpot/core/tmux.py) | Asks the tmux server Dashpot runs inside, finds the client showing the dashboard, and escapes outside text for it. |
 | Git | [`core/git.py`](../src/dashpot/core/git.py) | The one Git adapter for a Repository Anchor, and the runners and timeouts every Git command uses. |
 | Commands a person reads | [`core/shell.py`](../src/dashpot/core/shell.py) | Spells a command Dashpot shows a person so it survives a paste into a shell. |
 | Validating seams | [`core/pydantic.py`](../src/dashpot/core/pydantic.py) | The Pydantic bases and annotated types for every validating seam. |

@@ -291,6 +291,7 @@ async def test_the_legend_lists_the_shipped_screen_and_worktree_keys(tmp_path):
         ("g", "First page"),
         ("enter", "Open Worktree"),
         ("y", "Copy path"),
+        ("d", "Review changes"),
         ("tab", "Next list"),
         ("shift+tab", "Previous list"),
     ):

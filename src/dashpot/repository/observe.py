@@ -624,7 +624,7 @@ def assess_content_integration(
         return None
     # Asked first because ``merge-tree`` refuses unrelated histories, which
     # would read as Git failing to answer for a Branch that simply has none.
-    base = _merge_base(git, integration_ref, branch_ref)
+    base = merge_base(git, integration_ref, branch_ref)
     if base is None:
         return False
     merged_tree = _merge_tree(git, integration_ref, branch_ref)
@@ -643,7 +643,7 @@ def assess_content_integration(
     )
 
 
-def _merge_base(git: Git, integration_ref: str, branch_ref: str) -> str | None:
+def merge_base(git: Git, integration_ref: str, branch_ref: str) -> str | None:
     """The best common ancestor of the two refs; None when they share no history.
 
     ``merge-base`` answers that there is no common ancestor with exit 1 and

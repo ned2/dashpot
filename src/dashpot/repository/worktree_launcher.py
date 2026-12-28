@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -18,6 +17,7 @@ from ..core.commands import (
 )
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
+from ..core.tmux import PANE_ID, literal_text
 from ..project.settings import (
     WORKTREE_PATH_ARGUMENT,
     SettingsError,
@@ -29,7 +29,7 @@ WorktreeOpener = Callable[[Path], None]
 
 
 class WorktreeLaunchError(DashpotError):
-    """A launch request that could not open the Worktree, for the dashboard to show."""
+    """A launch request at a Worktree that failed, for the dashboard to show."""
 
 
 def run_launch_command(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
@@ -82,6 +82,23 @@ def _run_launch_command(
             process.stderr.close()
 
 
+def require_worktree_directory(path: Path) -> None:
+    """Refuse a launch at a Worktree whose directory is gone or cannot be entered."""
+    if not path.is_absolute() or not path.is_dir() or not os.access(path, os.X_OK):
+        raise WorktreeLaunchError(f"Worktree directory is unavailable: {path}")
+
+
+def request_launch(
+    args: Sequence[str], cwd: Path, timeout: float, runner: CommandRunner
+) -> None:
+    """Run one launch command at ``cwd``; a non-zero exit is a failed launch."""
+    with nonzero_exit_fails(WorktreeLaunchError):
+        result = runner(args, cwd, timeout)
+    if result.returncode:
+        detail = " ".join((result.stderr or result.stdout).split())[:500]
+        raise WorktreeLaunchError(f"{args[0]} exited {result.returncode}: {detail}")
+
+
 @dataclass(frozen=True, slots=True)
 class WorktreeLauncher:
     command: tuple[str, ...] | None
@@ -93,35 +110,27 @@ class WorktreeLauncher:
 
     def __call__(self, path: Path) -> None:
         """Request a terminal at the captured Worktree path."""
-        if not path.is_absolute() or not path.is_dir() or not os.access(path, os.X_OK):
-            raise WorktreeLaunchError(f"Worktree directory is unavailable: {path}")
+        require_worktree_directory(path)
         if self.command is not None:
             args = [
                 str(path) if arg == WORKTREE_PATH_ARGUMENT else arg
                 for arg in self.command
             ]
         elif self.inside_tmux:
-            if self.tmux_pane is None or re.fullmatch(r"%\d+", self.tmux_pane) is None:
+            if self.tmux_pane is None or PANE_ID.fullmatch(self.tmux_pane) is None:
                 raise WorktreeLaunchError(
                     "Cannot identify the originating tmux pane (TMUX_PANE)"
                 )
-            # tmux expands -c as a format, then its argv parser treats a final
-            # semicolon as a command separator even without shell evaluation.
-            literal = str(path).replace("#", "##")
-            if literal.endswith(";"):
-                literal = literal[:-1] + r"\;"
-            args = ["tmux", "split-window", "-v", "-t", self.tmux_pane, "-c", literal]
+            args = [
+                *("tmux", "split-window", "-v", "-t", self.tmux_pane),
+                *("-c", literal_text(str(path))),
+            ]
         else:
             raise WorktreeLaunchError(
                 f"Configure worktree_open_command in {self.settings_path} or run "
                 "Dashpot inside tmux; press y to copy the path"
             )
-        # A launcher that exits non-zero did not open the Worktree.
-        with nonzero_exit_fails(WorktreeLaunchError):
-            result = self.runner(args, path, self.timeout)
-        if result.returncode:
-            detail = " ".join((result.stderr or result.stdout).split())[:500]
-            raise WorktreeLaunchError(f"{args[0]} exited {result.returncode}: {detail}")
+        request_launch(args, path, self.timeout, self.runner)
 
 
 @dataclass(frozen=True, slots=True)

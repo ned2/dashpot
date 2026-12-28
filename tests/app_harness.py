@@ -69,6 +69,7 @@ from dashpot.queries.pages import (
     encode_continuation,
     verify_continuation,
 )
+from dashpot.repository.change_review import ChangeReviewer
 from dashpot.repository.cleanup import CleanupAdapter
 from dashpot.repository.fetch import RemoteFetcher
 from dashpot.repository.worktree_launcher import LauncherConfiguration
@@ -586,6 +587,7 @@ def dashboard_app(
     cleaner: CleanupAdapter | None = None,
     launcher_configuration: LauncherConfiguration | None = None,
     pane_shower: PaneShower | None = None,
+    reviewer: ChangeReviewer | None = None,
     release: Event | None = None,
     event_log: EventLog | None = None,
     rate_limit: LatestRateLimit | None = None,
@@ -621,6 +623,7 @@ def dashboard_app(
         cleaner=cleaner,
         launcher_configuration=launcher_configuration,
         pane_shower=pane_shower,
+        reviewer=reviewer,
         event_log=event_log,
         rate_limit=rate_limit,
         attendance=attendance,

@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import os
 import pty
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -21,6 +19,7 @@ from dashpot.core.model import (
     AgentRun,
     RecordedHostProcess,
 )
+from dashpot.core.tmux import TmuxError
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,
@@ -38,6 +37,7 @@ from dashpot.sessions.session_panes import (
     tmux_pane_switcher,
 )
 from factories import agent_run
+from private_tmux import PrivateTmux
 
 STARTED = "Mon Dec 28 03:59:56 2026"
 LATER = "Mon Dec 28 04:10:00 2026"
@@ -102,7 +102,7 @@ def switcher(
 
 
 def refusal(show: SessionPaneSwitcher, run: AgentRun | None = None) -> str:
-    with pytest.raises(SessionPaneError) as refused:
+    with pytest.raises((SessionPaneError, TmuxError)) as refused:
         show(run or session_run())
     return str(refused.value)
 
@@ -375,82 +375,6 @@ def test_a_terminal_ps_cannot_report_is_never_guessed(
 def test_a_terminal_whose_process_cannot_be_probed_is_unobservable() -> None:
     with patch("dashpot.sessions.processes.os.kill", side_effect=OSError):
         assert process_terminal(42) == ProcessUnobservable(42, "kill-failed")
-
-
-class PrivateTmux:
-    """A tmux server of the test's own, with real clients on pseudo-terminals."""
-
-    def __init__(self, directory: Path) -> None:
-        self.socket = str(directory / "s")
-        self.environ = {
-            name: value
-            for name, value in os.environ.items()
-            if name not in {"TMUX", "TMUX_PANE"}
-        } | {"TERM": "xterm"}
-        self.controllers: list[int] = []
-        self.clients: list[subprocess.Popen[bytes]] = []
-
-    def run(self, *args: str) -> str:
-        return subprocess.run(
-            ["tmux", "-S", self.socket, "-f", "/dev/null", *args],
-            env=self.environ,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=10,
-        ).stdout.strip()
-
-    def attach(self, session: str) -> str:
-        """Attach one more client to ``session`` and answer its name."""
-        controller, terminal = pty.openpty()
-        name = os.ttyname(terminal)
-        self.controllers.append(controller)
-        self.clients.append(
-            subprocess.Popen(
-                ["tmux", "-S", self.socket, "attach", "-t", session],
-                env=self.environ,
-                stdin=terminal,
-                stdout=terminal,
-                stderr=terminal,
-                start_new_session=True,
-            )
-        )
-        os.close(terminal)
-        deadline = time.monotonic() + 10
-        while name not in self.shown():
-            assert time.monotonic() < deadline, "the tmux client never attached"
-            time.sleep(0.02)
-        return name
-
-    def shown(self) -> dict[str, str]:
-        """The pane each attached client is looking at."""
-        lines = self.run("list-clients", "-F", "#{client_name} #{pane_id}")
-        shown = {}
-        for line in lines.splitlines():
-            name, _, pane_id = line.partition(" ")
-            shown[name] = pane_id
-        return shown
-
-    def close(self) -> None:
-        self.run("kill-server")
-        for client in self.clients:
-            client.wait(timeout=10)
-        for controller in self.controllers:
-            os.close(controller)
-
-
-@pytest.fixture
-def private_tmux() -> Iterator[PrivateTmux]:
-    if shutil.which("tmux") is None:
-        pytest.skip("tmux is not installed")
-    # A socket path has a short limit, which pytest's own directories can pass.
-    with tempfile.TemporaryDirectory(prefix="dpt", dir="/tmp") as directory:
-        server = PrivateTmux(Path(directory))
-        server.run("new-session", "-d", "-s", "dash", "exec sleep 600")
-        try:
-            yield server
-        finally:
-            server.close()
 
 
 def test_a_private_server_moves_only_the_dashboards_client(

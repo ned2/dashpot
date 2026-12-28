@@ -11,15 +11,16 @@ from textual.reactive import reactive
 from textual.widgets import DataTable
 
 from ..observation.session_list import SessionListRow, resume_command
-from .focus_table import FocusCursorTable
 from .keyed_table import capture_selection
 from .list_pane import ListPane
 from .list_rows import ListCell
+from .review_table import REVIEW_BINDING, ReviewTable
 
 
-class SessionTable(FocusCursorTable[ListCell]):
+class SessionTable(ReviewTable[ListCell]):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("enter", "show_pane", "Show tmux pane"),
+        REVIEW_BINDING,
         ("y", "copy_resume", "Copy resume command"),
     ]
     showing = reactive(False, bindings=True)
@@ -50,7 +51,7 @@ class SessionTable(FocusCursorTable[ListCell]):
         # answers with the reason.
         if action == "show_pane":
             return True if self.row_count and not self.showing else None
-        return True
+        return super().check_action(action, parameters)
 
     def resumable(self) -> bool:
         """Whether the highlighted row is a session that can be resumed."""

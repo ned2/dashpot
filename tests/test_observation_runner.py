@@ -424,14 +424,14 @@ def project_keys(count: int) -> list[ObservationKey]:
 @pytest.mark.parametrize(
     ("keys", "threads"),
     [
-        ([], 4),
-        (project_keys(0), 5),
-        (project_keys(1), 7),
-        # Every key, one Remote Fetch or Cleanup per Project, and the four
+        ([], 5),
+        (project_keys(0), 6),
+        (project_keys(1), 8),
+        # Every key, one Remote Fetch or Cleanup per Project, and the five
         # single flows at once: no cap leaves a key waiting behind a fetch.
-        (project_keys(12), 13 + 12 + 4),
+        (project_keys(12), 13 + 12 + 5),
         # A Project's several keys still hold only one flow thread for it.
-        ([ALPHA, TARGETS, BETA, AGENT_RUNS_KEY], 4 + 2 + 4),
+        ([ALPHA, TARGETS, BETA, AGENT_RUNS_KEY], 4 + 2 + 5),
     ],
 )
 def test_the_pool_is_sized_to_the_keys_and_the_flows(

@@ -10,6 +10,7 @@ from ..core.pydantic import build_deferred_models
 from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
 from ..queries.pages import QuerySource
+from ..repository.change_review import configure_change_reviewer
 from ..repository.cleanup import GitCleanupAdapter
 from ..repository.fetch import remote_fetcher
 from ..repository.worktree_launcher import configure_worktree_launcher
@@ -58,6 +59,7 @@ def run_dashboard(
         fetcher=remote_fetcher(timeout),
         cleaner=GitCleanupAdapter(timeout),
         launcher_configuration=configure_worktree_launcher(timeout),
+        reviewer=configure_change_reviewer(os.environ, timeout),
         pane_shower=tmux_pane_switcher(os.environ, timeout),
     )
     dashboard.run()

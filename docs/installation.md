@@ -153,6 +153,9 @@ worktree_open_command = [
 ]
 ```
 
+A command that [reviews a Worktree's changes](#review-a-worktrees-changes) is
+set the same way, as `review_command`.
+
 Set how often the dashboard refreshes by itself, in seconds
 ([ADR 0056](adr/0056-refresh-github-queries-on-their-own-period.md)):
 
@@ -467,6 +470,55 @@ Other clients attached to the dashboard's own tmux session follow the switch,
 as they follow any window change there. With tmux's `destroy-unattached` on,
 switching away from a tmux session destroys it once no client is left, and a
 dashboard running in it ends, as when you switch by hand.
+
+## Review a Worktree's changes
+
+With the Sessions or Worktrees table focused, `d` opens a review of everything
+that changed on the row's Worktree since it left the Integration Branch,
+whoever changed it: commits, and staged, unstaged and untracked changes. Mouse
+selection alone does not. A Lead's row reviews the Lead's Worktree, not its
+Workers' ([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)).
+
+Without a setting, Dashpot needs two things. Otherwise it opens nothing and
+says what is missing:
+
+- Dashpot runs inside tmux 3.2 or later.
+- [hunk](https://hunk.dev) is on `PATH`. Install it as its site describes;
+  Dashpot neither installs nor requires it. Tested with hunk 0.26.0 and tmux
+  3.8a.
+
+It then runs `hunk diff <base> --watch` in a new window of the tmux session
+showing the dashboard, named for what it compares, such as
+`review: feat since origin/main`. Quitting hunk closes the window. If hunk
+fails, the window stays open with its error; close it as any tmux window, with
+the prefix key and `&`. Pressing `d` again opens another review.
+
+To use another tool, inside or outside tmux, set `review_command` in the
+[machine-local settings](#machine-local-settings) and restart Dashpot:
+
+```toml
+review_command = ["tmux", "new-window", "my-review-tool", "{base}"]
+```
+
+It has the rules of [`worktree_open_command`](#open-worktrees-and-copy-paths):
+an argument array, no shell, and only whole arguments replaced. `{path}` is the
+Worktree's full path, also the command's working directory, and `{base}` is the
+commit to compare with. The command must open its own terminal or window and
+return promptly: a terminal program named directly has no terminal to run in.
+When it fails, or the settings file cannot be read, Dashpot says so and does
+not try hunk.
+
+The base is worked out on each press, in the Worktree and without fetching. It
+is the commit where `HEAD` left the Integration Branch. With no Integration
+Branch, or no commit in common with it, it is the commit at `HEAD`, so the
+review holds uncommitted changes only and its window says so. On the
+Integration Branch itself, commits not on `origin` show when `origin/HEAD` is
+set; without it they do not.
+
+An open review blocks removing its Worktree, as any
+[process inside it](agent-sessions.md#processes-inside-a-worktree) does. hunk's
+background daemon keeps the directory of the review that started it, and can go
+on blocking the Worktree until about a minute after the last review closes.
 
 ## Open Worktrees and copy paths
 

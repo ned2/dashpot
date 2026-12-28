@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Architecture decision records
@@ -149,3 +149,4 @@ of date.
 | 0205 | [Let a refused session end change nothing, and an accepted one speak for its process in every store](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md) | accepted | — |
 | 0206 | [Warn of an assigned Worker not listed as working beside the Worktree it was sent to](0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md) | accepted | — |
 | 0207 | [Let a person forget named sub-agents of any session](0207-let-a-person-forget-named-sub-agents-of-any-session.md) | accepted | — |
+| 0210 | [Review a Worktree's changes on explicit key press](0210-review-a-worktrees-changes-on-explicit-key-press.md) | accepted | — |

@@ -147,6 +147,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   including those over a table in an Issue's body. An Issue titled `a[/x]`
   ended the dashboard as soon as its row was drawn, and one titled `a[bold]b`
   read `ab`. A title's `:bug:` now shows as typed rather than as an emoji.
+- Review what changed on a Worktree with `d` in the Sessions or Worktrees pane:
+  commits since it left the Integration Branch, and staged, unstaged and
+  untracked changes. Inside tmux it opens [hunk](https://hunk.dev) in a new
+  window; the `review_command` setting runs another tool, inside or outside
+  tmux.
 - Install as an isolated Python application with `uv tool install dashpot`.
   Hook publishers work when their installation path contains spaces or shell
   metacharacters. `dashpot integrate` refuses to bind the hooks to a publisher

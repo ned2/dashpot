@@ -40,6 +40,9 @@ establish Issue work or relocate an Agent Session
 In the Sessions pane, `Enter` shows the tmux pane running the selected
 session and sends it no input
 ([what it needs](docs/installation.md#show-a-sessions-tmux-pane)).
+In either pane, `d` opens a review of the row's Worktree since it left the
+Integration Branch, fetching nothing and writing no state
+([review contract](docs/installation.md#review-a-worktrees-changes)).
 
 ## Issue work lifecycle
 
