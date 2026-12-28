@@ -53,6 +53,7 @@ from .liveness import session_liveness
 from .orphaned_runs import orphaned_process
 from .processes import ProcessLookup, host_process_lookup
 from .session_exits import (
+    WAITING_SUBAGENTS_UNLISTED,
     ended_session_subagent_stop,
     named_subagents,
     unreported_subagent_stop,
@@ -551,7 +552,8 @@ def show_issue_work(
     may never be reported stopped, so the line names the harness's way out
     (#374, #419).
     Then come the Workers the run assigned (ADR 0096), each saying whether
-    its session lists it as working.
+    its session lists it as working, and, for a harness that stops listing
+    one that only waits, that it may be waiting (ADR 0188).
     """
     root = worktree_root(current)
     active, diagnostics = WorkStore(root).active()
@@ -589,14 +591,18 @@ def show_issue_work(
                 f"  {work.session_label} has {named_subagents(agents)}. "
                 f"{unreported_subagent_stop(work.harness)}"
             )
+        orphaned = _orphaned(work, lookup)
+        # Observation reports nothing of an Orphaned Agent Run's Workers, so
+        # nothing is said of a wait either.
+        may_wait = None if orphaned else WAITING_SUBAGENTS_UNLISTED.get(work.harness)
         messages.extend(
             f"  assigned Worker {worker.worker_id} to {worker.issue_reference_hint} "
             f"({worker.issue_id}) at {worker.worktree}; "
             + WORKER_STATE_DESCRIPTION[worker.state]
+            + (f". {may_wait}" if worker.state is None and may_wait else "")
             for worker in assigned_workers(
-                # Observation reports nothing of an Orphaned Agent Run's Workers.
                 work,
-                NO_WORKER_EVIDENCE if _orphaned(work, lookup) else workers,
+                NO_WORKER_EVIDENCE if orphaned else workers,
             )
         )
     messages.extend(diagnostic.message for diagnostic in diagnostics)

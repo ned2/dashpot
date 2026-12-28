@@ -682,3 +682,14 @@ Dashpot fixes it.
   its Worktree. Then take the worker's state from your wait loop, not from
   Dashpot, and tell the user not to clean up its Worktree until it hands
   back.
+- **A Claude Code worker waiting on its own background work is not shown as
+  working.** Claude Code reports the same stop when a worker ends its turn
+  to wait on a background command, such as a CI watch, or on a reviewer as
+  when it finishes. Dashpot lists the worker again only once it resumes.
+  Until then its Issue does not read `running`, and Cleanup's `sub-agent`
+  blocker does not cover its Worktree. A notice that the worker stopped with
+  background work still running is not a hand-back: take the worker's state
+  from its report, not from Dashpot. A worker can also hand back while its
+  command still runs, and resumes when the command ends. So don't remove its
+  Worktree, or tell the user it is free, until it has handed back and none
+  of its background work is running.

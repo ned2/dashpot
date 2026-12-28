@@ -495,7 +495,10 @@ def test_a_gone_session_names_the_process_that_still_runs_its_sub_agent(
     blocker = blocker_of(root, finished)
 
     assert "(its process gone, bound to no Issue) has 1 sub-agent" in blocker.detail
+    # That process may also run one that waits and is not listed (ADR 0188).
     assert (
+        "wait for it to finish. A Claude Code sub-agent waiting on background work of "
+        "its own is not listed until it resumes. "
         "The session's own process is gone, but another process may still run what it "
         "lists: Dashpot lists a sub-agent there until Claude Code reports that it "
         "stopped, which one that was stopped or interrupted may never do, or until "

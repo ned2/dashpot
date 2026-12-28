@@ -823,6 +823,8 @@ def test_each_known_dashpot_gap_is_named_for_removal() -> None:
     assert re.findall(r"- \*\*(.+?)\*\*", gaps) == [
         "An unloaded Codex lead ends its workers' Issue work.",
         "A Codex worker followed up by path is not shown as working.",
+        "A Claude Code worker waiting on its own background work is not shown as "
+        "working.",
     ]
 
 

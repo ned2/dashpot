@@ -1041,11 +1041,12 @@ commands, it refuses when the Workspace config cannot be read, since it
 could not tell which Repository Anchors to protect. A removable
 Worktree's text report says that its remove commands also delete the ignored
 paths inside it, which `--json` lists as `ignored`, and adds that sub-agents
-of Agent Sessions outside the Repository are not checked. When the host's processes could not all be
-read, as inside a sandbox, it says so beneath that, and `--json` carries
-the sentence as `uncheckedProcesses`; `removable` stays true, so a caller
-that reads only `removable` should read `uncheckedProcesses` too. `check`
-removes nothing.
+of Agent Sessions outside the Repository, and Claude Code sub-agents waiting
+on background work of their own, are not checked. When the host's processes
+could not all be read, as inside a sandbox, it says so beneath that, and
+`--json` carries the sentence as `uncheckedProcesses`; `removable` stays
+true, so a caller that reads only `removable` should read
+`uncheckedProcesses` too. `check` removes nothing.
 
 `worktree remove PATH` and `branch delete NAME` are the Cleanup commands of
 [ADR 0019](docs/adr/0019-remove-branches-and-worktrees-on-explicit-confirmation.md).

@@ -816,6 +816,46 @@ def test_a_claude_code_worker_runs_until_unassigned_when_no_stop_arrives(
     assert activity(lead_run(live, main))["I_first"] == ()
 
 
+def test_an_unlisted_claude_code_worker_may_be_waiting_while_its_lead_lives(
+    tmp_path: Path,
+) -> None:
+    # The only sub-agent of its session, so no other line says it (#472).
+    main, first, _second = arc(tmp_path)
+    factories.hook_record(main, CLAUDE_SESSION, "claude-code", factories.CLAUDE)
+    lead = {"CLAUDE_CODE_SESSION_ID": CLAUDE_SESSION, "CLAUDE_PID": "7777"}
+    live = present(factories.CLAUDE)
+    start_issue_work(main, "arc", lookup=live, environ=lead)
+
+    def boundary(event: str) -> None:
+        publish_hook_event(
+            {
+                "session_id": CLAUDE_SESSION,
+                "cwd": str(main),
+                "hook_event_name": event,
+                "agent_id": CLAUDE_WORKER,
+            },
+            process=factories.CLAUDE,
+            harness="claude-code",
+            lookup=live,
+        )
+
+    boundary("SubagentStart")
+    assign_worker(main, "first", CLAUDE_WORKER, first, lookup=live, environ=lead)
+    worker = f"  assigned Worker {CLAUDE_WORKER} to first (I_first) at {first}; "
+    assert show_issue_work(main, lookup=live)[-1] == worker + "listed as working"
+
+    boundary("SubagentStop")
+    assert show_issue_work(main, lookup=live)[-1] == (
+        worker + "not listed as working. A Claude Code sub-agent waiting on "
+        "background work of its own is not listed until it resumes"
+    )
+
+    # Nothing is reported of an Orphaned Agent Run's Workers, a wait included.
+    assert (
+        show_issue_work(main, lookup=absent())[-1] == worker + "not listed as working"
+    )
+
+
 def test_assignment_refuses_a_worker_only_a_stale_record_lists(
     tmp_path: Path,
 ) -> None:

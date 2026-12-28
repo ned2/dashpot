@@ -174,6 +174,11 @@ interrupted through its own thread reports no stop
 ([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
 SDK interrupt kills ([#419](https://github.com/ned2/dashpot/issues/419)).
+A Claude Code sub-agent that ends its turn to wait on background work of its
+own reports a stop too, so it is not listed until it resumes
+([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)). The blocker
+says so. Meanwhile only a command it left running inside a Worktree blocks
+that Worktree, as a [`process`](#processes-inside-a-worktree).
 The blocker clears when the last sub-agent's `SubagentStop` arrives, or the
 `StopFailure` a Claude Code sub-agent publishes when an API error ends it
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)), or when
@@ -301,7 +306,8 @@ sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#
   [Worker Assignment](#worker-assignments) states and never where Dashpot
   saw the Worker. One declared in the Worktree being removed comes first and
   reads `this one`. An assigned Worker that is not listed as working blocks
-  nothing and is not shown.
+  nothing and is not shown, a Claude Code Worker waiting on background work
+  of its own included.
 - **The other listed sub-agents** are counted. They are not grouped under the
   Workers that may have started them
   ([#477](https://github.com/ned2/dashpot/issues/477)). An assignment ends
@@ -316,7 +322,10 @@ names no session was recorded under no Host Process or the session's own,
 and when the session's runs at two Worktrees name different Issues.
 
 After the groups come the caveat, the way out, and a pointer to the
-Sub-agent Override (below) where the preview does not itself offer it.
+Sub-agent Override (below) where the preview does not itself offer it. For a
+Claude Code session the way out opens by saying that a sub-agent waiting on
+background work of its own is not listed until it resumes. The Cleanup dialog
+leaves that sentence to its Details.
 
 The agent IDs are left to the JSON and to the Cleanup dialog's Details. In
 the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
@@ -403,7 +412,8 @@ Cleanup already refuses a dirty Worktree, so the exposure is mainly an
 interrupted task in a clean one. A Cleanup preview that would remove a
 Worktree, in the dashboard and in `dashpot worktree remove --dry-run`, and
 `dashpot worktree check` when it reports a Worktree removable, say so:
-"Sub-agents of Agent Sessions outside this Repository are not checked."
+"Sub-agents of Agent Sessions outside this Repository, and Claude Code
+sub-agents waiting on background work of their own, are not checked."
 
 ### Processes inside a Worktree
 
@@ -1288,7 +1298,9 @@ not its Issue Binding, run identity, Observation Location, relocation state or
 and the run's end at `SessionEnd` end it, and `stop` and `start` name the
 assignments they ended. `work show` lists each assignment under its run, and
 whether the Lead's records list the Worker as working, list it with unknown
-liveness, or do not list it, as the Issues pane would report it. In
+liveness, or do not list it, as the Issues pane would report it. A Claude
+Code Worker that is not listed may be waiting on background work of its own,
+and the line says so. In
 `dashpot --json`, each Agent Run carries its assignments as
 `workers`, each with its observed `state`, or `null` when nothing reports the
 Worker.
@@ -1329,6 +1341,10 @@ What each harness reports bounds what the cell can claim:
   publishes no start, and one addressed by path is not observed
   ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md)).
 - **An OpenCode Worker between executions** reads as not working.
+- **A Claude Code Worker waiting on background work of its own**, such as a
+  CI watch or a reviewer, reads as not working until it resumes, since Claude
+  Code reports a stop when the wait begins
+  ([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)).
 
 An assignment is attribution only. The Worktree it names is a declaration,
 not evidence that the Worker is there. It proves neither that the Worker has

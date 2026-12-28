@@ -45,8 +45,12 @@ from .targets import (
 
 CANONICAL_FETCH_REFSPEC = "+refs/heads/*:refs/remotes/{remote}/*"
 
+# What a removal's sub-agent check leaves out: the sessions of other
+# Repositories (ADR 0066), and a Claude Code sub-agent whose reported stop
+# only began a wait (ADR 0188).
 SUB_AGENT_SCOPE = (
-    "Sub-agents of Agent Sessions outside this Repository are not checked."
+    "Sub-agents of Agent Sessions outside this Repository, and Claude Code "
+    "sub-agents waiting on background work of their own, are not checked."
 )
 
 
@@ -493,10 +497,11 @@ def sub_agent_scope(preview: CleanupPreview) -> str | None:
     at a Worktree of the target's Repository, and no hook says where a
     sub-agent works, so a sub-agent of a session elsewhere can be working in
     a Worktree the preview offers for removal. #357 accepted that gap rather
-    than block Cleanup across a Project or the machine (ADR 0066). A blocked
-    Worktree claims no absence of occupants, so it is said only of one the
-    preview would remove, a person's acknowledgement of its listed
-    sub-agents included (ADR 0112).
+    than block Cleanup across a Project or the machine (ADR 0066). A Claude
+    Code sub-agent waiting on work of its own is not listed, so it is missed
+    even in the target's Repository (ADR 0188). A blocked Worktree claims no
+    absence of occupants, so it is said only of one the preview would remove,
+    a person's acknowledgement of its listed sub-agents included (ADR 0112).
     """
     if preview.kind != "worktree" or preview.refusals:
         return None
