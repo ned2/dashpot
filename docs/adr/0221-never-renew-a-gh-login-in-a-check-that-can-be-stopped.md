@@ -80,8 +80,7 @@ A renewal can also lose the login without being interrupted, where a sandbox
 lets `gh` spend it but not store the new one. By its source, `gh` renews in
 that state on 2.103; from 2.104.0 it does not where its state directory is not
 writable, nor from 2.107.0 where its credential store is not. None of this was
-measured. The skill has a Lead run no `gh` command on 2.103 and ask the user to
-update it.
+measured. The skill has a Lead on 2.103 recommend an update.
 
 Dashpot's GitHub queries and Remote Fetch can stop a `gh` command too;
 [#836](https://github.com/ned2/dashpot/issues/836) covers those.

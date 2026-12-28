@@ -226,7 +226,8 @@ absolute writable directories, checks the selected push remote and its SSH
 configuration where applicable, and asks `gh auth status` whether the active
 logins work. `--remote` selects a remote other than `origin`.
 
-The check never renews a `gh` login. Since 2.103.0, `gh` can store a login
+The check never renews a login of the `gh` on PATH; it cannot see another `gh`
+that Git's configuration names. Since 2.103.0, `gh` can store a login
 that expires, and renews it on use from ten minutes before then; stopping `gh`
 during a renewal can lose the login, and the preflight stops a command that
 outlives `--timeout`. So it asks with `--no-refresh`, and reports `unknown`,
@@ -235,8 +236,8 @@ neither passed nor failed, where that leaves the answer open:
 - `authentication`, when the login has expired but `gh` may still renew it,
   when GitHub is out of reach, or when `gh` does not answer in time;
 - `git-remote`, for a remote Git reads over HTTP or HTTPS while a login is due
-  for renewal or `gh` cannot say, since Git may ask `gh` for the login.
-  `git ls-remote` is then not run.
+  for renewal, or where `gh` is missing or cannot say, since Git may ask a `gh`
+  for the login. `git ls-remote` is then not run.
 
 Run `gh auth status` in your own terminal, let it finish, and check again. A
 `gh` from 2.81.0 to 2.102 has no renewal to avoid and gives the same answers;

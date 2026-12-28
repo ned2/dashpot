@@ -388,7 +388,7 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     # the lead's check follows the worker's rule.
     assert "Give `gh auth status` no short timeout and never interrupt it" in codex
     assert "is reported as unknown, which does not pass" in codex
-    assert "If `gh --version` shows 2.103, run no other `gh` command" in codex
+    assert "If `gh --version` shows 2.103, recommend an update" in codex
     assert "by running `gh auth status` in their own terminal" in codex
     assert "give the user every failure in one message" in codex
     assert "beside it each choice that only the user can make" in codex

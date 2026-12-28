@@ -35,7 +35,7 @@ LIMITS = (
     "Filesystem probes create no files. Codex may refresh its helper binaries under $CODEX_HOME/tmp/arg0-linux/. "
     "Operator-configured transport/authentication tools may execute configuration commands and update their own state within the profile's grants.",
     "Git remote and gh authentication checks do not establish push, Issue/PR write, or merge permission.",
-    "No check renews a gh login, since stopping gh during a renewal can lose the login. "
+    "No check renews a login of the gh on PATH, since stopping gh during a renewal can lose the login. "
     "What gh cannot tell without renewing it is reported as unknown, which does not pass.",
 )
 
