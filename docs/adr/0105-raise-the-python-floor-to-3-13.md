@@ -1,9 +1,15 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md
 ---
 
 # Raise the Python floor to 3.13
+
+Amended by [ADR 0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md):
+the four macOS legs of the CI matrix described below run on release and manual
+runs only. A pull request runs the two Ubuntu test legs and the two Ubuntu
+install legs. The Python floor and target stand.
 
 [ADR 0034](0034-publish-an-alpha-with-patch-compatible-interfaces.md) set
 CPython 3.12 as the floor of the first release's 3.12–3.14 target, and

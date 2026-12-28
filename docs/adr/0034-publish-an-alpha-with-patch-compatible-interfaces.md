@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-11
-amended-by: 0105-raise-the-python-floor-to-3-13.md
+amended-by: 0105-raise-the-python-floor-to-3-13.md, 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md
 ---
 
 # Publish an alpha with patch-compatible interfaces
@@ -10,6 +10,10 @@ Amended by [ADR 0105](0105-raise-the-python-floor-to-3-13.md): the Python
 target is CPython 3.13–3.14, raised from the 3.12 floor below before
 publication, and CI covers both endpoints on both platforms. The platform,
 Git and gh targets and the interface guarantees stand.
+
+Amended by [ADR 0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md):
+CI covers macOS on release and manual runs only. A pull request runs on Linux
+alone.
 
 Dashpot's first release is `0.1.0`, with the Alpha development-status classifier.
 It establishes the first compatibility baseline; there are no existing external

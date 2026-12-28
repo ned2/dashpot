@@ -3,7 +3,7 @@
 Direct runs check the current working tree. Under the pre-push hook, the
 `PRE_COMMIT_TO_REF` environment variable names the exact revision being pushed,
 and that revision is checked in a temporary detached worktree instead. The
-pre-push hook skips tests because CI runs them across the supported matrix.
+pre-push hook skips tests because CI runs them on the pull request.
 
 Each run also warns, without failing, when Git does not run this Repository's
 tracked hooks from `.githooks`; `--hooks-path-only` gives that warning alone,
@@ -180,7 +180,7 @@ def parse_options(arguments: Sequence[str] | None = None) -> Options:
     selection.add_argument(
         "--skip-tests",
         action="store_true",
-        help="skip pytest because CI runs the supported test matrix",
+        help="skip pytest because CI runs the test suite",
     )
     selection.add_argument(
         "--hooks-path-only",
