@@ -786,6 +786,8 @@ async def test_y_copies_the_resume_command_of_an_orphaned_session_only():
         await pilot.press("down")
         await wait_until(lambda: "y" in footer_keys(app))
         await pilot.press("y")
+        # The toast is a message of its own, sent after the clipboard call.
+        await wait_until(lambda: clipboard.call_count == 1 and bool(toasts(app)))
         clipboard.assert_called_once_with(
             "cd '/work tree/292' && claude --resume gone-conversation"
         )

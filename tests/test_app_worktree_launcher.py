@@ -64,6 +64,7 @@ async def test_worktree_enter_and_copy_are_scoped_and_mouse_does_not_launch(tmp_
         await wait_until(lambda: opener.call_count == 1 and not table.opening)
         opener.assert_called_once_with(path)
         await pilot.press("y")
+        await wait_until(lambda: clipboard.call_count == 1)
         clipboard.assert_called_once_with(str(path))
         app.dashboard.branches_pane().table.focus()
         await pilot.press("enter", "y")
@@ -132,6 +133,7 @@ async def test_bad_settings_leave_observation_and_copy_available(tmp_path):
         assert not table.launch_available and not table.opening
         assert not app.screen.active_bindings["enter"].enabled
         assert app.screen.active_bindings["y"].enabled
+        await wait_until(lambda: clipboard.call_count == 1)
         clipboard.assert_called_once_with(str(observed))
         assert "worktree_open_command" in str(
             app.query_one("#diagnostics", Static).render()
@@ -183,6 +185,7 @@ async def test_paged_launch_keeps_path_through_refresh_and_empty_footer(tmp_path
                 )
             )
             await pilot.press("enter", "y")
+            await wait_until(lambda: clipboard.call_count == 1)
             assert captured == [first]
             clipboard.assert_called_once_with(str(second))
             release.set()
