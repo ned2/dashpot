@@ -21,6 +21,11 @@ from ci_lane import documentation_path
 from dashpot.core.pydantic import ConfigModel
 
 REPORT_DIRECTORY = ".review-coverage"
+# The release notes: a build input to CI's lane classifier, because the release
+# checks read them. The one test that reads the repository's own runs the
+# documentation gate, which the all-files pre-commit checks rerun after any
+# accepted change. A test that reads them for anything else ends this exception.
+CHANGELOG = "CHANGELOG.md"
 
 
 class Evidence(ConfigModel):
@@ -50,12 +55,13 @@ def git(root: Path, *arguments: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class Verified:
-    """Evidence that still stands, with the documentation it was accepted across."""
+    """Evidence that still stands, with the changed paths it was accepted across."""
 
     evidence: Evidence
-    # Documentation paths changed since the coverage run, which leave its
-    # evidence standing; empty when the sources are exactly the run's.
-    documentation_delta: tuple[str, ...]
+    # Documentation paths and the changelog, where they changed since the
+    # coverage run, which leave its evidence standing; empty when the sources
+    # are exactly the run's.
+    accepted_delta: tuple[str, ...]
 
 
 def source_entries(root: Path) -> dict[str, tuple[str, str]]:
@@ -156,12 +162,17 @@ def collect(root: Path, base: str, workers: int | None = None) -> Evidence:
     return evidence
 
 
+def leaves_evidence_standing(name: str) -> bool:
+    """Whether evidence survives a change to this path, once pre-commit reruns."""
+    return name == CHANGELOG or documentation_path(name)
+
+
 def verify(root: Path, base: str) -> Verified:
     """Reject missing, replaced, or stale coverage evidence before review or push.
 
-    Evidence still stands when every path changed since the run is
-    documentation as CI's lane classifier defines it; those paths are
-    returned so the caller can report them.
+    Evidence still stands when every path changed since the run is the
+    changelog, or documentation as CI's lane classifier defines it; those
+    paths are returned so the caller can report them.
     """
     evidence = Evidence.model_validate_json(
         (root / REPORT_DIRECTORY / "evidence.json").read_text()
@@ -178,7 +189,7 @@ def verify(root: Path, base: str) -> Verified:
         for name in evidence.sources.keys() | current.keys()
         if evidence.sources.get(name) != current.get(name)
     )
-    rerun = [name for name in changed if not documentation_path(name)]
+    rerun = [name for name in changed if not leaves_evidence_standing(name)]
     if rerun:
         raise ValueError(
             f"Source files changed since coverage; run it again: {', '.join(rerun)}"
@@ -208,7 +219,7 @@ def main() -> int:
         root = Path(git(Path.cwd(), "rev-parse", "--show-toplevel"))
         if arguments.check:
             verified = verify(root, arguments.base)
-            evidence, accepted = verified.evidence, verified.documentation_delta
+            evidence, accepted = verified.evidence, verified.accepted_delta
         else:
             evidence = collect(root, arguments.base, arguments.workers)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
@@ -219,7 +230,7 @@ def main() -> int:
         f"Review base: {evidence.base_commit}; source SHA-256: {evidence.source_digest}"
     )
     if accepted:
-        print("Accepted documentation changed since coverage:")
+        print("Accepted paths changed since coverage:")
         print("\n".join(f"  {name}" for name in accepted))
     return 0
 

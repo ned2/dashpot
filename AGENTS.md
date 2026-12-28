@@ -106,13 +106,16 @@ decision as a new ADR in `docs/adr/`.
 Before every commit, run the README's [local review gate](README.md#local-review-gate):
 all-files pre-commit checks and the full suite with coverage, both clean.
 Coverage replaces ordinary pytest for that gate. Its evidence still stands
-when every path changed since the coverage run is documentation as CI's lane
-classifier defines it (`documentation_path` in `scripts/ci_lane.py`):
-`review_coverage.py --check` accepts that delta and names the paths it
-accepted, while the all-files pre-commit checks still rerun. Skill text under
+when every path changed since the coverage run is `CHANGELOG.md` or is
+documentation as CI's lane classifier defines it (`documentation_path` in
+`scripts/ci_lane.py`): `review_coverage.py --check` accepts that delta and
+names the paths it accepted, while the all-files pre-commit checks still
+rerun. The classifier still counts `CHANGELOG.md` as a build input, so a
+change that touches it is never documentation only: it needs a coverage run,
+which later edits to `CHANGELOG.md` do not make stale. Skill text under
 `src/`, the experiments and the traces are not documentation paths, since the
-suite reads them, so a change to one reruns coverage. A change touching only the
-Markdown that CI's [documentation lane](README.md#continuous-integration)
+suite reads them, so a change to one reruns coverage. A change touching only
+the Markdown that CI's [documentation lane](README.md#continuous-integration)
 classifies skips the coverage run; confirm the classification with the
 command the [local review gate](README.md#local-review-gate) gives rather
 than by eye. Such a change still
@@ -185,28 +188,36 @@ each add an ADR, or a document of one kind, always conflict there, and the
 script resolves it mechanically. The hand-written
 [measurements index](docs/spikes/measurements/README.md) counts beside them:
 a conflict only in its table's rows and its `date:` line is resolved by
-keeping both sides' rows and the later date. Two branches that each add a
-trace conflict there too, since each appends its row at the table's end.
+keeping both sides' rows unchanged and the later date. Two branches that each
+add a trace conflict there too, since each appends its row at the table's end.
 The evidence lists in the
 [harness reference's Scope](docs/agent-harness-server-client-reference.md#scope-and-evidence)
 count the same way: each measurement appends its own entry to its harness's
 list, and a conflict only in those entries and that document's `date:` line
 is resolved by keeping both sides' entries unchanged and the later date.
-Confirm it with
-`git range-diff <old-base>..<old-head> <new-base>..<new-head>`: no commit's
-added or removed lines change outside those indexes' generated parts, the
-measurements table's rows, and the measurements index's and the harness
-reference's `date:` lines. Context lines may differ where `main` edited
-nearby; that is where the entries `main` appended to an evidence list show,
-while the branch's own entries stay unchanged. A content-preserving rebase
-needs no further review: in place of the local review gate, rerun only
-`uv run pre-commit run --all-files`, which checks the regenerated indexes, and
-keep the coverage evidence of the head it rebased. The PR's CI on the rebased
-head is the check for a semantic conflict with the new base. Any other rebase
-resolves conflicts that change the reviewed diff: rerun the local review gate
-against the new base and request focused follow-up review. Record the old and
-new heads, the new base, and for a content-preserving rebase the range-diff
-result, in the PR's validation section.
+[`CHANGELOG.md`](CHANGELOG.md) counts the same way: a conflict only in its
+entries is resolved by keeping both sides' entries unchanged, each as the side
+that added, reworded or removed it left it. Where both sides changed the same
+entry, no resolution keeps both, so the rebase is not content-preserving.
+Confirm a content-preserving rebase with
+`git range-diff --creation-factor=999 <old-base>..<old-head> <new-base>..<new-head>`.
+It must pair every commit: one it shows only as `<` or `>` was not compared,
+and at Git's default factor that can hide a dropped or rewritten entry. No
+commit's added or removed lines may change outside those indexes' generated
+parts and the measurements index's and the harness reference's `date:` lines.
+Context lines may differ where `main` edited nearby; that is where the rows
+and entries `main` added to the measurements table, an evidence list or the
+changelog show, while the branch's own rows and entries stay unchanged.
+
+A content-preserving rebase needs no further review: in place of the local
+review gate, rerun only `uv run pre-commit run --all-files`, which checks the
+regenerated indexes, and keep the coverage evidence of the head it rebased.
+The PR's CI on the rebased head is the check for a semantic conflict with the
+new base. Any other rebase resolves conflicts that change the reviewed diff:
+rerun the local review gate against the new base and request focused follow-up
+review. Record the old and new heads, the new base, and for a
+content-preserving rebase the range-diff result, in the PR's validation
+section.
 
 ### Running the gates under Codex
 
@@ -406,8 +417,9 @@ In this Repository:
   document before `--write-indexes`, and regenerate the indexes after
   every rebase, since sibling Workers add ADRs and documents too. A rebase
   whose only conflicts are those indexes, the measurements index's rows,
-  the harness reference's evidence entries, or the measurements index's
-  and the harness reference's `date:` lines, stays content-preserving
+  the harness reference's evidence entries, the measurements index's and
+  the harness reference's `date:` lines, or the entries of `CHANGELOG.md`,
+  with both sides' rows and entries kept unchanged, stays content-preserving
   ([integration and rebase](#integration-and-rebase)).
 - Give each Worker a share of the cores with `review_coverage.py --workers
   N`; [development setup](README.md#development-setup) records sixteen
