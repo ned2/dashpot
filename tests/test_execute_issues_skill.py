@@ -1325,9 +1325,19 @@ def test_the_claude_code_section_follows_its_documentation() -> None:
     assert "(documented; measured on 2.1.285, seen on 2.1.316)" in reports
     assert (
         '`{REPORTING}`: "To tell the lead something mid-flight, call SendMessage '
-        'with `to: "main"`, then carry on. In auto mode your hand-back is your '
-        "`SubagentHandback` call"
+        'with `to: "main"`, then carry on. If it is not in your tool list, load '
+        "it first with the `ToolSearch` query `select:SendMessage`. In auto mode "
+        "your hand-back is your `SubagentHandback` call"
     ) in reports
+    assert (
+        "A worker has only `SendMessage`'s name until a `ToolSearch` query loads "
+        "the tool (measured on 2.1.358)."
+    ) in reports
+    messaging = claude.split("**Messaging a worker.**", 1)[1].split("**Completion.")[0]
+    assert (
+        "If it is not in your own tool list, load it first with the same "
+        "`ToolSearch` query, here and to resume a worker."
+    ) in messaging
     assert "Your final message is your hand-back" not in claude
     brief = " ".join(shipped("references/brief-template.md").split())
     assert "under Claude Code's auto mode, as your `SubagentHandback` call" in brief

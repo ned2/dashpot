@@ -32,8 +32,23 @@ This skill is written for Dashpot 0.1.0.
    Agent Session working on the intended Issue, retain that Agent Run. Otherwise
    run `<dashpot> work start <reference>`, then `work show`. Continue only when
    `show` reports the intended Issue at the intended Worktree.
+   Whenever the session keeps an Agent Run instead of starting one, here or
+   after a move or a resume, rerun `<dashpot> issue show <reference> --json`
+   from that Worktree and continue only when it succeeds: `work show` reads
+   only local state, so it cannot tell whether the session still reaches the
+   Issue Source.
 6. Follow the repository's implementation, test, commit, push, review, and CI
    workflow. Keep the Issue Binding active across the entire engagement.
+
+When `issue show`, `work start`, `gh` or a push fails for credentials, stop
+and tell the user what failed. Pass on the line in which Dashpot names the
+cause, if it printed one, and link
+[Credentials in a linked Worktree](https://github.com/ned2/dashpot/blob/main/docs/installation.md#credentials-in-a-linked-worktree).
+Never switch to or borrow credentials you were not given: don't load the
+environment of a checkout other than the one a command works in, export a
+token yourself, point `GH_CONFIG_DIR` at another store, or run
+`gh auth login` on the user's behalf. Any arrangement the user set up, or
+mechanism the repository's agent instructions name, still applies.
 
 Never infer an Issue Binding from a Branch, Worktree, conversation, or Issue
 lookup. Only `work start` declares it; `work relocate`, Claude Code's
@@ -59,7 +74,10 @@ work for this Agent Session.
 
 Then, if this session is in an Issue Worktree, take it out of that Worktree.
 A session there, even an idle one, keeps the Worktree from Cleanup. This step
-is the instruction to do so; do not wait for the user to ask:
+is the instruction to do so; do not wait for the user to ask. Under Claude
+Code, load `ExitWorktree` first if only its name is listed, as
+[dispatch](references/dispatch.md#move-a-claude-code-session) says; a tool
+not yet loaded is not a refusal.
 
 - **Claude Code, entered with `EnterWorktree`.** Call `ExitWorktree` with
   `action: "keep"`, and only after `show` reports no active Issue work: an

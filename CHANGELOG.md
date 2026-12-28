@@ -166,6 +166,18 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   operator-local options: a Worktree Root `.envrc` and a launcher wrapper
   through direnv. The Issue-work skill says when `gh` keeps working across a
   Codex resume or an OpenCode move, and where to run an OpenCode handoff.
+- The Issue-work skill checks that a session can still reach the Issue Source
+  whenever it keeps an Agent Run, after a move or a resume, rather than
+  leaving a missing credential to surface when the Pull Request is opened. On
+  a credentials failure the agent stops and tells you what failed; it never
+  loads another checkout's environment, exports a token, points
+  `GH_CONFIG_DIR` elsewhere or runs `gh auth login` for you. Any arrangement
+  you set up, or mechanism the repository's agent instructions name, still
+  applies.
+- The bundled skills tell a Claude Code session, and each worker of a lead,
+  to load `EnterWorktree`, `ExitWorktree` and `SendMessage` with `ToolSearch`
+  when Claude Code lists only their names, so a tool that is not loaded yet
+  is not taken for a refused move, or for no way to report.
 - `dashpot integrate <harness>` installs, updates and removes every agent
   skill Dashpot bundles, and `--status` reports each one as installed,
   missing, or with an update available. A directory of a bundled skill's name

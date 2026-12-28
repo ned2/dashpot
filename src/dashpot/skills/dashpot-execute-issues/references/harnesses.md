@@ -82,10 +82,13 @@ sub-agent that is not a fork, the `SubagentHandback` tool: its hand-back
 goes through that call, and the classifier reviews it before you read it
 (documented; measured on 2.1.285, seen on 2.1.316). A worker that ends with a plain final
 message there is prompted again to call it (measured on 2.1.285).
+A worker has only `SendMessage`'s name until a `ToolSearch` query loads the
+tool (measured on 2.1.358).
 `{REPORTING}`: "To tell the lead something mid-flight, call SendMessage
-with `to: "main"`, then carry on. In auto mode your hand-back is your
-`SubagentHandback` call, which Claude Code gives you there; otherwise it
-is your final message."
+with `to: "main"`, then carry on. If it is not in your tool list, load it
+first with the `ToolSearch` query `select:SendMessage`. In auto mode your
+hand-back is your `SubagentHandback` call, which Claude Code gives you
+there; otherwise it is your final message."
 
 **Scratch directories.** A worker inherits your session's scratch
 directory, so siblings would share it (seen in an arc, not measured).
@@ -93,7 +96,8 @@ Create each worker's own inside the Worktree Root, as every harness does
 ([In every harness](#worker-mechanics-by-harness)).
 
 **Messaging a worker.** `SendMessage` to its agentId arrives at the
-worker's next tool round.
+worker's next tool round. If it is not in your own tool list, load it first
+with the same `ToolSearch` query, here and to resume a worker.
 
 **Completion.** A `<task-notification>` wakes you, with `status`
 `completed` and the worker's hand-back as its `result`. A status of

@@ -38,7 +38,9 @@ user, who can move it back to the Worktree that holds the run.
 
 ## Claude Code refuses `EnterWorktree`
 
-Match the refusal's text:
+A tool missing from the first tool list is not a refusal: load it as
+[dispatch](dispatch.md#move-a-claude-code-session) says. Otherwise match the
+refusal's text:
 
 - **`… is not under <repository>/.claude/worktrees`**, or **`… does not exist,
   so … cannot be a worktree managed by Claude Code`**: the session is still
@@ -101,8 +103,9 @@ or recovery action.
 
 A run whose session process is gone without a graceful end, as after a
 crash. Resuming that Claude Code session at the same Worktree continues it,
-and the hook says so; confirm with `work show` rather than running
-`work start` again. An OpenCode run never continues by itself: resume the
+and the hook says so; confirm with `work show`, then rerun `issue show` as
+step 5 of [SKILL.md](../SKILL.md#establish-the-workflow) says, rather than
+running `work start` again. An OpenCode run never continues by itself: resume the
 session with `opencode <worktree-path> --session <session-id>`, then run
 `work start` with the same Issue there, which reports that it restarted the
 run. A Codex run never continues by itself either: resume the session in

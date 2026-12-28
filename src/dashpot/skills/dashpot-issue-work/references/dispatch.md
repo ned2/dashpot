@@ -25,6 +25,11 @@ Worktree, because Claude Code limits that switch to its own
 `.claude/worktrees/`. Such a session first returns to the directory it
 entered from. `EnterWorktree` never enters the main checkout.
 
+Claude Code may list only the names of `EnterWorktree` and `ExitWorktree`
+([harness reference](https://github.com/ned2/dashpot/blob/main/docs/agent-harness-server-client-reference.md#clients-and-supervised-workers-through-dashpot-at-21286)).
+Load each with a `ToolSearch` `select:` query before its first call. A tool
+missing from the first tool list is not a refusal.
+
 1. If this session entered a Worktree with `EnterWorktree` and has not left
    it, return first. When the move is to another Issue, finish the current
    engagement as [Finish the engagement](../SKILL.md#finish-the-engagement)
@@ -229,7 +234,7 @@ session before Issue work.
 4. Give the user one safely shell-quoted command of this shape:
 
    ```text
-   codex resume <session-id> -C <worktree-path> <launch-options> 'Continue Issue <reference>. Verify destination identity with <dashpot> integrate codex --status, run <dashpot> work show, and recheck launch capabilities before Issue work. If show reports this session already working on Issue <reference>, retain that Agent Run; otherwise run <dashpot> work start <reference> and verify it with <dashpot> work show. Then follow the repository workflow through green CI.'
+   codex resume <session-id> -C <worktree-path> <launch-options> 'Continue Issue <reference>. Verify destination identity with <dashpot> integrate codex --status, run <dashpot> work show, and recheck launch capabilities before Issue work. If show reports this session already working on Issue <reference>, retain that Agent Run, run <dashpot> issue show <reference> --json, and stop and tell me if it fails; otherwise run <dashpot> work start <reference> and verify it with <dashpot> work show. Then follow the repository workflow through green CI.'
    ```
 
 5. Tell the user to exit this client, wait about a minute, and then run the
