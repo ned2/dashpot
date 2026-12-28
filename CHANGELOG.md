@@ -118,6 +118,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   errors, follow new events or read back through them, and see every field
   of one. Its Stats tab, on `s`, shows what the dashboard spends on GitHub
   and how its refreshes run.
+- Show the dashboard's Open Worktree, copied resume command and refresh
+  failure messages as written. Square brackets in a path or an error were read
+  as formatting, which dropped the text or ended the dashboard.
 - Install as an isolated Python application with `uv tool install dashpot`.
   Hook publishers work when their installation path contains spaces or shell
   metacharacters. `dashpot integrate` refuses to bind the hooks to a publisher

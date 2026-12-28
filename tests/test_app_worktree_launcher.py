@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from textual.widgets import Static
+from textual.widgets._toast import Toast
 
 from app_harness import (
     RELEASE_TIMEOUT,
@@ -274,3 +275,27 @@ async def test_an_unexpected_launch_failure_is_a_toast_and_releases_the_row(tmp_
         if call.kwargs.get("severity") == "error"
     ]
     assert errors == [("opener bug", "Open Worktree")]
+
+
+@pytest.mark.asyncio
+async def test_open_worktree_messages_show_a_bracketed_path_and_error_as_written():
+    # Read as markup, the path would lose `[bold]` and the error would end the
+    # dashboard, since a bracketed absolute path reads as a closing tag.
+    path = "/work/fix[bold]x"
+    error = "launcher exited 2: cannot open [/home/me/work/app]"
+    app = dashboard_app(
+        SequenceCollector(with_first_target(workspace_snapshot(), path=path)),
+        launcher_configuration=LauncherConfiguration(
+            Mock(side_effect=WorktreeLaunchError(error))
+        ),
+    )
+    async with app.run_test(size=(120, 45), notifications=True) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.query_one(WorktreeTable).focus()
+        await pilot.press("enter")
+        await wait_until(lambda: len(app.screen.query(Toast)) == 2)
+        opening, failure = (
+            str(toast.render()) for toast in app.screen.query(Toast).results()
+        )
+        assert opening == f"Opening Worktree: {path}"
+        assert failure == f"Open Worktree\n{error}"
