@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-11-02
-amended-by: 0175-ask-codex-whether-it-runs-the-registered-hooks.md
+amended-by: 0175-ask-codex-whether-it-runs-the-registered-hooks.md, 0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md
 ---
 
 # Check a Codex Arc launch profile on explicit invocation

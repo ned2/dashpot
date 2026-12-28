@@ -910,7 +910,11 @@ that time, never task authority, an Issue Binding, or evidence that a
 resumed Agent Session or a Worker inherited those capabilities. Checks
 inside the Agent Session remain authoritative
 ([ADR 0159](adr/0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)).
-_Avoid_: treating a passing preflight as provisioning or permission to act
+A check that cannot tell is unknown: it does not pass, and says nothing
+against the capability
+([ADR 0221](adr/0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md)).
+_Avoid_: treating a passing preflight as provisioning or permission to act;
+reading an unknown login as signed out
 
 **Runtime Event**:
 One record of what a Dashpot process did, kept on the machine that did it

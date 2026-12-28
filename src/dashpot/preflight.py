@@ -35,6 +35,8 @@ LIMITS = (
     "Filesystem probes create no files. Codex may refresh its helper binaries under $CODEX_HOME/tmp/arg0-linux/. "
     "Operator-configured transport/authentication tools may execute configuration commands and update their own state within the profile's grants.",
     "Git remote and gh authentication checks do not establish push, Issue/PR write, or merge permission.",
+    "No check renews a login of the gh on PATH, since stopping gh during a renewal can lose the login. "
+    "What gh cannot tell without renewing it is reported as unknown, which does not pass.",
 )
 
 
@@ -42,7 +44,7 @@ class PreflightCheck(ObservationModel):
     """One provisioning capability and the remedy for its failure."""
 
     name: str
-    status: Literal["passed", "failed", "skipped"]
+    status: Literal["passed", "failed", "skipped", "unknown"]
     detail: str
     remedy: str | None = None
 
@@ -61,9 +63,9 @@ class CodexPreflight(ObservationModel):
     @computed_field
     @property
     def passed(self) -> bool:
-        """Whether every applicable check passed."""
+        """Whether every applicable check passed; one that could not tell did not."""
         return bool(self.checks) and all(
-            check.status != "failed" for check in self.checks
+            check.status in {"passed", "skipped"} for check in self.checks
         )
 
 
@@ -78,15 +80,16 @@ class _ProbeObservation(PublishedModel):
     remote: StrictBool
     ssh: StrictBool | None
     git_remote: StrictBool | None
-    authentication: StrictBool
+    authentication: StrictBool | None
+    login_renewal_due: StrictBool
 
     @model_validator(mode="after")
     def consistent_remote_checks(self) -> _ProbeObservation:
-        """Require a remote probe for a resolved remote and none without one."""
-        if self.remote != (self.git_remote is not None):
-            raise ValueError("inconsistent remote probe")
-        if not self.remote and self.ssh is not None:
-            raise ValueError("SSH probe without a remote")
+        """Require a remote probe for a resolved remote, unless a login renewal held it."""
+        if not self.remote and (self.git_remote, self.ssh) != (None, None):
+            raise ValueError("remote probe without a remote")
+        if self.remote and self.git_remote is None and not self.login_renewal_due:
+            raise ValueError("missing remote probe")
         return self
 
 
@@ -100,6 +103,20 @@ _REMEDIES = {
     "git-remote": "Check the selected remote's reachability, profile network policy and transport credentials outside the checker.",
     "authentication": "Provide gh authentication through the documented external mechanism; keep credential values out of launch flags and reports.",
 }
+
+
+# What answers a check left unknown so that no probe could renew a login.
+_LOGIN_REMEDY = (
+    "Run `gh auth status` in your own terminal, outside the checker, and let it finish: "
+    "it renews a login that is due and names any other cause, such as the network. Then check again."
+)
+
+
+def _unknown(name: str, detail: str) -> PreflightCheck:
+    """Report a check that could not tell, which neither passes nor blames the login."""
+    return PreflightCheck(
+        name=name, status="unknown", detail=detail, remedy=_LOGIN_REMEDY
+    )
 
 
 def _check(name: str, passed: bool | None, detail: str) -> PreflightCheck:
@@ -224,15 +241,26 @@ def check_codex_profile(
                         observed.ssh,
                         "SSH configuration parsing, or not applicable to this remote.",
                     ),
-                    _check(
+                    _unknown(
+                        "git-remote",
+                        "ls-remote was not run: Git may ask gh for the login, and a renewal could not be ruled out.",
+                    )
+                    if observed.remote and observed.git_remote is None
+                    else _check(
                         "git-remote",
                         observed.git_remote,
                         "ls-remote against the push destination; not run if the remote did not resolve.",
                     ),
-                    _check(
+                    _unknown(
+                        "authentication",
+                        "gh auth status could not tell whether the login works: it may be due for renewal, "
+                        "GitHub may be out of reach, or gh may be too old or too slow to say.",
+                    )
+                    if observed.authentication is None
+                    else _check(
                         "authentication",
                         observed.authentication,
-                        "gh auth status exit status only; output discarded.",
+                        "gh auth status for the active accounts, renewing no login; output discarded.",
                     ),
                 )
             )
@@ -248,8 +276,10 @@ def check_codex_profile(
 
 def describe_preflight(report: CodexPreflight) -> list[str]:
     """Render the capability results, remedies and qualification limits."""
+    failed = any(check.status == "failed" for check in report.checks)
+    outcome = "passed" if report.passed else "failed" if failed else "not confirmed"
     lines = [
-        f"Codex profile {report.profile}: {'passed' if report.passed else 'failed'}",
+        f"Codex profile {report.profile}: {outcome}",
         f"Worktree Root: {report.worktree_root}",
         f"Git directory: {report.git_directory}",
     ]

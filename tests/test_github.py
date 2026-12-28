@@ -211,6 +211,9 @@ class ClassificationTests(unittest.TestCase):
         typed = json.dumps(
             {"errors": [{"type": "RATE_LIMITED", "message": SENT_WITHOUT_TOKEN}]}
         )
+        short = json.dumps(
+            {"errors": [{"type": "RATE_LIMIT", "message": SENT_WITHOUT_TOKEN}]}
+        )
         untyped = json.dumps({"errors": [{"message": SENT_WITHOUT_TOKEN}]})
         cases = [
             (error_body(SENT_WITHOUT_TOKEN, documentation_url="https://x"), ""),
@@ -220,6 +223,7 @@ class ClassificationTests(unittest.TestCase):
             ("", f"gh: {SENT_WITHOUT_TOKEN} (HTTP 403)"),
             ("", f"gh: {SENT_WITHOUT_TOKEN} (HTTP 429)"),
             (typed, ""),
+            (short, ""),
             (untyped, ""),
         ]
         for stdout, stderr in cases:
@@ -278,6 +282,18 @@ class ClassificationTests(unittest.TestCase):
                 pause = asked.latest_rate_limit.pause
                 assert pause is not None
                 self.assertEqual(limit, pause.limit)
+
+    def test_a_rate_limit_type_starts_a_pause_whatever_its_message_says(self) -> None:
+        # Issue #823: GitHub's errors carry either type.
+        for error_type in ("RATE_LIMIT", "RATE_LIMITED"):
+            for message in ("Come back later.", "HTTP 401: Bad credentials", None):
+                with self.subTest(type=error_type, message=message):
+                    body = {"errors": [{"type": error_type, "message": message}]}
+                    asked = gateway(completed(json.dumps(body), returncode=1))
+                    with self.assertRaises(GitHubRequestError) as caught:
+                        asked.graphql(QUERY, {})
+                    self.assertEqual("github-rate-limit", caught.exception.code)
+                    self.assertIsNotNone(asked.latest_rate_limit.pause)
 
     def test_permission_prose_is_never_read_as_an_expired_login(self) -> None:
         # Both families of words in one message: the resource, not the login,

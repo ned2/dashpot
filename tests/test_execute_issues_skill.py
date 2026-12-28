@@ -384,6 +384,12 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     # Issue #671: the preflight reports every failure with one remedy, and
     # names the failures a grant, a read or a launch flag does not reveal.
     assert "Run every check, and `gh auth status`, before you report." in codex
+    # Issue #831: stopping `gh` as it renews a login can lose the login, so
+    # the lead's check follows the worker's rule.
+    assert "Give `gh auth status` no short timeout and never interrupt it" in codex
+    assert "is reported as unknown, which does not pass" in codex
+    assert "If `gh --version` shows 2.103, recommend an update" in codex
+    assert "by running `gh auth status` in their own terminal" in codex
     assert "give the user every failure in one message" in codex
     assert "beside it each choice that only the user can make" in codex
     assert "the third may still fail over SSH" in codex

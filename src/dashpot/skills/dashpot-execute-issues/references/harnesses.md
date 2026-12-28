@@ -400,14 +400,17 @@ sandbox. These were not measured:
 - automatic review of an escalated push;
 - macOS.
 
-Run every check, and `gh auth status`, before you report. If any fails,
-stop before binding and give the user every failure in one message: one
-launch command that remedies the sandbox's failures, and beside it each
-choice that only the user can make, such as the transport. Do not report
-them one at a time. Ask the user to create the Worktree Root if it does
-not exist yet, exit this client, and resume your session with both
-directories writable, the network on, and the caches in the Worktree
-Root:
+Run every check, and `gh auth status`, before you report. Give `gh auth status`
+no short timeout and never interrupt it, since it may be renewing the stored
+login. If `gh --version` shows 2.103, recommend an update: in a sandbox, that
+release can renew an expiring login without being able to store the new one,
+which loses it (source, not measured). If any check fails, stop before binding
+and give the user every failure in one message: one launch command that
+remedies the sandbox's failures, and beside it each choice that only the user
+can make, such as the transport. Do not report them one at a time. Ask the user
+to create the Worktree Root if it does not exist yet, exit this client, and
+resume your session with both directories writable, the network on, and the
+caches in the Worktree Root:
 
 ```bash
 codex resume <session-id> -C <checkout> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<Worktree Root>","<Git directory>"]' -c sandbox_workspace_write.network_access=true -c 'shell_environment_policy.set.UV_CACHE_DIR="<Worktree Root>/.cache/uv"' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="<Worktree Root>/.cache/pre-commit"'
@@ -535,8 +538,12 @@ Before a new session, the user can check the operator-written file with
 Dashpot invocation. The command checks the resolved Worktree Root, shared
 Git directory, cache variables and directories, the selected push remote
 (`--remote origin` by default), SSH configuration where applicable, and
-`gh auth status`. It reports every failure and its remedy; `--json` gives
-the same results to a launcher. Dashpot writes no profile or launch flags.
+`gh auth status`, which it runs so that no login is renewed, since it stops a
+command that takes too long. What `gh` cannot tell without renewing the login
+is reported as unknown, which does not pass and does not mean signed out: the
+user runs `gh auth status` in their own terminal, lets it finish, and checks
+again. It reports every failure and its remedy; `--json` gives the same
+results to a launcher. Dashpot writes no profile or launch flags.
 Filesystem probes create no files. Codex may refresh its helper binaries;
 operator-configured transport/authentication tools may run configuration
 commands and update their own state within the profile's existing grants.
@@ -739,7 +746,9 @@ with every failure and a single remedy, as for your own checks:
   (inference). One of them is the remedy. It means exiting this client, so
   let the workers already running hand back first.
 - **`gh` unusable.** Run `gh auth status` yourself first, and say whether it
-  fails for you too. Ask the user to check the network and their login.
+  fails for you too. Ask the user to check the network and their login, by
+  running `gh auth status` in their own terminal: that also renews an expired
+  login, which `gh` may not be able to do inside the sandbox.
 
 Once the user has applied the remedy, dispatch the held workers, whose first
 reports check it again, and have each worker you resume run the two commands
