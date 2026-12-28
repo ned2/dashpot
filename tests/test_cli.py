@@ -83,7 +83,7 @@ from factories import (
     write_config_marker,
     write_project_config,
 )
-from helpers import issue_payload, table_lookup
+from helpers import issue_payload, table_lookup, written_events
 from test_cleanup import (
     CLAUDE,
     CLAUDE_CODE_STEPS,
@@ -873,12 +873,7 @@ def test_an_unreadable_configuration_never_hides_what_a_command_did(
         == 0
     )
 
-    (outcome,) = [
-        record
-        for path in events.glob("*.jsonl")
-        for line in path.read_text().splitlines()
-        if (record := json.loads(line))["event.name"] == "command.outcome"
-    ]
+    (outcome,) = written_events(events, "command.outcome")
     assert outcome["dashpot.outcome.result"] == "succeeded"
     assert "dashpot.project.id" not in outcome
 

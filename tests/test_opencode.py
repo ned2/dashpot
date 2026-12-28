@@ -62,8 +62,7 @@ from dashpot.sessions.session_identity import IssueWorkError
 from dashpot.sessions.work import show_issue_work, start_issue_work, stop_issue_work
 from dashpot.sessions.work_store import WorkStore
 from factories import CLAUDE, CODEX, hook_record, hook_record_document
-from helpers import table_lookup, unobservable
-from test_event_logs import written
+from helpers import table_lookup, unobservable, written_events
 from test_work import (
     CLAUDE_ENVIRON,
     CODEX_ENVIRON,
@@ -1425,11 +1424,7 @@ def test_the_helper_prints_one_acknowledgment_and_logs_its_outcome(
         )
 
     assert (code, json.loads(out)) == (0, {"result": "accepted", "sessions": []})
-    outcomes = [
-        event
-        for event in written(destination.directory)
-        if event["event.name"] == "hook.outcome"
-    ]
+    outcomes = written_events(destination.directory, "hook.outcome")
     assert [
         (
             event["dashpot.process.kind"],
@@ -1456,11 +1451,7 @@ def test_the_helper_answers_a_malformed_request_with_no_acknowledgment(
 
     assert (code, out) == (hook.NON_BLOCKING_FAILURE_EXIT_CODE, "")
     assert "dashpot OpenCode hook" in err
-    (outcome,) = [
-        event
-        for event in written(destination.directory)
-        if event["event.name"] == "hook.outcome"
-    ]
+    (outcome,) = written_events(destination.directory, "hook.outcome")
     assert outcome["dashpot.process.kind"] == "hook:opencode"
     assert outcome["dashpot.outcome.result"] == "failed"
     assert "dashpot.hook.event" not in outcome

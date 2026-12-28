@@ -13,12 +13,12 @@ from pydantic import ValidationError
 
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.pydantic import describe_validation_error, validate_degrading
+from ..core.runtime_events import HookRecordState
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
 from .hook_records import (
     HOOK_RECORD_FATAL,
     HOOK_RECORD_VERSION,
-    ActiveState,
     HookRecord,
     names_another_process,
     session_directory,
@@ -57,7 +57,7 @@ class HookRecordClassification:
     outcome: HookRecordOutcome
     # The record's state once its sub-agents' Host Processes are accounted
     # for: running only while a main turn or a living sub-agent holds it.
-    state: ActiveState
+    state: HookRecordState
     reason: str | None = None
     # Malformed non-fatal fields the record was read without, by wire path.
     degraded: tuple[str, ...] = ()

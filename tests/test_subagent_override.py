@@ -12,7 +12,6 @@ import json
 import os
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 
@@ -62,7 +61,7 @@ from dashpot.sessions.working_directories import (
     WorkingDirectories,
 )
 from factories import git
-from helpers import scan_of, table_lookup
+from helpers import scan_of, table_lookup, written_events
 from test_cleanup import (
     PARENT,
     PARENT_SESSION,
@@ -635,15 +634,6 @@ def test_the_blocker_publishes_its_session_and_agents(tmp_path: Path) -> None:
     assert blocker["agents"] == ["a3932", "a686b12"]
 
 
-def written(directory: Path, name: str) -> list[dict[str, Any]]:
-    return [
-        event
-        for path in sorted(directory.glob("*.jsonl"))
-        for line in path.read_text().splitlines()
-        if (event := json.loads(line))["event.name"] == name
-    ]
-
-
 def remove(target: Path, *flags: str, events: Path) -> int:
     return cli.main(
         ["worktree", "remove", str(target), *flags],
@@ -680,7 +670,7 @@ def test_the_command_line_removes_despite_the_named_sub_agents(
     assert "deleted" in capsys.readouterr().out
     assert not target.exists()
     assert git(root, "branch", "--list", "feat") == ""
-    (recorded,) = written(events, "cleanup.subagents_acknowledged")
+    (recorded,) = written_events(events, "cleanup.subagents_acknowledged")
     assert recorded["dashpot.sub_agent.ids"] == ["a3932", "a686b12"]
     assert recorded["dashpot.cleanup.outcome"] == "deleted"
     assert recorded["dashpot.agent_session.id"] == PARENT_SESSION

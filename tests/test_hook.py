@@ -17,6 +17,7 @@ from dashpot.sessions.processes import AgentAncestry
 from dashpot.sessions.session_matching import SessionEvidence
 from dashpot.sessions.work_store import ActiveWork, SessionProcess
 from factories import git, hook_record_document
+from helpers import written_events
 
 
 def test_a_detached_head_still_records_the_repository_root(tmp_path: Path) -> None:
@@ -204,11 +205,6 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(LEVEL_VARIABLE, "standard")
 
 
-def hook_lines(directory: Path) -> list[dict[str, object]]:
-    (path,) = directory.glob("events-*.jsonl")
-    return [json.loads(line) for line in path.read_bytes().splitlines()]
-
-
 @pytest.mark.parametrize(
     "failure",
     [
@@ -235,7 +231,7 @@ def test_a_hook_process_failure_is_recorded_and_never_blocks(
 
     assert run.exit_code == hook.NON_BLOCKING_FAILURE_EXIT_CODE
     assert capsys.readouterr().err == f"dashpot Codex hook: {failure}\n"
-    start, outcome, end = hook_lines(tmp_path)
+    start, outcome, end = written_events(tmp_path)
     assert start["event.name"] == "process.start"
     assert outcome["dashpot.outcome.result"] == "failed"
     assert outcome["dashpot.hook.event"] == "Stop"
@@ -255,10 +251,13 @@ def test_a_hook_process_records_what_it_published_and_ends_cleanly(
 
     assert run.exit_code == 0
     assert capsys.readouterr() == ("", "")
-    _start, outcome, end = hook_lines(tmp_path)
+    _start, outcome, end = written_events(tmp_path)
     assert outcome["dashpot.outcome.result"] == "succeeded"
     assert outcome["dashpot.agent_session.state"] == "ended"
     assert end["process.exit.code"] == 0
+    # A hook writes to the day's shared file and to no other.
+    (path,) = tmp_path.glob("*.jsonl")
+    assert path.name.startswith("events-")
 
 
 @pytest.mark.usefixtures("recorded")
@@ -269,4 +268,6 @@ def test_a_hook_process_crash_goes_on_and_leaves_no_end(tmp_path: Path) -> None:
         raise KeyError("a bug, not a failed publish")
 
     # A missing process.end is how a crash reads in the Event Log.
-    assert [line["event.name"] for line in hook_lines(tmp_path)] == ["process.start"]
+    assert [line["event.name"] for line in written_events(tmp_path)] == [
+        "process.start"
+    ]

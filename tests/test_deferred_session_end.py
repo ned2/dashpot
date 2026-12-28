@@ -61,7 +61,7 @@ from dashpot.sessions.work_store import (
     WorkStoreRecord,
 )
 from factories import CLAUDE, hook_record
-from helpers import absent, present, table_lookup, unobservable
+from helpers import absent, present, table_lookup, unobservable, written_events
 from test_work import (
     CLAUDE_ENVIRON,
     CLAUDE_SESSION,
@@ -1393,15 +1393,6 @@ def test_the_settlers_interpreter_never_imports_from_the_session_directory(
     assert (result.returncode, result.stdout.strip()) == (0, "json")
 
 
-def written(directory: Path) -> list[dict[str, Any]]:
-    """Every Event Log record written under ``directory``, file by file."""
-    return [
-        json.loads(line)
-        for path in sorted(directory.glob("*.jsonl"))
-        for line in path.read_bytes().splitlines()
-    ]
-
-
 @pytest.mark.parametrize(
     ("lookup", "resumed", "change", "issue"),
     [
@@ -1435,7 +1426,7 @@ def test_the_settler_records_its_outcome_as_the_session_end(
     )
 
     assert code == 0
-    start, outcome, end = written(events)
+    start, outcome, end = written_events(events)
     assert start["dashpot.process.kind"] == "hook:codex:SessionEnd"
     assert start["dashpot.agent_session.id"] == CODEX_SESSION
     assert outcome["dashpot.hook.event"] == "SessionEnd"
@@ -1462,7 +1453,7 @@ def test_a_settler_without_a_readable_end_records_its_failure(
 
     assert hook.settle_main(argv, event_log=EventLogDestination(events)) == 1
 
-    start, outcome, end = written(events)
+    start, outcome, end = written_events(events)
     assert start["dashpot.process.kind"] == "hook:codex:SessionEnd"
     assert outcome["dashpot.outcome.result"] == "failed"
     assert outcome["error.type"] == error
@@ -1490,11 +1481,7 @@ def test_the_hook_module_runs_a_settler_to_its_decision(
 
     assert (ran.returncode, ran.stdout, ran.stderr) == (0, "", "")
     assert WorkStore(root).active()[0] == [work]
-    (outcome,) = (
-        event
-        for event in written(destination.directory)
-        if event.get("event.name") == "hook.outcome"
-    )
+    (outcome,) = written_events(destination.directory, "hook.outcome")
     assert outcome["dashpot.process.kind"] == "hook:codex:SessionEnd"
     assert outcome["dashpot.work_store.change"] == "unchanged"
 

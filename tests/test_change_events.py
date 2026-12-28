@@ -22,7 +22,7 @@ from dashpot.ui.change_events import (
     DiagnosticChanges,
 )
 from factories import agent_run
-from helpers import wait_until
+from helpers import wait_until, written_events, written_text
 from test_app_event_log import unwritable
 
 RUN = "0123456789abcdef0123456789abcdef"
@@ -55,9 +55,7 @@ def recorded(directory: Path, name: str) -> list[dict[str, Any]]:
     """Every written event of one name, without the fields every event has."""
     return [
         {key: value for key, value in event.items() if key not in ENVELOPE}
-        for path in sorted(directory.glob("*.jsonl"))
-        for line in path.read_text().splitlines()
-        if (event := json.loads(line))["event.name"] == name
+        for event in written_events(directory, name)
     ]
 
 
@@ -254,7 +252,7 @@ def test_a_diagnostic_is_recorded_when_it_appears_and_clears_never_its_message(
         }
         for change in ("appeared", "cleared")
     ]
-    assert "secret" not in "".join(p.read_text() for p in tmp_path.glob("*.jsonl"))
+    assert "secret" not in written_text(tmp_path)
 
 
 def test_the_same_diagnostic_in_two_projects_is_two_diagnostics(
@@ -384,7 +382,7 @@ async def test_the_dashboard_records_what_it_observes_change(tmp_path: Path) -> 
         ("appeared", "github-rate-limit-low", "github"),
         ("appeared", "refresh-failed", "refresh:targets:project:test-repo"),
     }
-    written = "".join(p.read_text() for p in (tmp_path / "events").glob("*.jsonl"))
+    written = written_text(tmp_path / "events")
     assert "secret" not in written
     assert "12 points left" not in written
 

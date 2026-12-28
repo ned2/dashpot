@@ -37,7 +37,7 @@ from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.work import start_issue_work
 from dashpot.sessions.work_store import ActiveWork, WorkStore
 from factories import CLAUDE, CODEX, EARLIER, hook_record
-from helpers import absent, present, table_lookup, unobservable
+from helpers import absent, present, table_lookup, unobservable, written_events
 from test_background_session_end import RUNNING, WORKER
 from test_deferred_session_end import DAEMON, Settlers
 from test_work import (
@@ -156,11 +156,7 @@ def ended_through_hook(
         entry = hook.claude_code_main if claude else hook.main
         events = tmp_path / "events"
         assert entry(event_log=EventLogDestination(events)) == 0
-        start, outcome, _end = [
-            json.loads(line)
-            for path in events.glob("*.jsonl")
-            for line in path.read_bytes().splitlines()
-        ]
+        start, outcome, _end = written_events(events)
         (publication,) = published
         # The envelope is what every event of the process shares.
         body = {

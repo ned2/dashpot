@@ -41,7 +41,7 @@ from dashpot.sessions.processes import (
 from dashpot.sessions.work import start_issue_work, stop_issue_work
 from dashpot.sessions.work_store import ActiveWork, WorkStore
 from factories import CLAUDE
-from helpers import table_lookup, unobservable
+from helpers import table_lookup, unobservable, written_events
 from test_work import CLAUDE_ENVIRON, CLAUDE_SESSION, repository, target, two_worktrees
 
 VERSIONED = "/home/u/.local/share/claude/versions/2.1.358"
@@ -535,11 +535,7 @@ def test_the_settler_records_its_own_event_log_process(
     )
 
     assert code == 0
-    start, outcome, finish = [
-        json.loads(line)
-        for path in sorted(events.glob("*.jsonl"))
-        for line in path.read_bytes().splitlines()
-    ]
+    start, outcome, finish = written_events(events)
     assert start["dashpot.process.kind"] == "hook:claude-code:SessionEnd"
     assert start["dashpot.agent_session.id"] == CLAUDE_SESSION
     assert outcome["dashpot.outcome.result"] == "succeeded"

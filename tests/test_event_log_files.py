@@ -58,6 +58,7 @@ from factories import (
     remove_working_directory,
     write_project_config,
 )
+from helpers import written_events
 
 RUN_A = "a" * 32
 RUN_B = "b" * 32
@@ -937,7 +938,7 @@ def test_recent_events_read_back_only_as_far_as_they_need(tmp_path: Path) -> Non
     yesterday = writer(tmp_path / "yesterday", Clock(today - timedelta(days=1)))
     yesterday.end(9)
     assert yesterday.path is not None
-    late = json.loads(yesterday.path.read_bytes().splitlines()[-1])
+    late = written_events(yesterday.path)[-1]
     late["time"] = (today + timedelta(hours=1)).isoformat().replace("+00:00", "Z")
     (tmp_path / yesterday.path.name).write_text(json.dumps(late) + "\n")
     selection = EventSelection(since=today - timedelta(days=7))
