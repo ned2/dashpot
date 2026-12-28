@@ -75,7 +75,9 @@ class SubagentListing(PublishedModel):
     assigns; the blocker's other ``agents`` are assigned to no Issue.
     ``run_known`` is false when some Agent Run may be the session's without
     Dashpot being able to tell, so a missing binding or assignment proves
-    nothing.
+    nothing. ``managed_daemon`` says the managed Codex daemon is known to
+    host the session, so that the session's end alone does not end the
+    listing.
     """
 
     worktree: str
@@ -84,6 +86,7 @@ class SubagentListing(PublishedModel):
     issue_reference_hint: str | None
     workers: LaxSequence[ListedWorker] = ()
     run_known: bool = True
+    managed_daemon: bool = False
 
 
 class UnlistedWorker(PublishedModel):

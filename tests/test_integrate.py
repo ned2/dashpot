@@ -268,6 +268,11 @@ def test_install_distributes_the_versioned_issue_work_skill(tmp_path: Path) -> N
     assert launch_options.index("recheck launch capabilities before Issue work") < (
         launch_options.index("If show reports this session already working")
     )
+    # A `--no-daemon` resume beside the daemon goes unobserved (ADR 0107, #727).
+    assert (
+        "Never add `--no-daemon` to a resume while the daemon still holds the thread"
+        in flowed(dispatch)
+    )
     assert "work relocate <worktree-path>" in dispatch
     assert "/cd <worktree-path>" in dispatch
     assert "cannot complete a Relocation Intent" in dispatch

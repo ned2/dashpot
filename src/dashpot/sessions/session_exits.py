@@ -207,6 +207,26 @@ def forget_subagents_command(harness: Harness, session_id: str) -> str:
     )
 
 
+def daemon_hosted_subagent_stop(harness: Harness, session_id: str) -> str:
+    """Why a sub-agent of a session on the managed daemon may not be working, and the way out.
+
+    The managed Codex daemon goes on running after it unloads the session,
+    whose ended record then keeps the listing (ADR 0095). So the session's
+    end, the whole way out in ``unreported_subagent_stop``, is here only the
+    first step, and the sentence names the command a person runs after it
+    (#716).
+    """
+    return (
+        f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
+        f"that it stopped, which one that was stopped or interrupted may "
+        f"never do. Ending that session does not clear the listing by itself, "
+        f"because the daemon that hosts it goes on running. A person who has "
+        f"checked that none is still working can end that session's client, "
+        f"wait about 60 s for the daemon to end the session, then run "
+        f"{forget_subagents_command(harness, session_id)}"
+    )
+
+
 def ended_session_subagent_stop(harness: Harness, session_id: str) -> str:
     """Why a sub-agent an ended session lists may not be working, and the way out.
 

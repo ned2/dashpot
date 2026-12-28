@@ -357,11 +357,15 @@ when a Work Store record of the Repository cannot be read, when a run that
 names no session was recorded under no Host Process or the session's own,
 and when the session's runs at two Worktrees name different Issues.
 
-After the groups come the caveat, the way out, and a pointer to the
-Sub-agent Override (below) where the preview does not itself offer it. For a
-Claude Code session the way out opens by saying that a sub-agent waiting on
-background work of its own is not listed until it resumes. The Cleanup dialog
-leaves that sentence to its Details.
+After the groups come the caveat, the way out, and a pointer to the Sub-agent
+Override (below) where the preview does not itself offer it. For a Claude Code
+session the way out opens by saying that a sub-agent waiting on background
+work of its own is not listed until it resumes. The Cleanup dialog leaves that
+sentence to its Details. Where the managed Codex daemon is known to host a
+session that is neither ended nor gone, the way out has two steps, because the
+daemon outlives the session: end the session's client, then, once the session
+has ended, run `dashpot work forget-subagents`. Any other such session gets
+the ordinary way out, to end its client.
 
 The agent IDs are left to the JSON and to the Cleanup dialog's Details. In
 the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
@@ -374,6 +378,7 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 | `issueId`, `issueReferenceHint` | The session's Issue Binding, or `null` |
 | `workers` | Each assigned Worker's `workerId`, `issueId`, `issueReferenceHint` and `declaredWorktree` |
 | `runKnown` | `false` when some Agent Run may be the session's without Dashpot being able to tell |
+| `managedDaemon` | `true` when the managed Codex daemon is known to host the session, so its end alone does not end the listing |
 
 The listing explains and does not gate: what blocks is the listed
 sub-agents alone, assigned or not, so a new or changed assignment does not
@@ -609,18 +614,31 @@ and start time Dashpot records and checks for liveness:
 | Plain `codex` terminal, the default | The managed daemon, which the first plain terminal starts | Not at `/exit`: `SessionEnd` about 60 s after the thread's last client leaves. A `codex app-server daemon stop` or `restart` publishes `SessionEnd` too, but leaves the run orphaned |
 | `codex --remote`, or a controller on the daemon | The daemon | As above |
 | A controller on `codex app-server --listen` | That app-server | `SessionEnd` about 60 s after the thread's last client leaves, or when the server exits |
-| `codex --disable daemon_auto_start`, launched while no daemon runs | The terminal itself | `SessionEnd` at `/exit` |
+| `codex --no-daemon`, or `codex --disable daemon_auto_start` launched while no daemon runs | The terminal itself | `SessionEnd` at `/exit` |
 | `codex exec` | The `exec` process | `SessionEnd` when it exits on its own or on SIGINT; none after SIGTERM or SIGKILL, which leave its run orphaned ([stopping `codex exec`](#stopping-codex-exec)) |
 
-Codex 0.160.0 starts the managed daemon automatically (`daemon_auto_start`
-is on by default), so a plain terminal's thread, its hooks and its shells all
-belong to the daemon, which outlives the terminal and serves every thread
-started that way. A terminal launched with `--disable daemon_auto_start`
-while a daemon runs stops before its first turn on a Codex chooser that
-names incompatible feature settings; told to run without
-the daemon, it hosts its own thread, and its `/exit` runs `SessionEnd` at
-once (measured at 0.166.0, [#701](https://github.com/ned2/dashpot/issues/701),
-and at 0.180.0, [#738](https://github.com/ned2/dashpot/issues/738)).
+Codex starts the managed daemon automatically (`daemon_auto_start` is on by
+default; measured at 0.166.0 and 0.180.0), so a plain terminal's thread, its
+hooks and its shells all belong to the daemon, which outlives the terminal and
+serves every thread started that way.
+
+To run a standalone terminal, launch it with `--no-daemon`. Such a terminal
+hosted its own thread and sub-agents, and its exit ended the session at once
+(measured at 0.166.0 with no daemon running,
+[#399](https://github.com/ned2/dashpot/issues/399)). Codex describes the flag
+as "Run without the shared background server, even if it is already running"
+(documented, `codex --help` at 0.180.0); a new `--no-daemon` session beside a
+running daemon was not measured. Do not use the flag to resume a thread the
+daemon still holds: `codex --no-daemon resume` publishes nothing while it is
+open there (measured at 0.160.0, [ADR
+0107](adr/0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md)).
+
+A terminal launched with `--disable daemon_auto_start` while a daemon runs
+stops before its first turn on a Codex chooser that names incompatible
+feature settings; told to run without the daemon, it hosts its own thread,
+and its `/exit` runs `SessionEnd` at once (measured at 0.166.0,
+[#701](https://github.com/ned2/dashpot/issues/701), and at 0.180.0,
+[#738](https://github.com/ned2/dashpot/issues/738)).
 
 The daemon has no terminal and does not say which terminals show a thread, so
 Dashpot cannot tell which one does. A
@@ -659,10 +677,12 @@ In the dashboard, a Codex session's state means:
   person runs `dashpot work forget-subagents`, naming it with `--agent` while
   the session is live. The session's end is not enough, so a daemon-hosted
   thread's unload ends the run but leaves the block. `dashpot work show` and
-  the `sub-agent` blocker say that one may never report its stop; for a live
-  session they name the session's end as the way out, not the command
+  the `sub-agent` blocker say that one may never report its stop. For a live
+  session they name the session's end as the way out and, where the managed
+  daemon hosts it, the command to run after that end
   ([#374](https://github.com/ned2/dashpot/issues/374),
-  [#399](https://github.com/ned2/dashpot/issues/399)). Interrupting the
+  [#399](https://github.com/ned2/dashpot/issues/399),
+  [#716](https://github.com/ned2/dashpot/issues/716)). Interrupting the
   parent's turn, by Esc with its own thread on screen in a daemon-attached
   or standalone terminal, or through a controller, leaves its children
   working to their own `SubagentStop`.

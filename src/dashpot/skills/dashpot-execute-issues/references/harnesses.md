@@ -104,6 +104,22 @@ with the same `ToolSearch` query, here and to resume a worker.
 `stopped`, `killed` or `failed` is a hand-back with no report: treat it as
 a blocker.
 
+**A goal (optional).** Only the user can set one. When they will leave the
+arc unattended, offer them this before the first dispatch: `/goal Every
+Issue in this arc has an open pull request with green CI, or its worker has
+reported a blocker or that nothing needs changing, and the lead's last
+message lists each Issue with its pull request and CI state.` Under merge
+authority, say "a merged pull request" there too. Claude Code does not
+evaluate the goal while a worker or a background command runs. Its evaluator
+has no tools and judges only the conversation, so end each turn with that
+list. A "not met" verdict continues your turn; nine in a row with no tool
+call end it, and the goal waits for the user's next prompt. So while CI
+runs, watch it with a background command, such as `gh run watch <id>
+--exit-status`, rather than answering again. Measured on Claude Code 2.1.317
+under `claude -p`, except that a background command defers the goal, which
+is documented. A goal also changes what Dashpot shows ([Known Dashpot
+gaps](../SKILL.md#known-dashpot-gaps)).
+
 **Resume.** `SendMessage` to a finished worker's agentId resumes it with
 its whole transcript, and a second notification follows when it finishes
 again.
@@ -128,11 +144,12 @@ ends, read the state before you act, and start it again if the work goes
 on."
 
 **Stopping a worker.** Avoid `TaskStop`: it publishes no stop to Dashpot,
-which leaves the `sub-agent` blocker up until your session ends or the user
-forgets the worker. It also leaves the worker's Issue reading `running`
-until you unassign it. Message the worker to stop and hand back instead. A headless host that interrupts you stops
-your workers without telling you; treat a worker you never hear from again
-as a blocker.
+which leaves the `sub-agent` blocker up until the process that hosts your
+session exits or the user forgets the worker. It also leaves the worker's
+Issue reading `running` until you unassign it. Message the worker to stop
+and hand back instead. A headless host that interrupts you stops your
+workers without telling you; treat a worker you never hear from again as a
+blocker.
 
 **Exiting.** If you must `/exit` with workers running, choose "Exit and
 stop tasks", or "Stay". "Move to background and exit" forks a new session
@@ -600,16 +617,42 @@ does not clear the missing `SubagentStop`: Dashpot can still show that Worker
 running and block Cleanup. Workspace-write permission restoration across
 reconnect remains unqualified by that experiment's protocol control.
 
-**Stay in your turn.** Codex never starts a turn for an idle lead, neither
-for a worker's message nor for its completion. While any worker runs, keep
-your turn going with the wait loop below. If the turn ends or is
-interrupted, nothing re-enters it until the user sends a new message.
+**Stay in your turn, and set a goal.** Without a goal, Codex never starts a
+turn for an idle lead, neither for a worker's message nor for its
+completion. Before you launch the first worker, call `create_goal` with the
+arc's end as its objective: "Every Issue in this arc has an open pull
+request with green CI, or its worker has reported a blocker or that nothing
+needs changing" (say "a merged pull request" only when the user granted
+merge authority). This skill is the explicit request `create_goal` asks for
+(inference). With the goal active, Codex starts a goal turn as soon as yours
+ends, so a turn that ends early resumes. The goal backs up the wait loop
+below and does not replace it: in every turn, keep waiting with that loop
+while any worker runs. A wait that times out is a verified wait, not a
+blocker. Call `update_goal` with `complete` once the end holds, and never
+with `blocked` while a worker runs.
+
+Never end a goal turn with text alone while something is pending: Codex
+starts the next one at once and spends requests without limit. While CI
+runs, watch it with a command that blocks, such as `gh run watch <id>
+--exit-status`. When no worker runs and only the user can unblock you, say
+what you need and call `update_goal` with `blocked`: it takes effect at
+once, though the tool's description asks for three stuck turns first.
+
+Codex blocks the goal itself on a failed turn, and after three goal turns in
+a row that end with an empty answer and no tool call. A usage limit stops it
+too (source). Then, as without a goal, nothing re-enters your turn until the
+user sends a message or sets the goal active again: tell them so before the
+first dispatch. Goals were measured on Codex 0.166.0, except where marked; an
+interrupted goal turn was not. A goal turn also changes what Dashpot shows
+([Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)).
 
 **Keep a client attached.** A daemon-hosted lead with no client attached is
 unloaded about 60 s later, while its workers go on working. Dashpot then
 ends your Issue work and your workers' assignments
-([Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)). Ask the user to keep
-the client open until every worker has finished.
+([Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)). An active goal kept
+an unsubscribed lead loaded on a plain app-server (measured on Codex
+0.166.0). That was not measured on the daemon, so do not rely on it: ask the
+user to keep the client open until every worker has finished.
 
 **Scratch directories.** Your workers write only where your sandbox lets
 them, so create each worker's scratch directory inside the Worktree Root
@@ -629,6 +672,15 @@ commit and push (measured); their messages to you and their completion were
 not measured there. A full-history fork is not what those runs measured. A
 worker launched with `"none"` sees nothing of your conversation, so its brief
 must carry everything it needs.
+
+**Codex's own worktree tool.** `create_worktree` never stands in for
+`<dashpot> worktree create`, so never use it for an Issue Worktree, or let a
+worker. It makes a detached checkout with no Branch, does not move the
+session into it, and under `workspace-write` leaves it read-only to the
+session that made it. Codex offers it only to the model in an interactive
+terminal session, behind tool search, and never to a `codex exec` or a
+thread an app-server client starts (all measured on Codex 0.166.0 on Linux,
+in a retained experiment).
 
 **Worker ID (v2).** The path is not the ID Dashpot's hooks know. A worker's
 shell holds its own thread ID in `CODEX_THREAD_ID`, and the worker's first
@@ -700,13 +752,28 @@ its `-- end` line is still being written. Your final message is your
 hand-back." Read the worker files between waits, and broadcast by
 appending to `broadcast.md`. Resume a finished worker with `send_input`.
 
-**Stopping a worker.** `interrupt_agent` on a worker mid-command publishes
-no stop, which leaves the `sub-agent` blocker up until your session ends
-or the user forgets the worker, and the worker's Issue reading `running`
-until you unassign it. Use it only on a worker that has gone quiet; otherwise `followup_task` it, by its
-thread ID, with an instruction to stop and hand back. A worker is a sub-agent of your
-thread, not a `codex exec` process of its own, so no signal reaches it
-alone, and the SIGINT rule below for a `codex exec` does not apply to it.
+**Stopping a worker.** `followup_task` it, by its thread ID, with an
+instruction to stop and hand back. Your `interrupt_agent`, which is only for
+a worker that has gone quiet, and the user's Esc on a worker chosen in the
+`/subagents` picker each abort its turn and publish no stop, while the
+command it was running goes on to its end (measured on Codex 0.166.0). An
+ask the user declines and a Guardian stop publish none either (measured on
+0.162.0, under Permission posture above). After any of them the worker's
+Issue reads `running` until you unassign it, and the `sub-agent` blocker
+stays up until the session's Host Process exits or the user forgets the
+worker. On Codex's managed daemon that process is the daemon, which outlives
+your session, so your session's end does not clear the blocker.
+
+To recover, run `<dashpot> work unassign <worker-id>`. Then ask the user to
+check that the worker no longer works, telling them that `list_agents` can
+read `interrupted` while its last command still runs, and to forget it: with
+`<dashpot> work forget-subagents <session-id> --agent <worker-id>` while your
+session is live, or without `--agent` once it has ended, which forgets every
+sub-agent it still lists.
+
+A worker is a sub-agent of your thread, not a `codex exec` process of its
+own, so no signal reaches it alone, and the SIGINT rule below for a
+`codex exec` does not apply to it.
 
 **A lead under `codex exec`.** If your own session is a `codex exec`, it
 stops cleanly only on SIGINT (Ctrl-C), which publishes `SessionEnd` and
