@@ -320,8 +320,9 @@ _CLAUDE_CODE = HarnessIntegration(
 )
 
 # OpenCode loads every ``plugins/*.js`` in its global configuration directory,
-# so its integration is one managed plugin, which runs the publisher as a
-# bounded helper; its events are the plugin's to choose (ADR 0079).
+# so its lifecycle hooks are one managed plugin, which runs the publisher as a
+# bounded helper; its events are the plugin's to choose (ADR 0079). The
+# terminal plugin beside it (ADR 0220) publishes none.
 _OPENCODE = HarnessIntegration(
     harness="opencode",
     display=HARNESS_DISPLAY["opencode"],

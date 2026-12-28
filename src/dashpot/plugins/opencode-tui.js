@@ -26,6 +26,9 @@ const LOOK_MS = 250;
 // a laptop can, changes what it answers for a running client.
 const IDENTIFY_MS = 60_000;
 const PS_DEADLINE_MS = 2000;
+// No record can be written before the first answer, so that is asked for again
+// sooner, as on a machine too busy to start `ps` in time.
+const RETRY_MS = 3000;
 // A running client touches its record several times a second, and writes it
 // again if it is gone, so removing one this old can harm no client.
 const ABANDONED_MS = 24 * 60 * 60 * 1000;
@@ -148,7 +151,7 @@ const start = (context) => {
 
   const look = () => {
     try {
-      if (!probe && performance.now() - identifiedAt >= IDENTIFY_MS) identify();
+      if (!probe && performance.now() - identifiedAt >= (startedAt ? IDENTIFY_MS : RETRY_MS)) identify();
     } catch {}
     try {
       publish();

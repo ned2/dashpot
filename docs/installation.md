@@ -592,6 +592,7 @@ stays put, the message says why:
 
 - Dashpot is not running inside tmux.
 - The session's Host Process is gone, cannot be observed, or has no terminal.
+  `isolated-terminal` means it runs in a container with terminals of its own.
 - No pane on this tmux server has its terminal, as when it runs in another
   terminal, a nested tmux server or a Claude Code `--bg` worker.
 - The session runs on a shared Codex server: the managed daemon or another
@@ -602,7 +603,8 @@ stays put, the message says why:
   installed. An OpenCode terminal in a container, or started with another
   `XDG_STATE_HOME`, cannot be found from outside it.
 - Several OpenCode terminals show the session, and not exactly one of them is
-  in the dashboard's tmux session. The message names each pane.
+  in the dashboard's tmux session. The message names each one's pane, or its
+  terminal when no pane of this tmux server has it.
 - Showing the pane would change the window or active pane that a client of
   another tmux session is looking at. The message names the window instead.
 - No tmux client is showing the dashboard, or two used in the same second are.
@@ -1198,12 +1200,13 @@ the hooks it moved, which Codex may skip until you approve them again in
 ([ADR 0111](adr/0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md)):
 
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
-  for the harness, or for OpenCode its managed plugin is installed.
+  for the harness, or for OpenCode its server plugin, `plugins/dashpot.js`,
+  is installed.
   `--installed` refreshes such a harness even when a skill, agent, plugin,
   hook name or hook timeout is behind, and installs a skill, agent or hook
   event a new release adds.
-- **Partial**, with some hooks missing, or a managed skill or agent left
-  without any hook, is left unchanged and reported, naming `dashpot
+- **Partial**, with some hooks missing, or a managed skill, agent or OpenCode
+  terminal plugin left without any hook, is left unchanged and reported, naming `dashpot
   integrate <harness>` to complete it and `dashpot integrate <harness>
   --remove` to clear it.
 - **Not integrated** gets one line. `--installed` never installs into a

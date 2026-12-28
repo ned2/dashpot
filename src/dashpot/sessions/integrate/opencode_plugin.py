@@ -2,9 +2,10 @@
 
 OpenCode's server loads one plugin in place of hook definitions (ADR 0079),
 and each of its terminal clients loads another, the terminal plugin, which
-records the session on its screen (ADR 0220). The report also names the OpenCode releases on PATH and in the shared service,
-other copies of the plugin OpenCode would load, and the other harnesses'
-skill copies OpenCode also discovers (ADR 0090).
+records the session on its screen (ADR 0220). The report also names the
+OpenCode releases on PATH and in the shared service, other copies of the
+plugin OpenCode would load, and the other harnesses' skill copies OpenCode
+also discovers (ADR 0090).
 """
 
 from __future__ import annotations
@@ -84,8 +85,9 @@ class OpenCodePlugin(HookInstaller):
     ) -> list[Planned]:
         """Both plugins, after the release on PATH they would run under.
 
-        The server's is bound to ``command``. Both are refused while the ``opencode`` on PATH, which
-        ``version_probe`` asks, is a v1 release (ADR 0090).
+        The server's is bound to ``command``. Both are refused while the
+        ``opencode`` on PATH, which ``version_probe`` asks, is a v1 release
+        (ADR 0090).
         """
         reported = version_probe()
         release = None if reported is None else opencode_release(reported)

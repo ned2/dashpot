@@ -22,7 +22,7 @@ into a harness automatically; register the lifecycle hooks once per user with:
 ```bash
 dashpot integrate codex                 # hooks plus the bundled skills in ~/.agents/skills/
 dashpot integrate claude-code           # hooks plus the bundled skills in ~/.claude/skills/
-dashpot integrate opencode              # the managed plugin, the dashpot-worker agent and skills in OpenCode's config
+dashpot integrate opencode              # the managed plugins, the dashpot-worker agent and skills in OpenCode's config
 dashpot integrate --installed           # refresh every harness already integrated
 dashpot integrate <harness> --status    # diagnose hooks, skills, records, identity
 dashpot integrate <harness> --remove    # remove Dashpot's hooks and managed skills
@@ -1062,6 +1062,9 @@ managed plugin, `plugins/dashpot.js`, to OpenCode's global configuration
 directory, bound to this environment's `dashpot-opencode-hook` helper, and
 the bundled skills to that directory's `skills/`
 ([ADR 0079](adr/0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md)).
+Beside it goes a terminal plugin, `plugins/dashpot-tui/tui.js`, which
+publishes nothing about a session's state and is
+[described below](#opencode-hosting-modes).
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
 Sub-agent as, whose permissions deny `*session_move` and let it launch no
@@ -1071,7 +1074,7 @@ it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
 [ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
-The plugin is thin: it reports OpenCode's own session events, in each
+The server's plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
 

@@ -160,7 +160,7 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-527-opencode-trace.jsonl`](issue-527-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#527](https://github.com/ned2/dashpot/issues/527) | [`opencode-527`](../../../scripts/experiments/opencode-527/) | [Harness reference: permission asks at 2.6.7](../../agent-harness-server-client-reference.md#permission-asks-at-267) |
 | [`issue-775-opencode-trace.jsonl`](issue-775-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#775](https://github.com/ned2/dashpot/issues/775) | [`opencode-775`](../../../scripts/experiments/opencode-775/) | [Harness reference: which session a terminal displays at 2.6.7](../../agent-harness-server-client-reference.md#which-session-a-terminal-displays-at-267) |
 
-The #279, #327, #472, #526, #527, #530, #531, #659 and #717 traces and the #161, #162, #163 and #356 acceptance
+The #279, #327, #472, #526, #527, #530, #531, #659, #717 and #775 traces and the #161, #162, #163 and #356 acceptance
 traces are the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -128,7 +129,9 @@ class ProcessUnobservable:
     """The process could not be observed; nothing is known about its state.
 
     ``reason`` is one of ``isolated-namespace``, ``ps-unavailable``,
-    ``ps-timeout``, ``ps-failed``, ``ps-unparseable``, or ``kill-failed``.
+    ``ps-timeout``, ``ps-failed``, ``ps-unparseable``, ``kill-failed``, or
+    ``isolated-terminal``, for a process whose terminal is not one this
+    command can name.
     ``isolated-namespace`` says the process was recorded in another PID
     namespace than this command's, or, for a process recorded without one,
     that this command runs where processes outside its namespace are hidden.
@@ -435,8 +438,26 @@ def process_terminal(pid: int) -> ProcessTerminal | ProcessUnobservable | None:
     # Linux prints ``?`` for no terminal and macOS ``??``.
     name = fields[5]
     path = None if not name.strip("?-") else f"/dev/{name}"
+    if path is not None and not _names_own_terminal(pid, path):
+        return ProcessUnobservable(pid, "isolated-terminal")
     foreground = path is not None and fields[6] == fields[7]
     return ProcessTerminal(" ".join(fields[:5]), path, foreground)
+
+
+def _names_own_terminal(pid: int, path: str) -> bool:
+    """Whether ``path`` is the same terminal for the process as for this command.
+
+    ``ps`` makes the path from a device number, and on Linux each devpts
+    mount numbers its terminals from 0. A process in a container that shares
+    this PID namespace can therefore report ``/dev/pts/0`` for a terminal
+    that is not this host's ``/dev/pts/0``.
+    """
+    if sys.platform != "linux":
+        return True
+    try:
+        return os.path.samestat(os.stat(f"/proc/{pid}/root{path}"), os.stat(path))
+    except OSError:
+        return False
 
 
 def process_started_at(started_at: str) -> datetime | None:

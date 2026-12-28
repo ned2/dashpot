@@ -17,6 +17,7 @@ from pathlib import Path
 
 from ..core.commands import CommandRunner, run_command
 from ..core.errors import DashpotError
+from ..core.harness_names import HARNESS_DISPLAY
 from ..core.model import AgentRun
 from ..core.tmux import DashboardClient, Tmux, enclosing_pane
 from .displayed_sessions import displayed_sessions_directory, fresh_displayed_sessions
@@ -96,15 +97,13 @@ class SessionPaneSwitcher:
         if adapter(run.harness).records_displayed_sessions:
             terminals = self.displaying_terminals(run)
             client = tmux.dashboard_client(self.pane)
-            places = choose_displaying_pane(
-                places_of(
-                    tmux,
-                    terminals,
-                    "No pane on this tmux server shows the session: its OpenCode "
-                    f"terminal is {', '.join(terminals)}",
-                ),
-                client,
+            panes = places_of(
+                tmux,
+                terminals,
+                "No pane on this tmux server shows the session: its "
+                f"{HARNESS_DISPLAY[run.harness]} terminal is {', '.join(terminals)}",
             )
+            places = choose_displaying_pane(panes, terminals, client)
         else:
             terminal = self.session_terminal(run)
             client = tmux.dashboard_client(self.pane)
@@ -163,7 +162,8 @@ class SessionPaneSwitcher:
             records = fresh_displayed_sessions(self.displayed)
         except OSError as exc:
             raise SessionPaneError(
-                f"Cannot read which session each {run.harness} terminal shows: {exc}"
+                f"Cannot read which session each {HARNESS_DISPLAY[run.harness]} "
+                f"terminal shows: {exc}"
             ) from exc
         terminals: dict[str, None] = {}
         hidden: SessionPaneError | None = None
@@ -177,8 +177,9 @@ class SessionPaneSwitcher:
             )
             if isinstance(observed, ProcessUnobservable):
                 hidden = SessionPaneError(
-                    f"The OpenCode terminal that reports showing this session (pid "
-                    f"{record.pid}) cannot be observed: {observed.reason}"
+                    f"The {HARNESS_DISPLAY[run.harness]} terminal that reports "
+                    f"showing this session (pid {record.pid}) cannot be observed: "
+                    f"{observed.reason}"
                 )
             elif (
                 observed is not None
@@ -189,18 +190,18 @@ class SessionPaneSwitcher:
                 terminals[observed.path] = None
         if not terminals:
             raise hidden or SessionPaneError(
-                "No OpenCode terminal reports showing this session. If one does, "
-                f"run `dashpot integrate {run.harness}`"
+                f"No {HARNESS_DISPLAY[run.harness]} terminal reports showing this "
+                f"session. If one does, run `dashpot integrate {run.harness}`"
             )
         return tuple(terminals)
 
 
 def places_of(
-    tmux: Tmux, terminals: Collection[str], none: str
+    tmux: Tmux, terminals: Collection[str], refusal: str
 ) -> tuple[tuple[PanePlace, ...], ...]:
     """Every place of the one live pane on each terminal that has one, pane by pane.
 
-    ``none`` is the refusal when no pane is on any of them.
+    ``refusal`` says that no pane is on any of them.
     """
     panes: dict[str, list[PanePlace]] = {}
     for line in tmux.lines("list-panes", "-a", "-F", PANE_FORMAT):
@@ -208,7 +209,7 @@ def places_of(
         if place is not None and place.terminal in terminals:
             panes.setdefault(place.pane, []).append(place)
     if not panes:
-        raise SessionPaneError(none)
+        raise SessionPaneError(refusal)
     found = [places[0].terminal for places in panes.values()]
     for terminal in found:
         if found.count(terminal) > 1:
@@ -219,14 +220,17 @@ def places_of(
 
 
 def choose_displaying_pane(
-    panes: Sequence[tuple[PanePlace, ...]], client: DashboardClient
+    panes: Sequence[tuple[PanePlace, ...]],
+    terminals: Sequence[str],
+    client: DashboardClient,
 ) -> tuple[PanePlace, ...]:
-    """Choose among the panes that each display the session.
+    """Choose among the panes of the ``terminals`` that each display the session.
 
-    The only one is chosen, or the only one in the dashboard's own tmux
-    session. None is wrong otherwise, but which one is wanted is not known.
+    The only terminal's is chosen, or the only one in the dashboard's own
+    tmux session. None is wrong otherwise, but which one is wanted is not
+    known: a terminal in no pane of this server may be the one.
     """
-    if len(panes) == 1:
+    if len(terminals) == 1:
         return panes[0]
     beside = [
         places
@@ -235,10 +239,13 @@ def choose_displaying_pane(
     ]
     if len(beside) == 1:
         return beside[0]
-    named = ", ".join(f"{places[0].label}.{places[0].index}" for places in panes)
+    named = {
+        places[0].terminal: f"{places[0].label}.{places[0].index}" for places in panes
+    }
     raise SessionPaneError(
-        f"{len(panes)} tmux panes show this session, and Dashpot cannot tell which "
-        f"one you want: {named}"
+        f"{len(terminals)} terminals show this session, and Dashpot cannot tell "
+        "which one you want: "
+        + ", ".join(named.get(terminal, terminal) for terminal in terminals)
     )
 
 

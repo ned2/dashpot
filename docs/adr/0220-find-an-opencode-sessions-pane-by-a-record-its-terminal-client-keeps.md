@@ -36,7 +36,10 @@ would keep naming the session it had left.
 **Dashpot then observes the client.** On each `Enter`, the recorded pid must be
 a live process of Dashpot's own PID namespace with the recorded start time, in
 the foreground of its terminal, and that terminal must be one pane's. A killed,
-suspended or replaced client is refused. The start time is compared exactly, as
+suspended or replaced client is refused. The terminal must also be the same
+device from the client's own root as from Dashpot's: `ps` names a terminal by
+number, and a container that shares the host's PID namespace numbers its own
+from 0. That check is made for every harness's Host Process too. The start time is compared exactly, as
 a Host Process's is; the plugin reads its own again every minute, because `ps`
 derives it from a clock that can be set.
 
@@ -48,7 +51,9 @@ terminal is gone. Codex and Claude Code sessions are found as before.
 
 **Several terminals can show one session.** All are right. Dashpot shows the
 one already in the dashboard's tmux session when exactly one is, and otherwise
-stays put and names each as `session:window.pane`.
+stays put and names each as `session:window.pane`, or by its device when no
+pane of this tmux server has it. A terminal outside tmux counts, since it may
+be the one the person means.
 
 **Without a record, Dashpot says how to get one.** It cannot tell a session no
 terminal shows from a client without the plugin, so the message says both: "No

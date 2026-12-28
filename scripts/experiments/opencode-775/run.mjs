@@ -309,6 +309,7 @@ try {
   await end("two", "SIGTERM");
   await snapshot("terminated");
   await start("two", "--session", sessions.beta);
+  await snapshot("before-pane-closed");
   tmux.tmux("kill-pane", "-t", tmux.names.two.id);
   delete tmux.names.two;
   await delay(1500);

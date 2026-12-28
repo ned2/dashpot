@@ -224,10 +224,23 @@ def test_several_terminals_with_no_single_one_beside_the_dashboard_are_all_named
         ]
     )
     assert refusal(switcher(tmux, records, SECOND), opencode_run()) == (
-        "2 tmux panes show this session, and Dashpot cannot tell which one you "
+        "2 terminals show this session, and Dashpot cannot tell which one you "
         "want: my work:2.0, my work:2.1"
     )
     assert not tmux.switches
+
+
+def test_a_terminal_in_no_pane_counts_among_several(records: Path) -> None:
+    displays(records)
+    displays(records, pid=71)
+    show = switcher(FakeTmux([pane(session="$1")]), records, SECOND)
+    assert refusal(show, opencode_run()) == (
+        "2 terminals show this session, and Dashpot cannot tell which one you "
+        "want: my work:2.0, /dev/pts/8"
+    )
+    tmux = FakeTmux([pane()])
+    switcher(tmux, records, SECOND)(opencode_run())
+    assert tmux.switches == [("-c", "/dev/pts/1", "-t", "$0:@3.%5")]
 
 
 def test_a_second_terminal_that_is_no_longer_in_front_leaves_one(
@@ -260,7 +273,10 @@ def pipe(path: Path) -> None:
     [
         pytest.param(replace("{"), id="not-json"),
         pytest.param(replace("[]"), id="not-an-object"),
-        pytest.param(replace(" " * 20_000 + "{}"), id="too-long"),
+        pytest.param(
+            lambda path: path.write_text(path.read_text() + " " * 20_000),
+            id="too-long",
+        ),
         pytest.param(link, id="link"),
         pytest.param(pipe, id="pipe"),
         pytest.param(lambda path: path.chmod(0), id="unreadable"),
@@ -314,7 +330,7 @@ def test_a_directory_that_cannot_be_listed_is_named(records: Path) -> None:
         message = refusal(switcher(FakeTmux([pane()]), records), opencode_run())
     finally:
         records.chmod(0o700)
-    assert message.startswith("Cannot read which session each opencode terminal shows")
+    assert message.startswith("Cannot read which session each OpenCode terminal shows")
 
 
 def test_records_are_kept_in_dashpots_machine_local_state(

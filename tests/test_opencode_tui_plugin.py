@@ -142,7 +142,12 @@ if (scenario === "follow") {
   await sleep(700);
   out.names = names();
   cleanup?.();
-  out.withoutContext = plugin.setup(undefined)?.();
+  plugin.setup(undefined)?.();
+  // Even its own start failing is not the client's to hear of.
+  const { setInterval } = globalThis;
+  globalThis.setInterval = () => { throw new Error("no timers"); };
+  out.started = plugin.setup(context) !== undefined;
+  globalThis.setInterval = setInterval;
 } else if (scenario === "clock-set") {
   const cleanup = plugin.setup(context);
   out.first = (await shows("ses_root")).startedAt;
@@ -153,6 +158,15 @@ if (scenario === "follow") {
   ahead = 122000;
   await sleep(700);
   out.kept = read().startedAt;
+  cleanup();
+} else if (scenario === "slow-start") {
+  // `ps` does not answer the first time.
+  const cleanup = plugin.setup(context);
+  await sleep(700);
+  out.first = names();
+  writeFileSync(process.env.PS_ANSWER, "Mon Dec 28 04:00:00 2026");
+  ahead = 3100;
+  await shows("ses_root");
   cleanup();
 } else if (scenario === "clear") {
   const cleanup = plugin.setup(context);
@@ -246,30 +260,42 @@ def test_a_client_where_nothing_works_runs_on(
     else:
         state.write_text("a file\n")
         observed = drive(driver, "nothing-works", XDG_STATE_HOME=str(state))
-    assert observed == {"names": []}
+    assert observed == {"names": [], "started": False}
 
 
 def test_the_start_time_is_read_again_as_the_clock_can_be_set(
     driver: tuple[str, ...], tmp_path: Path
 ) -> None:
-    answer = tmp_path / "answer"
-    answer.write_text("Mon Dec 28  04:00:00 2026\n")
-    ps = tmp_path / "bin" / "ps"
-    ps.parent.mkdir()
-    ps.write_text(f'#!/bin/sh\n[ "$LC_ALL $TZ" = "C UTC" ] && cat {answer}\n')
-    ps.chmod(0o755)
-
     observed = drive(
-        driver,
-        "clock-set",
-        PS_ANSWER=str(answer),
-        PATH=f"{ps.parent}:{os.environ['PATH']}",
+        driver, "clock-set", **answering(tmp_path, "Mon Dec 28  04:00:00 2026\n")
     )
 
     # Rendered as Dashpot renders a start time, and kept when ``ps`` fails.
     assert observed == {
         "first": "Mon Dec 28 04:00:00 2026",
         "kept": "Mon Dec 28 04:00:01 2026",
+    }
+
+
+def test_a_first_start_time_that_does_not_come_is_asked_for_again_soon(
+    driver: tuple[str, ...], tmp_path: Path
+) -> None:
+    observed = drive(driver, "slow-start", **answering(tmp_path, ""))
+
+    assert observed == {"first": []}
+
+
+def answering(tmp_path: Path, started_at: str) -> dict[str, str]:
+    """An environment whose ``ps`` answers what a scenario last wrote."""
+    answer = tmp_path / "answer"
+    answer.write_text(started_at)
+    ps = tmp_path / "bin" / "ps"
+    ps.parent.mkdir()
+    ps.write_text(f'#!/bin/sh\n[ "$LC_ALL $TZ" = "C UTC" ] && cat {answer}\n')
+    ps.chmod(0o755)
+    return {
+        "PS_ANSWER": str(answer),
+        "PATH": f"{ps.parent}:{os.environ['PATH']}",
     }
 
 
@@ -283,9 +309,19 @@ def test_a_starting_client_clears_what_killed_ones_left(
     namespace = "".join(filter(str.isdigit, pid_namespace() or "")) or "0"
     dead = f"{namespace}-{ended.pid}.json"
     live = f"{namespace}-{os.getpid()}.json"
+    # Another user's process, which may not be signalled, is no dead one.
+    foreign = f"{namespace}-1.json"
     elsewhere = f"1-{ended.pid}.json"
     forgotten = "1-1.json"
-    for name in (dead, f".{dead}.tmp", live, elsewhere, forgotten, "notes.json"):
+    for name in (
+        dead,
+        f".{dead}.tmp",
+        live,
+        foreign,
+        elsewhere,
+        forgotten,
+        "notes.json",
+    ):
         (directory / name).write_text("{}")
     two_days_ago = time.time() - 2 * 24 * 60 * 60
     os.utime(directory / forgotten, (two_days_ago, two_days_ago))
@@ -294,7 +330,7 @@ def test_a_starting_client_clears_what_killed_ones_left(
     observed = drive(driver, "clear")
 
     # One of another PID namespace cannot be told dead, only long abandoned.
-    assert observed["names"] == sorted([live, elsewhere, "notes.json"])
+    assert observed["names"] == sorted([live, foreign, elsewhere, "notes.json"])
 
 
 def test_enter_finds_the_pane_of_the_client_that_shows_the_session(

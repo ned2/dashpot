@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import pty
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -363,14 +365,50 @@ def test_a_processs_terminal_is_read_beside_its_start_time() -> None:
     ],
 )
 def test_a_terminal_ps_cannot_report_is_never_guessed(
-    output: str | None, observed: ProcessTerminal | ProcessUnobservable
+    output: str | None,
+    observed: ProcessTerminal | ProcessUnobservable,
+    tmp_path: Path,
 ) -> None:
+    device = tmp_path.stat()
     completed = Mock(returncode=0 if output else 1, stdout=output or "")
     with (
         patch("dashpot.sessions.processes.os.kill"),
         patch("dashpot.sessions.processes.subprocess.run", return_value=completed),
+        patch("dashpot.sessions.processes.os.stat", return_value=device),
     ):
         assert process_terminal(42) == observed
+
+
+# A process with a devpts mount of its own, in this PID namespace, as in a
+# container started with the host's. Its first terminal is number 0 there.
+OWN_TERMINALS = (
+    "mount -t devpts -o newinstance,ptmxmode=0666,mode=0600 devpts /dev/pts && "
+    "mount --bind /dev/pts/ptmx /dev/ptmx && "
+    "exec script -qc 'echo $$; exec sleep 60' /dev/null"
+)
+
+
+def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts() -> None:
+    if shutil.which("unshare") is None or shutil.which("script") is None:
+        pytest.skip("needs unshare and script")
+    with subprocess.Popen(
+        ["unshare", "-Urm", "sh", "-c", OWN_TERMINALS],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    ) as process:
+        assert process.stdout is not None
+        told = process.stdout.readline().strip()
+        if not told.isdigit():
+            pytest.skip("this host allows no user namespace with a devpts mount")
+        pid = int(told)
+        try:
+            assert process_terminal(pid) == ProcessUnobservable(
+                pid, "isolated-terminal"
+            )
+        finally:
+            os.kill(pid, signal.SIGKILL)
 
 
 def test_a_terminal_whose_process_cannot_be_probed_is_unobservable() -> None:

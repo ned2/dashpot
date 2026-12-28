@@ -82,7 +82,7 @@ check("a client already running loads the plugin when it is installed", () => {
 check("the server lists no plugin of the terminal plugin's, failed or not", () => {
   const [{ status, body }] = of("plugins");
   assert.equal(status, 200);
-  assert(body.data.length > 0);
+  assert(body.data.some((plugin) => plugin.source.path === "$ROOT/config/opencode/plugins/dashpot.js" && plugin.state.status === "active"), "the directory was read");
   assert(!JSON.stringify(body).includes("dashpot-tui"));
 });
 check("a record holds the client's identity and its session, is private, and goes when the client does", () => {
@@ -92,14 +92,19 @@ check("a record holds the client's identity and its session, is private, and goe
   assert.deepEqual([record.sessionId, record.rootSessionId, mode], ["<beta>", "<beta>", "0o600"]);
   assert.equal(at("exited").records.length, 2);
   assert.equal(at("same-session-twice").records.length, 3);
-  for (const step of ["terminated", "pane-closed"]) assert.equal(at(step).records.length, 2, step);
+  for (const [before, after] of [["restarted-after-kill", "terminated"], ["before-pane-closed", "pane-closed"]]) {
+    const { file: closing } = recordOf(before, "two");
+    assert.equal(at(before).records.length, 3, before);
+    assert.equal(at(after).records.length, 2, after);
+    assert(!at(after).records.some((entry) => entry.file === closing), after);
+  }
 });
 check("two terminals on different sessions are told apart", () => {
   goes("two-terminals", "alpha", "one");
   goes("two-terminals", "beta", "two");
 });
 check("of several terminals on one session, the one beside the dashboard is shown, and otherwise all are named", () => {
-  stays("same-session-twice", "alpha", "2 tmux panes show this session, and Dashpot cannot tell which one you want: one:0.0, three:0.0");
+  stays("same-session-twice", "alpha", "2 terminals show this session, and Dashpot cannot tell which one you want: one:0.0, three:0.0");
   assert.deepEqual(["one", "three", "beside"].map((name) => at("one-beside-the-dashboard").panes[name].shows), [["alpha"], ["alpha"], ["alpha"]]);
   goes("one-beside-the-dashboard", "alpha", "beside");
 });
