@@ -19,7 +19,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from ..core.assigned_worker import WorkerState
+from ..core.assigned_worker import AssignedWorker
 from ..core.command_outcomes import OutcomeNote
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
@@ -52,6 +52,7 @@ from .session_exits import (
     daemon_hosted_subagent_stop,
     ended_session_subagent_stop,
     named_subagents,
+    unknown_parentage,
     unreported_subagent_stop,
 )
 from .session_identity import AgentSessionIdentity, IssueWorkError, enclosing_session
@@ -657,13 +658,29 @@ def _orphaned(work: ActiveWork, lookup: ProcessLookup) -> bool:
     )
 
 
-# What ``work show`` says of an assigned Worker, by what the dashboard would
-# report of it (ADR 0096).
-WORKER_STATE_DESCRIPTION: Mapping[WorkerState | None, str] = {
-    "running": "listed as working",
-    "unknown": "listed as working, but its session's liveness is unknown",
-    None: "not listed as working",
-}
+def _worker_standing(worker: AssignedWorker, may_wait: str | None) -> str:
+    """What ``work show`` says of an assigned Worker, as the dashboard would report it.
+
+    A Worker that is not listed is active while a sub-agent that descends
+    from it is (ADR 0209). ``may_wait`` says that its harness does not list
+    one that only waits.
+    """
+    count = worker.descendants
+    if worker.listed:
+        standing = "listed as working"
+        if count:
+            standing += f", with {count} of its sub-agents"
+    elif count:
+        verb = "is" if count == 1 else "are"
+        standing = f"not itself listed as working, but {count} of its sub-agents {verb}"
+    else:
+        standing = "not listed as working"
+    if worker.state == "unknown":
+        joined = ", but" if worker.listed else ";"
+        standing += f"{joined} its session's liveness is unknown"
+    if not worker.listed and may_wait:
+        standing += f". {may_wait}"
+    return standing
 
 
 def show_issue_work(
@@ -676,8 +693,10 @@ def show_issue_work(
     may never be reported stopped, so the line names the harness's way out
     (#374, #419).
     Then come the Workers the run assigned (ADR 0096), each saying whether
-    its session lists it as working, and, for a harness that stops listing
-    one that only waits, that it may be waiting (ADR 0188).
+    its session lists it as working and how many of its sub-agents, and, for a
+    harness that stops listing one that only waits, that it may be waiting
+    (ADR 0188). The sub-agents under no Worker are counted after them, those
+    of unknown parentage apart (ADR 0209).
     """
     root = worktree_root(current)
     active, diagnostics = WorkStore(root).active()
@@ -727,17 +746,36 @@ def show_issue_work(
         messages.extend(
             f"  assigned Worker {worker.worker_id} to {worker.issue_reference_hint} "
             f"({worker.issue_id}) at {worker.worktree}; "
-            + WORKER_STATE_DESCRIPTION[worker.state]
-            + (f". {may_wait}" if worker.state is None and may_wait else "")
+            + _worker_standing(worker, may_wait)
             for worker in assigned_workers(
                 work,
                 NO_WORKER_EVIDENCE if orphaned else workers,
             )
         )
+        if work.workers and not orphaned:
+            messages.extend(_under_no_worker(work, delegating))
     messages.extend(diagnostic.message for diagnostic in diagnostics)
     if not messages:
         messages = ["no active Issue work at this worktree"]
     return messages
+
+
+def _under_no_worker(
+    work: ActiveWork, delegating: Sequence[SessionLocation]
+) -> list[str]:
+    """Count the sub-agents the run's session lists that no Worker of it accounts for."""
+    assigned = {worker.worker_id for worker in work.workers}
+    lines: list[str] = []
+    for location in delegating:
+        if location.record.evidence.match(work.evidence) != "same":
+            continue
+        groups = location.record.lineage.by_worker(assigned)
+        if groups.sessions_own:
+            count = counted(len(groups.sessions_own), "sub-agent")
+            lines.append(f"  {count} assigned to no Issue")
+        if groups.unknown:
+            lines.append(f"  {unknown_parentage(len(groups.unknown))}")
+    return lines
 
 
 # How many of a session's recent events ``work show`` lists, from how far back.

@@ -265,6 +265,9 @@ the live sub-agents, the turn clock, the prompts that tell the late end of an
 overtaken turn, or of a sub-agent since resumed, from a current one
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md),
 [ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)),
+the parents of its live sub-agents, which the publisher reads before the
+store takes its lock
+([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)),
 and a compaction's turn state
 ([ADR 0100](adr/0100-keep-a-compacted-sessions-turn-state.md)) from its own
 previous record, or from the session's fresher record in another store when

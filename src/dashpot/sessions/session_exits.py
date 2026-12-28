@@ -140,6 +140,14 @@ def named_subagents(agents: Sequence[str]) -> str:
     return f"{listed_subagents(len(agents))} ({', '.join(agents)})"
 
 
+def unknown_parentage(count: int) -> str:
+    """Count the listed sub-agents nothing traces to a Worker or the session (ADR 0209)."""
+    return (
+        f"{counted(count, 'sub-agent')} of unknown parentage, which a Worker may "
+        "have started"
+    )
+
+
 # What a harness's reported stop does not say, for one that reports a stop
 # where the sub-agent's work may go on. Claude Code publishes the same
 # ``SubagentStop`` when a sub-agent's turn ends with a background command or

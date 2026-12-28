@@ -79,6 +79,7 @@ POINTER = (
     "dashboard, or dashpot worktree remove with --dry-run) can offer that once "
     "nothing else blocks it."
 )
+UNTRACED = "1 sub-agent of unknown parentage, which a Worker may have started"
 UNPLACED = "Dashpot cannot tell which Worktree a sub-agent works in, so one may be "
 DECLARED = (
     "A declared Worktree is what the Lead stated, not where Dashpot observed the "
@@ -160,7 +161,7 @@ def end_session(at: Path) -> None:
 
 
 def led_arc(tmp_path: Path) -> tuple[Path, Path, Path]:
-    """A Lead at the main Worktree with one Worker elsewhere and one unassigned sub-agent.
+    """A Lead at the main Worktree with one Worker elsewhere and one sub-agent of unknown parentage.
 
     Returned as the main Worktree, the finished Issue's Worktree a person
     wants to remove, and the Worktree the Worker was sent to.
@@ -201,7 +202,7 @@ def test_the_preview_names_the_lead_its_worker_and_counts_the_rest(
         f"(live, bound to {ARC}) has 2 sub-agents listed as working:",
         "          - a Worker assigned to example/project#472, declared Worktree: "
         f"{sibling}",
-        "          - 1 sub-agent assigned to no Issue",
+        f"          - {UNTRACED}",
         f"          {DECLARED}{UNPLACED}working here: wait for them to finish.",
         f"          {WAY_OUT}",
         # The preview offers the override, so it is given in place of the pointer.
@@ -229,15 +230,18 @@ def test_the_json_explains_the_same_facts_beside_the_agent_ids(tmp_path: Path) -
                 "issueId": "I_472",
                 "issueReferenceHint": "example/project#472",
                 "declaredWorktree": str(sibling),
+                "listed": True,
+                "subAgents": [],
             }
         ],
+        "unknownParentage": ["areviewer"],
         "runKnown": True,
         "managedDaemon": False,
     }
     assert blocker["detail"] == (
         f"Claude Code session {PARENT_SESSION} at {root} (live, bound to {ARC}) has "
         "2 sub-agents listed as working: a Worker assigned to example/project#472, "
-        f"declared Worktree: {sibling}; 1 sub-agent assigned to no Issue. "
+        f"declared Worktree: {sibling}; {UNTRACED}. "
         f"{DECLARED}{UNPLACED}working here: wait for them to finish. {WAY_OUT} "
         f"{POINTER}"
     )
@@ -256,7 +260,7 @@ def test_worktree_check_explains_it_and_points_to_the_preview(tmp_path: Path) ->
         f"  - sub-agent: Claude Code session {PARENT_SESSION} at {root} "
         f"(live, bound to {ARC}) has 2 sub-agents listed as working:",
         f"      - a Worker assigned to example/project#472, declared Worktree: {sibling}",
-        "      - 1 sub-agent assigned to no Issue",
+        f"      - {UNTRACED}",
         f"      {DECLARED}{UNPLACED}working here: wait for them to finish.",
         f"      {WAY_OUT}",
         f"      {POINTER}",
@@ -289,7 +293,7 @@ def test_a_refused_removal_says_who_blocks_it_and_how_a_person_may_go_on(
         f"{ARC}) has 2 sub-agents listed as working:",
         f"{indent}  - a Worker assigned to example/project#472, declared Worktree: "
         f"{sibling}",
-        f"{indent}  - 1 sub-agent assigned to no Issue",
+        f"{indent}  - {UNTRACED}",
         f"{indent}  {DECLARED}{UNPLACED}working here: wait for them to finish.",
         f"{indent}  {WAY_OUT}",
         f"{indent}only a person who has checked that none of these sub-agents works "
@@ -663,7 +667,7 @@ async def test_the_dialog_names_the_lead_and_its_workers_at_any_width(
             "a Worker assigned to example/project#472, declared Worktree: "
             f"{sibling.name}",
             "•",
-            "1 sub-agent assigned to no Issue",
+            UNTRACED,
             "One may be working here: Dashpot cannot tell where a sub-agent works, "
             "and a declared Worktree is only what its Lead stated. Wait for them to "
             "finish, or end that session if none is still working.",
@@ -689,8 +693,9 @@ async def test_the_dialog_names_the_lead_and_its_workers_at_any_width(
         assert "aworker" not in str(
             screen.query_one("#cleanup-despite-sessions", Static).render()
         )
-        assert "areviewer\naworker (Worker assigned to example/project#472)" in (
-            details(app)
+        assert (
+            "areviewer (unknown parentage)\naworker (Worker assigned to example/project#472)"
+            in (details(app))
         )
         assert screen.query_one("#cleanup-evidence-0", Collapsible).collapsed
         await pilot.press("escape")

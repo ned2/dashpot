@@ -250,11 +250,20 @@ def target_facts(target: CleanupTarget, now: datetime) -> list[TargetFact]:
 
 
 def agent_lines(blocker: CleanupBlocker) -> list[str]:
-    """Each agent ID a ``sub-agent`` blocker lists, with its assigned Issue, if any."""
+    """Each agent ID a ``sub-agent`` blocker lists, with its Worker's Issue, if any."""
     workers = blocker.listing.workers if blocker.listing is not None else ()
-    issues = {worker.worker_id: worker.issue_reference_hint for worker in workers}
+    roles = {
+        worker.worker_id: f"Worker assigned to {worker.issue_reference_hint}"
+        for worker in workers
+    }
+    for worker in workers:
+        under = f"under the Worker assigned to {worker.issue_reference_hint}"
+        roles.update(dict.fromkeys(worker.sub_agents, under))
+    if blocker.listing is not None and workers:
+        unknown = blocker.listing.unknown_parentage
+        roles.update(dict.fromkeys(unknown, "unknown parentage"))
     return [
-        f"{agent} (Worker assigned to {issues[agent]})" if agent in issues else agent
+        f"{agent} ({roles[agent]})" if agent in roles else agent
         for agent in blocker.agents
     ]
 

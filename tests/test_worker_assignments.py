@@ -216,6 +216,7 @@ def test_an_assigned_worker_runs_on_its_own_issue_not_its_leads(
             worktree=str(first),
             assigned_at=after.workers[0].assigned_at,
             state="running",
+            listed=True,
         ),
     )
     assert activity(run) == {

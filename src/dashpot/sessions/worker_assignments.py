@@ -42,8 +42,9 @@ def assign_worker(
 
     The assignment joins the session's own active Agent Run, unchanged in
     its Issue Binding, identity and location, and ends with it (ADR 0096).
-    The Worker must be a Sub-agent this session's hooks list as working, so
-    a mistyped or foreign identity is refused rather than recorded.
+    The Worker must be a Sub-agent this session's hooks list as working, or
+    one that a listed Sub-agent descends from (ADR 0209), so a mistyped or
+    foreign identity is refused rather than recorded.
     ``worktree`` is where the Lead intends the Worker's commands to run: it
     must be a Worktree of this Repository, and is never taken as evidence
     that the Worker is there. ``outcome`` hears the session, the Issue and
@@ -100,9 +101,9 @@ def assign_worker(
     issue = resolve_issue(root, reference, timeout)
     note.identify(issue_id=issue.id)
     if (
-        WorkerEvidence.recorded(stores, lookup).state(
-            work.harness, work.session_id, work.evidence.process_key, worker_id
-        )
+        WorkerEvidence.recorded(stores, lookup)
+        .activity(work.harness, work.session_id, work.evidence.process_key, worker_id)
+        .state
         is None
     ):
         raise IssueWorkError(

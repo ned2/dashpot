@@ -54,16 +54,20 @@ BlockerKind = Literal[
 
 
 class ListedWorker(PublishedModel):
-    """A sub-agent a ``sub-agent`` blocker lists that its Lead assigned to an Issue.
+    """An assigned Worker a ``sub-agent`` blocker lists, or lists sub-agents of.
 
     ``declared_worktree`` is where the Lead declared the Worker's commands
-    run, never evidence that the Worker is there (ADR 0096).
+    run, never evidence that the Worker is there (ADR 0096). ``sub_agents``
+    are the blocker's ``agents`` that work under the Worker, at any depth, and
+    ``listed`` is false when they are all it lists of it (ADR 0209).
     """
 
     worker_id: str
     issue_id: str
     issue_reference_hint: str
     declared_worktree: str
+    listed: bool = True
+    sub_agents: LaxSequence[str] = ()
 
 
 class SubagentListing(PublishedModel):
@@ -71,8 +75,11 @@ class SubagentListing(PublishedModel):
 
     ``worktree`` is the session's own location, never its sub-agents', and
     ``liveness`` its hook record's outcome. ``issue_id`` is the session's
-    Issue Binding, and ``workers`` the listed sub-agents its Agent Run
-    assigns; the blocker's other ``agents`` are assigned to no Issue.
+    Issue Binding, and ``workers`` the Workers its Agent Run assigns that are
+    listed or have a listed sub-agent; the blocker's other ``agents`` are
+    assigned to no Issue. ``unknown_parentage`` are those of the others that
+    no parent traces to the session, so a Worker may have started them. All of
+    it explains the block, and changes nothing about it (ADR 0209).
     ``run_known`` is false when some Agent Run may be the session's without
     Dashpot being able to tell, so a missing binding or assignment proves
     nothing. ``managed_daemon`` says the managed Codex daemon is known to
@@ -85,6 +92,7 @@ class SubagentListing(PublishedModel):
     issue_id: str | None
     issue_reference_hint: str | None
     workers: LaxSequence[ListedWorker] = ()
+    unknown_parentage: LaxSequence[str] = ()
     run_known: bool = True
     managed_daemon: bool = False
 

@@ -23,6 +23,7 @@ from .ended_run_notices import (
     leave_ended_run_notices,
     take_ended_run_notice,
 )
+from .harnesses import adapter
 from .hook_records import (
     HookRecord,
     HookRecordStore,
@@ -54,6 +55,7 @@ from .processes import (
     host_process_lookup,
     observe_agent_ancestry,
 )
+from .subagent_parents import SubagentParent
 from .work_reconciliation import (
     carry_live_session_work,
     complete_session_work_relocation,
@@ -237,6 +239,7 @@ def publish_hook_event(
         adopted=adopted,
         gone_hosts=_gone_hosts(session_records, identity, lookup),
         left_behind=[item.record for item in left_behind],
+        parents=_subagent_parents(record, event, [*session_records, *switched]),
     )
     destination, state = written.path, written.state
     if written.late:
@@ -342,6 +345,39 @@ def publish_hook_event(
         issue_id=None if changed is None else changed.issue_id,
         notice=notice,
     )
+
+
+def _subagent_parents(
+    record: HookRecord, event: dict[str, Any], records: Iterable[StoredSessionRecord]
+) -> dict[str, SubagentParent]:
+    """What started each Sub-agent ``records`` list, or the event names, as far as known.
+
+    What a record keeps is never read again. The harness is asked of the
+    rest, and of each one above them, on every event of the session: Claude
+    Code writes a Sub-agent's metadata after its first ``SubagentStart``, so
+    a later event learns it, and at the latest its parent's own stop, which
+    is when it first matters (ADR 0209). Read here, before the store takes
+    its locks.
+    """
+    known: dict[str, SubagentParent] = {}
+    wanted = [record.delegate, record.follow_up]
+    for item in records:
+        for agent, parent in item.record.subagent_parents.items():
+            known.setdefault(agent, parent)
+        wanted.extend(item.record.live_subagents)
+    asked: set[str] = set()
+    while wanted:
+        agent = wanted.pop()
+        if agent is None or agent in asked:
+            continue
+        asked.add(agent)
+        parent = known.get(agent) or adapter(record.harness).subagent_parent(
+            event, agent
+        )
+        if parent is not None:
+            known[agent] = parent
+            wanted.append(parent.parent_agent_id)
+    return known
 
 
 def _left_by_gone_process(

@@ -29,6 +29,12 @@ from .harnesses import (
 )
 from .processes import ProcessIdentity, ProcessKey, SessionProcessRecord
 from .session_matching import session_storage_key
+from .subagent_parents import (
+    SubagentParent,
+    SubagentParents,
+    parents_of_listed,
+    readable_parents,
+)
 
 # The state each hook event maps to, before the store reconciles it.
 EVENT_STATES: dict[str, HookRecordState] = {
@@ -180,6 +186,12 @@ class HookRecord(PersistedRecord):
     # the start it is listed for; an end naming any other here is an earlier
     # start's, arriving after the sub-agent was resumed (ADR 0192).
     subagent_prompts: dict[str, list[Any]] = Field(default_factory=dict)
+    # What started each listed sub-agent, and each one above it, listed or
+    # not, as far as its harness has said. One absent here has an unknown
+    # parent, which is not the session's own (ADR 0209).
+    subagent_parents: Annotated[
+        dict[str, SubagentParent], BeforeValidator(readable_parents)
+    ] = Field(default_factory=dict)
     # When this store last saw the session begin an incarnation (its latest
     # ``SessionStart``), so a live move can be told from a restart (ADR
     # 0067); absent on a record written before it was kept, or by a store
@@ -253,9 +265,9 @@ def build_hook_record(
     """The hook record one harness event publishes, before the store derives its rest.
 
     ``turnStartedAt``, ``overtakenPromptIds``, ``liveSubagents``,
-    ``subagentProcesses``, ``subagentPrompts`` and ``lastSessionStartAt`` are
-    the store's to derive against the previous record, so they are left at
-    their defaults here.
+    ``subagentProcesses``, ``subagentPrompts``, ``subagentParents`` and
+    ``lastSessionStartAt`` are the store's to derive against the previous
+    record, so they are left at their defaults here.
     """
     session_id = require_string(event.get("session_id"), "session_id")
     if not SESSION_ID.fullmatch(session_id):
@@ -306,8 +318,9 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
     ``subagentProcesses`` is left out while no listed sub-agent runs in
     another process, so a record of one Host Process keeps the shape it had
     before ADR 0107, ``lastSessionStartAt`` while the store has seen no
-    ``SessionStart``, and ``promptId``, ``overtakenPromptIds`` and
-    ``subagentPrompts`` while there is no such prompt.
+    ``SessionStart``, ``promptId``, ``overtakenPromptIds`` and
+    ``subagentPrompts`` while there is no such prompt, and
+    ``subagentParents`` while no listed sub-agent's parent is known.
     """
     omitted: set[str] = set()
     if not record.subagent_processes:
@@ -320,6 +333,8 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
         omitted.add("overtaken_prompt_ids")
     if not record.subagent_prompts:
         omitted.add("subagent_prompts")
+    if not record.subagent_parents:
+        omitted.add("subagent_parents")
     return record.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
@@ -328,7 +343,8 @@ def unlist_subagents(stored: dict[str, Any], agents: Collection[str]) -> None:
 
     Every other field keeps the form it was written in, and
     ``subagentProcesses`` goes with its last tag, as ``stored_document``
-    leaves it out.
+    leaves it out. So does ``subagentParents``, which keeps the entry of one
+    above a sub-agent still listed (ADR 0209).
     """
     stored["liveSubagents"] = [
         agent for agent in stored["liveSubagents"] if agent not in agents
@@ -339,6 +355,14 @@ def unlist_subagents(stored: dict[str, Any], agents: Collection[str]) -> None:
             hosts.pop(agent, None)
         if not hosts:
             del stored["subagentProcesses"]
+    parents = stored.get("subagentParents")
+    if isinstance(parents, dict):
+        known = read_stored_record(stored).subagent_parents
+        kept = parents_of_listed(stored["liveSubagents"], known)
+        for agent in {*known, *agents} - kept.keys():
+            parents.pop(agent, None)
+        if not parents:
+            del stored["subagentParents"]
 
 
 def is_child_record(record: HookRecord) -> bool:
@@ -509,12 +533,15 @@ def _with_listing(
     record: HookRecord,
     hosts: SubagentHosts,
     prompts: Mapping[str, list[Any]],
+    parents: SubagentParents,
 ) -> HookRecord:
     """``record`` listing the sub-agents of ``hosts``, each tagged with a process not its own.
 
     The tags are omitted where every listed sub-agent is the record's own,
     so a record of one Host Process keeps the shape it had before ADR 0107.
-    ``prompts`` are those the record keeps of sub-agents' starts.
+    ``prompts`` are those the record keeps of sub-agents' starts, and
+    ``parents`` every parent known, of which it keeps those that trace a
+    sub-agent it lists (ADR 0209).
     """
     own = record.session_process
     tags = {
@@ -527,8 +554,24 @@ def _with_listing(
             "live_subagents": sorted(hosts),
             "subagent_processes": tags,
             "subagent_prompts": dict(prompts),
+            "subagent_parents": parents_of_listed(hosts, parents),
         }
     )
+
+
+def _known_parents(
+    learned: SubagentParents, *sources: HookRecord | None
+) -> dict[str, SubagentParent]:
+    """Every parent the event's publisher ``learned`` or one of ``sources`` keeps.
+
+    A sub-agent's parent never changes, so what a record already keeps
+    stands, the first of ``sources`` first.
+    """
+    known = dict(learned)
+    for source in reversed(sources):
+        if source is not None:
+            known |= source.subagent_parents
+    return known
 
 
 def _prompts_left(record: HookRecord, agents: Collection[str]) -> dict[str, list[Any]]:
@@ -1013,6 +1056,7 @@ class HookRecordStore(LockedRecordStore):
         adopted: Mapping[str, list[Any]] | None = None,
         gone_hosts: Collection[ProcessKey] = (),
         left_behind: Iterable[HookRecord] = (),
+        parents: SubagentParents | None = None,
     ) -> HookRecordWrite:
         """Publish one native identity without overwriting another harness.
 
@@ -1043,13 +1087,17 @@ class HookRecordStore(LockedRecordStore):
         ``left_behind`` are the session's older records in other stores, of
         which an end given to a Host Process keeps the sub-agents of those
         naming that process or none: the publisher then removes them (ADR
-        0205). The result names the state the record was stored with, which a
+        0205). ``parents`` are the parents of sub-agents the publisher knows,
+        read before this store takes its locks; the record keeps those that
+        trace a sub-agent it lists (ADR 0209).
+        The result names the state the record was stored with, which a
         caller reports rather than the state the event maps to. A previous record
         whose identity this store cannot read is no evidence, and the event
         replaces it. The late end of a turn Claude Code cut short changes
         nothing here, whether the session has moved on from that turn or has
         ended with it (ADR 0192).
         """
+        learned = parents or {}
         with self.locked_identity(record.session_id, record.harness):
             key, stored = self._stored(record)
             previous = _readable(stored)
@@ -1073,7 +1121,8 @@ class HookRecordStore(LockedRecordStore):
                     prompts = _start_prompts(
                         ending, retained, previous, seed, *spoken_for
                     )
-                    self._replace(key, _with_listing(ending, retained, prompts))
+                    known = _known_parents(learned, previous, seed, *spoken_for)
+                    self._replace(key, _with_listing(ending, retained, prompts, known))
                 else:
                     destination.unlink(missing_ok=True)
                 return HookRecordWrite(
@@ -1111,7 +1160,9 @@ class HookRecordStore(LockedRecordStore):
                 # of its sub-agents' events revives the ended session.
                 hosts = _crossing_boundary(record, subagent_hosts(previous))
                 prompts = _start_prompts(record, hosts, previous)
-                remaining = _with_listing(previous, hosts, prompts)
+                remaining = _with_listing(
+                    previous, hosts, prompts, _known_parents(learned, previous)
+                )
                 if not hosts:
                     destination.unlink(missing_ok=True)
                 elif remaining != previous:
@@ -1190,7 +1241,8 @@ class HookRecordStore(LockedRecordStore):
                 # process its session's own events named (ADR 0107).
                 current = _speaking_for(current, previous)
             prompts = _start_prompts(current, hosts, origin, ended, adopted=adopted)
-            current = _with_listing(current, hosts, prompts)
+            known = _known_parents(learned, origin, ended)
+            current = _with_listing(current, hosts, prompts, known)
             started = turn_started_at(current, origin)
             current = current.model_copy(
                 update={
@@ -1314,7 +1366,8 @@ class HookRecordStore(LockedRecordStore):
                 destination.unlink(missing_ok=True)
             elif previous.subagent_processes:
                 prompts = _prompts_left(previous, remaining)
-                self._replace(key, _with_listing(previous, remaining, prompts))
+                parents = previous.subagent_parents
+                self._replace(key, _with_listing(previous, remaining, prompts, parents))
             else:
                 # A record of one Host Process changes only its list.
                 self._replace(
@@ -1327,6 +1380,9 @@ class HookRecordStore(LockedRecordStore):
                                 if agent in remaining
                             ],
                             "subagent_prompts": _prompts_left(previous, remaining),
+                            "subagent_parents": parents_of_listed(
+                                remaining, previous.subagent_parents
+                            ),
                         }
                     ),
                 )

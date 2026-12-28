@@ -579,6 +579,13 @@ Process taking its session on does not end: it stays listed while that
 process lives, and its own events never change the Host Process a parent's
 record names
 ([ADR 0107](adr/0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md)).
+Its **parent** is what started it: another Sub-agent, or the session itself.
+Claude Code alone reports it, in a metadata file, so on another harness, and
+until that file is read, a Sub-agent is of **unknown parentage**, which never
+means the session started it. A Sub-agent's descendants are those it started
+and all that they started. Parentage attributes and explains, and never lifts
+a Cleanup blocker
+([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)).
 _Avoid_: child session for a fork; treating a Sub-agent's location as its
 parent's Observation Location; treating a session's end as its Sub-agents'
 end
@@ -644,8 +651,10 @@ Workers, named by the harness-native Sub-agent identity its launch returned,
 works on an Issue, by Issue Identity, with its commands in a named Worktree.
 It is held on the Lead's Agent Run, which it leaves unchanged, and ends with
 that run or with `dashpot work unassign`. The Issue counts the Worker's
-activity only while the Lead's hook records report it working, so an
-assignment alone shows nothing. The Worktree it names is a declaration,
+activity only while the Lead's hook records report the Worker, or a Sub-agent
+that descends from it, working
+([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)),
+so an assignment alone shows nothing. The Worktree it names is a declaration,
 never evidence that the Worker is there
 ([ADR 0096](adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).
 An offered removal of that Worktree warns of a Claude Code Worker that is not
@@ -801,8 +810,8 @@ own surface
 The shared agent-activity column (`◈`) uses `●` running, `◐` waiting, and
 `○` unknown. Sessions shows one Agent Session; Worktrees and Branches summarize
 located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
-Workers assigned to each Issue that their Lead's hooks report working, never
-a Lead's own state on its Workers' Issues. The
+Workers assigned to each Issue that their Lead's hooks report working, through
+their own Sub-agents too, never a Lead's own state on its Workers' Issues. The
 liveliest state wins and an absent aggregate is blank. While Sessions,
 Worktrees, or Branches has focus on Dashboard, related-row emphasis follows
 only direct accepted relationships within that peer. Sessions links its
