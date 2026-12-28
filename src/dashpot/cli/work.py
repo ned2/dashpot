@@ -186,7 +186,8 @@ def assign(
     The assignment joins this session's active Agent Run, whose Issue
     Binding and location stay as they are, and ends with it. The Issue
     shows the Worker's activity while this session's hooks list it, or a
-    sub-agent it started, as working; the assignment alone shows nothing.
+    sub-agent known to descend from it, as working; the assignment alone
+    shows nothing.
     """
     with command_outcome("work assign") as outcome:
         print_lines(
