@@ -47,38 +47,50 @@ check("The run finished on Claude Code 2.1.358 with the updater off, and left no
   assert.equal(one("cleanup.remaining").count, 0);
 });
 
-check("The guarded command took the login refresh lock in 1 of 50 runs, with an expired login beside settings that name a key helper, hooks and an MCP server", () => {
+check("The guarded command took the login refresh lock in 1 of 50 runs, with an expired login in a configuration that names a key helper, a status line command, hooks and an MCP server", () => {
   const record = guarded("helpers");
   assert.equal(record.runs, 50);
   assert.equal(record.wrote[LOCK("config-helpers")], 1);
   assert.equal(record.wrote["rmdir $ROOT/config-helpers/.oauth_refresh.lock"], 1);
 });
 
-check("In 100 guarded runs each with an expired login and with one near its expiry, and no such settings, none took the lock", () => {
-  for (const label of EXPIRING) { assert.equal(guarded(label).runs, 100); unchanged(guarded(label)); }
+check("In 100 guarded runs each with an expired login and with one near its expiry, and nothing of that kind, none took the lock or wrote anything, and 100 untraced runs with each changed no file", () => {
+  for (const label of EXPIRING) {
+    assert.equal(guarded(label).runs, 100);
+    unchanged(guarded(label));
+    const [untraced] = effects(label, "guarded", false);
+    assert.deepEqual([untraced.runs, untraced.files], [100, []]);
+  }
 });
 
-check("With a valid login or none, no run of either form took the lock or wrote anything", () => {
-  for (const label of ["signed-out", "login-valid"]) for (const record of of("effects", (entry) => entry.label === label)) unchanged(record);
+check("Signed out or with a valid login, where `.claude.json` existed, no traced run of either form took the lock or wrote anything, and no untraced one changed a file", () => {
+  for (const label of ["signed-out", "login-valid"]) {
+    assert.equal(guarded(label).runs, 100);
+    for (const record of of("effects", (entry) => entry.label === label)) unchanged(record);
+  }
 });
 
-check("With an expired login or one near its expiry, guarded runs tried to create the configuration directory, as every plain run did; with a valid login or none, no run of either form did", () => {
+check("With an expired login or one near its expiry, guarded runs tried to create the configuration directory, as every plain run did; signed out or with a valid login, where `.claude.json` existed, no traced run did, but a run that created that file did too", () => {
   assert.equal(guarded("login-expired").refused[ENSURED("config-login-expired")], 100);
   assert.equal(guarded("login-near-expiry").refused[ENSURED("config-login-near-expiry")], 99);
   assert.equal(guarded("helpers").refused[ENSURED("config-helpers")], 49);
   for (const label of EXPIRING) for (const record of effects(label, "plain", true)) assert.equal(record.refused[ENSURED(`config-${label}`)], record.runs);
   for (const label of ["signed-out", "login-valid"]) for (const form of ["plain", "guarded"]) for (const record of effects(label, form, true)) assert.equal(record.refused[ENSURED(`config-${label}`)], undefined);
+  assert.equal(guarded("unused-configuration").refused[ENSURED("config-unused")], 1);
+  assert.equal(guarded("default-configuration-named").refused[ENSURED("home-default/.claude")], 1);
 });
 
-check("The plain command took the lock in 17 and 16 of 20 runs with an expired login, and in 9 and 16 of 20 with one near its expiry, and left the lock's owner file behind", () => {
+check("The plain command took the lock in 17 and 16 of 20 runs with an expired login, and in 9 and 16 of 20 with one near its expiry, left the lock's owner file behind, and in 8, 8, 5 and 11 of those runs took a second lock beside the configuration directory, which no guarded run did", () => {
   assert.deepEqual(EXPIRING.map((label) => effects(label, "plain", true).map((record) => record.wrote[LOCK(`config-${label}`)])), [[17, 16], [9, 16]]);
+  assert.deepEqual(EXPIRING.map((label) => effects(label, "plain", true).map((record) => record.wrote[`mkdir $ROOT/config-${label}.lock`])), [[8, 8], [5, 11]]);
+  for (const label of [...EXPIRING, "helpers"]) assert.equal(guarded(label).wrote[`mkdir $ROOT/config-${label}.lock`], undefined);
   for (const label of EXPIRING) for (const record of [...effects(label, "plain", true), ...effects(label, "plain", false)]) {
     assert.equal(record.runs, 20);
     assert.deepEqual(record.files, [`added $ROOT/config-${label}/.oauth_refresh.lock.owner`]);
   }
 });
 
-check("No run of either form sent a refresh request or changed a login file, though the stand-in endpoint would have answered", () => {
+check("No run of either form sent a refresh request or changed a login file", () => {
   for (const record of of("effects")) {
     assert(Object.keys(record.requests).every((request) => request === "HEAD api.anthropic.com/api/hello"), record.label);
     assert(record.files.every((file) => !file.includes(".credentials.json")), record.label);
@@ -86,9 +98,9 @@ check("No run of either form sent a refresh request or changed a login file, tho
   assert(of("login").every((record) => record.renewed !== true));
 });
 
-check("The only name looked up was api.anthropic.com: by plain runs always, and by untraced guarded runs with a valid login, which opened 2 connections in 100 runs", () => {
+check("The only name looked up was api.anthropic.com: by every traced plain run, and by untraced guarded runs with a valid login, which opened 2 connections in 100 runs", () => {
   for (const record of of("effects")) assert(Object.keys(record.lookups).every((name) => name === "api.anthropic.com"), record.label);
-  for (const record of of("effects", (entry) => entry.form === "plain")) assert(record.lookups["api.anthropic.com"] >= record.runs);
+  for (const record of of("effects", (entry) => entry.form === "plain")) assert(record.lookups["api.anthropic.com"] > 0 && (!record.traced || record.connected["127.0.0.53:53"] === record.runs), record.label);
   const [valid] = effects("login-valid", "guarded", false);
   assert.deepEqual([valid.runs, valid.lookups["api.anthropic.com"], valid.connections], [100, 196, 2]);
   const others = of("effects", (entry) => entry.form === "guarded" && entry !== valid);
@@ -102,12 +114,12 @@ check("The guarded command created `.claude.json` and a backup where there was n
   }
 });
 
-check("The guarded command wrote nothing when signed out, with a valid login, in the default directory left unnamed, or in a configuration made by 2.1.353", () => {
+check("The guarded command, traced, wrote nothing when signed out, with a valid login, in the default directory left unnamed, or in a configuration made by 2.1.353", () => {
   assert.equal(environment.olderVersion, "2.1.353");
   for (const label of ["signed-out", "login-valid", "default-configuration", "older-release-configuration"]) unchanged(guarded(label));
 });
 
-check("No run started a program, a hook, a supervisor or any process that outlived it", () => {
+check("No traced run started a program, and no run at all published a hook, started a supervisor or left a process", () => {
   for (const record of of("effects")) {
     assert.deepEqual(record.started ?? {}, {}, record.label);
     assert.deepEqual(record.hooks, []);
