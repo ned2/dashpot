@@ -104,6 +104,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   dropping a sub-agent since resumed. A few orders in which the event does not
   say it is late remain, such as a sub-agent resumed within the very turn it
   failed in.
+- A `SessionEnd` that Dashpot refuses, because it is older than what the session
+  did since or comes from another process, no longer ends the session's Issue
+  work. It changes nothing, and its `hook.outcome` says `unchanged`.
+- A session that ends after a hook could not observe its process no longer
+  stays listed at a Worktree it had left. Its end now also removes its older
+  records there that name its process or none, and keeps the sub-agents they
+  list as working.
 - The supported Claude Code release is 2.1.358, up from 2.1.317.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see

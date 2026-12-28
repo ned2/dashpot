@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
+amended-by: 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0053-continue-an-orphaned-agent-run-when-its-session-resumes.md, 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0075-end-an-orphaned-run-at-its-replacements-session-end.md, 0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md, 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md, 0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md
 ---
 
 # Reconcile the session's Agent Run at SessionEnd
@@ -93,6 +93,12 @@ session, which the last consequence below describes.
 [ADR 0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)
 leaves a Codex session whose run ended a notice, apart from the Work Store,
 which its next turn is told.
+
+[ADR 0205](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)
+ends the run only when the hook store accepts the `SessionEnd`. One it refuses,
+as stale or as another Host Process's, leaves the run as it is, except where a
+replaced worker's end continues its session's orphaned run and ends it (ADR
+0075).
 
 ## Considered options
 

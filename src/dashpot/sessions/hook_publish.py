@@ -30,6 +30,7 @@ from .hook_records import (
     ends_subagent,
     hosts_subagent,
     is_child_record,
+    names_another_process,
     project_session_store,
     session_start_kind,
     state_directory,
@@ -60,6 +61,7 @@ from .work_reconciliation import (
     end_session_work,
     event_worktrees,
     hook_store_at,
+    records_left_behind,
     remove_ended_session_records,
 )
 from .work_store import ActiveWork
@@ -117,14 +119,17 @@ def publish_hook_event(
     and every live record its session left behind at another Worktree
     (ADR 0102). A Conversation Switch's ``SessionStart`` takes over the
     sub-agents of the session its Host Process switched from, which stop
-    listing them once the new record does (ADR 0101). ``SessionEnd`` first
+    listing them once the new record does (ADR 0101). A ``SessionEnd`` first
     continues an orphaned run the session holds here (ADR 0075), then ends the
     session's run before its record is removed, and removes its older records
-    elsewhere in the Repository; a ``SessionEnd`` from a managed Codex daemon
-    instead leaves its runs to a settler ``settle`` starts once the record is
-    written, which ends them only if the daemon keeps running (ADR 0086), and
-    so does one from a worker of Claude Code's supervisor, whose settler ends
-    them only if the session does not start again (ADR 0187).
+    elsewhere in the Repository. One its store refuses reconciles and removes
+    nothing (ADR 0205), unless the refusing record's Host Process is gone and
+    the end continued such a run: it is then the session's own. A
+    ``SessionEnd`` from a managed Codex daemon instead leaves its runs to a
+    settler ``settle`` starts once the record is written, which ends them only
+    if the daemon keeps running (ADR 0086), and so does one from a worker of
+    Claude Code's supervisor, whose settler ends them only if the session does
+    not start again (ADR 0187).
     Any other event is reconciled by at
     most one route, in order: a declared relocation's completion (ADR 0029),
     a Live Relocation (ADR 0067), or an orphan continuation (ADR 0053).
@@ -166,11 +171,19 @@ def publish_hook_event(
     # The runs this end ended, or left to a settler when it is ``deferred``.
     reconciled: list[tuple[Path, ActiveWork]] = []
     deferred: DeferredEnd | None = None
-    if ending:
-        # A replaced Claude Code worker can end before any other hook of its
-        # new Host Process reaches the Worktree holding its orphaned run, so
-        # the end continues that run first and then ends it (ADR 0075).
-        continue_session_work(record, identity, lookup)
+    # Asked before anything is reconciled: a refused end changes nothing. The
+    # write below decides again, under its lock (ADR 0205).
+    refusing = store.refusing_record(record) if ending else None
+    # A replaced Claude Code worker can end before any other hook of its
+    # new Host Process reaches the Worktree holding its orphaned run, so
+    # the end continues that run first and then ends it (ADR 0075). The store
+    # there refuses the end for the record the old process left; with that
+    # process proved gone too, the end still takes effect.
+    replaces = False
+    if ending and (refusing is None or _left_by_gone_process(refusing, record, lookup)):
+        continued = continue_session_work(record, identity, lookup)
+        replaces = refusing is not None and continued is not None
+    if ending and (refusing is None or replaces):
         settles_by = (
             None
             if identity is None
@@ -211,11 +224,19 @@ def publish_hook_event(
         for agent in subagents_hosted_by(item.record, record.session_process):
             starts = item.record.subagent_prompts.get(agent, [])
             adopted[agent] = starts or adopted.get(agent, [])
+    left_behind = (
+        records_left_behind(
+            session_records, record, worktrees=worktrees, written=store.directory
+        )
+        if ending
+        else []
+    )
     written = store.write(
         record,
         seed=seed,
         adopted=adopted,
         gone_hosts=_gone_hosts(session_records, identity, lookup),
+        left_behind=[item.record for item in left_behind],
     )
     destination, state = written.path, written.state
     if written.late:
@@ -232,9 +253,20 @@ def publish_hook_event(
     if moved_from is not None:
         _release_moved_from(record, moved_from, session_records, destination)
     if ending:
+        accepted = state == "ended"
+        if not accepted and not replaces:
+            # A run the check let this end stop, before a newer event had the
+            # write refuse it, is over all the same: its session is told.
+            if deferred is None:
+                leave_ended_run_notices(reconciled, ended_at=record.last_activity_at)
+            return HookPublication(destination)
+        # The store kept nothing of a replaced worker's end, which speaks for
+        # the process it came from.
+        ended_by = written.ended_by if accepted else record.process_key
         remove_ended_session_records(
             record,
-            identity,
+            ended_by,
+            accounted=written.accounted,
             worktrees=worktrees,
             written=destination.parent,
             global_store=directory,
@@ -309,6 +341,21 @@ def publish_hook_event(
         work=work,
         issue_id=None if changed is None else changed.issue_id,
         notice=notice,
+    )
+
+
+def _left_by_gone_process(
+    refusing: HookRecord, ending: HookRecord, lookup: ProcessLookup
+) -> bool:
+    """Whether another Host Process, now proved gone, left the record refusing ``ending``."""
+    process = refusing.session_process
+    return (
+        process is not None
+        and names_another_process(refusing, ending)
+        and session_liveness(
+            process.identity.key, lookup, namespace=process.pid_namespace
+        ).liveness
+        == "gone"
     )
 
 

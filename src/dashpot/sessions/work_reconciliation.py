@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
@@ -26,6 +26,7 @@ from .hook_scan import (
 from .liveness import LivenessProbe, session_liveness
 from .processes import (
     ProcessIdentity,
+    ProcessKey,
     ProcessLookup,
     host_process_lookup,
 )
@@ -556,10 +557,45 @@ def _carry_run(
     return relocated if moved else None
 
 
+def records_left_behind(
+    records: Iterable[StoredSessionRecord],
+    record: HookRecord,
+    *,
+    worktrees: Sequence[Path],
+    written: Path,
+) -> list[StoredSessionRecord]:
+    """The session's older live records in stores other than the one at ``written``.
+
+    ``records`` are the session's as the publisher read them before it writes
+    the ``SessionEnd`` ``record``. The end keeps the working sub-agents of
+    those it speaks for before ``remove_ended_session_records`` removes them
+    (ADR 0205).
+    """
+    return [
+        item
+        for item in records
+        if not same_path(item.store, written) and _left_before(item, record, worktrees)
+    ]
+
+
+def _left_before(
+    item: StoredSessionRecord, ending: HookRecord, worktrees: Sequence[Path]
+) -> bool:
+    """Whether ``item`` is a live record of the Repository no newer than ``ending``."""
+    return (
+        # An ended record never reads live; one is kept only for the
+        # sub-agents an earlier end left working (ADR 0095).
+        not item.record.ended
+        and item.last_activity <= observed_instant(ending.last_activity_at)
+        and any(same_path(item.worktree, one) for one in worktrees)
+    )
+
+
 def remove_ended_session_records(
     record: HookRecord,
-    process: ProcessIdentity | None,
+    ended_by: ProcessKey | None,
     *,
+    accounted: frozenset[str],
     worktrees: Sequence[Path],
     written: Path,
     global_store: Path | None = None,
@@ -573,17 +609,18 @@ def remove_ended_session_records(
     ``SessionEnd`` just published to the store at ``written``. Under the
     session's hook-store locks, a record in any other reachable store is
     removed only when it carries the session's own identity, places it at a
-    Worktree of the Repository, names the Host Process the ``SessionEnd``
-    itself was observed from (both observed, so another process's
-    ``SessionEnd`` for the same id removes nothing), and is not newer than
-    the ``SessionEnd``. The global store counts as one of those stores, since
-    it holds records of Worktrees whose checkout is not configured (ADR 0069).
+    Worktree of the Repository, is not newer than the ``SessionEnd``, and
+    names either ``ended_by``, the Host Process the end was given to, or none.
+    A record naming another process is kept, as is any that names one when the
+    end was given to none. So is one listing a sub-agent that is not among
+    ``accounted``, the ones the end kept (ADR 0205). The global store counts as
+    one of those stores, since it holds records of Worktrees whose checkout is
+    not configured (ADR 0069).
     """
-    if process is None or not worktrees:
+    if not worktrees:
         return
     harness = record.harness
     session_id = record.session_id
-    ended_at = observed_instant(record.last_activity_at)
     stores = [
         store
         for store in reachable_hook_stores(worktrees, global_store)
@@ -593,12 +630,9 @@ def remove_ended_session_records(
         records, _unreadable = stored_session_records(stores, harness, session_id)
         for item in records:
             if (
-                item.process_key != process.key
-                or item.last_activity > ended_at
-                or not any(same_path(item.worktree, one) for one in worktrees)
-                # An ended record never reads live; one is kept only for the
-                # sub-agents an earlier end left working (ADR 0095).
-                or item.record.state == "ended"
+                item.process_key not in (None, ended_by)
+                or not _left_before(item, record, worktrees)
+                or not accounted.issuperset(item.record.live_subagents)
             ):
                 continue
             # A record that cannot be removed now is left for observation,

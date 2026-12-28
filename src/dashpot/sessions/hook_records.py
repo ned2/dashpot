@@ -578,6 +578,7 @@ def _retained_subagents(
     previous: HookRecord | None,
     seed: HookRecord | None,
     gone_hosts: Collection[ProcessKey],
+    left_behind: Iterable[HookRecord] = (),
 ) -> SubagentHosts:
     """The sub-agents a ``SessionEnd`` keeps listed in its ended record (ADR 0095).
 
@@ -588,11 +589,15 @@ def _retained_subagents(
     clear them. They are those the session's records of that process list,
     with the process each runs in (ADR 0107). The previous record that the
     end was accepted beside is the ending process's even when it names no
-    Host Process, since nothing says another runs the session (ADR 0132).
+    Host Process, since nothing says another runs the session (ADR 0132). So
+    are those of the ``left_behind`` records in other stores that the end
+    speaks for, which the publisher then removes (ADR 0205).
     """
     if ending.session_process is None:
         return {}
     kept: SubagentHosts = {}
+    for record in left_behind:
+        kept.update(_carried_by_host(ending, subagent_hosts(record), gone_hosts))
     if previous is not None and not names_another_process(previous, ending):
         kept.update(_carried_by_host(ending, subagent_hosts(previous), gone_hosts))
     if seed is not None and _same_host_process(seed, ending):
@@ -905,11 +910,17 @@ class HookRecordWrite:
     kept record (ADR 0095); None when the store kept nothing of the event.
     ``late`` says that was because the event ends a turn that the session, or
     its sub-agent, has moved on from, or whose session has ended (ADR 0192).
+    ``ended_by`` is the Host Process an accepted ``SessionEnd`` was given to:
+    the one it names, else the one the previous record named (ADR 0132).
+    ``accounted`` are the sub-agents listed by the records in other stores the
+    end speaks for, each kept here unless its Host Process is gone (ADR 0205).
     """
 
     path: Path
     state: ActiveState | None
     late: bool = False
+    ended_by: ProcessKey | None = None
+    accounted: frozenset[str] = frozenset()
 
 
 class HookRecordStore(LockedRecordStore):
@@ -931,6 +942,52 @@ class HookRecordStore(LockedRecordStore):
             checkout=checkout,
         )
 
+    def refusing_record(self, ending: HookRecord) -> HookRecord | None:
+        """The record for which this store would refuse the ``SessionEnd`` ``ending``, if any.
+
+        Nothing is written or locked, so the publisher can ask before it
+        reconciles anything, and ``write`` decides again, by the same rule,
+        under its lock. A record that cannot be read is no evidence against
+        the end; the write then fails as it does for any event (ADR 0205).
+        """
+        try:
+            _key, stored = self._stored(ending)
+        except (OSError, ValueError, HookRecordError):
+            return None
+        previous = _readable(stored)
+        refused = previous is not None and refuses_end(ending, previous)
+        return previous if refused else None
+
+    def _stored(self, record: HookRecord) -> tuple[str, dict[str, Any] | None]:
+        """The key ``record``'s identity is stored under here, and what is stored there.
+
+        Raises ``ValueError`` when another identity's record holds the key.
+        """
+        session_id, harness = record.session_id, record.harness
+        # The store keeps what a harness published; a record naming an
+        # unsupported harness is refused by the read model, as a diagnostic.
+        native_key = (harness, session_id)
+        scoped_key = session_storage_key(harness, session_id)
+        scoped = self._read(self.record_path(scoped_key))
+        legacy = self._read(self.record_path(session_id))
+        if scoped is not None:
+            key, stored = scoped_key, scoped
+        elif (
+            legacy is None
+            or (legacy.get("harness"), legacy.get("sessionId")) == native_key
+        ):
+            key, stored = session_id, legacy
+        else:
+            key, stored = scoped_key, None
+        if (
+            stored is not None
+            and (stored.get("harness"), stored.get("sessionId")) != native_key
+        ):
+            raise ValueError(
+                "hook destination is occupied by another Agent Session Identity"
+            )
+        return key, stored
+
     def write(
         self,
         record: HookRecord,
@@ -938,6 +995,7 @@ class HookRecordStore(LockedRecordStore):
         seed: HookRecord | None = None,
         adopted: Mapping[str, list[Any]] | None = None,
         gone_hosts: Collection[ProcessKey] = (),
+        left_behind: Iterable[HookRecord] = (),
     ) -> HookRecordWrite:
         """Publish one native identity without overwriting another harness.
 
@@ -964,38 +1022,19 @@ class HookRecordStore(LockedRecordStore):
         ``gone_hosts`` are the Host Processes, other than the event's, that
         the publisher found gone among those running the sub-agents the
         session's records list: a sub-agent of one of them goes, and one of
-        any other process stays listed, tagged with its process (ADR 0107). The
-        result names the state the record was stored with, which a caller
-        reports rather than the state the event maps to. A previous record
+        any other process stays listed, tagged with its process (ADR 0107).
+        ``left_behind`` are the session's older records in other stores, of
+        which an end given to a Host Process keeps the sub-agents of those
+        naming that process or none: the publisher then removes them (ADR
+        0205). The result names the state the record was stored with, which a
+        caller reports rather than the state the event maps to. A previous record
         whose identity this store cannot read is no evidence, and the event
         replaces it. The late end of a turn Claude Code cut short changes
         nothing here, whether the session has moved on from that turn or has
         ended with it (ADR 0192).
         """
-        session_id, harness = record.session_id, record.harness
-        # The store keeps what a harness published; a record naming an
-        # unsupported harness is refused by the read model, as a diagnostic.
-        native_key = (harness, session_id)
-        scoped_key = session_storage_key(harness, session_id)
-        with self.locked_identity(session_id, harness):
-            scoped = self._read(self.record_path(scoped_key))
-            legacy = self._read(self.record_path(session_id))
-            if scoped is not None:
-                key, stored = scoped_key, scoped
-            elif (
-                legacy is None
-                or (legacy.get("harness"), legacy.get("sessionId")) == native_key
-            ):
-                key, stored = session_id, legacy
-            else:
-                key, stored = scoped_key, None
-            if (
-                stored is not None
-                and (stored.get("harness"), stored.get("sessionId")) != native_key
-            ):
-                raise ValueError(
-                    "hook destination is occupied by another Agent Session Identity"
-                )
+        with self.locked_identity(record.session_id, record.harness):
+            key, stored = self._stored(record)
             previous = _readable(stored)
             unreadable = stored is not None and previous is None
             destination = self.record_path(key)
@@ -1004,13 +1043,30 @@ class HookRecordStore(LockedRecordStore):
                 if previous is not None and refuses_end(record, previous):
                     return HookRecordWrite(destination, None)
                 ending = _ending_record(record, previous)
-                retained = _retained_subagents(ending, previous, seed, gone_hosts)
+                spoken_for = [
+                    item
+                    for item in left_behind
+                    if ending.session_process is not None
+                    and not names_another_process(item, ending)
+                ]
+                retained = _retained_subagents(
+                    ending, previous, seed, gone_hosts, spoken_for
+                )
                 if retained:
-                    prompts = _start_prompts(ending, retained, previous, seed)
+                    prompts = _start_prompts(
+                        ending, retained, previous, seed, *spoken_for
+                    )
                     self._replace(key, _with_listing(ending, retained, prompts))
                 else:
                     destination.unlink(missing_ok=True)
-                return HookRecordWrite(destination, "ended")
+                return HookRecordWrite(
+                    destination,
+                    "ended",
+                    ended_by=ending.process_key,
+                    accounted=frozenset(
+                        agent for item in spoken_for for agent in item.live_subagents
+                    ),
+                )
             ended_elsewhere: HookRecord | None = None
             if (
                 previous is not None

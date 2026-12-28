@@ -1147,11 +1147,18 @@ A Codex run that a `SessionEnd` ends, at once or through its settler, leaves its
 session an [Ended-Run Notice](domain-language.md), which the session's next turn
 is told
 ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
-A `SessionEnd` leaves the record as it was
-only when the record is newer, or names a different Host Process from the
-one the end names. Where only one of the two names a process, as when a
+A `SessionEnd` is refused
+only when the session's record is newer, or names a different Host Process from
+the one the end names. A refused end changes nothing: the record, the session's
+Agent Run and its records in other stores stay as they were, no settler starts,
+and the hook's outcome says `unchanged`. The one exception is a replaced Claude
+Code worker's end, which still ends the orphaned run it continues when the
+process the record names is gone
+([ADR 0075](adr/0075-end-an-orphaned-run-at-its-replacements-session-end.md)).
+Where only one of the two names a process, as when a
 hook's ancestry probe failed, the end is accepted as that process's
-([ADR 0132](adr/0132-refuse-a-session-end-only-on-another-named-host-process.md)).
+([ADR 0132](adr/0132-refuse-a-session-end-only-on-another-named-host-process.md),
+[ADR 0205](adr/0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)).
 A session that was killed, or whose `SessionEnd` hook never ran, is dropped
 quietly and its stale record and lock file are cleaned up, unless it leaves
 an Orphaned Agent Run behind, which keeps the record for when it was last seen
@@ -1415,10 +1422,13 @@ hooks, carries nothing
 at one Worktree while its session's freshest current record places it at
 another is reported as `work-session-elsewhere`, naming both; run
 `dashpot work start` there or `dashpot work stop`. A `SessionEnd` also
-removes the session's older records elsewhere in the Repository that its own
-Host Process wrote no later than it, so a record a move left behind does not
-read live after the session ends while a shared Codex process keeps
-running.
+removes the session's older records elsewhere in the Repository, so a record a
+move left behind does not read live after the session ends while a shared Codex
+process keeps running. It removes those naming the Host Process the end was
+accepted as, and those naming none, whose working sub-agents stay listed. It
+keeps one that names another Host Process, and, when neither the end nor its own
+store's record names a process, one that names any or lists a sub-agent
+([ADR 0205](adr/0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)).
 
 ### How the session is identified
 
