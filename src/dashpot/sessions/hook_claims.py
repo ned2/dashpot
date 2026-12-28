@@ -95,7 +95,7 @@ def validate_session_claim(
             f"{name} names a hook record published by {record.display}; the "
             f"identities of two harnesses cannot be combined"
         )
-    if record.outcome in {"ended", "gone"}:
+    if record.over:
         how = "ended" if record.outcome == "ended" else "whose process is gone"
         raise SessionClaimError(
             f"the lifecycle hook record for {name} at {location.worktree} is "

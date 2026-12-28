@@ -17,9 +17,14 @@ from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
 from .harnesses import SESSION_ID, adapter
 from .processes import ProcessLookup, host_process_lookup
 from .session_identity import AgentSessionIdentity, IssueWorkError, enclosing_session
-from .work import refuse_other_host_process, session_runs
+from .work import change_run, refuse_other_host_process, session_runs
 from .work_store import ActiveWork, WorkerAssignment, WorkStore
 from .worker_evidence import WorkerEvidence
+
+ASSIGNING_RUN_CHANGED = (
+    "this Agent Run changed while its Workers were being assigned; "
+    "nothing was overwritten, so inspect it with 'dashpot work show'"
+)
 
 
 def assign_worker(
@@ -127,7 +132,12 @@ def assign_worker(
         *(item for item in work.workers if item.worker_id != worker_id),
         assigned,
     )
-    _replace_assigning_run(store, work, replace(work, workers=workers))
+    change_run(
+        store,
+        work,
+        replace(work, workers=workers),
+        changed=ASSIGNING_RUN_CHANGED,
+    )
     if previous is None:
         note.action = "assigned"
         return [
@@ -167,13 +177,14 @@ def unassign_worker(
         note.action = "no-assignment"
         return [f"this session's Agent Run assigns no Worker {worker_id}"]
     note.identify(issue_id=previous.issue_id)
-    _replace_assigning_run(
+    change_run(
         store,
         work,
         replace(
             work,
             workers=tuple(item for item in work.workers if item.worker_id != worker_id),
         ),
+        changed=ASSIGNING_RUN_CHANGED,
     )
     note.action = "unassigned"
     return [f"unassigned Worker {worker_id} from {previous.issue_reference}"]
@@ -202,14 +213,3 @@ def _assigning_run(
     _worktree, store, work = found[0]
     refuse_other_host_process(session, work, lookup)
     return store, work
-
-
-def _replace_assigning_run(
-    store: WorkStore, expected: ActiveWork, replacement: ActiveWork
-) -> None:
-    """Replace the run's assignments unless something changed the run first."""
-    if not store.replace_current(expected, replacement):
-        raise IssueWorkError(
-            "this Agent Run changed while its Workers were being assigned; "
-            "nothing was overwritten, so inspect it with 'dashpot work show'"
-        )
