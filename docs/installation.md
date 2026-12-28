@@ -223,10 +223,26 @@ can select the directory for this check. It resolves the shared Git
 directory through Git. Under `codex sandbox --profile`, it checks those
 directories with write-free probes, verifies that both cache variables name
 absolute writable directories, checks the selected push remote and its SSH
-configuration where applicable, and runs `gh auth status` by exit status
-only. `--remote` selects a remote other than `origin`.
+configuration where applicable, and asks `gh auth status` whether the active
+logins work. `--remote` selects a remote other than `origin`.
 
-Every failed check includes a remedy, and any failure exits non-zero. JSON
+The check never renews a `gh` login. Since 2.103.0, `gh` can store a login
+that expires, and renews it on use from ten minutes before then; stopping `gh`
+during a renewal can lose the login, and the preflight stops a command that
+outlives `--timeout`. So it asks with `--no-refresh`, and reports `unknown`,
+neither passed nor failed, where that leaves the answer open:
+
+- `authentication`, when the login has expired but `gh` may still renew it,
+  when GitHub is out of reach, or when `gh` does not answer in time;
+- `git-remote`, for a remote not over SSH while a login is due for renewal,
+  since Git may ask `gh` for the login. `git ls-remote` is then not run.
+
+Run `gh auth status` in your own terminal, let it finish, and check again. A
+`gh` from 2.81.0 to 2.102 has no renewal to avoid and gives the same answers;
+one older than 2.81.0, below the supported 2.100.0, cannot say why a login
+failed, so its answer is `unknown`.
+
+Every failed or unknown check includes a remedy, and either exits 2. JSON
 includes the same checks, remedies and limits, so an operator launcher can
 call it. Raw command output and credential values are withheld. A failed
 or timed-out sandbox probe is a failed check; it is never treated as a

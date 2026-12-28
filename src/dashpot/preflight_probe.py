@@ -10,15 +10,22 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
 import time
 from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from types import FrameType
-from typing import NoReturn
+from typing import Any, NoReturn
 from urllib.parse import urlsplit
+
+# How long before a login expires ``gh`` renews it on its next use
+# (``refreshExpiryLeeway`` in the source of 2.108.0).
+_RENEWAL_LEEWAY = 10 * 60
 
 
 def _stop(process: subprocess.Popen[str]) -> None:
@@ -127,6 +134,82 @@ def _ssh(url: str, timeout: float) -> bool | None:
         return False
 
 
+@dataclass(frozen=True, slots=True)
+class _Login:
+    """What ``gh`` says of the logins it would use."""
+
+    # None where ``gh`` cannot tell without renewing the login.
+    works: bool | None
+    # Whether another ``gh`` command, one Git starts included, may renew it.
+    renewal_due: bool
+
+
+def _renewal_due(account: dict[str, Any], horizon: float) -> bool:
+    """Whether ``gh`` would renew this account's login on a use before ``horizon``."""
+    expiry = account.get("tokenExpiresAt")
+    return bool(account.get("refreshable")) and (
+        expiry is None or datetime.fromisoformat(expiry).timestamp() <= horizon
+    )
+
+
+def _account_works(account: dict[str, Any], renewal_due: bool) -> bool | None:
+    """Whether one account's login works, or none where ``gh`` could not tell."""
+    if account["state"] == "success":
+        return True
+    # Any other error, such as an unreachable network, says nothing of the login.
+    if "HTTP 401" not in account.get("error", ""):
+        return None
+    if not renewal_due:
+        return False
+    # Refused as it stands, but the next ``gh`` command may renew it.
+    expiry = account.get("refreshTokenExpiresAt")
+    expired = expiry is not None and datetime.fromisoformat(expiry) <= datetime.now(UTC)
+    return False if expired else None
+
+
+def _login(timeout: float) -> _Login:
+    """Check the active ``gh`` logins without renewing one.
+
+    A renewal replaces the stored login, so stopping ``gh`` during one can
+    lose it, and every command here can be stopped. ``--no-refresh`` came
+    with renewal itself, in 2.103.0, so a ``gh`` whose help does not name it
+    never renews. ``--json`` came in 2.81.0; an older ``gh`` refuses it, which
+    is no answer. The JSON names accounts, but never a token unless asked to:
+    only each account's state, refusal and expiry are read.
+    """
+    if shutil.which("gh") is None:
+        return _Login(works=False, renewal_due=False)
+    status = ["gh", "auth", "status"]
+    code, usage = _run([*status, "--help"], timeout, capture=True)
+    if code != 0:
+        return _Login(works=None, renewal_due=True)
+    renews = "--no-refresh" in usage
+    if renews:
+        status.append("--no-refresh")
+    code, answer = _run([*status, "--json", "hosts"], timeout, capture=True)
+    if code != 0:
+        return _Login(works=None, renewal_due=renews)
+    try:
+        accounts = [
+            account
+            for host in json.loads(answer)["hosts"].values()
+            for account in host
+            if account["active"]
+        ]
+        # Git may ask for the login at any point of its own timeout.
+        horizon = time.time() + _RENEWAL_LEEWAY + timeout
+        due = [renews and _renewal_due(account, horizon) for account in accounts]
+        works = [
+            _account_works(account, renewal)
+            for account, renewal in zip(accounts, due, strict=True)
+        ]
+    except (AttributeError, LookupError, RecursionError, TypeError, ValueError):
+        return _Login(works=None, renewal_due=renews)
+    if not works or False in works:
+        return _Login(works=False, renewal_due=any(due))
+    return _Login(works=None if None in works else True, renewal_due=any(due))
+
+
 def probe(
     root: str, git_directory: str, remote: str, timeout: float
 ) -> dict[str, bool | None]:
@@ -135,17 +218,24 @@ def probe(
         ["git", "remote", "get-url", "--push", remote], timeout, capture=True
     )
     remote_exists = code == 0 and bool(url)
+    ssh = _ssh(url, timeout) if remote_exists else None
+    login = _login(timeout)
+    # Over any transport but SSH, Git may ask ``gh`` for the login, which has
+    # no option there not to renew it. It runs next, while that answer is fresh.
+    held = login.renewal_due and ssh is None
+    git_remote = None
+    if remote_exists and not held:
+        git_remote = _run(["git", "ls-remote", "--", url], timeout)[0] == 0
     return {
         "worktreeRoot": _writable(root, timeout),
         "gitDirectory": _writable(git_directory, timeout),
         "uvCache": _cache("UV_CACHE_DIR", timeout),
         "preCommitCache": _cache("PRE_COMMIT_HOME", timeout),
         "remote": remote_exists,
-        "ssh": _ssh(url, timeout) if remote_exists else None,
-        "gitRemote": _run(["git", "ls-remote", "--", url], timeout)[0] == 0
-        if remote_exists
-        else None,
-        "authentication": _run(["gh", "auth", "status"], timeout)[0] == 0,
+        "ssh": ssh,
+        "gitRemote": git_remote,
+        "authentication": login.works,
+        "loginRenewalDue": login.renewal_due,
     }
 
 

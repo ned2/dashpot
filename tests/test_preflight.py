@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -35,6 +36,7 @@ def observed(**changes):
         "ssh": None,
         "gitRemote": True,
         "authentication": True,
+        "loginRenewalDue": False,
         **changes,
     }
 
@@ -118,6 +120,8 @@ def test_all_capability_failures_have_remedies_and_no_credential_output(
         observed(uvCache="true"),
         observed(gitRemote=None),
         observed(remote=False, gitRemote=None, ssh=True),
+        observed(remote=False, gitRemote=True),
+        observed(authentication=None, loginRenewalDue=None),
         {},
         None,
     ],
@@ -252,6 +256,225 @@ def executable(path, code):
     path.chmod(0o755)
 
 
+# What ``gh auth status --json hosts`` answered at 2.108.0 for a made-up login
+# that expired, less its times; ``SECRET`` marks what must not leave the probe.
+EXPIRED = {
+    "state": "error",
+    "error": "HTTP 401: Bad credentials (https://api.github.com/)",
+    "active": True,
+    "host": "github.com",
+    "login": "SECRET-LOGIN",
+    "tokenSource": "/SECRET-SOURCE/hosts.yml",
+    "gitProtocol": "https",
+    "refreshable": True,
+}
+WORKING = {
+    **{key: EXPIRED[key] for key in EXPIRED if key not in ("error", "refreshable")},
+    "state": "success",
+    "scopes": "SECRET-SCOPES",
+}
+REJECTED = {key: EXPIRED[key] for key in EXPIRED if key != "refreshable"}
+OFFLINE = {**REJECTED, "error": 'Get "https://api.github.com/": dial tcp: refused'}
+
+
+def expires(account, *, login, renewal=90 * 24 * 3600):
+    """The account with its login and its renewal expiring in so many seconds."""
+    now = datetime.now(UTC)
+    return {
+        **account,
+        "refreshable": True,
+        "tokenExpiresAt": f"{now + timedelta(seconds=login):%Y-%m-%dT%H:%M:%SZ}",
+        "refreshTokenExpiresAt": f"{now + timedelta(seconds=renewal):%Y-%m-%dT%H:%M:%SZ}",
+    }
+
+
+def fake_tools(tmp_path, monkeypatch, answer, *, flags=("--no-refresh", "--json"), url):
+    """Put a ``git`` and a ``gh`` with those flags on PATH; the log they write is returned.
+
+    A ``gh`` command that could renew the login fails the test, as does one
+    that asks for a token.
+    """
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    log = tmp_path / "commands.log"
+    log.touch()
+    record = (
+        f"import sys\nopen({str(log)!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+    )
+    executable(
+        binaries / "git",
+        record + f'if sys.argv[1] == "remote": print({url!r})\nsys.exit(0)',
+    )
+    text = answer if isinstance(answer, str) else json.dumps(answer)
+    executable(
+        binaries / "gh",
+        record
+        + f"flags = {flags!r}\n"
+        + 'if "--help" in sys.argv: print("FLAGS", *flags); sys.exit(0)\n'
+        + "unknown = [arg for arg in sys.argv if arg.startswith('--') and arg not in flags]\n"
+        + 'if unknown: print("unknown flag:", unknown[0], file=sys.stderr); sys.exit(1)\n'
+        + f"print({text!r})",
+    )
+    executable(binaries / "ssh", "import sys; sys.exit(0)")
+    monkeypatch.setenv("PATH", str(binaries) + os.pathsep + os.defpath)
+    monkeypatch.delenv("GIT_SSH_COMMAND", raising=False)
+    return log
+
+
+HTTPS = "https://example.invalid/repository"
+SSH = "git@example.invalid:repository"
+
+
+@pytest.mark.parametrize(
+    "accounts,works,due",
+    [
+        pytest.param([WORKING], True, False, id="working"),
+        pytest.param([expires(WORKING, login=3600)], True, False, id="renewable"),
+        pytest.param([expires(WORKING, login=300)], True, True, id="nearly-expired"),
+        pytest.param([{**WORKING, "refreshable": True}], True, True, id="no-expiry"),
+        pytest.param([expires(EXPIRED, login=-3600)], None, True, id="expired"),
+        pytest.param(
+            [expires(EXPIRED, login=-3600, renewal=-60)],
+            False,
+            True,
+            id="past-renewal",
+        ),
+        pytest.param([REJECTED], False, False, id="rejected"),
+        pytest.param([expires(EXPIRED, login=3600)], False, False, id="revoked"),
+        pytest.param([OFFLINE], None, False, id="offline"),
+        pytest.param([{**OFFLINE, "state": "timeout"}], None, False, id="timeout"),
+        pytest.param([WORKING, OFFLINE], None, False, id="one-out-of-reach"),
+        pytest.param([OFFLINE, REJECTED], False, False, id="one-rejected"),
+        pytest.param(
+            [WORKING, {**expires(EXPIRED, login=-3600), "active": False}],
+            True,
+            False,
+            id="inactive-expired",
+        ),
+    ],
+)
+def test_a_login_is_judged_without_renewing_it(
+    tmp_path, monkeypatch, accounts, works, due
+):
+    answer = {"hosts": {f"host-{n}": [each] for n, each in enumerate(accounts)}}
+    log = fake_tools(tmp_path, monkeypatch, answer, url=HTTPS)
+
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+
+    assert (result["authentication"], result["loginRenewalDue"]) == (works, due)
+    commands = log.read_text().splitlines()
+    assert [each for each in commands if each.startswith("auth")] == [
+        "auth status --help",
+        "auth status --no-refresh --json hosts",
+    ]
+    # Git would ask ``gh`` for the login over HTTPS, and could renew it.
+    assert any(each.startswith("ls-remote") for each in commands) is not due
+    assert result["gitRemote"] is (None if due else True)
+
+
+def test_a_due_renewal_does_not_hold_the_check_of_an_ssh_remote(tmp_path, monkeypatch):
+    answer = {"hosts": {"github.com": [expires(EXPIRED, login=-3600)]}}
+    fake_tools(tmp_path, monkeypatch, answer, url=SSH)
+
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+
+    assert result["loginRenewalDue"] is True
+    assert (result["ssh"], result["gitRemote"]) == (True, True)
+
+
+def test_no_login_at_all_is_a_failure(tmp_path, monkeypatch):
+    fake_tools(tmp_path, monkeypatch, {"hosts": {}}, url=HTTPS)
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+    assert (result["authentication"], result["gitRemote"]) == (False, True)
+
+
+@pytest.mark.parametrize(
+    "flags,account,works",
+    [
+        # 2.81.0 to 2.102.1: no renewal, so nothing is ever due.
+        (("--json",), WORKING, True),
+        (("--json",), REJECTED, False),
+        (("--json",), OFFLINE, None),
+        # Before 2.81.0 there is no JSON, and an exit status alone would call
+        # a login signed out when the network is down.
+        ((), WORKING, None),
+    ],
+)
+def test_a_gh_that_never_renews_is_still_answered_for(
+    tmp_path, monkeypatch, flags, account, works
+):
+    answer = {"hosts": {"github.com": [account]}}
+    log = fake_tools(tmp_path, monkeypatch, answer, flags=flags, url=HTTPS)
+
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+
+    assert (result["authentication"], result["loginRenewalDue"]) == (works, False)
+    assert "--no-refresh" not in log.read_text()
+    assert result["gitRemote"] is True
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "",
+        "not JSON",
+        "[]",
+        '{"hosts": null}',
+        '{"hosts": {"github.com": [{}]}}',
+        json.dumps({"hosts": {"h": [{**EXPIRED, "tokenExpiresAt": "SECRET"}]}}),
+    ],
+)
+def test_an_answer_that_cannot_be_read_is_never_a_verdict(
+    tmp_path, monkeypatch, answer
+):
+    fake_tools(tmp_path, monkeypatch, answer, url=HTTPS)
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+    assert (result["authentication"], result["gitRemote"]) == (None, None)
+
+
+def test_a_gh_that_cannot_describe_itself_is_asked_nothing_more(tmp_path, monkeypatch):
+    log = fake_tools(tmp_path, monkeypatch, {}, url=HTTPS)
+    executable(tmp_path / "bin" / "gh", "import sys; sys.exit(1)")
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+    assert (result["authentication"], result["gitRemote"]) == (None, None)
+    assert "ls-remote" not in log.read_text()
+
+
+def test_a_missing_gh_fails_and_holds_nothing(tmp_path, monkeypatch):
+    fake_tools(tmp_path, monkeypatch, {}, url=HTTPS)
+    (tmp_path / "bin" / "gh").unlink()
+    # A ``gh`` of the machine's own must not be found instead.
+    monkeypatch.setenv("PATH", str(tmp_path / "bin"))
+    result = probe(str(tmp_path), str(tmp_path), "origin", 5)
+    assert (result["authentication"], result["gitRemote"]) == (False, True)
+
+
+@pytest.mark.parametrize("rejected", [False, True])
+def test_an_unknown_login_neither_passes_nor_reads_as_signed_out(
+    tmp_path, monkeypatch, rejected
+):
+    root = repository(tmp_path)
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    response = observed(
+        authentication=None, gitRemote=None, loginRenewalDue=True, uvCache=not rejected
+    )
+    report = preflight.check_codex_profile(
+        root, "arc", runner=runner_for(response, []), settings=Settings(), environ={}
+    )
+
+    assert not report.passed
+    unknown = {c.name: c for c in report.checks if c.status == "unknown"}
+    assert set(unknown) == {"git-remote", "authentication"}
+    for check in unknown.values():
+        assert check.remedy is not None
+        assert "Run `gh auth status` in your own terminal" in check.remedy
+    lines = preflight.describe_preflight(report)
+    outcome = "failed" if rejected else "not confirmed"
+    assert lines[0] == f"Codex profile arc: {outcome}"
+    assert any(line.startswith("unknown: authentication: ") for line in lines)
+    assert not any(line.startswith("failed: authentication") for line in lines)
+
+
 def test_probe_script_discards_authentication_output_with_stateless_tools(
     tmp_path,
 ):
@@ -265,7 +488,10 @@ def test_probe_script_discards_authentication_output_with_stateless_tools(
     )
     executable(
         binaries / "gh",
-        'import sys\nprint("SECRET-CREDENTIAL")\nprint("SECRET-CREDENTIAL", file=sys.stderr)\nsys.exit(1)',
+        "import sys\n"
+        + 'if "--help" in sys.argv: print("--no-refresh"); sys.exit(0)\n'
+        + f"print({json.dumps({'hosts': {'h': [{**REJECTED, 'token': 'SECRET'}]}})!r})\n"
+        + 'print("SECRET-CREDENTIAL", file=sys.stderr)',
     )
     environment = {
         "PATH": str(binaries) + os.pathsep + os.defpath,
@@ -307,7 +533,7 @@ def test_probe_honors_the_operator_ssh_command_and_collects_other_failures(
         binaries / "git",
         'import sys\nif sys.argv[1] == "remote": print("ssh://git@example.invalid:2222/repository")\nsys.exit(0 if sys.argv[1] == "remote" else 1)',
     )
-    executable(binaries / "gh", "import sys; sys.exit(1)")
+    executable(binaries / "gh", "print('{\"hosts\": {}}')")
     executable(
         binaries / "ssh",
         'import sys\nassert sys.argv[1:3] == ["-F", "operator-config"]\nassert sys.argv[-3:] == ["-p", "2222", "git@example.invalid"]\nsys.exit(0)',
@@ -422,7 +648,11 @@ def test_timeout_and_outer_interruption_stop_the_active_command_and_its_helper(
             assert process.returncode == 128 + signal.SIGTERM
         else:
             assert process.returncode == 0
-            assert json.loads(stdout)["authentication"] is False
+            document = json.loads(stdout)
+            # A ``gh`` that never answered says nothing of the login, and Git
+            # is not left to start one that might renew it.
+            assert document["authentication"] is None
+            assert document["gitRemote"] is None
         for pid in pids.values():
             stat = Path(f"/proc/{pid}/stat")
             assert not stat.exists() or stat.read_text().split(") ", 1)[1].startswith(

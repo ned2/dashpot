@@ -396,6 +396,18 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   and let that turn's `dashpot work start` bind, without a fresh prompt. The
   session read unknown under the service that had exited, and `work start` was
   refused as stale. Rerun `dashpot integrate opencode` to update the plugin.
+- Never renew, and so never lose, a `gh` login in `dashpot preflight codex`.
+  It stops a command that takes too long, and stopping `gh` during a renewal
+  can lose the login. A login that `gh` may still renew, or that could not be
+  checked, is now `unknown`, with a remedy, where it was `failed`; the
+  preflight still exits 2. An inactive account no longer counts. The
+  `dashpot-execute-issues` skill tells a Codex lead, as it told each worker,
+  never to interrupt `gh auth status`.
+- Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
+  message says, as one typed `RATE_LIMITED` is.
+- Refuse a Workspace inventory whose anchor cannot be resolved, such as one in
+  an unknown user's home directory or holding a NUL character, in one line that
+  names the Workspace and the anchor. It ended the command in a traceback.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

@@ -384,7 +384,10 @@ harness experiment's fixture runs with isolated configuration and follows
   line, and Dashpot's hook record keeps the Host Process's. Never put a token
   on a command line or in a brief.
 - The brief has the session check its access first. For Issue work the check
-  is its `work start`; otherwise it is `gh auth status --hostname github.com`.
+  is its `work start`; otherwise it is `gh auth status --hostname github.com`,
+  given no short timeout and never interrupted, since it may be renewing the
+  stored login
+  ([ADR 0221](docs/adr/0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md)).
   Add `git ls-remote origin` if the session will push. On a failure the
   session stops and tells the user what failed; a failing `gh auth status`
   means `gh` is unusable, which an offline network causes too. Wait for this

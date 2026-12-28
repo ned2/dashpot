@@ -71,6 +71,7 @@ _GRAPHQL_ERROR_TYPES = {
     "NOT_FOUND": NOT_FOUND,
     "FORBIDDEN": "github-permission",
     "INSUFFICIENT_SCOPES": "github-permission",
+    "RATE_LIMIT": RATE_LIMIT,
     "RATE_LIMITED": RATE_LIMIT,
     "UNAUTHORIZED": AUTHENTICATION,
 }

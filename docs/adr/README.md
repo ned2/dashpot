@@ -130,7 +130,7 @@ of date.
 | 0147 | [Keep an Arc's working record in a local Arc Ledger](0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md) | amended | [0148](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md) |
 | 0148 | [Let Workers write their own Arc Ledger files, and commit under Codex's sandbox](0148-let-workers-write-their-own-arc-ledger-files-and-commit-under-codexs-sandbox.md) | amended | [0149](0149-offer-a-profile-file-launch-for-a-codex-lead.md), [0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) |
 | 0149 | [Offer a profile-file launch for a Codex Lead](0149-offer-a-profile-file-launch-for-a-codex-lead.md) | amended | [0163](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) |
-| 0159 | [Check a Codex Arc launch profile on explicit invocation](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md) | amended | [0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md) |
+| 0159 | [Check a Codex Arc launch profile on explicit invocation](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md) | amended | [0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md), [0221](0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md) |
 | 0160 | [Name the Agent Session a process inside a Worktree descends from](0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md) | accepted | — |
 | 0161 | [Observe a Codex Sub-agent's follow-up turn from the call that starts it](0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md) | amended | [0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md) |
 | 0162 | [End a Claude Code turn cut short only when it is the one running](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md) | amended | [0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) |
@@ -152,3 +152,4 @@ of date.
 | 0209 | [Count a Worker's own Sub-agents as its Issue's activity](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md) | accepted | — |
 | 0210 | [Review a Worktree's changes on explicit key press](0210-review-a-worktrees-changes-on-explicit-key-press.md) | accepted | — |
 | 0218 | [Catch up on the turns OpenCode is running when the plugin loads](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) | accepted | — |
+| 0221 | [Never renew a gh login in a check that can be stopped](0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md) | accepted | — |

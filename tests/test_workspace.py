@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from dashpot import cli
 from dashpot.project.anchors import RepositoryAnchor, Workspace
 from dashpot.project.workspace import (
     WorkspaceConfigError,
@@ -141,6 +142,46 @@ def test_a_workspace_config_nested_too_deeply_is_refused(tmp_path: Path) -> None
     message = str(refusal.value)
     assert message.startswith(f"cannot read workspace config {config}: ")
     assert "while decoding a JSON array" in message
+
+
+@pytest.mark.parametrize(
+    "anchor,shown,reason",
+    [
+        ("/projects/a\0b", r"'/projects/a\x00b'", "null character"),
+        ("~nosuchuser/project", "'~nosuchuser/project'", "home directory"),
+        # JSON can spell half a surrogate pair, which no path can hold.
+        ("/projects/\ud800", r"'/projects/\ud800'", "surrogates not allowed"),
+        # A line break beside the fault leaves the refusal one line.
+        ("~nosuchuser/a\n\x1b[2Jb", r"'~nosuchuser/a\n\x1b[2Jb'", "home directory"),
+    ],
+)
+def test_an_anchor_that_cannot_be_resolved_is_refused_by_name(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    anchor: str,
+    shown: str,
+    reason: str,
+) -> None:
+    config = tmp_path / "workspaces.json"
+    entries = [
+        {"name": "fine", "anchors": ["one"]},
+        {"name": "personal", "anchors": ["one", anchor]},
+    ]
+    config.write_text(json.dumps({"workspaces": entries}))
+
+    with pytest.raises(WorkspaceConfigError) as refusal:
+        load_workspaces(config)
+
+    message = str(refusal.value)
+    assert message.startswith(
+        f"workspace config {config}: Workspace 'personal' anchor {shown} "
+        "cannot be resolved: "
+    )
+    assert reason in message
+    assert message.isprintable()
+
+    assert cli.main(["--json", "--config", str(config)]) == 2
+    assert capsys.readouterr().err == f"dashpot: {message}\n"
 
 
 def test_unknown_workspace_config_fields_are_ignored_with_a_diagnostic(
