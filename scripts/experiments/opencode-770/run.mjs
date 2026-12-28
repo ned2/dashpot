@@ -9,8 +9,8 @@
 // tmux's `pane_title`, the client's argument vector and connections, and what
 // the prototype TUI plugin (../session-terminal-770/presence/tui.js) wrote,
 // beside what the pane's screen is known to show, and the answer of the
-// prototype locator. It then asks the same of a `--standalone` client, and
-// whether that client's private server has the client's terminal.
+// prototype locator. It then asks the same of `--standalone` clients, beside
+// what the terminal of each private server's parent would answer.
 //
 //   node run.mjs <absolute OpenCode 2.6.7 binary>
 //   node verify.mjs <trace.jsonl> [--strict]
@@ -123,6 +123,7 @@ const servicePid = () => { try { return JSON.parse(readFileSync(path.join(env.XD
 // Every process whose environment names the fixture's state directory.
 const fixtureProcesses = () => readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid && environmentOf(Number(name)).XDG_STATE_HOME === env.XDG_STATE_HOME)
   .map((name) => { try { return describe(Number(name)); } catch { return null; } }).filter(Boolean);
+const privateServers = () => fixtureProcesses().filter((entry) => / serve --stdio/.test(entry.cmdline));
 const waitFor = async (predicate, label, timeout = 45000) => {
   const end = Date.now() + timeout;
   while (Date.now() < end) { const value = await predicate(); if (value) return value; await delay(150); }
@@ -130,18 +131,34 @@ const waitFor = async (predicate, label, timeout = 45000) => {
   throw new Error(`Timed out: ${label}`);
 };
 const serves = /\sserve(\s|$)/;
-const clientOf = (name) => onTerminal(tmux.names[name].tty).find((entry) => /^\S*opencode(\s|$)/.test(entry.args) && !serves.test(entry.args)) ?? null;
+// The client in front, or a stopped one when there is none.
+const clientsOf = (name) => onTerminal(tmux.names[name].tty).filter((entry) => /^\S*opencode(\s|$)/.test(entry.args) && !serves.test(entry.args));
+const clientOf = (name) => clientsOf(name).find((entry) => entry.foreground) ?? clientsOf(name)[0] ?? null;
 
 const sessions = {};
 const showing = {};
+const parentOf = (pid) => { try { return describe(pid).ppid; } catch { return null; } };
 const labelled = (text) => Object.entries(sessions).reduce((kept, [label, id]) => kept.replaceAll(id, `<${label}>`), text);
 const presenceRecords = () => { try { return readdirSync(presence).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(presence, name), "utf8"))); } catch { return []; } };
 const locate = (label, ...extra) => {
   const ran = spawnSync("python3", ["-I", locator, "--socket", tmux.socket, "--presence", presence, ...extra, "opencode", sessions[label]], { encoding: "utf8", env: tmux.env });
   return { status: ran.status, pane: ran.status === 0 ? tmux.nameOf(JSON.parse(ran.stdout).pane) : null, reason: ran.status === 0 ? null : ran.stderr.trim() };
 };
-const snapshot = (step) => {
+// The private server hosting each `--standalone` session, its Host Process.
+const hosts = {};
+// What the service answers about its sessions, and whether it names a client.
+const serviceSays = async () => {
+  const pids = Object.keys(tmux.names).flatMap((name) => clientsOf(name)).map((entry) => entry.pid);
+  const answers = {};
+  for (const route of ["/api/session", `/api/session/${sessions.alpha}`, `/api/session/${sessions.alpha}/message`, "/api/session/active"]) {
+    const answer = await request("GET", route);
+    answers[route.replace(sessions.alpha, "<alpha>")] = { status: answer.status, namesAClient: pids.some((pid) => new RegExp(`\\b${pid}\\b`).test(JSON.stringify(answer.body))) };
+  }
+  return answers;
+};
+const snapshot = async (step) => {
   const panes = {};
+  const api = await serviceSays();
   const written = presenceRecords();
   for (const [name, { id, tty }] of Object.entries(tmux.names)) {
     const client = clientOf(name);
@@ -154,9 +171,13 @@ const snapshot = (step) => {
   }
   const service = servicePid();
   const running = service !== null && alive(service);
-  trace("snapshot", { step, panes, service: running ? { pid: service, terminal: terminalOf(service) } : null,
+  trace("snapshot", { step, panes, api, service: running ? { pid: service, terminal: terminalOf(service) } : null,
     presenceFiles: written.length, presenceLive: written.filter((entry) => alive(entry.pid)).length,
-    located: Object.fromEntries(Object.keys(sessions).map((label) => [label, locate(label)])) });
+    // Each record as it stands on disk, for the steps that make writing fail.
+    recorded: written.map((entry) => ({ pid: entry.pid, session: labelled(String(entry.sessionID)) })),
+    hosts: Object.fromEntries(Object.entries(hosts).map(([label, pid]) => [label, { pid, alive: alive(pid), parentIsClient: Object.keys(tmux.names).some((name) => clientsOf(name).some((entry) => entry.pid === parentOf(pid))) }])),
+    located: Object.fromEntries(Object.keys(sessions).map((label) => [label, locate(label)])),
+    byParent: Object.fromEntries(Object.entries(hosts).map(([label, pid]) => [label, locate(label, "--server", String(pid))])) });
 };
 const settled = () => delay(2500);
 const shellReady = (name) => waitFor(() => /ready\$ *$/.test(tmux.text(name).trimEnd()), `${name}'s shell`);
@@ -164,7 +185,7 @@ const start = async (name, ...args) => {
   if (!tmux.names[name]) tmux.open(name, project);
   await shellReady(name);
   await tmux.type(name, ["opencode", ...args].join(" "));
-  await waitFor(() => clientOf(name), `${name}'s client`);
+  await waitFor(() => clientOf(name)?.foreground, `${name}'s client`);
   await delay(4000);
 };
 const create = async (label, title) => {
@@ -173,10 +194,43 @@ const create = async (label, title) => {
   sessions[label] = (made.body.data ?? made.body).id;
   await request("POST", `/api/session/${sessions[label]}/prompt`, { text: `SPIKE:${label}` });
 };
-const end = async (name, signal) => {
+// The id of a session a terminal just made, as the service lists it: the one
+// not known yet, so the plugin's record is never what names it.
+const learn = async (label) => {
+  const all = await request("GET", "/api/session");
+  const known = new Set(Object.values(sessions));
+  const found = (all.body.data ?? all.body).filter((entry) => !entry.parentID).map((entry) => entry.id).filter((id) => !known.has(id));
+  assert.equal(found.length, 1, `one new session for ${label}`);
+  [sessions[label]] = found;
+};
+// A first prompt, once the client has loaded the fixture's model: before that
+// it would ask a hosted one, which the fixture cannot reach. The tab strip
+// holds earlier answers, so only one below the prompt counts.
+const ask = async (name, label) => {
+  await waitFor(async () => {
+    const text = tmux.text(name);
+    // The release notes, which a new home screen shows once.
+    if (/ok enter/.test(text)) { tmux.key(name, "Enter"); await delay(1000); return false; }
+    return /Fixture Loop/.test(text);
+  }, `${name}'s model`);
+  await tmux.type(name, `SPIKE:${label}`);
+  await waitFor(() => new RegExp(`SPIKE:${label}[\\s\\S]*Fixture complete`).test(tmux.text(name)), `${label}'s answer`);
+};
+// Shows another session through the client's own session list.
+const choose = async (name, label, title) => {
+  await tmux.type(name, "/sessions");
+  await delay(1500);
+  tmux.key(name, "-l", title);
+  await delay(1500);
+  tmux.key(name, "Enter");
+  await waitFor(() => tmux.text(name).includes(`SPIKE:${label}`), `${name} to show ${label}`);
+  await settled();
+  showing[name] = label;
+};
+const end = async (name, signal, { sharing = false } = {}) => {
   const client = clientOf(name);
   if (signal) process.kill(client.pid, signal); else { tmux.key(name, "C-c"); await delay(400); if (clientOf(name)) tmux.key(name, "C-c"); }
-  await waitFor(() => !clientOf(name), `${name}'s end`);
+  await waitFor(() => (sharing ? !clientOf(name)?.foreground : !clientOf(name)), `${name}'s end`);
   showing[name] = null;
   await delay(1000);
   if (signal) { await tmux.type(name, "stty sane; clear"); await delay(500); }
@@ -197,70 +251,55 @@ try {
   // Without the plugin; then with it installed while client and service run.
   await start("one", "--session", sessions.alpha);
   showing.one = "alpha";
-  snapshot("without-plugin");
+  await snapshot("without-plugin");
   const plugins = path.join(configHome, "plugins", "dashpot-presence");
   mkdirSync(plugins, { recursive: true });
   copyFileSync(path.join(checkout, "scripts/experiments/session-terminal-770/presence/tui.js"), path.join(plugins, "tui.js"));
   await delay(8000);
-  snapshot("plugin-added-while-running");
+  await snapshot("plugin-added-while-running");
   const listed = await request("GET", "/api/plugin");
   trace("plugins", { status: listed.status, body: JSON.stringify(listed.body).slice(0, 1500) });
   if (!presenceRecords().length) { await end("one"); await start("one", "--session", sessions.alpha); showing.one = "alpha"; }
-  snapshot("one-terminal");
+  await snapshot("one-terminal");
 
   // Two terminals on different sessions, then two on the same one.
   await start("two", "--session", sessions.beta);
   showing.two = "beta";
-  snapshot("two-terminals");
+  await snapshot("two-terminals");
   await start("three", "--session", sessions.alpha);
   showing.three = "alpha";
-  snapshot("same-session-twice");
+  await snapshot("same-session-twice");
 
-  // What the service itself says of its clients.
-  const pids = Object.keys(tmux.names).map((name) => clientOf(name).pid);
-  const api = {};
-  for (const route of ["/api/session", `/api/session/${sessions.alpha}`, `/api/session/${sessions.alpha}/message`, "/api/session/active"]) { const answer = await request("GET", route); api[route.replace(sessions.alpha, "<alpha>")] = { status: answer.status, namesAClient: pids.some((pid) => new RegExp(`\\b${pid}\\b`).test(JSON.stringify(answer.body))) }; }
   const spec = await request("GET", "/openapi.json");
-  trace("api", { answers: api, clientRoutes: Object.keys(spec.body?.paths ?? {}).filter((route) => /client|presence|attach|connection|view/i.test(route)), routes: Object.keys(spec.body?.paths ?? {}).length });
+  trace("api", { clientRoutes: Object.keys(spec.body?.paths ?? {}).filter((route) => /client|presence|attach|connection|view/i.test(route)), routes: Object.keys(spec.body?.paths ?? {}).length });
 
   // A terminal that switches session: a tab, a new session, the session list.
   await start("four", "--session", sessions.gamma);
   showing.four = "gamma";
-  snapshot("before-switch");
+  await snapshot("before-switch");
   await tmux.type("four", "/new");
   await settled();
   showing.four = null;
-  snapshot("home-screen");
-  await tmux.type("four", "SPIKE:delta");
-  await waitFor(() => /Fixture complete/.test(tmux.text("four")), "delta's answer");
+  await snapshot("home-screen");
+  await ask("four", "delta");
   await settled();
-  const all = await request("GET", "/api/session");
-  const known = new Set(Object.values(sessions));
-  sessions.delta = (all.body.data ?? all.body).map((entry) => entry.id).find((id) => !known.has(id));
-  assert(sessions.delta, "the new session's id, from the service");
+  await learn("delta");
   showing.four = "delta";
-  snapshot("switched-to-new");
-  await tmux.type("four", "/sessions");
-  await delay(1500);
-  tmux.key("four", "-l", "Another title");
-  await delay(1500);
-  tmux.key("four", "Enter");
-  await settled();
-  showing.four = "gamma";
-  assert.match(tmux.text("four"), /SPIKE:gamma/);
-  snapshot("switched-by-list");
+  await snapshot("switched-to-new");
+  await choose("four", "gamma", "Another title");
+  await snapshot("switched-by-list");
 
   // Stopped with job control: the shell is in front, not the client.
   tmux.key("two", "C-z");
   await delay(1500);
-  snapshot("suspended");
+  await snapshot("suspended");
   if (!clientOf("two").foreground) await tmux.type("two", "fg");
   await settled();
-  snapshot("resumed-to-foreground");
+  await snapshot("resumed-to-foreground");
 
   // The prototype shows a session's pane to a person's own tmux client.
   await end("three");
-  snapshot("exited");
+  await snapshot("exited");
   tmux.open("dashboard", project);
   const person = await tmux.attach("dashboard");
   for (const label of ["alpha", "beta", "gamma"]) {
@@ -273,16 +312,16 @@ try {
 
   // A killed client leaves its record; the next one in that terminal is another.
   await end("one", "SIGKILL");
-  snapshot("killed");
+  await snapshot("killed");
   await start("one", "--session", sessions.beta);
   showing.one = "beta";
-  snapshot("restarted-after-kill");
+  await snapshot("restarted-after-kill");
   await end("one", "SIGTERM");
-  snapshot("terminated");
+  await snapshot("terminated");
   tmux.tmux("kill-pane", "-t", tmux.names.two.id);
   delete tmux.names.two;
   await delay(1500);
-  snapshot("pane-closed");
+  await snapshot("pane-closed");
 
   // A child session's view, which belongs to its root's Agent Session.
   const child = await request("POST", "/api/session", { title: "Child", parentID: sessions.alpha });
@@ -290,25 +329,84 @@ try {
   sessions.child = (child.body.data ?? child.body).id;
   await start("one", "--session", sessions.child);
   showing.one = "child";
-  snapshot("child-session");
+  await snapshot("child-session");
   await end("one");
   // A record whose pid now belongs to another process: only the start time says so.
   const other = clientOf("four").pid;
   writeFileSync(path.join(presence, "reused.json"), JSON.stringify({ pid: other, startedAt: "Thu Jan 1 00:00:00 2026", sessionID: sessions.alpha, rootID: sessions.alpha, tabs: null }));
-  snapshot("reused-pid");
+  await snapshot("reused-pid");
   rmSync(path.join(presence, "reused.json"));
 
-  // A standalone client: does its private server have the client's terminal?
+  // Two clients on one terminal: the second is killed while the first is
+  // stopped, and the first comes back.
+  await start("shared", "--session", sessions.alpha);
+  tmux.key("shared", "C-z");
+  await waitFor(() => !clientOf("shared").foreground, "shared's client to stop");
+  await tmux.type("shared", "stty sane; clear");
+  await delay(500);
+  await start("shared", "--session", sessions.delta);
+  showing.shared = "delta";
+  await snapshot("second-client");
+  await end("shared", "SIGKILL", { sharing: true });
+  await tmux.type("shared", "fg");
+  await waitFor(() => clientOf("shared")?.foreground, "shared's first client");
+  await settled();
+  showing.shared = "alpha";
+  await snapshot("second-killed-first-back");
+  await end("shared");
+
+  // A record that cannot be written after a switch. First only the writing
+  // fails, so the old record is removed; then nothing in the directory can
+  // change, so the old record stays and goes stale.
+  const record = path.join(presence, `${clientOf("four").pid}.json`);
+  mkdirSync(`${record}.tmp`);
+  await choose("four", "delta", "Fixture complete");
+  await snapshot("write-fails");
+  rmSync(`${record}.tmp`, { recursive: true });
+  await settled();
+  await snapshot("write-works-again");
+  chmodSync(presence, 0o500);
+  await choose("four", "gamma", "Another title");
+  await snapshot("write-and-removal-fail");
+  chmodSync(presence, 0o700);
+  await settled();
+  await snapshot("directory-writable-again");
+
+  // Standalone clients: one, two, one that switches, and closed ones.
+  const standalone = async (name, label) => {
+    const before = new Set(privateServers().map((entry) => entry.pid));
+    await start(name, "--standalone");
+    await ask(name, label);
+    await settled();
+    await learn(label);
+    showing[name] = label;
+    const servers = privateServers().filter((entry) => !before.has(entry.pid));
+    const client = clientOf(name);
+    hosts[label] = servers[0]?.pid;
+    trace("standalone", { client: { pid: client.pid, terminal: terminalOf(client.pid) }, pane: tmux.names[name].tty,
+      servers: servers.map((entry) => ({ pid: entry.pid, childOfClient: entry.ppid === client.pid, terminal: terminalOf(entry.pid), args: entry.cmdline })) });
+  };
   await tmux.type("three", "clear");
-  await start("three", "--standalone", "--prompt", "SPIKE:standalone");
-  await delay(4000);
-  const client = clientOf("three");
-  const servers = fixtureProcesses().filter((entry) => / serve --stdio/.test(entry.cmdline));
-  trace("standalone", { client: { pid: client.pid, terminal: terminalOf(client.pid) }, pane: tmux.names.three.tty,
-    servers: servers.map((entry) => ({ pid: entry.pid, childOfClient: entry.ppid === client.pid, terminal: terminalOf(entry.pid), args: entry.cmdline, foreground: onTerminal(tmux.names.three.tty).find((other) => other.pid === entry.pid)?.foreground ?? null })) });
-  const own = presenceRecords().find((entry) => entry.pid === client.pid);
-  if (own?.sessionID) { sessions.standalone = own.sessionID; showing.three = "standalone"; }
-  snapshot("standalone");
+  await standalone("three", "own");
+  await snapshot("standalone-one");
+  await standalone("one", "second");
+  await snapshot("standalone-two");
+  await tmux.type("three", "/new");
+  await settled();
+  showing.three = null;
+  await snapshot("standalone-home");
+  await ask("three", "later");
+  await settled();
+  await learn("later");
+  hosts.later = hosts.own;
+  showing.three = "later";
+  await snapshot("standalone-switched");
+  await end("three");
+  await delay(1500);
+  await snapshot("standalone-exited");
+  await end("one", "SIGKILL");
+  await delay(1500);
+  await snapshot("standalone-killed");
 } catch (error) {
   failure = error;
   trace("run.failed", { error: String(error?.stack ?? error).slice(0, 2000) });

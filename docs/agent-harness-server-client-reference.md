@@ -151,7 +151,8 @@ and keeping both sides' entries resolves it
   on `0.180.0` (2026-12-28) for
   [#770](https://github.com/ned2/dashpot/issues/770): what a daemon-attached
   terminal's title, arguments, files and connection say about the thread it
-  displays, through `/new`, `/resume`, exit and a killed client.
+  displays, through `/new`, `/resume`, exit, a killed client and a second client
+  on the same terminal.
 
 ### Claude Code evidence
 
@@ -229,7 +230,7 @@ and keeping both sides' entries resolves it
   on `2.6.7` (2026-12-28) for
   [#770](https://github.com/ned2/dashpot/issues/770): a TUI plugin's view of
   its client's session, the shared tab strip, titles, the service's API, and a
-  `--standalone` server's terminal.
+  `--standalone` server's terminal and parent.
 
 ## Shared concepts
 

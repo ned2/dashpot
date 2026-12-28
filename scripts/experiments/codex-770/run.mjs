@@ -7,8 +7,9 @@
 //
 // At each step it records, for every pane, the evidence each candidate gives:
 // tmux's `pane_title`, the client's argument vector, its open files, its
-// connection to the daemon and the text log it writes, beside what the pane's
-// screen is known to show, and the answer of the prototype locator.
+// connection to the daemon, the text log it writes and what the app-server
+// answers, beside what the pane's screen is known to show, and the answers of
+// the prototype locator under each of its rules for a leftover title.
 //
 //   node run.mjs <absolute codex binary> [expected version]
 //   node verify.mjs <trace.jsonl> [--strict]
@@ -16,7 +17,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -51,8 +52,9 @@ const trace = (kind, fields = {}) => {
   appendFileSync(tracePath, retained(JSON.stringify(record)) + "\n");
   return record;
 };
-const sources = ["scripts/experiments/codex-770/run.mjs", "scripts/experiments/session-terminal-770/panes.mjs", "scripts/experiments/session-terminal-770/locate.py", "scripts/experiments/codex-663/ancestry.mjs", "scripts/experiments/codex-663/uds-websocket.mjs"];
+const sources = ["scripts/experiments/codex-770/run.mjs", "scripts/experiments/session-terminal-770/panes.mjs", "scripts/experiments/session-terminal-770/locate.py", "scripts/experiments/session-terminal-770/title-writer.sh", "scripts/experiments/codex-663/ancestry.mjs", "scripts/experiments/codex-663/uds-websocket.mjs"];
 const locator = path.join(checkout, "scripts/experiments/session-terminal-770/locate.py");
+const titleWriter = path.join(checkout, "scripts/experiments/session-terminal-770/title-writer.sh");
 const sourceHashes = () => Object.fromEntries(sources.map((file) => [file, createHash("sha256").update(readFileSync(path.join(checkout, file))).digest("hex")]));
 
 const fixtureBin = path.join(root, "bin");
@@ -97,7 +99,7 @@ const model = http.createServer(async (req, res) => {
   const escalate = /ESCALATE/.test(prompt) && !answered && (payload.tools ?? []).find((tool) => tool.name === "exec_command");
   sse(res, { type: "response.created", response: { id } });
   sse(res, { type: "response.output_item.done", item: escalate
-    ? { type: "function_call", call_id: `call_${records.length}`, name: "exec_command", arguments: JSON.stringify({ cmd: "touch /var/tmp/never-run", sandbox_permissions: "require_escalated", justification: "Fixture approval" }) }
+    ? { type: "function_call", call_id: `call_${records.length}`, name: "exec_command", arguments: JSON.stringify({ cmd: `touch ${path.join(root, "never-run")}`, sandbox_permissions: "require_escalated", justification: "Fixture approval" }) }
     : { type: "message", role: "assistant", id: `msg_${records.length}`, content: [{ type: "output_text", text: "Fixture complete." }] } });
   sse(res, { type: "response.completed", response: { id, usage: { input_tokens: 10, input_tokens_details: null, output_tokens: 4, output_tokens_details: null, total_tokens: 14 } } });
   res.end();
@@ -154,7 +156,9 @@ const waitFor = async (predicate, label, timeout = 45000) => {
   for (const name of Object.keys(tmux.names)) trace("screen", { name, title: tmux.title(name), text: tmux.text(name).trimEnd().slice(-2500) });
   throw new Error(`Timed out: ${label}`);
 };
-const clientOf = (name) => onTerminal(tmux.names[name].tty).find((entry) => /^\S*codex(\s|$)/.test(entry.args)) ?? null;
+// The client in front, or a stopped one when there is none.
+const clientsOf = (name) => onTerminal(tmux.names[name].tty).filter((entry) => /^\S*codex(\s|$)/.test(entry.args));
+const clientOf = (name) => clientsOf(name).find((entry) => entry.foreground) ?? clientsOf(name)[0] ?? null;
 
 // Which conversation each pane's screen shows, as the runner's own actions
 // made it; every candidate is judged against this.
@@ -174,7 +178,31 @@ const logRows = () => {
   const db = new DatabaseSync(path.join(env.CODEX_HOME, file), { readOnly: true });
   try { return db.prepare("SELECT process_uuid AS process, thread_id AS thread, COUNT(*) AS rows FROM logs GROUP BY 1, 2").all().map((row) => ({ ...row })); } finally { db.close(); }
 };
-const snapshot = (step) => {
+const api = async () => {
+  const client = await connectUnixWebSocket(realpathSync(path.join(env.CODEX_HOME, "app-server-control", "app-server-control.sock")));
+  let id = 0;
+  const waiting = new Map();
+  client.on("message", (text) => { const message = JSON.parse(text); if (message.id !== undefined && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); } });
+  const call = (method, params = {}) => new Promise((resolve) => { waiting.set(++id, resolve); client.send(JSON.stringify({ id, method, params })); setTimeout(() => resolve({ error: { message: "no answer" } }), 10000); });
+  await call("initialize", { clientInfo: { name: "spike", title: null, version: "0" }, capabilities: { experimentalApi: true } });
+  client.send(JSON.stringify({ method: "initialized" }));
+  return { call, close: client.close };
+};
+// Every key path of an answer, so the trace keeps its shape and not its text.
+const keyPaths = (value, at = "") => Array.isArray(value) ? value.flatMap((entry) => keyPaths(entry, `${at}[]`))
+  : value && typeof value === "object" ? Object.entries(value).flatMap(([key, entry]) => [`${at}.${key}`, ...keyPaths(entry, `${at}.${key}`)]) : [];
+
+const serverSays = async () => {
+  const client = await api();
+  try {
+    const answers = [await client.call("thread/loaded/list"), await client.call("server/diagnostics")];
+    for (const threadId of Object.values(threads)) answers.push(await client.call("thread/read", { threadId }));
+    const pids = Object.keys(tmux.names).flatMap((name) => clientsOf(name)).map((entry) => entry.pid);
+    return { asked: answers.length, answered: answers.filter((answer) => answer.result).length, keys: [...new Set(answers.flatMap((answer) => keyPaths(answer.result ?? answer.error)))],
+      loaded: labelsIn(JSON.stringify(answers[0].result)), namesAClient: pids.filter((pid) => new RegExp(`\\b${pid}\\b`).test(JSON.stringify(answers))) };
+  } finally { client.close(); }
+};
+const snapshot = async (step) => {
   const daemon = daemonPid();
   const panes = {};
   for (const [name, { id, tty }] of Object.entries(tmux.names)) {
@@ -184,7 +212,7 @@ const snapshot = (step) => {
     panes[name] = {
       shows: showing[name] ?? null, id, tty, title: labelled(tmux.title(name)), command: tmux.command(name),
       client: client && {
-        pid: client.pid, foreground: client.foreground, args: labelled(client.args),
+        pid: client.pid, foreground: client.foreground, onTerminal: clientsOf(name).length, args: labelled(client.args),
         paneInEnvironment: environmentOf(client.pid).TMUX_PANE === id,
         daemonSockets: daemon ? socketsBetween(client.pid, daemon) : 0,
         // Under the Codex home only, and by the threads a name holds.
@@ -194,19 +222,44 @@ const snapshot = (step) => {
     };
   }
   const rows = logRows();
+  const server = daemon ? await serverSays() : null;
   const clientPids = Object.values(panes).map((pane) => pane.client?.pid).filter(Boolean);
   trace("snapshot", {
-    step, panes, daemon: daemon && { pid: daemon, terminal: onTerminal(tmux.names[Object.keys(tmux.names)[0]].tty).some((entry) => entry.pid === daemon), files: labelsIn(openFiles(daemon).join("\n")) },
+    step, panes, server, daemon: daemon && { pid: daemon, terminal: onTerminal(tmux.names[Object.keys(tmux.names)[0]].tty).some((entry) => entry.pid === daemon), files: labelsIn(openFiles(daemon).join("\n")) },
     logDatabase: rows && { daemonRows: rows.filter((row) => row.process?.startsWith(`pid:${daemon}:`)).length, clientRows: rows.filter((row) => clientPids.some((pid) => row.process?.startsWith(`pid:${pid}:`))).length },
     located: Object.fromEntries(Object.keys(threads).map((label) => [label, locate(label)])),
+    byWriter: Object.fromEntries(Object.keys(threads).map((label) => [label, locate(label, "--writer")])),
     titleAlone: Object.fromEntries(Object.keys(threads).map((label) => [label, locate(label, "--trust-title")])),
   });
 };
 
-const ready = (name) => waitFor(() => clientOf(name) && /›/.test(tmux.text(name)), `${name}'s composer`);
+const shellReady = (name) => waitFor(() => /ready\$ *$/.test(tmux.text(name).trimEnd()), `${name}'s shell`);
+// Clears what an ended or stopped client left on the screen and its modes.
+const clean = async (name) => {
+  tmux.key(name, "C-c");
+  await tmux.type(name, "stty sane; clear");
+  await delay(500);
+  await shellReady(name);
+};
+const suspend = async (name) => {
+  tmux.key(name, "C-z");
+  await waitFor(() => !clientOf(name)?.foreground, `${name}'s client to stop`);
+  await delay(1000);
+};
+// The text log a client writes, and whether it is there once the client is not.
+const kill = async (name, signal) => {
+  const { pid } = clientOf(name);
+  const logs = openFiles(pid).filter((file) => file.startsWith(env.CODEX_HOME) && /\.log$/.test(file));
+  process.kill(pid, signal);
+  await waitFor(() => !alive(pid) || !clientsOf(name).some((entry) => entry.pid === pid), `${name}'s end by ${signal}`);
+  await delay(1000);
+  const kept = logs.filter((file) => existsSync(file));
+  trace("text-log", { name, signal, open: logs.length, kept: kept.length, names: kept.flatMap((file) => labelsIn(readFileSync(file, "utf8"))) });
+};
+const ready = (name) => waitFor(() => clientOf(name)?.foreground && /›/.test(tmux.text(name)), `${name}'s composer`);
 const start = async (name, ...args) => {
   if (!tmux.names[name]) tmux.open(name, project);
-  await waitFor(() => /ready\$ *$/.test(tmux.text(name).trimEnd()), `${name}'s shell`);
+  await shellReady(name);
   await tmux.type(name, ["codex", ...args].join(" "));
   await ready(name);
   await delay(1500);
@@ -239,53 +292,56 @@ const prompt = async (name, label, text) => {
 };
 const settled = () => delay(2500);
 
-let control = null;
-const api = async () => {
-  const client = await connectUnixWebSocket(realpathSync(path.join(env.CODEX_HOME, "app-server-control", "app-server-control.sock")));
-  let id = 0;
-  const waiting = new Map();
-  client.on("message", (text) => { const message = JSON.parse(text); if (message.id !== undefined && waiting.has(message.id)) { waiting.get(message.id)(message); waiting.delete(message.id); } });
-  const call = (method, params = {}) => new Promise((resolve) => { waiting.set(++id, resolve); client.send(JSON.stringify({ id, method, params })); setTimeout(() => resolve({ error: { message: "no answer" } }), 10000); });
-  await call("initialize", { clientInfo: { name: "spike", title: null, version: "0" }, capabilities: { experimentalApi: true } });
-  client.send(JSON.stringify({ method: "initialized" }));
-  return { call, close: client.close };
-};
-// Every key path of an answer, so the trace keeps its shape and not its text.
-const keyPaths = (value, at = "") => Array.isArray(value) ? value.flatMap((entry) => keyPaths(entry, `${at}[]`))
-  : value && typeof value === "object" ? Object.entries(value).flatMap(([key, entry]) => [`${at}.${key}`, ...keyPaths(entry, `${at}.${key}`)]) : [];
-
 let failure = null;
 try {
   trace("environment", { version, binarySHA256: createHash("sha256").update(readFileSync(binary)).digest("hex"), tmux: tmux.tmux("-V"), node: process.version, platform: `${os.platform()} ${os.arch()}`, titleItems: TITLE_ITEMS, sourceSHA256: sourceHashes() });
 
-  // The release's own title, then the setting, with the daemon left running.
+  // The hook that records which client wrote an id, on the private server.
+  tmux.open("dashboard", project);
+  execFileSync("sh", [titleWriter, "install", tmux.socket], { env: tmux.env });
+
+  // The release's own title, in each situation, then the setting, with the
+  // daemon left running.
   configure(null);
   await start("default");
   await prompt("default", "zero", "say so");
   await settled();
-  snapshot("default-title");
+  await snapshot("default-title");
+  await start("plain");
+  await prompt("plain", "other", "say so");
+  await settled();
+  await snapshot("default-title-two");
+  await submit("plain", `/resume ${threads.zero}`);
+  showing.plain = "zero";
+  await settled();
+  await snapshot("default-title-switched-to-the-same");
+  await submit("plain", "/exit");
+  await waitFor(() => !clientOf("plain"), "plain's exit");
+  showing.plain = null;
+  await delay(1000);
+  await snapshot("default-title-closed");
   const firstDaemon = daemonPid();
   configure(TITLE_ITEMS);
   await delay(3000);
-  snapshot("setting-added-while-running");
+  await snapshot("setting-added-while-running");
 
   // One terminal.
   await start("one");
-  snapshot("before-first-prompt");
+  await snapshot("before-first-prompt");
   await prompt("one", "alpha", "say so");
   await settled();
-  snapshot("one-terminal");
+  await snapshot("one-terminal");
 
   // While it works, and while it waits for an approval.
   await prompt("one", "alpha", "HOLD");
   await delay(1500);
-  snapshot("working");
+  await snapshot("working");
   release();
   await settled();
   await prompt("one", "alpha", "ESCALATE");
   await waitFor(() => /Would you like|Yes, proceed|approve/i.test(tmux.text("one")), "the approval prompt");
   await delay(1000);
-  snapshot("approval-prompt");
+  await snapshot("approval-prompt");
   tmux.key("one", "Escape");
   await settled();
 
@@ -293,12 +349,12 @@ try {
   await start("two");
   await prompt("two", "beta", "say so");
   await settled();
-  snapshot("two-terminals");
+  await snapshot("two-terminals");
 
   // A conversation renamed to look like another's id.
   await submit("two", `/rename x | ${threads.alpha.slice(0, 29)}...`);
   await settled();
-  snapshot("name-imitates-an-id");
+  await snapshot("name-imitates-an-id");
   await submit("two", "/rename beta");
   await settled();
 
@@ -306,16 +362,7 @@ try {
   await start("three", "resume", threads.alpha);
   showing.three = "alpha";
   await settled();
-  snapshot("same-conversation-twice");
-
-  const client = await api();
-  const loaded = await client.call("thread/loaded/list");
-  const read = await client.call("thread/read", { threadId: threads.alpha });
-  const diagnostics = await client.call("server/diagnostics");
-  const pids = Object.values(records.findLast((record) => record.kind === "snapshot").panes).map((pane) => pane.client?.pid).filter(Boolean);
-  trace("protocol", { loaded: labelled(JSON.stringify(loaded.result ?? loaded.error)), threadReadKeys: [...new Set(keyPaths(read.result ?? read.error))], diagnosticsKeys: [...new Set(keyPaths(diagnostics.result ?? diagnostics.error))],
-    namesAClient: pids.filter((pid) => new RegExp(`\\b${pid}\\b`).test(JSON.stringify([loaded, read, diagnostics]))) });
-  client.close();
+  await snapshot("same-conversation-twice");
 
   // A terminal that switches conversation, to a new one and to a stored one.
   await submit("three", "/new");
@@ -323,22 +370,21 @@ try {
   tmux.key("three", "Enter");
   await delay(3000);
   showing.three = null;
-  snapshot("new-before-first-prompt");
+  await snapshot("new-before-first-prompt");
   await prompt("three", "gamma", "say so");
   await settled();
-  snapshot("switched-to-new");
+  await snapshot("switched-to-new");
   await submit("three", `/resume ${threads.beta}`);
   showing.three = "beta";
   await settled();
   await delay(1500);
-  snapshot("switched-by-resume");
+  await snapshot("switched-by-resume");
   await submit("three", `/resume ${threads.gamma}`);
   showing.three = "gamma";
   await settled();
   await delay(1500);
 
   // The prototype shows a conversation's pane to a person's own tmux client.
-  tmux.open("dashboard", project);
   const person = await tmux.attach("dashboard");
   for (const label of ["alpha", "beta", "gamma"]) {
     const before = tmux.nameOf(tmux.clientPane(person.name));
@@ -353,14 +399,14 @@ try {
   await delay(2500);
   assert.match(tmux.text("two"), /Agent command center/);
   showing.two = null;
-  snapshot("agents-overview");
+  await snapshot("agents-overview");
   tmux.key("two", "Up");
   await delay(500);
   tmux.key("two", "Enter");
   await settled();
   showing.two = "gamma";
   assert.match(tmux.text("two"), /SPIKE:gamma say so/);
-  snapshot("opened-from-overview");
+  await snapshot("opened-from-overview");
   await submit("two", `/resume ${threads.beta}`);
   showing.two = "beta";
   await settled();
@@ -368,60 +414,114 @@ try {
   // Codex stopped with job control: the title stays, the shell is in front.
   tmux.key("two", "C-z");
   await delay(1500);
-  snapshot("suspended");
+  await snapshot("suspended");
   await tmux.type("two", "fg");
   await settled();
-  snapshot("resumed-to-foreground");
+  await snapshot("resumed-to-foreground");
 
   // Terminals that have closed: a normal exit, then a killed client.
   await submit("three", "/exit");
   await waitFor(() => !clientOf("three"), "three's exit");
   showing.three = null;
   await delay(1000);
-  snapshot("exited");
-  process.kill(clientOf("one").pid, "SIGKILL");
-  await waitFor(() => !clientOf("one"), "one's end");
+  await snapshot("exited");
+  await kill("one", "SIGKILL");
   showing.one = null;
-  await delay(1000);
-  snapshot("killed");
-  // The next client in that terminal, before and after it has a conversation.
-  tmux.key("one", "C-c");
-  await tmux.type("one", "stty sane; clear");
-  await waitFor(() => /ready\$ *$/.test(tmux.text("one").trimEnd()), "one's shell");
+  await snapshot("killed");
+  // The next client in that terminal: in the picker, and once it has picked.
+  await clean("one");
   await tmux.type("one", "codex resume");
   await waitFor(() => clientOf("one"), "the resume picker's client");
   await delay(4000);
   assert.match(tmux.text("one"), /Resume a previous session/);
-  snapshot("picker-after-kill");
-  tmux.key("one", "C-c");
-  await waitFor(() => !clientOf("one"), "the picker's exit");
-  await tmux.type("one", "stty sane; clear");
+  await snapshot("picker-after-kill");
+  tmux.key("one", "-l", "gamma");
+  await delay(2000);
+  tmux.key("one", "Enter");
+  await waitFor(() => /SPIKE:gamma say so/.test(tmux.text("one")) && composer("one"), "the picked conversation");
+  await settled();
+  showing.one = "gamma";
+  await snapshot("picked-after-kill");
+  await kill("one", "SIGKILL");
+  showing.one = null;
+  await clean("one");
   await start("one");
-  snapshot("restarted-after-kill");
+  await snapshot("restarted-after-kill");
   // Ended by a signal it can handle, as a closing session sends.
-  process.kill(clientOf("one").pid, "SIGTERM");
-  await waitFor(() => !clientOf("one"), "one's end by SIGTERM");
-  await delay(500);
-  snapshot("terminated");
-  await tmux.type("one", "stty sane; clear");
+  await kill("one", "SIGTERM");
+  await snapshot("terminated");
+  await clean("one");
   await start("one");
-  // The one case found where a leftover title sits above a live client: it is
-  // killed, and the next one is told to write no title at all.
+  // A leftover title above a live client: the first is killed, and the next
+  // one is told to write no title at all, for as long as it runs.
   await prompt("one", "delta", "say so");
   await settled();
-  process.kill(clientOf("one").pid, "SIGKILL");
-  await waitFor(() => !clientOf("one"), "one's second end");
+  await kill("one", "SIGKILL");
   showing.one = null;
-  await tmux.type("one", "stty sane; clear");
+  await clean("one");
   configure([]);
   await start("one");
-  snapshot("restarted-without-a-title");
+  await snapshot("restarted-without-a-title");
+  await prompt("one", "untitled", "say so");
+  await settled();
+  await snapshot("untitled-conversation");
+  await submit("one", "/exit");
+  await waitFor(() => !clientOf("one"), "one's exit");
+  showing.one = null;
+  await delay(1000);
+  await snapshot("untitled-exited");
   configure(TITLE_ITEMS);
+
+  // Two clients on one terminal: the first is stopped, a second one starts a
+  // conversation there and is stopped or killed, and the first comes back.
+  await start("shared");
+  await prompt("shared", "first", "say so");
+  await settled();
+  await snapshot("first-client");
+  await suspend("shared");
+  await clean("shared");
+  await start("shared");
+  await prompt("shared", "second", "say so");
+  await settled();
+  await snapshot("second-client");
+  await suspend("shared");
+  await clean("shared");
+  await tmux.type("shared", "fg %1");
+  await ready("shared");
+  await settled();
+  showing.shared = "first";
+  await snapshot("second-suspended-first-back");
+  await suspend("shared");
+  await clean("shared");
+  await tmux.type("shared", "fg %2");
+  await ready("shared");
+  await settled();
+  showing.shared = "second";
+  await snapshot("second-back");
+  await kill("shared", "SIGKILL");
+  await clean("shared");
+  await tmux.type("shared", "fg %1");
+  await ready("shared");
+  await settled();
+  showing.shared = "first";
+  assert.match(tmux.text("shared"), /›/);
+  await snapshot("second-killed-first-back");
+  await delay(20000);
+  await snapshot("second-killed-first-idle");
+  // The first writes its own title again once anything in it changes.
+  await prompt("shared", "first", "again");
+  await settled();
+  await snapshot("second-killed-first-prompted");
+
+  // The setting, turned on inside a running client.
+  await submit("default", `/title ${TITLE_ITEMS.join(" ")}`);
+  await settled();
+  await snapshot("title-command");
   // A closed pane.
   tmux.tmux("kill-pane", "-t", tmux.names.two.id);
   delete tmux.names.two;
   await delay(1500);
-  snapshot("pane-closed");
+  await snapshot("pane-closed");
   trace("daemon.same", { same: daemonPid() === firstDaemon });
 } catch (error) {
   failure = error;
