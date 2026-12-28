@@ -474,7 +474,8 @@ def forget_session_subagents(
     works removes those records here. Only ended records are touched: a live
     session's sub-agents are forgotten by name alone, with
     :func:`forget_named_subagents`. Each removal is a compare-and-delete, so
-    a record a hook changed since it was read is kept.
+    a record a hook changed since it was read is kept. One that cannot be
+    removed refuses the command, saying what was forgotten and what was not.
     """
     note = outcome if outcome is not None else OutcomeNote()
     root = worktree_root(current)
@@ -498,15 +499,24 @@ def forget_session_subagents(
         ]
     note.identify(harness=next(iter(found)), session_id=session_id)
     messages: list[str] = []
-    for item in retained:
+    done: list[str] = []
+    changed: list[StoredSessionRecord] = []
+    for index, item in enumerate(retained):
         agents = item.record.live_subagents
-        if HookRecordStore(item.store).prune(item.path.stem, item.raw):
+        kept = [
+            f"{named_subagents(one.record.live_subagents)} at {one.worktree}"
+            for one in (*changed, *retained[index:])
+        ]
+        with _hook_record_write(item.path, done=done, kept=kept):
+            forgotten = HookRecordStore(item.store).prune(item.path.stem, item.raw)
+        if forgotten:
             note.forgot(agents)
-            messages.append(
-                f"forgot {named_subagents(agents)} of ended session {session_id} at {item.worktree}"
-            )
+            line = f"forgot {named_subagents(agents)} of ended session {session_id} at {item.worktree}"
+            done.append(line)
+            messages.append(line)
         else:
             note.incomplete = True
+            changed.append(item)
             messages.append(
                 f"the record of session {session_id} at {item.worktree} "
                 f"changed while it was read; nothing of it was forgotten: "
@@ -592,13 +602,13 @@ def _listing_records(
     More than one harness means the session ID alone does not say whose
     sub-agents a person means.
     """
-    found: dict[Harness, list[StoredSessionRecord]] = {}
-    unreadable = 0
-    for candidate in (harness,) if harness is not None else tuple(HARNESS_DISPLAY):
-        records, count = stored_session_records(stores, candidate, session_id)
-        unreadable += count
-        if listing := [item for item in records if lists(item.record)]:
-            found[candidate] = listing
+    records, unreadable = stored_session_records(stores, harness, session_id)
+    listing = [item for item in records if lists(item.record)]
+    found = {
+        candidate: named
+        for candidate in HARNESS_DISPLAY
+        if (named := [item for item in listing if item.record.harness == candidate])
+    }
     if not unreadable:
         return found, []
     return found, [
@@ -905,25 +915,33 @@ def _work_store_write(
 
 
 @contextmanager
-def _hook_record_write(record: Path, *, done: Sequence[str]) -> Generator[None]:
+def _hook_record_write(
+    record: Path, *, done: Sequence[str], kept: Sequence[str] = ()
+) -> Generator[None]:
     """Refuse, naming the hook record, when a change of it fails.
 
     As :func:`_work_store_write` does, the refusal states what the command
-    had already ``done``, which running it again completes.
+    had already ``done``, which running it again completes. ``kept`` is what
+    it was to forget and has not.
     """
     try:
         yield
     except (OSError, ValueError, HookRecordError) as exc:
-        raise _failed_write("hook record", record, exc, done) from exc
+        raise _failed_write("hook record", record, exc, done, kept) from exc
 
 
 def _failed_write(
-    kind: str, record: Path, exc: Exception, done: Sequence[str]
+    kind: str,
+    record: Path,
+    exc: Exception,
+    done: Sequence[str],
+    kept: Sequence[str] = (),
 ) -> IssueWorkError:
-    """The refusal of a write that failed, after what the command had already ``done``."""
+    """The refusal of a failed write, with what the command had ``done`` and ``kept``."""
     return IssueWorkError(
         f"cannot change {kind} {record}: {exc}"
         + (f"; this command already {', '.join(done)}" if done else "")
+        + (f"; it did not forget {', '.join(kept)}" if kept else "")
         + "; fix the cause, then run this command again"
     )
 

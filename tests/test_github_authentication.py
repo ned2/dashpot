@@ -20,7 +20,7 @@ from dashpot.issues.issue_sources import IssueSourceRefreshError
 GH_TOKEN = "gho_first-fake-token"
 GITHUB_TOKEN = "ghp_second-fake-token"
 MAIN = Path("/repo")
-OUTSIDE = LinkedWorktree(Path("/repo.worktrees/topic"), MAIN, listed=True)
+OUTSIDE = LinkedWorktree(Path("/repo.worktrees/topic"), MAIN)
 
 
 @pytest.mark.parametrize(
@@ -138,11 +138,11 @@ def test_the_hint_names_the_source_and_the_cause(credential, environ, fact):
         ),
         (
             # A directory-scoped credential reaches a Worktree nested inside.
-            LinkedWorktree(MAIN / ".claude/worktrees/topic", MAIN, listed=True),
+            LinkedWorktree(MAIN / ".claude/worktrees/topic", MAIN),
             "this command runs in the linked Worktree /repo/.claude/worktrees/topic",
         ),
         (
-            LinkedWorktree(Path("/pool/topic"), None, listed=True),
+            LinkedWorktree(Path("/pool/topic"), None),
             "this command runs in the linked Worktree /pool/topic",
         ),
     ],

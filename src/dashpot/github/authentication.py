@@ -88,7 +88,7 @@ def authentication_hint(
     token.
     """
     facts = [_source_fact(credential, environ)]
-    if linked is not None and linked.listed:
+    if linked is not None:
         facts.append(_worktree_fact(linked))
     facts.append(CREDENTIALS_GUIDE)
     return "; ".join(facts)

@@ -354,6 +354,20 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   refusal of an `integrate`, `worktree` or `branch` command as one, even when
   `gh`, Git or a path put several lines in its text. JSON output keeps the
   text as it was.
+- State a hook record that `dashpot work forget-subagents SESSION_ID` cannot
+  remove as one `dashpot:` line, with exit 2, that names the record, the
+  sub-agents already forgotten and those that were not. It printed a
+  traceback and exited 1. The command also counts an unreadable record once,
+  where it could report one as three.
+- Take a Git submodule for the main working tree it is, not for a linked
+  Worktree: `dashpot integrate` binds a hook publisher in a submodule's
+  `.venv`, and `--status` no longer warns of it. `dashpot worktree create` in
+  a submodule now puts Issue Worktrees beside the submodule's checkout by
+  default, not inside the outer Repository's `.git/modules/`.
+- Refuse a Workspace inventory nested too deeply to read in one line, as any
+  other unreadable one, and start with an unknown source revision when a Git
+  file of Dashpot's own checkout names a path holding a NUL byte. Both ended
+  the command in a traceback.
 - Start faster: `dashpot work show` and `dashpot work start` take a little
   over half the time they took, and a Claude Code hook about two thirds. A
   command no longer loads the other commands' modules. Nothing else about any

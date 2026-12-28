@@ -17,10 +17,6 @@ class LinkedWorktree:
     # None when the Repository is bare: every checkout is then a linked
     # Worktree and there is no main working tree.
     main_worktree: Path | None
-    # Whether Git lists it after the first record, as it does every linked
-    # Worktree. False in a submodule, whose first record is its Git directory
-    # rather than its checkout, so the checkout only looks linked.
-    listed: bool
 
 
 def worktree_root(path: Path, git: Git | None = None) -> Path:
@@ -62,20 +58,28 @@ def worktree_records(
     return adapter.at(root).worktree_records()
 
 
-def main_worktree(records: Sequence[Mapping[str, str]]) -> Path:
-    """Return the Repository's main working tree, which Git always lists first.
+def main_worktree(records: Sequence[Mapping[str, str]], git: Git) -> Path:
+    """Return the Repository's main working tree, from Git's listing of its Worktrees.
 
     What belongs to the Repository rather than to one checkout — the default
     Worktree Root, the environment a hook binding may live in — anchors here,
-    never on the linked Worktree a command happens to run in. A bare
+    never on the linked Worktree a command happens to run in. Git lists the
+    main working tree first, but for a submodule it lists the Git directory
+    there, inside the outer Repository's own, so it is asked which checkout
+    that belongs to; raises ``GitError`` when it cannot be asked. A bare
     Repository has no main working tree; its first record is the bare
     directory, and a caller that must tell the two apart reads its ``bare``
     key.
     """
-    # ``git worktree list`` always opens with the main working tree — or the
-    # bare repository when there is none — and the listing checkout itself is
-    # listed, so the first record exists.
-    return Path(records[0]["worktree"]).resolve()
+    # The first record always exists: it stands for the Repository itself,
+    # whatever its linked Worktrees.
+    first = Path(records[0]["worktree"]).resolve()
+    if "bare" in records[0] or not first.is_dir():
+        return first
+    checkout = git.at(first).maybe("rev-parse", "--show-toplevel")
+    # Git answers no in a Git directory kept apart by ``--separate-git-dir``,
+    # which does not record its checkout: what Git lists is all there is.
+    return first if checkout is None else Path(checkout).resolve()
 
 
 def linked_worktree(path: Path) -> LinkedWorktree | None:
@@ -84,22 +88,19 @@ def linked_worktree(path: Path) -> LinkedWorktree | None:
     A path in the main working tree, or outside any Git working tree, is in
     none. When Git cannot answer, ``None`` too: a caller says something more
     about a linked Worktree, and never waits on Git to prove a negative.
-    A submodule's checkout is returned too, with ``listed`` false; a caller
-    that must not take it for a linked Worktree reads that.
     """
     try:
         root = worktree_root(path)
         records = worktree_records(root)
+        # Every record after the first is a linked Worktree. Differing from
+        # the first does not make a checkout one: a submodule's first record
+        # is its Git directory, and its checkout is listed nowhere.
+        if root not in worktree_paths(records[1:]):
+            return None
+        main = None if "bare" in records[0] else main_worktree(records, Git(root))
     except GitError:
         return None
-    main = main_worktree(records)
-    if root == main:
-        return None
-    return LinkedWorktree(
-        worktree=root,
-        main_worktree=None if "bare" in records[0] else main,
-        listed=root in worktree_paths(records[1:]),
-    )
+    return LinkedWorktree(worktree=root, main_worktree=main)
 
 
 def is_within(path: Path, parent: Path) -> bool:

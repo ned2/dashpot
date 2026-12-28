@@ -325,3 +325,17 @@ def test_a_symlink_loop_under_the_source_is_unknown(tmp_path: Path) -> None:
 
     assert source_revision(linked) == "unknown"
     assert source_revision(shared) == "unknown"
+
+
+def test_a_git_file_naming_a_path_with_a_nul_is_unknown(tmp_path: Path) -> None:
+    pointed = tmp_path / "pointed"
+    pointed.mkdir()
+    (pointed / ".git").write_text("gitdir: no\0where\n")
+    shared = tmp_path / "shared"
+    (shared / ".git").mkdir(parents=True)
+    (shared / ".git" / "HEAD").write_text(f"{COMMIT}\n")
+    assert source_revision(shared) == COMMIT
+    (shared / ".git" / "commondir").write_text("no\0where\n")
+
+    assert source_revision(pointed) == "unknown"
+    assert source_revision(shared) == "unknown"

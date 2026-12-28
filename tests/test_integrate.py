@@ -50,6 +50,7 @@ from dashpot.sessions.integrate import (
 )
 from factories import (
     CODEX,
+    add_submodule,
     git,
     hook_record_document,
     init_repository,
@@ -1901,6 +1902,50 @@ def test_install_binds_a_publisher_outside_any_git_working_tree(
         harness, home, state_dir=tmp_path / "state", current=tmp_path
     )
     assert "linked Worktree" not in "\n".join(status)
+
+
+@pytest.mark.parametrize(("harness", "make_home", "hooks_file"), HARNESS_HOMES)
+def test_install_binds_a_publisher_in_a_submodule(
+    tmp_path: Path,
+    harness: Harness,
+    make_home: Callable[[Path], Path],
+    hooks_file: str,
+) -> None:
+    home = make_home(tmp_path)
+    source, _linked = linked_worktree(tmp_path)
+    outer = init_repository(tmp_path / "outer")
+    command = environment_publisher(add_submodule(outer, source, "nested"), harness)
+
+    messages = install_integration(harness, home, command_path=command)
+
+    assert f"hook publisher: {command}" in messages
+    assert (home / hooks_file).is_file()
+    status = integration_status(
+        harness, home, state_dir=tmp_path / "state", current=tmp_path
+    )
+    joined = "\n".join(status)
+    assert f"hook publisher: {command}" in joined
+    assert "linked Worktree" not in joined
+
+
+def test_a_submodules_linked_worktree_is_refused_naming_the_submodules_checkout(
+    tmp_path: Path,
+) -> None:
+    source, _linked = linked_worktree(tmp_path)
+    nested = add_submodule(init_repository(tmp_path / "outer"), source, "nested")
+    checkout = tmp_path / "topic"
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(checkout))
+
+    with pytest.raises(IntegrationError) as refusal:
+        install_integration(
+            "codex",
+            codex_home(tmp_path),
+            command_path=environment_publisher(checkout.resolve(), "codex"),
+        )
+
+    message = str(refusal.value)
+    assert f"lives in the linked Worktree {checkout.resolve()}" in message
+    assert f"from the main working tree {nested} or from" in message
 
 
 def test_a_bare_repository_names_no_main_working_tree_to_run_from(
