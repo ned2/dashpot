@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-27
+date: 2026-12-28
 ---
 
 # Codex Arc provisioning and preflight
@@ -267,8 +267,9 @@ as current.
   the daemon's start-time environment
   ([credentials in a linked Worktree](../installation.md#credentials-in-a-linked-worktree)).
 - **Remedies**: the installation guide already documents two
-  operator-local options. One is a Worktree Root `.envrc` that runs
-  `source_env` on the main checkout's. The other is a launcher wrapper. A
+  operator-local options. One is a lookup file outside every checkout that
+  the main checkout's and the Worktree Root's `.envrc` both load. The other
+  is a launcher wrapper. A
   third is `ned2/env#8`'s launcher, which runs Codex under `direnv exec`
   of an explicitly approved environment source. By the 0.160.0
   measurements, that launcher's environment reaches tool commands when its

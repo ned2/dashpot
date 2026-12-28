@@ -405,6 +405,12 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     assert "only with `ignore_default_excludes = false`" in codex
     assert "it applies `set` afterwards" in codex
     assert "Codex drops an inherited variable" not in codex
+    # Issue #657: the snapshot warning is the installation guide's, by name.
+    assert "an inherited token to a shell snapshot file on disk" in codex
+    assert (
+        "Dashpot's installation guide says how to limit that, under "
+        '"Credentials in a linked Worktree"'
+    ) in codex
     assert '`GIT_SSH_COMMAND="ssh -F <user-owned config>"`' in codex
     assert "first and set `StrictHostKeyChecking yes`" in codex
     assert "Under `-a never`, Codex rejects every escalated command" in codex

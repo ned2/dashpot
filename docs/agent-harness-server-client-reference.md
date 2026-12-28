@@ -1725,7 +1725,10 @@ are within a few records.
   supervisor resumed the same session in a new process (receipt 610). The
   resumed process's `SessionStart` (receipt 608) and its shell (receipt 629)
   still carried its `--settings` `env`, the shell beside the supervisor's
-  environment. This is the route for a per-session credential or stamp.
+  environment. This is the route for a per-session stamp or path. Never give
+  a credential inline this way: `ps` shows the command line and Dashpot
+  [records it](installation.md#keep-secrets-off-the-command-line). By Claude
+  Code's help, `--settings` also takes a file, a form this run did not measure.
 - **Dispatching from a session's own shell.** The bypass session's
   `cd <worktree> && claude --bg …`, into a Worktree outside its Claude Code
   project directory, left its shell at the main checkout (receipt 75), as a

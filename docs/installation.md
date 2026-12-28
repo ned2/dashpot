@@ -526,66 +526,186 @@ Text-selection copying uses this same transport and cannot bypass a blocked one.
 
 ### Credentials in a linked Worktree
 
-The terminal `Enter` opens is where a harness session for that Worktree
-starts, and in a linked Worktree it may lack credentials the main checkout
-supplies, such as the `GH_TOKEN` that `gh` reads. The Worktree Root lies
-outside the main checkout (by default it is its sibling), so a
-directory-scoped secret mechanism, such as a direnv `.envrc` in the main
-checkout, does not apply there. The failure
-surfaces late: at the first `gh` call, often when opening the pull request.
-Changing directory does not carry the environment either. direnv's shell
-hook unloads the main checkout's `.envrc` at the first prompt in a linked
-Worktree, though a command on the same line as the `cd` still has it.
+`gh` works in the main checkout but fails in a linked Worktree, or only in an
+agent's commands there, often as late as the pull request. The usual cause is
+a token that belongs to the main checkout's directory, such as one a direnv
+`.envrc` there exports. The Worktree Root lies outside the main checkout (by
+default it is its sibling), so that `.envrc` does not apply in a linked
+Worktree, and direnv's shell hook unloads it at the first prompt after you
+`cd` into one.
 
-Which environment an agent's commands run with depends on how the harness is
-hosted. The [linked Worktree environment experiment](spikes/linked-worktree-environment-spike.md)
-measured it with synthetic variables, and the
-[root-session Workers experiment](spikes/root-session-workers-spike.md#claude-code-21289)
-measured the Claude Code `--bg` row:
+Dashpot uses the credential `gh` uses. It supplies none itself and loads no
+ignored Worktree configuration.
+
+#### Choose an arrangement
+
+Dashpot supports each of these and recommends none over the others:
+
+| | A token in the environment | `gh`'s own login | A `gh` login per project |
+| --- | --- | --- | --- |
+| **You set up** | `GH_TOKEN` or `GITHUB_TOKEN` | `gh auth login`, or `gh auth login --with-token` | `GH_CONFIG_DIR`, naming a directory for the project outside every checkout, then `gh auth login` with it set |
+| **The token lives in** | The environment of each process that has it, and wherever you load it from | The system keyring, or the plain file `hosts.yml` in `~/.config/gh` where there is none or you pass `--insecure-storage` | The keyring, or `hosts.yml` in that directory |
+| **A process inherits** | The token | Nothing: `gh` finds the login itself | The directory's path, not the token |
+| **Accounts** | One token for each environment | One active account per host, for every project | One active account per host in each directory |
+| **In a linked Worktree** | [Load the variable there](#load-a-variable-in-a-linked-worktree) | Works as it is | [Load the variable there](#load-a-variable-in-a-linked-worktree) |
+
+Whichever you choose:
+
+- **A token in the environment overrides any stored login** (`gh help
+  environment`), and `gh auth login` refuses to store one while it is set.
+  `gh auth status` shows which credential `gh` uses and where it is stored.
+- **None hides the credential from an agent.** A command that can use `gh` can
+  print its token with `gh auth token`, so what limits an agent is what the
+  token is allowed to do.
+- **Never put a secret on a harness's command line.**
+  [Dashpot records it, and `ps` shows it](#keep-secrets-off-the-command-line).
+- **Git has its own credentials.** `git push` uses `gh`'s over HTTPS once
+  `gh auth setup-git` has run, and your SSH keys over SSH.
+
+For a stored login, `gh` 2.108.0's help and source add:
+
+- **The keyring ignores `GH_CONFIG_DIR`.** It names an entry by host and
+  account, so two projects that log in as the same account
+  [share one entry](https://github.com/cli/cli/blob/v2.108.0/internal/config/config.go#L556-L564),
+  and the second token replaces the first. `gh auth login --with-token
+  --insecure-storage` keeps one token per project, in each project's
+  `hosts.yml`.
+- **A browser login expires by default, and `gh` renews it.** Whether that
+  works in a harness's sandbox, which may not let `gh` write its store, was
+  not measured. `--no-expiring` asks for a login that does not expire.
+- **A fine-grained token** given with `--with-token` "may cause confusing
+  behaviour" outside the resources it covers. `gh`'s help favours `GH_TOKEN`
+  for one.
+
+#### Load a variable in a linked Worktree
+
+For `GH_TOKEN` or `GH_CONFIG_DIR`, any way of setting the variable in the
+terminal works. With direnv, put the lookup in one file outside every
+checkout, and have each `.envrc` load that file:
+
+```sh
+# /absolute/path/to/shared/credentials.sh: a path, or your own token lookup
+export GH_CONFIG_DIR=/absolute/path/to/project-gh
+
+# .envrc in the main checkout, above its other lines,
+# and .envrc in the Worktree Root, as its only line
+source_env_if_exists /absolute/path/to/shared/credentials.sh
+```
+
+Run `direnv allow` once for each `.envrc`. A linked Worktree with an `.envrc`
+of its own needs `source_up` in it, since direnv loads only the nearest one:
+
+```sh
+# .envrc in one linked Worktree
+source_up
+PATH_add .venv/bin
+```
+
+Do not have the Worktree Root's `.envrc` run `source_env` on the main
+checkout's: its relative directives resolve in the main checkout, which puts
+that checkout's `.venv/bin` first on a linked Worktree's `PATH`, and it loads
+a file you may never have allowed. direnv does not ask you to allow the shared
+file either, so keep it where only you can write.
+
+direnv's hook then loads the variable in a shell in a linked Worktree. To have
+it from the start in the terminal that `Enter` opens, launch the terminal
+through direnv, in place of the `open-terminal` example above:
+
+```sh
+#!/bin/sh
+nohup direnv exec "$PWD" kitty --directory "$PWD" </dev/null >/dev/null 2>&1 &
+```
+
+#### What an agent's commands inherit
+
+A variable in your terminal reaches a harness started there, but not always
+the commands its agent runs. Those get the environment of whichever process
+hosts them:
 
 | Harness and hosting | An agent's commands run with |
 | --- | --- |
-| Codex 0.160.0, managed daemon | The daemon's environment, fixed when it started: that of the terminal whose client autostarted it, or of `codex app-server daemon start`. A later client's environment never reaches them, whether that client starts a fresh session in a linked Worktree or resumes one there with `codex resume -C`, and every later session on the daemon gets the daemon's environment. |
-| Codex 0.160.0, a terminal launched with `--disable daemon_auto_start` while no daemon runs | The terminal's own environment, for a fresh or a resumed session. |
-| OpenCode 2.0.22, shared service | The environment of the TUI or `opencode run` client that last opened or continued the session, which the client sends to the service. A TUI or `opencode run` with variables the service lacks gives them to the session; an `opencode run` without variables the service has takes them away (a TUI doing so is not measured). A session moved with `session_move` runs with the moving client's environment. A session prompted only through the HTTP API, whether created there or prompted after a service restart dropped what its client sent, runs with the service's own environment. |
-| OpenCode 2.0.22, `--standalone` | The client's environment. |
-| Claude Code 2.1.287 and 2.1.289, `--bg` | The environment of the shell that first started the configuration directory's supervisor, for that session and every later `--bg` session under the supervisor, whichever session dispatches it ([how it was measured](agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)). |
-| Claude Code, other sessions | Not measured. |
+| Codex, plain launch, on the managed daemon (0.160.0, 0.166.0) | The environment of the terminal that started the daemon, for every session on it. A later client's environment never reaches them, nor does `codex resume -C` from another terminal (0.160.0). `codex app-server daemon restart` replaces it with that of the terminal that runs it (0.180.0). |
+| Codex launched with `--profile`, or with most `-c` options (0.166.0, 0.180.0) | The launching terminal's environment: the session runs in its own client. |
+| Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. |
+| OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A session prompted only through the HTTP API gets the service's own, also after a service restart. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
+| OpenCode, `--standalone` (2.0.22) | The client's environment. |
+| Claude Code, `--bg` (2.1.287, 2.1.289) | The environment of the shell that first started the supervisor, for every later `--bg` session too, whichever session dispatches it. |
+| Claude Code, in a terminal or with `-p` | Not measured in a linked Worktree. The commands are children of the `claude` process. |
 
-Dashpot neither loads ignored Worktree configuration nor supplies
-credentials. Two operator-local options give a terminal in a linked Worktree
-the main checkout's environment:
+These were measured on Linux with synthetic variables:
+[Codex 0.160.0 and OpenCode](spikes/linked-worktree-environment-spike.md),
+[Codex 0.166.0](spikes/codex-lead-launch-qualification-spike.md#3-environment-and-host-process)
+and [0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800),
+[a daemon restart](agent-harness-server-client-reference.md#shell-snapshots-at-01800),
+and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289).
 
-- A pool-level `.envrc` in the Worktree Root, outside every checkout, that
-  loads the main checkout's:
+#### Risks in each harness
 
-  ```sh
-  source_env /absolute/path/to/main-checkout/.envrc
-  ```
+**A token in the environment**
 
-  Once you `direnv allow` it, direnv loads the main checkout's `.envrc`
-  through it in a linked Worktree, both in a shell with direnv's hook and
-  with `direnv exec <worktree>`.
-- A launcher wrapper that opens the terminal through direnv, beside the
-  `open-terminal` example above:
+- **Codex writes it to disk.** By default each thread's shell snapshot, a file
+  in `$CODEX_HOME/shell_snapshots`, holds every variable the thread's process
+  inherited, and other users of the machine may be able to read it
+  ([measured on 0.180.0](agent-harness-server-client-reference.md#shell-snapshots-at-01800)).
+  Any one of these helps:
 
-  ```sh
-  #!/bin/sh
-  nohup direnv exec "$PWD" kitty --directory "$PWD" </dev/null >/dev/null 2>&1 &
-  ```
+  | Do this | Effect | Cost |
+  | --- | --- | --- |
+  | `chmod 700` the `shell_snapshots` directory | Other users cannot reach the files, across daemon starts too | The token is still on disk |
+  | Start the daemon from a terminal under `umask 077` | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
+  | Set `shell_snapshot = false` under `[features]` in Codex's `config.toml` | New threads write no file | Every command runs your login files, and loses what only `.bashrc` exports if `.profile` does not source it. Files already there stay until you delete them |
 
-  `direnv exec "$PWD"` loads the `.envrc` that applies to the selected
-  Worktree, which in a linked Worktree is the pool-level one: without it,
-  nothing loads there. A wrapper that names the main checkout instead loads
-  its `.envrc`, but a direnv hook in the terminal's shell unloads it at the
-  first prompt.
+  No file mode stops the agent's own sandboxed commands from reading a
+  snapshot. Excluding the variable in Codex's configuration, which by default
+  keeps names containing `KEY`, `SECRET` or `TOKEN`, also takes it from `gh`.
+- **Codex's daemon and Claude Code's supervisor keep the token they started
+  with**, even one you have since replaced. For Codex, run
+  `codex app-server daemon restart` from a terminal that has the new one, or
+  launch with `--profile <name>`. When a Claude Code supervisor takes a new
+  environment was not measured.
+- **OpenCode's shared service takes the token from the client.** Continuing a
+  session with `opencode run` from a terminal without the token takes it away;
+  continue it from a terminal that has it.
 
-Either option gives the terminal, and a harness client started in it, the
-environment. Whether an agent's commands get it follows the table: an
-OpenCode client gives it to the session it opens or continues, while a Codex
-client gives it only to a managed daemon that the client itself starts or,
-launched with `--disable daemon_auto_start` while no daemon runs, to its own
-session; a daemon already running keeps the environment it started with.
+**`gh`'s own login**
+
+- **A harness's sandbox has to let `gh` read it.** In Codex's, a plain
+  `hosts.yml` in a `GH_CONFIG_DIR` directory worked
+  ([measured on 0.166.0](spikes/codex-worker-push-transport-spike.md)); a
+  keyring was not measured.
+- **Any program you run can read a plain `hosts.yml`.** Other users cannot:
+  `gh` creates it with mode `0600`.
+- **A token that a Codex daemon or Claude Code supervisor started with
+  overrides it.** Start that process from a terminal without one.
+
+**A `gh` login per project**
+
+- The risks of `gh`'s own login apply here too. Codex's snapshot holds only
+  the directory's path.
+- **A shared process can use the wrong project's login.** By the table above,
+  a Codex daemon or Claude Code supervisor gives every session the
+  `GH_CONFIG_DIR` it started with, or the `GH_TOKEN`. Run `gh auth status`
+  inside the session to check. A Codex launch with `--profile <name>` uses
+  its own terminal's value, and a Claude Code `--bg` session can be given its
+  own with `--settings`, since a path is no secret.
+
+Not measured: Claude Code or OpenCode with a stored login, and what either
+writes to disk of its environment.
+
+#### Keep secrets off the command line
+
+Do not start a harness with a secret among its arguments, as in
+`claude --settings '{"env":{"GH_TOKEN":"…"}}'` or
+`codex -c shell_environment_policy.set.GH_TOKEN=…`:
+
+- `ps` can show the command line to other users while the process runs.
+- Dashpot's [hook record](agent-sessions.md#agent-session-observation) stores
+  the whole command line of the session's Host Process, in a file only you can
+  read (mode `0600`). The file normally goes when the session ends. It stays
+  longer when the session leaves a sub-agent working, or crashes.
+
+Claude Code's `--settings` also takes a file's path. The file then holds the
+secret, so make it private to you.
 
 #### Starting a session from another session
 
@@ -621,10 +741,10 @@ an isolated direnv allow store (tmux 3.6, direnv 2.37.1, bash 5.3):
   without them. Pointed at another checkout, it loads that checkout's
   environment, which can include `PATH` entries such as its `.venv/bin`.
 
-Where the table above says a daemon, service or supervisor supplies the
-environment, the new session's commands get that environment whatever its
-client starts with. So only a check run inside the new session sees the
-environment its commands run with.
+Where [the hosting table](#what-an-agents-commands-inherit) says a daemon,
+service or supervisor supplies the environment, the new session's commands get
+that environment whatever its client starts with. So only a check run inside
+the new session sees the environment its commands run with.
 
 ## Observe agent sessions
 
