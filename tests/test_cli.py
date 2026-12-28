@@ -52,6 +52,7 @@ from dashpot.repository.cleanup import (
     CleanupPreview,
     CleanupReport,
     CleanupTarget,
+    FinishedCheck,
     TargetResult,
     WorktreeCleanupRequest,
     inspect_cleanup,
@@ -1398,8 +1399,14 @@ def test_worktree_check_dispatches_and_prints_the_report(
         assert cli.main(["worktree", "check", "/w/x"]) == 0
     # The check protects what a Cleanup protects, by the same rule.
     check.assert_called_once_with(
-        Path.cwd().resolve(), Path("/w/x"), protected=protected, timeout=10.0
+        Path.cwd().resolve(),
+        Path("/w/x"),
+        protected=protected,
+        timeout=10.0,
+        finished=mock.ANY,
     )
+    # A person's check may ask GitHub whether the Worktree is finished.
+    assert isinstance(check.call_args.kwargs["finished"], FinishedCheck)
     out = capsys.readouterr().out
     assert "Removable  no" in out
     assert "  - dirty: 1 changed path\n      run: git -C /w/x status" in out
@@ -1439,7 +1446,7 @@ def test_worktree_check_without_a_path_reports_every_linked_worktree(
         mock.patch.object(
             cli_worktrees,
             "check_worktree",
-            side_effect=lambda _c, p, protected, timeout: reports[p],
+            side_effect=lambda _c, p, **_options: reports[p],
         ),
     ):
         assert cli.main(["worktree", "check"]) == 0
@@ -1459,7 +1466,7 @@ def test_worktree_check_without_a_path_reports_every_linked_worktree(
         mock.patch.object(
             cli_worktrees,
             "check_worktree",
-            side_effect=lambda _c, p, protected, timeout: reports[p],
+            side_effect=lambda _c, p, **_options: reports[p],
         ),
     ):
         assert cli.main(["worktree", "check", "--json"]) == 0
@@ -1579,7 +1586,7 @@ def test_branch_delete_previews_confirms_and_reports(
     request = BranchCleanupRequest(tmp_path.resolve(), "feat")
     protected = [tmp_path.resolve()]
     inspect.assert_called_once_with(
-        request, protected=protected, timeout=10.0, git=adapter
+        request, protected=protected, timeout=10.0, git=adapter, finished=mock.ANY
     )
     perform.assert_called_once_with(
         CleanupConfirmation(request, "0123456789abcdef", (local.identity,)),
@@ -1587,6 +1594,8 @@ def test_branch_delete_previews_confirms_and_reports(
         timeout=10.0,
         git=adapter,
         dry_run=False,
+        finished=mock.ANY,
+        starting=mock.ANY,
     )
     out = capsys.readouterr().out
     assert "Delete Branch   feat" in out
@@ -1739,6 +1748,8 @@ def test_worktree_remove_selects_its_targets_from_the_flags(
         timeout=3.0,
         git=adapter,
         dry_run=True,
+        finished=mock.ANY,
+        starting=mock.ANY,
     )
     out = capsys.readouterr().out
     assert "Dry run         would attempt, in order" in out

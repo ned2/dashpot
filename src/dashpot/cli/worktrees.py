@@ -25,10 +25,12 @@ from ..repository.cleanup import (
     CleanupError,
     CleanupPreview,
     CleanupRequest,
+    FinishedCheck,
     TargetKind,
     WorktreeCleanupRequest,
     describe_cleanup_report,
     parse_despite_subagents,
+    sub_agent_warning_lines,
 )
 from ..repository.worktrees.create import (
     create_issue_worktree,
@@ -161,15 +163,21 @@ def worktree_check(
     current = current_directory()
     # The checkouts a Cleanup never removes are never reported removable.
     protected = cleanup_protection()
+    # One check for every Worktree, so that a rate limit holds for them all.
+    finished = FinishedCheck.asking_github(timeout)
     if path is not None:
-        report = check_worktree(current, path, protected=protected, timeout=timeout)
+        report = check_worktree(
+            current, path, protected=protected, timeout=timeout, finished=finished
+        )
         if json_output:
             print(render_json(removability_document(report)))
         else:
             print_lines(describe_removability(report))
         return 0
     reports = [
-        check_worktree(current, worktree, protected=protected, timeout=timeout)
+        check_worktree(
+            current, worktree, protected=protected, timeout=timeout, finished=finished
+        )
         for worktree in linked_worktrees(current, timeout=timeout)
     ]
     if json_output:
@@ -193,6 +201,12 @@ _DryRun = Annotated[
 ]
 
 
+def _warn_before_removal(preview: CleanupPreview) -> None:
+    """Name the listed sub-agents a Finished Worktree goes despite, before it goes."""
+    print_lines(sub_agent_warning_lines(preview, ""))
+    sys.stdout.flush()
+
+
 def _cleanup(
     request: CleanupRequest,
     *,
@@ -212,6 +226,7 @@ def _cleanup(
         despite_subagents=despite_subagents,
         dry_run=dry_run,
         timeout=timeout,
+        starting=None if json_output else _warn_before_removal,
     )
     outcome.refusals = len(report.refusals)
     if report.dry_run:

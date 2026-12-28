@@ -66,10 +66,24 @@ def listed_by(blockers: Iterable[CleanupBlocker]) -> Acknowledgement:
     Two harnesses' sessions sharing an ID are one session here, as the
     command line names a session by its ID alone.
     """
+    return _by_session(
+        (blocker.session_id, blocker.agents)
+        for blocker in blockers
+        if blocker.kind == "sub-agent" and blocker.session_id is not None
+    )
+
+
+def warned_of(preview: CleanupPreview) -> Acknowledgement:
+    """The listed sub-agents a preview offers a Finished Worktree despite (ADR 0213)."""
+    return _by_session(
+        (warning.session_id, warning.agents) for warning in preview.sub_agent_warnings
+    )
+
+
+def _by_session(listed: Iterable[tuple[str, Iterable[str]]]) -> Acknowledgement:
     agents: dict[str, set[str]] = {}
-    for blocker in blockers:
-        if blocker.kind == "sub-agent" and blocker.session_id is not None:
-            agents.setdefault(blocker.session_id, set()).update(blocker.agents)
+    for session, named in listed:
+        agents.setdefault(session, set()).update(named)
     return frozenset(
         ListedSubagents(session, frozenset(named)) for session, named in agents.items()
     )
@@ -117,9 +131,12 @@ def worktree_target(preview: CleanupPreview) -> CleanupTarget | None:
 
 
 def listed_in(preview: CleanupPreview) -> Acknowledgement:
-    """The sub-agents a Worktree preview lists as working, whether or not offered."""
+    """The sub-agents a Worktree preview lists as working, whether they block or warn."""
     worktree = worktree_target(preview)
-    return NO_ACKNOWLEDGEMENT if worktree is None else listed_by(worktree.blockers)
+    if worktree is None:
+        return NO_ACKNOWLEDGEMENT
+    # They all block or all warn: a Finished Worktree has no blocker.
+    return warned_of(preview) or listed_by(worktree.blockers)
 
 
 def override_offer(preview: CleanupPreview) -> Acknowledgement:

@@ -214,9 +214,24 @@ the processes inside the Worktree were all checked and none was found, and
 refuses when the listed set changes before any step. It is recorded in the
 Event Log, and no agent gives it
 ([ADR 0112](adr/0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)).
+A Finished Worktree needs none.
 _Avoid_: force for it, which lifts every blocker; treating a Worker
 Assignment's Worktree as the evidence it stands in for; giving it on a
 person's behalf
+
+**Finished Worktree**:
+A linked Worktree whose work is known to have landed and which nothing is
+known to use: its Branch's own Pull Request merged the Branch's tip into the
+Integration Branch, Git finds the work there, nothing but listed Sub-agents
+blocks its removal, the processes inside it were all checked, and no Worker is
+assigned to it. Every Agent Run record and hook record that could say
+otherwise was read. Listed Sub-agents warn a person who removes one, whether
+they start before or after the preview, and still block an agent. A condition
+that is not known fails, so the verdict is never a guess
+([ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
+_Avoid_: finished for a Worktree whose Branch only reads as integrated, as a
+new Branch does; merged or landed Worktree, since a Branch lands and a
+Worktree does not; reading it as proof that no Sub-agent works there
 
 **Integration Branch**:
 The Branch against which Dashpot observes whether every commit of an observed
@@ -664,6 +679,8 @@ never evidence that the Worker is there
 An offered removal of that Worktree warns of a Claude Code Worker that is not
 listed as working, and nothing is blocked by it
 ([ADR 0206](adr/0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md)).
+It does keep that Worktree from being a Finished Worktree, whether or not the
+Worker is listed.
 _Avoid_: binding or Agent Run for an assignment; assignment for an Issue's
 assignees on its Issue Source; inferring an assignment from a Branch, a
 Worktree name or a hook `cwd`; reading an assignment as occupancy, drainage or

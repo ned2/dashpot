@@ -167,7 +167,8 @@ the Repository when a hook record places it at one of the Repository's
 Worktrees; a session that moved between Worktrees has a record in each, and
 its sub-agents are those any of them holds. The `sub-agent` blocker appears
 in `dashpot worktree check`, the Cleanup preview, and
-`dashpot worktree remove`, and again on confirmation. It
+`dashpot worktree remove`, and again on confirmation. For a person, a
+[Finished Worktree](#a-finished-worktree) is offered with a warning instead. It
 [explains itself by its session](#what-a-sub-agent-blocker-says), says that
 Dashpot cannot tell where a sub-agent works, and says to wait for it to
 finish. It also says that a sub-agent stays listed until its harness reports
@@ -397,7 +398,8 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 
 The listing explains and does not gate: what blocks is the listed
 sub-agents alone, assigned or not, so a new or changed assignment does not
-make a preview stale.
+make a preview stale. An assignment to the Worktree itself does keep it from
+being [finished](#a-finished-worktree).
 
 #### An assigned Worker that is not listed
 
@@ -411,7 +413,8 @@ offer to remove it says so
 A Worker assigned to example/project#472 was declared to work in this Worktree, and is not listed as working. It may have finished, or may be waiting on background work of its own. Check with its Lead, Claude Code session 6f0c… at /repo, before removing the Worktree.
 ```
 
-It is a warning, not a blocker. Dashpot cannot tell a waiting Worker from a
+It is a warning, not a blocker, though such an assignment keeps the Worktree
+from being [finished](#a-finished-worktree) while any sub-agent is listed. Dashpot cannot tell a waiting Worker from a
 finished one, so it shows for both until the Lead runs `work unassign` or its
 Agent Run ends. The assignment is what the Lead declared, so the warning
 clears no other Worktree, and one that appears or goes after the preview does
@@ -431,10 +434,84 @@ the JSON of the preview, of `worktree check`, and of the preview a
 `workerId`, `issueId` and `issueReferenceHint`, and its Lead's `harness`,
 `sessionId` and `leadWorktree`.
 
+#### A Finished Worktree
+
+A person may remove a Worktree whose work has landed while sub-agents are
+listed: they are a warning there, not a blocker
+([ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
+The Cleanup preview, the dashboard's Cleanup dialog, `dashpot worktree check`
+and `dashpot worktree remove` say what shows it is finished, then name the
+listed sub-agents:
+
+```text
+Finished: Pull Request #12 merged its Branch at 1a2b3c4 into main (https://github.com/example/project/pull/12).
+warning: Claude Code session 6f0c… at /repo (live, bound to example/project#470) has 1 sub-agent listed as working:
+  - 1 sub-agent assigned to no Issue
+```
+
+Every condition must be known to hold. The JSON names each one that does not:
+
+| `condition` | What must hold |
+| --- | --- |
+| `branch` | A Branch is checked out, at the commit that Branch names |
+| `pull-request` | The Branch's own Pull Request, not a fork's, merged into the Integration Branch with the Branch's tip as its head commit |
+| `integrated` | Git finds the Branch's work on the Integration Branch |
+| `unobstructed` | No other blocker holds the Worktree |
+| `processes-checked` | The [processes inside it](#processes-inside-a-worktree) were all checked |
+| `unassigned` | No [Worker Assignment](#worker-assignments) names the Worktree, whether or not its Worker is listed, or names a path that is no longer a Worktree of this Repository, which may have been moved here |
+| `assignments-read` | Every Agent Run record that could assign a Worker there could be read |
+| `sessions-read` | Every hook record that could place an Agent Session there could be read in full |
+
+GitHub is asked for the Pull Request only when sub-agents are listed and every
+other condition but `integrated` holds. When it is unreachable, signed out,
+[rate limited](github-rate-limits.md) or has no such Pull Request, the block
+stays, and the message gives the reason. When the Pull Request merged but Git
+does not find the work, the block stays too, and the message goes by the commit
+the merge put on the Integration Branch. If that commit is missing here, fetch
+and check again. If it is there, the work landed and is not there now, as after
+a revert, and a fetch does not help. A Local Markdown Project has no Pull
+Requests, so the block stays there.
+
+GitHub is asked again on confirmation, once and before the first step. Every
+other condition is checked again before each step up to the Worktree's removal,
+and one that no longer holds refuses that step. The listed sub-agents
+themselves are only a warning: one that starts or stops after the preview
+changes nothing, unless it is assigned to this Worktree, runs a process in it
+or changes a file in it that Git does not ignore, which fails a condition. An
+ignored path the preview did not list refuses the step too. The report names the
+sub-agents listed when the Worktree was removed.
+
+Only a person gets this. For an agent the block stands as before, and GitHub
+is not asked. A command counts as an agent's when a harness is among the
+processes that started it, when a variable a harness gives its shells is set,
+or when Dashpot cannot tell. This is a safeguard and not a security boundary.
+The message names which. A dashboard started from an agent's shell counts as an
+agent's too, as does one in a tmux server that inherited such a variable: start
+it from a shell of your own.
+
+Dashpot still cannot tell where a listed sub-agent works. One sent to the
+Worktree that has done nothing there yet, or is between commands and has
+changed only ignored files, would lose its checkout and those files. Nothing
+uncommitted and no commit would be lost. `dashpot worktree remove` prints the
+warning before its first step but does not stop to ask: use `--dry-run` to read
+it first and then decide. While sub-agents are listed, the remove command
+`dashpot worktree check` gives a person is that one rather than Git's, which
+would check nothing again: in its text for a removable Worktree, and in the
+JSON's `removeCommands` for any.
+
+In the JSON, `subAgentWarnings` holds what the `sub-agent` blockers would,
+without their way out; `finished` holds the `unmet` conditions, each with its
+`condition` and `reason`, the `pullRequest`, whether its `landing` commit is
+`missing` from the Integration Branch or `present` where Git does not find the
+work, and whether it is `finished`, and is `null` when it was not assessed;
+`personDoubt` says why the command may be an agent's, or is `null`. The report
+of a removal has `subAgentWarnings` of its own, for the sub-agents listed at
+its last check.
+
 #### The Sub-agent Override
 
 A person who knows that none of the listed sub-agents works in a Worktree
-may remove it despite them, with a Sub-agent Override
+that is not [finished](#a-finished-worktree) may remove it despite them, with a Sub-agent Override
 ([ADR 0112](adr/0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)).
 When `sub-agent` blockers are all that hold the Worktree and the
 [processes inside it](#processes-inside-a-worktree) were all checked, the

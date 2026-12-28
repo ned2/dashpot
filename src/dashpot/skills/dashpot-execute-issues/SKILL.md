@@ -71,6 +71,13 @@ step 2.
   worker the way [harnesses.md](references/harnesses.md) says for your
   harness: a stop Dashpot never hears of keeps that refusal up until the
   process that hosts your session exits or the user forgets the worker.
+  The user can remove a finished Worktree, whose Branch's own PR has merged at
+  its tip and to which no worker is assigned, while sub-agents are listed:
+  Dashpot only warns them. It keeps the refusal for you, since only a person
+  can weigh a sub-agent that may still be working there. So this rule holds
+  for merged Issues too: wait, or tell the user they can remove it from a
+  shell of their own. Never run the removal outside your harness, or without
+  its variables, to get past the refusal.
 - **Leave the sub-agent override to the user.** A refused
   `dashpot worktree remove` offers `--despite-subagents` with your
   workers' IDs. It asserts that none of them works in that Worktree, which
@@ -566,7 +573,10 @@ every Issue has merged:
    harness, ID and location), wait for their sub-agents to finish, and
    retry the dry run. A blocker that says its session ended never clears by
    waiting: give the user the command it names, and leave running it to
-   them, since it changes another session's records. Offer the user the
+   them, since it changes another session's records. The user need not wait
+   for a Worktree whose PR has merged at its Branch's tip: from a shell of
+   their own, the step-2 removal only warns them of the sub-agents, once no
+   worker is assigned to it. Offer the user the
    override only when they explicitly ask for it, and only for a Worktree
    that passes every check:
    - its working tree is clean: `git -C <path> status --porcelain` prints

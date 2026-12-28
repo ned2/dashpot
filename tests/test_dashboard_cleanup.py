@@ -49,6 +49,7 @@ from dashpot.repository.cleanup import (
     CleanupReport,
     CleanupRequest,
     CleanupTarget,
+    FinishedCheck,
     IntegrationFact,
     TargetKind,
     TargetResult,
@@ -826,16 +827,24 @@ class InspectingCleaner:
     """The real Cleanup inspection and performance, over a fake process table."""
 
     lookup: ProcessLookup
+    finished: FinishedCheck | None = None
 
     def inspect(
         self, request: CleanupRequest, *, protected: Sequence[Path]
     ) -> CleanupPreview:
-        return inspect_cleanup(request, lookup=self.lookup, protected=protected)
+        return inspect_cleanup(
+            request, lookup=self.lookup, protected=protected, finished=self.finished
+        )
 
     def perform(
         self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
     ) -> CleanupReport:
-        return perform_cleanup(confirmation, lookup=self.lookup, protected=protected)
+        return perform_cleanup(
+            confirmation,
+            lookup=self.lookup,
+            protected=protected,
+            finished=self.finished,
+        )
 
 
 @pytest.mark.asyncio

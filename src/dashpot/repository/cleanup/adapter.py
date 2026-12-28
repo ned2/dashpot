@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
+from .finished import FinishedCheck
 from .perform import (
     CleanupConfirmation,
     CleanupReport,
@@ -35,9 +36,13 @@ class CleanupAdapter(Protocol):
 
 @dataclass(frozen=True, slots=True)
 class GitCleanupAdapter:
-    """The production adapter: real Git, non-interactive, under one timeout."""
+    """The production adapter: real Git, non-interactive, under one timeout.
+
+    Without ``finished``, listed sub-agents block every Worktree (ADR 0213).
+    """
 
     timeout: float
+    finished: FinishedCheck | None = None
 
     def inspect(
         self, request: CleanupRequest, *, protected: Sequence[Path]
@@ -47,6 +52,7 @@ class GitCleanupAdapter:
             protected=protected,
             timeout=self.timeout,
             git=cleanup_git(request, self.timeout, preview=True),
+            finished=self.finished,
         )
 
     def perform(
@@ -57,4 +63,5 @@ class GitCleanupAdapter:
             protected=protected,
             timeout=self.timeout,
             git=cleanup_git(confirmation.request, self.timeout),
+            finished=self.finished,
         )

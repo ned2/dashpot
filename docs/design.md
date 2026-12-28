@@ -33,8 +33,15 @@ one owner for the [protected checkouts](../src/dashpot/repository/cleanup/protec
 Worktree [creation](../src/dashpot/repository/worktrees/create.py) and the
 [removability report](../src/dashpot/repository/worktrees/removability.py) are
 separate so removal checks never load creation; the report runs the Cleanup
-preview's own Worktree assessment
+preview's own [Worktree assessment](../src/dashpot/repository/cleanup/assessment.py)
 ([ADR 0129](adr/0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md)).
+Where sub-agents are listed and a person asks, that assessment also decides
+whether the Worktree is a
+[Finished Worktree](../src/dashpot/repository/cleanup/finished.py), which asks
+GitHub for the Branch's
+[merged Pull Request](../src/dashpot/issues/merged_pull_requests.py)
+([ADR 0213](adr/0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)).
+No observation runs it, so passive observation asks GitHub nothing for it.
 Every command a Cleanup or `worktree check` shows a person is built from an
 argument vector by [`core/shell.py`](../src/dashpot/core/shell.py).
 

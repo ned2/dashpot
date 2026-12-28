@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-01
-amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md
+amended-by: 0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md, 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
 ---
 
 # Block Worktree removal while a sub-agent is working

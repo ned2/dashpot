@@ -32,9 +32,13 @@ from ..repository.cleanup import (
     CleanupRequest,
     CleanupTarget,
     SubagentExplanation,
+    SubagentWarning,
     default_choices,
     describe_cleanup_report,
     explain_sub_agents,
+    explain_warning,
+    finished_line,
+    kept_block_note,
     lifted,
     listed_by,
     listed_in,
@@ -44,6 +48,7 @@ from ..repository.cleanup import (
     sub_agent_scope,
     unchecked_processes_note,
     unlisted_worker_notes,
+    warned_of,
     worktree_target,
 )
 from ..repository.refs import REMOTE_REF_PREFIX, short_ref
@@ -130,15 +135,18 @@ def freshness_line(
     return line
 
 
-def blocker_summary(blocker: CleanupBlocker, target: CleanupTarget) -> str:
+def blocker_summary(
+    blocker: CleanupBlocker, target: CleanupTarget, *, landed: bool = False
+) -> str:
     """Keep each blocking condition visible beside its target.
 
     An integration block judged against a Remote-Tracking Branch may only be
-    stale, so it says how to check again.
+    stale, so it says how to check again. It is not when the merge has
+    ``landed`` there already: a fetch would change nothing (ADR 0213).
     """
     summary = _blocker_text(blocker, target)
     integration = blocker.kind in {"unintegrated", "unknown-integration"}
-    if integration and judged_against_remote_tracking(target):
+    if integration and not landed and judged_against_remote_tracking(target):
         return f"{summary} {FETCH_HINT}"
     return summary
 
@@ -214,7 +222,9 @@ def target_summary(preview: CleanupPreview, target: CleanupTarget) -> str:
 TargetFact = tuple[str, str] | None
 
 
-def target_facts(target: CleanupTarget, now: datetime) -> list[TargetFact]:
+def target_facts(
+    target: CleanupTarget, now: datetime, warnings: Sequence[SubagentWarning] = ()
+) -> list[TargetFact]:
     """Identify a target and each blocker in full, one labelled fact a line.
 
     What the summary already says is left out, and so are recovery commands:
@@ -246,11 +256,16 @@ def target_facts(target: CleanupTarget, now: datetime) -> list[TargetFact]:
             facts.append(("Agents", "\n".join(agent_lines(blocker))))
         if blocker.command:
             facts.append(("Next", blocker.command))
+    if warnings:
+        facts.append(None)
+    for warning in warnings:
+        facts.append(("Warning", warning.detail))
+        facts.append(("Agents", "\n".join(agent_lines(warning))))
     return facts
 
 
-def agent_lines(blocker: CleanupBlocker) -> list[str]:
-    """Each agent ID a ``sub-agent`` blocker lists, with its Worker's Issue, if any."""
+def agent_lines(blocker: CleanupBlocker | SubagentWarning) -> list[str]:
+    """Each agent ID a blocker or a warning lists, with its Worker's Issue, if any."""
     workers = blocker.listing.workers if blocker.listing is not None else ()
     roles = {
         worker.worker_id: f"Worker assigned to {worker.issue_reference_hint}"
@@ -288,7 +303,7 @@ class TargetDetails(Vertical):
 
 
 class SubagentBlockerView(Vertical):
-    """A ``sub-agent`` blocker beside its target: its session, then one line a group.
+    """The sub-agents that block or warn beside a target: a session, then its groups.
 
     Each assigned Worker, and the count of the rest, wraps in a column
     beside its bullet, so a narrow terminal keeps the groups apart.
@@ -307,7 +322,7 @@ class SubagentBlockerView(Vertical):
                 yield Static("•", classes="cleanup-sub-agent-bullet")
                 yield Static(group, markup=False, classes="cleanup-sub-agent-text")
         yield Static(
-            f"{explanation.caveat} {explanation.way_out}",
+            f"{explanation.caveat} {explanation.way_out}".rstrip(),
             markup=False,
             classes="cleanup-blocker",
         )
@@ -357,11 +372,11 @@ def confirmation_lines(
             continue
         if target.kind == "worktree":
             lines.append(f"remove Worktree {target.path}")
-            if acknowledged:
-                agents = sum(len(listed.agents) for listed in acknowledged)
+            if despite := acknowledged or warned_of(preview):
+                agents = sum(len(listed.agents) for listed in despite)
                 lines.append(
                     f"  despite {counted(agents, 'sub-agent')} listed as working "
-                    f"in {counted(len(acknowledged), 'session')}"
+                    f"in {counted(len(despite), 'session')}"
                 )
             if preview.ignored:
                 names = ", ".join(preview.ignored[:CALLOUT_IGNORED_NAMES])
@@ -439,17 +454,20 @@ class CleanupTargetView(Horizontal):
                 id=f"cleanup-target-{self.index}",
                 disabled=not target.available,
             )
+        verdict = self.preview.finished
+        landed = verdict is not None and verdict.landing == "present"
         for blocker in target.blockers:
             explanation = explain_sub_agents(blocker, target.path, brief=True)
             if explanation is not None:
                 yield SubagentBlockerView(explanation)
                 continue
             yield Static(
-                blocker_summary(blocker, target),
+                blocker_summary(blocker, target, landed=landed),
                 markup=False,
                 classes="cleanup-blocker",
             )
         if target.kind == "worktree":
+            yield from self.compose_finished()
             for warning in unlisted_worker_notes(self.preview):
                 yield Static(warning, markup=False, classes="cleanup-warning")
         if self.unverified_remote:
@@ -462,7 +480,10 @@ class CleanupTargetView(Horizontal):
         if summary:
             yield Static(summary, markup=False, classes="cleanup-summary")
         with Collapsible(title="Details", id=f"cleanup-evidence-{self.index}"):
-            yield TargetDetails(target_facts(target, datetime.now(UTC)))
+            warnings = (
+                self.preview.sub_agent_warnings if target.kind == "worktree" else ()
+            )
+            yield TargetDetails(target_facts(target, datetime.now(UTC), warnings))
         if target.kind == "worktree" and self.preview.ignored:
             with Collapsible(
                 title="View ignored paths",
@@ -473,6 +494,22 @@ class CleanupTargetView(Horizontal):
                     markup=False,
                     id="cleanup-path-list",
                 )
+
+    def compose_finished(self) -> ComposeResult:
+        """What a Finished Worktree is offered despite, or why it is not (ADR 0213)."""
+        preview = self.preview
+        kept = kept_block_note(
+            self.target.blockers, preview.finished, preview.person_doubt
+        )
+        if kept is not None:
+            yield Static(kept, markup=False, classes="cleanup-blocker")
+        merged = finished_line(preview.finished)
+        if merged is not None:
+            yield Static(merged, markup=False, classes="cleanup-summary")
+        for warning in preview.sub_agent_warnings:
+            yield SubagentBlockerView(
+                explain_warning(warning, self.target.path, brief=True)
+            )
 
     def on_descendant_focus(self, event: DescendantFocus) -> None:
         if isinstance(event.widget, CleanupChoice):

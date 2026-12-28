@@ -1506,6 +1506,9 @@ def test_json_document_key_sets_are_stable(tmp_path: Path) -> None:
         "refusals",
         "uncheckedProcesses",
         "unlistedWorkers",
+        "subAgentWarnings",
+        "finished",
+        "personDoubt",
         "fingerprint",
     }
     local, remote = document["targets"]
@@ -2408,6 +2411,7 @@ def test_report_json_key_sets_and_description_are_stable(tmp_path: Path) -> None
         "planned",
         "results",
         "succeeded",
+        "subAgentWarnings",
     }
     (result,) = document["results"]
     assert set(result) == {

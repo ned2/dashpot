@@ -35,6 +35,7 @@ from .repository.cleanup import (
     CleanupPreview,
     CleanupReport,
     CleanupRequest,
+    FinishedCheck,
     cleanup_git,
     inspect_cleanup,
     listed_in,
@@ -138,11 +139,18 @@ def run_cleanup(
     despite_subagents: Acknowledgement = NO_ACKNOWLEDGEMENT,
     dry_run: bool,
     timeout: float,
+    starting: Callable[[CleanupPreview], None] | None = None,
 ) -> CleanupReport:
-    """Compose preview, selection, and confirmed Cleanup from this checkout."""
+    """Compose preview, selection, and confirmed Cleanup from this checkout.
+
+    ``starting`` is given the preview just before the first step.
+    """
     protected = cleanup_protection()
     git = cleanup_git(request, timeout)
-    preview = inspect_cleanup(request, protected=protected, timeout=timeout, git=git)
+    finished = FinishedCheck.asking_github(timeout)
+    preview = inspect_cleanup(
+        request, protected=protected, timeout=timeout, git=git, finished=finished
+    )
     # A preview with nothing to select has already said why; ``perform``
     # repeats the refusal so the report carries it in every output shape.
     confirmation = CleanupConfirmation(
@@ -159,6 +167,8 @@ def run_cleanup(
         timeout=timeout,
         git=git,
         dry_run=dry_run,
+        finished=finished,
+        starting=starting,
     )
 
 

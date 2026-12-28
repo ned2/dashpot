@@ -75,6 +75,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | | [`issues/ordering.py`](../src/dashpot/issues/ordering.py) | Derives the facts Issues are ordered by: priority, comment activity, dates. |
 | Pull Request | [`issues/pull_request_sources.py`](../src/dashpot/issues/pull_request_sources.py) | The seam for observing a complete Pull Request collection. |
 | | [`issues/github_pull_requests.py`](../src/dashpot/issues/github_pull_requests.py) | Observes a Project's GitHub Pull Requests as one bounded complete collection. |
+| | [`issues/merged_pull_requests.py`](../src/dashpot/issues/merged_pull_requests.py) | Asks GitHub for the Pull Requests that merged Branches, each at one commit, on a Cleanup's request alone. |
 | GitHub gateway, Refresh Budget, Rate Limit Pause | [`github/github.py`](../src/dashpot/github/github.py) | Asks GitHub through `gh`: classifies failures as Diagnostics, bounds a refresh by its Refresh Budget, and holds requests through a Rate Limit Pause. |
 | | [`github/authentication.py`](../src/dashpot/github/authentication.py) | Names the cause of a GitHub authentication failure: the credential source `gh` used, and whether the credential was missing, could not be read, or was rejected. |
 | | [`github/github_wire.py`](../src/dashpot/github/github_wire.py) | The selected GitHub response shapes and GraphQL field selections. |
@@ -129,7 +130,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | Cleanup | [`repository/cleanup/__init__.py`](../src/dashpot/repository/cleanup/__init__.py) | The Cleanup seam the CLI, serialization and dashboard import. |
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |
-| | [`repository/cleanup/obstacles.py`](../src/dashpot/repository/cleanup/obstacles.py) | Assesses what obstructs removing a Worktree or deleting its Branch: the one Worktree verdict. |
+| | [`repository/cleanup/obstacles.py`](../src/dashpot/repository/cleanup/obstacles.py) | Assesses each thing that obstructs removing a Worktree or deleting its Branch. |
+| | [`repository/cleanup/assessment.py`](../src/dashpot/repository/cleanup/assessment.py) | Assesses removing one Worktree: the one verdict the preview and `worktree check` share. |
 | | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers with their own sub-agents, and its unassigned ones. |
 | | [`repository/cleanup/unlisted_workers.py`](../src/dashpot/repository/cleanup/unlisted_workers.py) | Warns of a Worker declared to work in a Worktree and not listed as working. |
 | | [`repository/cleanup/protection.py`](../src/dashpot/repository/cleanup/protection.py) | Names the checkouts a Cleanup never removes. |
@@ -138,6 +140,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`repository/cleanup/adapter.py`](../src/dashpot/repository/cleanup/adapter.py) | Adapts Cleanup inspection and execution for the dashboard. |
 | | [`repository/worktrees/removability.py`](../src/dashpot/repository/worktrees/removability.py) | The `dashpot worktree check` report, built on the Cleanup preview's Worktree verdict. |
 | Sub-agent Override | [`repository/cleanup/override.py`](../src/dashpot/repository/cleanup/override.py) | Lets a person's acknowledgement lift the `sub-agent` blockers a preview names. |
+| Finished Worktree | [`repository/cleanup/finished.py`](../src/dashpot/repository/cleanup/finished.py) | Tells whether a Worktree is finished, and names each condition it fails. |
 
 ## Agent Sessions
 
@@ -165,6 +168,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Orphaned Agent Run | [`sessions/orphaned_runs.py`](../src/dashpot/sessions/orphaned_runs.py) | Tells an Orphaned Agent Run by the one rule observation, `work` and Cleanup share. |
 | Issue Binding | [`sessions/agent_bindings.py`](../src/dashpot/sessions/agent_bindings.py) | Validates observed Agent Runs' Issue Bindings against the Issues. |
 | Issue work | [`sessions/session_identity.py`](../src/dashpot/sessions/session_identity.py) | Identifies the Agent Session enclosing a `work` command. |
+| Person or agent | [`sessions/person.py`](../src/dashpot/sessions/person.py) | Says why a command may be an agent's rather than a person's, for what only a person may do. |
 | | [`sessions/work.py`](../src/dashpot/sessions/work.py) | Declares, relocates, ends and shows Issue work for the enclosing Agent Session. |
 | Ended-Run Notice | [`sessions/ended_run_notices.py`](../src/dashpot/sessions/ended_run_notices.py) | Leaves a Codex session word of the Agent Run its end ended, and hands it over once. |
 | Work Store | [`sessions/work_store.py`](../src/dashpot/sessions/work_store.py) | Persists and reads each Agent Session's active Issue work at one Worktree. |

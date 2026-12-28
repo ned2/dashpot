@@ -22,15 +22,16 @@ from ..refs import (
     short_ref,
 )
 from ..worktrees.records import BranchInUse, branch_in_use
+from .assessment import WorktreeAssessment, assess_worktree
+from .finished import FinishedCheck, finished_line, kept_block_note
 from .obstacles import (
     NO_INTEGRATION_BRANCH,
     LocatedWorktree,
-    assess_worktree,
     integration_fact,
     locate_worktree,
 )
 from .override import DESPITE_SUBAGENTS_FLAG, override_offer, worktree_target
-from .sub_agents import blocker_lines
+from .sub_agents import blocker_lines, warning_lines
 from .targets import (
     BranchCleanupRequest,
     CleanupBlocker,
@@ -38,7 +39,7 @@ from .targets import (
     CleanupRequest,
     CleanupTarget,
     IntegrationFact,
-    UnlistedWorker,
+    SubagentWarning,
     WorktreeCleanupRequest,
     fingerprint,
     held_by_blocked_worktree,
@@ -64,6 +65,7 @@ def inspect_cleanup(
     timeout: float = 10,
     git: Git | None = None,
     scan: ProcessScan | None = None,
+    finished: FinishedCheck | None = None,
 ) -> CleanupPreview:
     """Preview a Cleanup: every concrete target, its gate, and what would follow.
 
@@ -72,11 +74,15 @@ def inspect_cleanup(
     one takes the observer's own ground away. ``scan`` reads the host's
     process working directories, the host itself when omitted. ``lookup``
     observes the processes that Agent Sessions and Worktree locks record.
+    ``finished`` lets a person's preview offer a Finished Worktree while
+    sub-agents are listed; without it they block every Worktree (ADR 0213).
     """
     adapter = git if git is not None else Git(request.starting_directory, timeout)
     if isinstance(request, BranchCleanupRequest):
         return _inspect_branch(request, adapter)
-    return _inspect_worktree(request, adapter, lookup, protected, timeout, scan)
+    return _inspect_worktree(
+        request, adapter, lookup, protected, timeout, scan, finished
+    )
 
 
 def _inspect_branch(request: BranchCleanupRequest, git: Git) -> CleanupPreview:
@@ -362,10 +368,13 @@ def _inspect_worktree(
     protected: Sequence[Path],
     timeout: float,
     scan: ProcessScan | None,
+    finished: FinishedCheck | None,
 ) -> CleanupPreview:
     located = locate_worktree(request.current, request.path, timeout=timeout, git=git)
     path = located.path
-    assessment = assess_worktree(located, lookup=lookup, protected=protected, scan=scan)
+    assessment = assess_worktree(
+        located, lookup=lookup, protected=protected, scan=scan, finished=finished
+    )
     ignored = assessment.ignored
     identity = f"worktree:{path}"
     branch = located.branch
@@ -401,8 +410,7 @@ def _inspect_worktree(
         targets,
         ignored,
         (),
-        unchecked_processes=assessment.unchecked_processes,
-        unlisted_workers=assessment.unlisted_workers,
+        assessment,
     )
 
 
@@ -469,9 +477,7 @@ def _preview(
     targets: Sequence[CleanupTarget],
     ignored: Sequence[str],
     refusals: Sequence[str],
-    *,
-    unchecked_processes: str | None = None,
-    unlisted_workers: tuple[UnlistedWorker, ...] = (),
+    assessment: WorktreeAssessment | None = None,
 ) -> CleanupPreview:
     preview = CleanupPreview(
         kind=kind,
@@ -480,9 +486,17 @@ def _preview(
         targets=tuple(targets),
         ignored=tuple(ignored),
         refusals=tuple(refusals),
-        unchecked_processes=unchecked_processes,
-        unlisted_workers=unlisted_workers,
     )
+    if assessment is not None:
+        preview = preview.model_copy(
+            update={
+                "unchecked_processes": assessment.unchecked_processes,
+                "unlisted_workers": assessment.unlisted_workers,
+                "sub_agent_warnings": assessment.sub_agent_warnings,
+                "finished": assessment.finished,
+                "person_doubt": assessment.person_doubt,
+            }
+        )
     return preview.model_copy(update={"fingerprint": fingerprint(preview)})
 
 
@@ -567,6 +581,38 @@ def unlisted_worker_notes(preview: CleanupPreview) -> list[str]:
     return unlisted_worker_warnings(preview.unlisted_workers)
 
 
+def sub_agent_warning_lines(
+    preview: CleanupPreview,
+    indent: str,
+    listed: Sequence[SubagentWarning] | None = None,
+) -> list[str]:
+    """What a Finished Worktree is offered despite: its merge, then each session.
+
+    Nothing for any other Worktree, whose listed sub-agents block it.
+    ``listed`` stands for the preview's sub-agents where a later check read
+    them again.
+    """
+    warnings = preview.sub_agent_warnings if listed is None else listed
+    finished = finished_line(preview.finished)
+    if finished is None or not warnings:
+        return []
+    return [
+        f"{indent}{finished}",
+        *warning_lines(warnings, preview.subject, indent),
+    ]
+
+
+def kept_block_lines(preview: CleanupPreview, indent: str) -> list[str]:
+    """Why listed sub-agents still block the Worktree when they alone do."""
+    worktree = worktree_target(preview)
+    note = (
+        kept_block_note(worktree.blockers, preview.finished, preview.person_doubt)
+        if worktree is not None
+        else None
+    )
+    return [] if note is None else [f"{indent}{note}"]
+
+
 def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
     """Render a preview as lines for a person: each target, its gate, and what follows."""
     verb = "Delete Branch" if preview.kind == "branch" else "Remove Worktree"
@@ -600,7 +646,9 @@ def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
             if blocker.command:
                 lines.append(f"          run: {blocker.command}")
         if target.kind == "worktree":
+            lines.extend(kept_block_lines(preview, "      "))
             lines.extend(override_lines(preview, "      "))
+            lines.extend(sub_agent_warning_lines(preview, "      "))
         lines.extend(f"      → {consequence}" for consequence in target.consequences)
         if target.kind == "worktree" and (scope := sub_agent_scope(preview)):
             lines.append(f"      {scope}")

@@ -497,10 +497,13 @@ class AgentAncestry:
     ``located`` is the nearest enclosing supported harness process, if the
     walk reached one; ``unobservable_reason`` is why the walk stopped short
     when an ancestor could not be observed, such as ``isolated-namespace``.
+    ``complete`` says the walk passed every ancestor up to the first process
+    and none was a harness; without it, finding none proves nothing.
     """
 
     located: tuple[Harness, ProcessIdentity] | None
     unobservable_reason: str | None = None
+    complete: bool = False
 
 
 def observe_agent_ancestry(
@@ -538,7 +541,7 @@ def observe_agent_ancestry(
     if lookup is host_process_lookup and process_namespace_is_isolated():
         # The harness may run outside the namespace the walk could not leave.
         return AgentAncestry(None, "isolated-namespace")
-    return AgentAncestry(None)
+    return AgentAncestry(None, complete=pid <= 0)
 
 
 @cache
