@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Agent harness server and client reference
@@ -218,6 +218,9 @@ and keeping both sides' entries resolves it
   (2026-12-28), extending the fifth experiment: which Worktree a sub-agent
   touches and which agent started it, by hook, shell, metadata file and
   transcript, in headless, interactive, auto and `--bg` sessions.
+- The [#531 run](#permission-prompts-at-21358) on `2.1.358` (2026-12-29):
+  when a session's transcript is written while a permission prompt is open and
+  once it is answered, in interactive, auto and `--bg` sessions.
 
 ### OpenCode evidence
 
@@ -2460,6 +2463,95 @@ node scripts/experiments/claude-472/verify.mjs docs/spikes/measurements/issue-47
   A sub-agent it waits on is listed, and holds the `sub-agent` blocker.
   [ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)
   says why this stays so.
+
+### Permission prompts at 2.1.358
+
+The [#531 experiment](../scripts/experiments/claude-531/run.mjs) ran on Linux
+on 2026-12-29 against 2.1.358, with an isolated configuration and a loopback
+Messages API. It asks whether the modification time of the transcript that a
+hook names in `transcript_path` can show that a permission prompt has been
+answered. **It cannot**: the file is also written while a prompt is open, and
+approving a sub-agent's prompt may not write it.
+
+Each of 18 scenarios ran once, in a session of its own: an interactive
+terminal, or a `--bg` session answered through `claude attach`. Each left its
+prompt open for at least 70 s while the runner read every transcript's
+modification time ten times a second. The hooks were the events Dashpot
+subscribes, save `PostToolUse` for `ExitWorktree`, with `PermissionRequest`
+and `Notification`. The [verifier](../scripts/experiments/claude-531/verify.mjs)
+checks the claims marked measured against the retained
+[trace](spikes/measurements/issue-531-claude-trace.jsonl). Those marked seen
+are in the trace, and no check covers them. To reproduce, outside every
+harness session, in about 15 minutes:
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/claude-531/run.mjs ~/.local/share/claude/versions/2.1.358 2.1.358
+node scripts/experiments/claude-531/verify.mjs <printed trace path>
+node scripts/experiments/claude-531/verify.mjs docs/spikes/measurements/issue-531-claude-trace.jsonl
+```
+
+**When the session's transcript is written**
+
+| While the prompt is open | Written before the answer | Written by the answer |
+| --- | --- | --- |
+| Nothing else of the session is at work: terminal, `--bg` and auto mode | No, from 1 s after the ask (measured) | Within 1 s, for Yes, No and Esc (measured) |
+| A background sub-agent works | **Yes**, in a terminal and in a `--bg` session (measured), about 8 s in (seen) | Within 1 s (seen) |
+| A background sub-agent or a background command ends | **Yes**, with a queued notice (measured) | Within 1 s (seen) |
+| The prompt is a sub-agent's, and another sub-agent ends | **Yes**, with a whole turn of the main session (measured) | **No**: only as the sub-agent then ended, 0.2 s later (seen) |
+| The prompt is a sub-agent's, raised after an earlier command of its own | No, from 1 s after the ask (seen) | **No**: not until the sub-agent had ended, 8 s later (measured) |
+| The prompt is a sub-agent's, for its first command | No, from 1 s after the ask (seen) | Within 1 s, for Yes, with a `file-history-snapshot`, and for No, with a `declined-call`, both before the sub-agent ended (seen) |
+
+- **The write beside a working sub-agent** held nothing but
+  `file-history-snapshot` (measured). It was one line, written as the
+  sub-agent's first command ended (seen). Its later commands wrote only its
+  own file (seen).
+- **A sub-agent's own transcript**, `subagents/agent-<agent_id>.jsonl`, was
+  written within 1 s of the answer to its prompt (measured in the fifth row's
+  scenario). From 1 s after the ask it was not written while the prompt was
+  open, in the four scenarios where a sub-agent asked (seen).
+- **Lifecycle events do not mark the answer either.** With a prompt open, a
+  sub-agent that ended published `SubagentStop`, and in the fourth row's
+  scenario the main session's `UserPromptSubmit` and `Stop` followed
+  (measured).
+- **Attaching** to a `--bg` session at a prompt did not write the transcript
+  (measured).
+
+**What the hooks say**
+
+- **`PermissionRequest` can start before the call's own message is written**
+  (seen). In eight scenarios the message was written up to 40 ms after the
+  hook started: in six to the session's transcript, and in two to the
+  sub-agent's own. The last line of any kind written to a session's transcript
+  in the second after the hook came at 58 ms (seen).
+- **`Notification` of type `permission_prompt` followed it by 5 to 8 s**
+  (measured).
+- **One auto-mode prompt published `Notification` and no `PermissionRequest`**
+  (measured). Claude Code first showed a notice that its safety check could
+  not get through the fixture's gateway, then asked about the call once the
+  runner had chosen to stay in auto mode. That text was read on the terminal
+  and is not in the trace. The time of this ask is its `Notification`'s, since
+  nothing recorded when the prompt appeared.
+- **The notice before it** waits on a person too: `claude agents` listed the
+  session's `waitingFor` as `dialog open`, and no `PermissionRequest` came
+  (seen). The runner dismissed it within 2 s, so whether it publishes
+  `Notification` is unknown.
+- **Whose prompt it is.** A sub-agent's `PermissionRequest` carries its
+  `agent_id`, and the main session's `transcript_path`. Its `Notification`
+  has no `agent_id` (measured).
+- **Calls made in one message.** A call that needed approval, made beside a
+  command, raised its prompt only when the command had ended (measured).
+
+**What `claude agents --json` says.** It listed every session with `status`
+`waiting` and `waitingFor` `permission prompt`, 20 s into the prompt and just
+before the answer, a sub-agent's prompt included (measured). About 12 s after
+the answer none was still listed so (seen).
+
+**Unknown:** how soon after an answer the listing changes, what running it
+costs, and whether running it changes anything; an approval of another
+session's message; a prompt after auto mode's safety check has blocked a call;
+two prompts at once; a nested sub-agent; what a `PreToolUse` or `PostToolUse`
+hook on every tool would show; a real model; other operating systems and
+releases.
 
 ### The Agent SDK normally owns a CLI subprocess
 
