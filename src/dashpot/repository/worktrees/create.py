@@ -542,9 +542,16 @@ def _remove_what_this_created(
     if path.is_dir():
         if any(path.iterdir()):
             messages.append(f"{path} is populated and was left alone")
-        else:
+        elif branch_created:
+            # Without the Branch, this invocation never ran ``git worktree
+            # add``: an empty directory here is another creator's, whose add
+            # fails if it goes.
             with contextlib.suppress(OSError):
                 path.rmdir()
+    if branch_commit is not None and not branch_created:
+        # The Branch's creator may be adding its Worktree under these
+        # directories, and its add fails if one goes while it makes the next.
+        return messages
     for directory in reversed(created_directories):
         with contextlib.suppress(OSError):
             directory.rmdir()
