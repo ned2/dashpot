@@ -15,7 +15,7 @@ import time
 from collections.abc import Callable, Container, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import MAXYEAR, MINYEAR, UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
@@ -32,7 +32,6 @@ from ..core.runtime_events import (
 )
 from ..core.timestamps import (
     local_clock_with_offset_text,
-    observed_instant,
     reported_instant,
     utc_stamp,
 )
@@ -111,12 +110,19 @@ class GitHubRequestError(DashpotError, RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class RateLimit:
-    """The GraphQL rate limit as GitHub reported it beside one response."""
+    """The GraphQL rate limit as GitHub reported it beside one response.
+
+    ``reset_at`` is when the hour's window resets and ``read_at`` when the
+    response was read, both aware instants. A reading is held until a newer
+    one arrives, which can be after its reset, so text that shows one says
+    when it was read.
+    """
 
     cost: int
     limit: int
     remaining: int
-    reset_at: str
+    reset_at: datetime
+    read_at: datetime
 
     @property
     def low(self) -> bool:
@@ -125,13 +131,13 @@ class RateLimit:
 
     @property
     def reset_text(self) -> str:
-        """``reset_at`` on the local clock with its UTC offset, or as GitHub sent it.
+        """``reset_at`` on the local clock, to the second, with its UTC offset."""
+        return local_clock_with_offset_text(self.reset_at)
 
-        GitHub's own text stands when it does not read as an instant, rather
-        than a time Dashpot cannot vouch for.
-        """
-        reset = reported_instant(self.reset_at)
-        return self.reset_at if reset is None else local_clock_with_offset_text(reset)
+    @property
+    def read_text(self) -> str:
+        """``read_at`` on the local clock, to the second, with its UTC offset."""
+        return local_clock_with_offset_text(self.read_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -188,6 +194,10 @@ class LatestRateLimit:
         # before it neither extends that pause nor ends it. While a pause is
         # in force, only its one attempt is sent under the current value.
         self._generation = 0
+
+    def now(self) -> datetime:
+        """The time on the clock that dates readings and ends pauses."""
+        return self._clock()
 
     @property
     def reading(self) -> RateLimit | None:
@@ -276,15 +286,13 @@ class LatestRateLimit:
             self._refusals += 1
             now = self._clock()
             reading = self._reading
-            reset = None if reading is None else observed_instant(reading.reset_at)
             if (
                 limit == "primary"
                 and reading is not None
                 and reading.low
-                and reset is not None
-                and reset > now
+                and reading.reset_at > now
             ):
-                until = reset
+                until = reading.reset_at
             else:
                 # The exponent stops growing once the backoff passes its
                 # limit, before the doubling outgrows ``timedelta``.
@@ -326,7 +334,13 @@ def _record_pause(change: RateLimitPauseChange, pause: RateLimitPause) -> None:
 def rate_limit_diagnostics(
     reading: RateLimit | None, source: str
 ) -> tuple[Diagnostic, ...]:
-    """Warn while the hour's GraphQL points run low; never fail for it."""
+    """Warn while the latest reading shows the hour's points low; never fail for it.
+
+    Nothing takes the warning back when the reading's reset passes: it stays
+    until a newer reading arrives (ADR 0061). So the message says when the
+    reading was taken and puts the reset in the past tense, which holds
+    before the reset and after it.
+    """
     if reading is None or not reading.low:
         return ()
     return (
@@ -335,9 +349,10 @@ def rate_limit_diagnostics(
             code=RATE_LIMIT_LOW,
             severity="warning",
             message=(
-                f"GitHub GraphQL rate limit is low: {reading.remaining} of "
-                f"{reading.limit} points remain until {reading.reset_text}; "
-                f"the last request cost {reading.cost}"
+                f"GitHub GraphQL rate limit low as of {reading.read_text}: "
+                f"{reading.remaining} of {reading.limit} points remained; the "
+                f"window was due to reset at {reading.reset_text}; the last "
+                f"request cost {reading.cost}"
             ),
         ),
     )
@@ -538,9 +553,10 @@ class GitHubGateway:
 
     def _read_rate_limit(self, data: Mapping[str, Any]) -> RateLimit | None:
         """Read the rate limit a response's data carries and record it as the latest."""
-        reading = _rate_limit(data.get("rateLimit"))
+        latest = self.latest_rate_limit
+        reading = _rate_limit(data.get("rateLimit"), read_at=latest.now())
         if reading is not None:
-            self.latest_rate_limit.record(reading)
+            latest.record(reading)
         return reading
 
     def _graphql_payload(
@@ -647,7 +663,11 @@ def _record_reading(span: Span | None, reading: RateLimit | None) -> None:
             "cost": reading.cost,
             "limit": reading.limit,
             "remaining": reading.remaining,
-            "reset_at": reading.reset_at,
+            # At GitHub's own precision, not ``utc_stamp``'s fixed width, so
+            # the Event Log names a window as it always has.
+            "reset_at": reading.reset_at.astimezone(UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
         },
     )
     if attributes is not None:
@@ -793,7 +813,7 @@ def graphql_failure(errors: Sequence[object]) -> GitHubRequestError:
     )
 
 
-def _rate_limit(value: object) -> RateLimit | None:
+def _rate_limit(value: object, *, read_at: datetime) -> RateLimit | None:
     """Read the rate limit beside a response; a malformed one is left unread."""
     if not isinstance(value, Mapping):
         return None
@@ -803,10 +823,13 @@ def _rate_limit(value: object) -> RateLimit | None:
         if not isinstance(number, int) or isinstance(number, bool) or number < 0:
             return None
         numbers[field] = number
-    reset_at = value.get("resetAt")
-    if not isinstance(reset_at, str) or not reset_at:
+    reset = value.get("resetAt")
+    reset_at = reported_instant(reset) if isinstance(reset, str) else None
+    # In the first and last years ``datetime`` holds, an instant can overflow
+    # when it is moved to another zone, so no clock could show it.
+    if reset_at is None or not MINYEAR < reset_at.year < MAXYEAR:
         return None
-    return RateLimit(reset_at=reset_at, **numbers)
+    return RateLimit(reset_at=reset_at, read_at=read_at, **numbers)
 
 
 def _json_object(text: str) -> object | None:

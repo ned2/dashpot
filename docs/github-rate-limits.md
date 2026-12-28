@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-06
+date: 2026-12-28
 ---
 
 # GitHub rate limits
@@ -214,12 +214,16 @@ still spends the allowance and is refused in its own way.
 
 Before the allowance runs out, every query Dashpot sends reads the remaining allowance from its
 own response. While fewer than a tenth of the hour's points remain, the
-dashboard's Diagnostics show one `github-rate-limit-low` warning naming the
-points left and when the hour resets, on the local clock with its UTC
-offset, taken from the most recent response any
-of its queries received, and `issue list` and `pr list` add it to the
-Diagnostics of the page they print
+dashboard's Diagnostics show one `github-rate-limit-low` warning, taken from
+the most recent response any of its queries received, and `issue list` and
+`pr list` add it to the Diagnostics of the page they print
 ([ADR 0061](adr/0061-warn-of-a-low-rate-limit-from-the-latest-reading-across-query-sources.md)).
+It says when that response was read, how many points remained then, and when
+the hour was due to reset, with both times on the local clock with its UTC
+offset. While nothing is asked, as during an Unattended Pause, it stays past
+that reset until a query brings a new reading, so read its "as of" time
+first. Runtime Stats dates the points left too, on the local clock without
+the offset.
 
 ## Sources
 

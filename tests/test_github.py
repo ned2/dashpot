@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import unittest
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, override
 
@@ -29,6 +29,7 @@ from dashpot.github.github import (
 
 QUERY = "query { rateLimit { cost limit remaining resetAt } viewer { login } }"
 RESET_AT = "2026-09-27T13:00:00Z"
+RESET = datetime(2026, 9, 27, 13, 0, tzinfo=UTC)
 
 
 def rate_limit_block(remaining: int, *, limit: int = 5000) -> dict[str, Any]:
@@ -41,6 +42,19 @@ def rate_limit_block(remaining: int, *, limit: int = 5000) -> dict[str, Any]:
             "resetAt": RESET_AT,
         }
     }
+
+
+def rate_limit_reading(
+    remaining: int, *, reset_at: datetime = RESET, read_at: datetime | None = None
+) -> RateLimit:
+    """A reading taken half an hour before its reset, unless the test says when."""
+    return RateLimit(
+        cost=2,
+        limit=5000,
+        remaining=remaining,
+        reset_at=reset_at,
+        read_at=read_at or reset_at - timedelta(minutes=30),
+    )
 
 
 def completed(stdout: str = "", stderr: str = "", returncode: int = 0) -> CommandResult:
@@ -308,7 +322,7 @@ class RequestTests(unittest.TestCase):
         rate_limit = gate.rate_limit
         assert rate_limit is not None
         self.assertEqual(
-            (6, 5000, 400, "2026-09-04T01:00:00Z"),
+            (6, 5000, 400, datetime(2026, 9, 4, 1, 0, tzinfo=UTC)),
             (
                 rate_limit.cost,
                 rate_limit.limit,
@@ -345,7 +359,7 @@ class RequestTests(unittest.TestCase):
         self.assertIsNone(answered.data["search"])
         assert answered.rate_limit is not None
         self.assertEqual(
-            (1, 5000, 300, RESET_AT),
+            (1, 5000, 300, RESET),
             (
                 answered.rate_limit.cost,
                 answered.rate_limit.limit,
@@ -399,11 +413,12 @@ class RequestTests(unittest.TestCase):
         self,
     ) -> None:
         shared = LatestRateLimit()
-        newer = RateLimit(cost=1, limit=5000, remaining=390, reset_at=RESET_AT)
-        older = RateLimit(cost=1, limit=5000, remaining=400, reset_at=RESET_AT)
-        next_hour = RateLimit(
-            cost=1, limit=5000, remaining=4999, reset_at="2026-09-27T14:00:00Z"
+        newer = rate_limit_reading(390)
+        # The window is the reset's instant, whatever offset names it.
+        older = rate_limit_reading(
+            400, reset_at=RESET.astimezone(timezone(timedelta(hours=2)))
         )
+        next_hour = rate_limit_reading(4999, reset_at=RESET + timedelta(hours=1))
 
         shared.record(newer)
         shared.record(older)
@@ -414,29 +429,48 @@ class RequestTests(unittest.TestCase):
 
     @pytest.mark.usefixtures("local_clock_ten_hours_ahead")
     def test_a_low_rate_limit_is_one_warning_naming_what_remains(self) -> None:
-        low = RateLimit(cost=2, limit=5000, remaining=499, reset_at=RESET_AT)
-        enough = RateLimit(cost=2, limit=5000, remaining=500, reset_at=RESET_AT)
-
-        (warning,) = rate_limit_diagnostics(low, "github")
+        (warning,) = rate_limit_diagnostics(rate_limit_reading(499), "github")
 
         self.assertEqual(
             ("github", "github-rate-limit-low", "warning"),
             (warning.source, warning.code, warning.severity),
         )
-        self.assertIn("499 of 5000 points remain", warning.message)
-        # The reset is on the local clock, with the offset that names it.
-        self.assertIn("until 23:00:00 +10:00;", warning.message)
-        self.assertEqual((), rate_limit_diagnostics(enough, "github"))
+        # Both times are on the local clock, with the offset that names it.
+        self.assertEqual(
+            "GitHub GraphQL rate limit low as of 22:30:00 +10:00: 499 of 5000 "
+            "points remained; the window was due to reset at 23:00:00 +10:00; "
+            "the last request cost 2",
+            warning.message,
+        )
+        self.assertEqual((), rate_limit_diagnostics(rate_limit_reading(500), "github"))
         self.assertEqual((), rate_limit_diagnostics(None, "github"))
 
-    def test_a_reset_that_does_not_read_as_an_instant_is_shown_as_github_sent_it(
+    def test_a_reset_that_does_not_read_as_an_instant_leaves_the_reading_unread(
         self,
     ) -> None:
-        odd = RateLimit(cost=2, limit=5000, remaining=499, reset_at="soon")
+        for reset in (
+            "soon",
+            "",
+            "2026-13-01T00:00:00Z",
+            1_790_000_000,
+            None,
+            # Instants that overflow on a clock on one side of UTC or the other.
+            "0001-01-01T00:00:00Z",
+            "0001-01-01T00:00:00+10:00",
+            "9999-12-31T23:59:59Z",
+        ):
+            with self.subTest(reset=reset):
+                block = rate_limit_block(499)
+                block["rateLimit"]["resetAt"] = reset
+                gate = gateway(answered(400), completed(json.dumps({"data": block})))
+                gate.graphql(QUERY, {})
+                held = gate.rate_limit
 
-        (warning,) = rate_limit_diagnostics(odd, "github")
-
-        self.assertIn("499 of 5000 points remain until soon;", warning.message)
+                self.assertIsNone(gate.graphql_result(QUERY, {}).rate_limit)
+                # The last reading GitHub gave whole stays, as for a
+                # malformed number.
+                assert held is not None
+                self.assertIs(held, gate.rate_limit)
 
     def test_rest_returns_the_object(self) -> None:
         gate = gateway(completed(json.dumps({"node_id": "R_1", "full_name": "a/b"})))
@@ -473,6 +507,33 @@ def secondary_refusal() -> CommandResult:
     return completed(
         stderr="gh: You have exceeded a secondary rate limit (HTTP 403)",
         returncode=1,
+    )
+
+
+def test_a_low_warning_stays_true_after_its_reset_passes_with_no_request(
+    local_clock_either_side_of_utc: str,
+) -> None:
+    clock = Clock()
+    shared = LatestRateLimit(clock=clock)
+    gate = GitHubGateway(
+        Path("/repo"), runner=RecordingRunner(answered(100)), latest_rate_limit=shared
+    )
+    gate.graphql(QUERY, {})
+    before = rate_limit_diagnostics(shared.reading, "github")
+
+    clock.advance(hours=8)
+    after = rate_limit_diagnostics(shared.reading, "github")
+
+    # It stays, as ADR 0061 accepts, dated by the response rather than now.
+    assert after == before
+    (warning,) = after
+    read, reset = {
+        "-08:00": ("04:30:00 -08:00", "05:00:00 -08:00"),
+        "+10:00": ("22:30:00 +10:00", "23:00:00 +10:00"),
+    }[local_clock_either_side_of_utc]
+    assert warning.message == (
+        f"GitHub GraphQL rate limit low as of {read}: 100 of 5000 points "
+        f"remained; the window was due to reset at {reset}; the last request cost 1"
     )
 
 

@@ -562,8 +562,9 @@ async def test_a_low_github_rate_limit_is_one_diagnostic_line() -> None:
         severity="warning",
         code="github-rate-limit-low",
         message=(
-            "GitHub GraphQL rate limit is low: 400 of 5000 points remain "
-            "until 23:00:00 +10:00; the last request cost 1"
+            "GitHub GraphQL rate limit low as of 22:30:00 +10:00: 400 of 5000 "
+            "points remained; the window was due to reset at 23:00:00 +10:00; "
+            "the last request cost 1"
         ),
     )
     # Every Query Source reports the one reading its gateways share.
@@ -576,7 +577,7 @@ async def test_a_low_github_rate_limit_is_one_diagnostic_line() -> None:
 
         diagnostics = app.query_one("#diagnostics", Static)
         rendered = str(diagnostics.render())
-        assert rendered.count("rate limit is low") == 1
+        assert rendered.count("rate limit low") == 1
         assert f"⚠ github: {low.message}" in rendered
         assert diagnostics.has_class("-warning")
 

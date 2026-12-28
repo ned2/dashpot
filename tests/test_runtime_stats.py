@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -20,6 +21,7 @@ from app_harness import (
     workspace_snapshot,
 )
 from dashpot.core import runtime_stats
+from dashpot.core.commands import CommandResult
 from dashpot.core.event_log import (
     DASHBOARD_KIND,
     DASHBOARD_RECENT_EVENTS,
@@ -53,7 +55,12 @@ from dashpot.core.runtime_stats import (
     resident_memory,
 )
 from dashpot.core.timestamps import utc_stamp
-from dashpot.github.github import LatestRateLimit, RateLimit, RateLimitPause
+from dashpot.github.github import (
+    GitHubGateway,
+    LatestRateLimit,
+    RateLimit,
+    RateLimitPause,
+)
 from dashpot.project.settings import default_settings_path
 from dashpot.ui.app import DashpotApp
 from dashpot.ui.attendance import Attendance
@@ -201,6 +208,17 @@ def request(
 
 def rows_starting(text: str, *prefixes: str) -> list[str]:
     return [line for line in squeezed(text) if line.startswith(prefixes)]
+
+
+def rate_limit_reading(remaining: int) -> RateLimit:
+    """A reading taken at midday, an hour before its window resets."""
+    return RateLimit(
+        cost=1,
+        limit=5000,
+        remaining=remaining,
+        reset_at=MIDDAY + timedelta(hours=1),
+        read_at=MIDDAY,
+    )
 
 
 def stats_app(
@@ -425,8 +443,9 @@ async def test_l_changes_the_level_for_the_run_and_never_the_settings(
 async def test_the_allowance_shows_the_latest_reading_the_sources_share(
     tmp_path: Path,
 ) -> None:
-    shared = LatestRateLimit()
-    app = stats_app(stats_log(tmp_path, Clock()), rate_limit=shared)
+    clock = Clock()
+    shared = LatestRateLimit(clock=clock.wall)
+    app = stats_app(stats_log(tmp_path, clock), rate_limit=shared)
 
     async with app.run_test(size=(100, 40)) as pilot:
         screen = await open_stats(app, pilot)
@@ -434,19 +453,70 @@ async def test_the_allowance_shows_the_latest_reading_the_sources_share(
             "no GitHub response has reported the rate limit yet"
         )
 
-        shared.record(
-            RateLimit(
-                cost=1, limit=5000, remaining=4321, reset_at="2026-09-27T13:00:00Z"
-            )
-        )
+        shared.record(rate_limit_reading(4321))
+        clock.advance(90)
         screen.update_shown()
 
         assert squeezed(section(app, "allowance")) == [
-            "remaining 4,321 of 5,000 points",
-            "resets 23:00:00, in 1h 00m 00s",
+            "remaining 4,321 of 5,000 points, as of 22:00:00",
+            "reset due at 23:00:00, in 58m 30s",
             "last request 1 point",
             "rest of account not known until two readings share a window",
         ]
+
+
+@pytest.mark.asyncio
+async def test_the_allowance_stays_true_once_its_reset_has_passed(
+    tmp_path: Path, local_clock_either_side_of_utc: str
+) -> None:
+    clock = Clock()
+    shared = LatestRateLimit(clock=clock.wall)
+    app = stats_app(stats_log(tmp_path, clock), rate_limit=shared)
+    read, reset = {
+        "-08:00": ("04:00:00", "05:00:00"),
+        "+10:00": ("22:00:00", "23:00:00"),
+    }[local_clock_either_side_of_utc]
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        screen = await open_stats(app, pilot)
+        shared.record(rate_limit_reading(100))
+
+        # From the moment of the reset on, with no request after the reading.
+        for seconds in (HOUR, 8 * HOUR):
+            clock.advance(seconds)
+            screen.update_shown()
+
+            assert squeezed(section(app, "allowance"))[:2] == [
+                f"remaining 100 of 5,000 points, as of {read}",
+                f"reset was due at {reset}, as of {read}",
+            ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "reset", ["soon", "0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z"]
+)
+@pytest.mark.usefixtures("local_clock_either_side_of_utc")
+async def test_a_reading_whose_reset_is_unreadable_never_reaches_the_allowance(
+    tmp_path: Path, reset: str
+) -> None:
+    clock = Clock()
+    shared = LatestRateLimit(clock=clock.wall)
+    block = {"cost": 1, "limit": 5000, "remaining": 100, "resetAt": reset}
+    answer = CommandResult([], 0, json.dumps({"data": {"rateLimit": block}}), "")
+    gate = GitHubGateway(
+        tmp_path, runner=lambda *args, **kwargs: answer, latest_rate_limit=shared
+    )
+    app = stats_app(stats_log(tmp_path, clock), rate_limit=shared)
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        screen = await open_stats(app, pilot)
+        gate.graphql("query { rateLimit { resetAt } }", {})
+        screen.update_shown()
+
+        assert section(app, "allowance") == (
+            "no GitHub response has reported the rate limit yet"
+        )
 
 
 @pytest.mark.usefixtures("local_clock_ten_hours_ahead")
@@ -480,19 +550,21 @@ async def test_the_allowance_leads_with_a_pause_while_one_holds_github_queries(
             "paused until 22:01:00, in 1m 00s (secondary rate limit)"
         ]
 
-        shared.record(RateLimit(cost=1, limit=5000, remaining=0, reset_at=RESET))
+        shared.record(rate_limit_reading(0))
         clock.advance(30)
         screen.update_shown()
 
         assert squeezed(section(app, "allowance"))[:2] == [
             "paused until 22:01:00, in 30s (secondary rate limit)",
-            "remaining 0 of 5,000 points",
+            "remaining 0 of 5,000 points, as of 22:00:00",
         ]
 
         clock.advance(30)
         screen.update_shown()
 
-        assert squeezed(section(app, "allowance"))[0] == "remaining 0 of 5,000 points"
+        assert squeezed(section(app, "allowance"))[0] == (
+            "remaining 0 of 5,000 points, as of 22:00:00"
+        )
 
 
 @pytest.mark.asyncio
@@ -561,7 +633,7 @@ async def test_github_requests_are_counted_by_operation_for_the_last_refresh_and
         # Still running, so not yet the last refresh.
         running = refresh(log, "github")
         request(log, clock, running, "DashpotQueryPage", cost=1)
-        shared.record(RateLimit(cost=1, limit=5000, remaining=4979, reset_at=RESET))
+        shared.record(rate_limit_reading(4979))
         manual.end()
         await open_stats(app, pilot)
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import os
 import time
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -175,8 +176,28 @@ def no_host_processes(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture
 def local_clock_ten_hours_ahead() -> Iterator[None]:
     """Set the local clock ten hours ahead of UTC, so a time shown in UTC stands out."""
+    with _local_clock("<+10>-10"):
+        yield
+
+
+@pytest.fixture(params=["-08:00", "+10:00"])
+def local_clock_either_side_of_utc(request: pytest.FixtureRequest) -> Iterator[str]:
+    """Set the local clock west of UTC, then east of it, and name its offset.
+
+    An instant at either end of what ``datetime`` holds overflows on one side
+    only, so a test of one side alone can miss it.
+    """
+    offset = request.param
+    assert isinstance(offset, str)
+    with _local_clock({"-08:00": "<-08>8", "+10:00": "<+10>-10"}[offset]):
+        yield offset
+
+
+@contextmanager
+def _local_clock(zone: str) -> Generator[None]:
+    """Run with the local clock in one POSIX ``TZ`` zone, then restore it."""
     before = os.environ.get("TZ")
-    os.environ["TZ"] = "<+10>-10"
+    os.environ["TZ"] = zone
     time.tzset()
     try:
         yield

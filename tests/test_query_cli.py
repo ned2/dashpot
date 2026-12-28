@@ -193,4 +193,6 @@ def test_list_reports_a_low_rate_limit_beside_the_page(
     assert warning["code"] == "github-rate-limit-low"
     assert warning["severity"] == "warning"
     # A --json document has no dashboard to name the clock, so the offset does.
-    assert "400 of 5000 points remain until 23:00:00 +10:00;" in warning["message"]
+    assert (
+        "400 of 5000 points remained; the window was due to reset at 23:00:00 +10:00;"
+    ) in warning["message"]

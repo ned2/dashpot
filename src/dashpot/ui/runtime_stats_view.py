@@ -173,7 +173,9 @@ def allowance_text(
     ``others`` is what the rest of the account spent within ``window``,
     beside this dashboard's own requests; ``pause`` is the Rate Limit Pause
     in force, which leads while GitHub queries are held, as does an
-    Unattended Pause while ``attendance`` holds one.
+    Unattended Pause while ``attendance`` holds one. The reading says when it
+    was taken, since it stays shown until a newer one arrives, even past its
+    reset.
     """
     paused: list[tuple[str, str]] = []
     if pause is not None:
@@ -186,13 +188,15 @@ def allowance_text(
         if paused:
             return rows(paused)
         return note("no GitHub response has reported the rate limit yet")
-    reset = observed_instant(reading.reset_at)
-    left = max(0.0, (reset - now).total_seconds())
+    as_of = f"as of {local_clock_text(reading.read_at)}"
     return rows(
         (
             *paused,
-            ("remaining", f"{reading.remaining:,} of {points_text(reading.limit)}"),
-            ("resets", f"{local_clock_text(reset)}, in {long_duration_text(left)}"),
+            (
+                "remaining",
+                f"{reading.remaining:,} of {points_text(reading.limit)}, {as_of}",
+            ),
+            ("reset", reset_row_text(reading.reset_at, now, as_of=as_of)),
             ("last request", points_text(reading.cost)),
             (
                 "rest of account",
@@ -202,6 +206,14 @@ def allowance_text(
             ),
         )
     )
+
+
+def reset_row_text(reset: datetime, now: datetime, *, as_of: str) -> str:
+    """When the reading's window resets, dated by the reading once that has passed."""
+    at = local_clock_text(reset)
+    if reset <= now:
+        return f"was due at {at}, {as_of}"
+    return f"due at {at}, in {long_duration_text((reset - now).total_seconds())}"
 
 
 def pause_text(pause: RateLimitPause, now: datetime) -> str:
