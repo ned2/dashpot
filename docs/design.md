@@ -261,15 +261,17 @@ The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose
 location it keeps, and any other event is routed by its own `cwd`. The
 store ([`hook_records.py`](../src/dashpot/sessions/hook_records.py)) derives
-the live sub-agents, the turn clock with the prompts that tell an overtaken
-turn's late end
-([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)),
+the live sub-agents, the turn clock, the prompts that tell the late end of an
+overtaken turn, or of a sub-agent since resumed, from a current one
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md),
+[ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)),
 and a compaction's turn state
 ([ADR 0100](adr/0100-keep-a-compacted-sessions-turn-state.md)) from its own
 previous record, or from the session's fresher record in another store when
 the same Host Process moved it here, so a move never forgets a live
 sub-agent; `lastSessionStartAt` it carries from its own previous record alone. A child-scoped event with no
-parent record to join writes nothing but a sub-agent boundary. A sub-agent's
+parent record to join writes nothing but a sub-agent boundary. A late end
+writes nothing and is not reconciled. A sub-agent's
 stop then also leaves every ended record of its Host Process
 ([ADR 0101](adr/0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md))
 and the live records its session left behind in other stores

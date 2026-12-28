@@ -88,6 +88,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   holds its session running. Run `dashpot integrate claude-code` again to
   subscribe the two events this needs. `Interrupt` needs Claude Code 2.1.335
   or later; 2.1.317, supported until now, warns about it at every start.
+- A Claude Code interrupt or API error that Dashpot's hook reports late, on a
+  busy machine, no longer changes what came after it. It could show a working
+  session as waiting, list a conversation `/clear` had ended, or lift a
+  Cleanup blocker by placing the session at a Worktree it had left or by
+  dropping a sub-agent since resumed. A few orders in which the event does not
+  say it is late remain, such as a sub-agent resumed within the very turn it
+  failed in.
 - The supported Claude Code release is 2.1.358, up from 2.1.317.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see

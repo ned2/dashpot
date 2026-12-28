@@ -20,6 +20,7 @@ stays as it was written.
 
 | Document | Status | Date |
 | --- | --- | --- |
+| [Claude Code late hooks experiment](claude-code-late-hooks-spike.md) | research | 2026-12-28 |
 | [Which terminal shows a session on a shared server](shared-server-session-terminal-spike.md) | research | 2026-12-28 |
 | [Dashpot start-up time](start-up-time-measurements.md) | research | 2026-12-28 |
 | [Claude Code turns cut short experiment](claude-code-cut-short-turns-spike.md) | research | 2026-12-27 |

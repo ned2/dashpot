@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0134-place-a-session-by-its-freshest-current-hook-record.md
+amended-by: 0134-place-a-session-by-its-freshest-current-hook-record.md, 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md
 ---
 
 # Refuse a session's end only on another named Host Process
@@ -40,7 +40,9 @@ A `SessionEnd` is refused only on contrary evidence.
   each name a Host Process and they differ, the end is refused, as before.
   Two unreadable process records still match only when they are identical.
 - **A newer record refuses.** A previous record newer than the end by
-  `lastActivityAt` is kept, as before.
+  `lastActivityAt` is kept, as before, save one that a cut-short turn of the
+  same Host Process left, with no `SessionStart` since the end
+  ([ADR 0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
 - **A side that names none is no evidence.** When only one of the two names
   a Host Process, the end is accepted. Two records that name none still
   match, as before.

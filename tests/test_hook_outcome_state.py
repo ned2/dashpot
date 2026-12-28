@@ -222,8 +222,9 @@ def test_a_cut_short_turns_late_event_leaves_the_turn_after_it_running(
 
     late = hooks.run(event, prompt_id="first", **fields)
 
+    # The store keeps nothing of the late event, and the outcome says so.
     assert hooks.stored() == "running"
-    assert reported(late) == "running"
+    assert reported(late) is None
 
     # The turn after it is still ended by an event of its own.
     hooks.run(event, prompt_id="second", **fields)

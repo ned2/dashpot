@@ -128,6 +128,7 @@ def publish_hook_event(
     Any other event is reconciled by at
     most one route, in order: a declared relocation's completion (ADR 0029),
     a Live Relocation (ADR 0067), or an orphan continuation (ADR 0053).
+    The late end of a turn Claude Code cut short reconciles nothing (ADR 0192).
     A Codex run ended here leaves its session an Ended-Run Notice, which the
     session's next event that can reach its agent takes (ADR 0176).
     ``directory``, when given, is the one store every record is written to.
@@ -205,13 +206,11 @@ def publish_hook_event(
     ):
         seed = _own_listing(seed, record.session_process)
     switched = _records_switched_from(record, identity, worktrees, directory)
-    adopted = sorted(
-        {
-            agent
-            for item in switched
-            for agent in subagents_hosted_by(item.record, record.session_process)
-        }
-    )
+    adopted: dict[str, list[Any]] = {}
+    for item in switched:
+        for agent in subagents_hosted_by(item.record, record.session_process):
+            starts = item.record.subagent_prompts.get(agent, [])
+            adopted[agent] = starts or adopted.get(agent, [])
     written = store.write(
         record,
         seed=seed,
@@ -219,6 +218,10 @@ def publish_hook_event(
         gone_hosts=_gone_hosts(session_records, identity, lookup),
     )
     destination, state = written.path, written.state
+    if written.late:
+        # What the event would reconcile belongs to a later turn, start or
+        # conversation than its own (ADR 0192).
+        return HookPublication(destination)
     # Released only once the new record lists them: a publisher that fails
     # between the two writes leaves them listed twice, which errs toward
     # blocking Cleanup rather than toward forgetting a working sub-agent.

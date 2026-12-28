@@ -66,6 +66,10 @@ relocation, never per tool call
 Claude Code publishes `Interrupt` or `StopFailure`, not `Stop`, for a turn
 that an interrupt or an API error ends
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
+It does not wait for that hook, so the event can arrive after the session has
+gone on to another turn, conversation or Worktree, or has resumed the
+sub-agent that failed. An event Dashpot can tell is late changes nothing
+([ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
 A session whose main turn has stopped stays running while a sub-agent it
 delegated to is still working, since sub-agents share the session's Agent Run
 ([ADR 0016](adr/0016-hold-a-session-running-while-its-sub-agents-work.md)).
@@ -174,6 +178,9 @@ interrupted through its own thread reports no stop
 ([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
 SDK interrupt kills ([#419](https://github.com/ned2/dashpot/issues/419)).
+One that fails and is resumed within the same turn can be missing while it
+works, when the hook reporting its failure is slow
+([ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
 A Claude Code sub-agent that ends its turn to wait on background work of its
 own reports a stop too, so it is not listed until it resumes
 ([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)). The blocker

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-27
+amended-by: 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md
 ---
 
 # End a Claude Code turn cut short only when it is the one running
@@ -9,6 +10,10 @@ Claude Code publishes no `Stop` for a turn a person interrupts or an API
 error ends, so its session read `running` until its next turn stopped
 ([#736](https://github.com/ned2/dashpot/issues/736)). It publishes another
 event for each: `Interrupt`, added in 2.1.335, and `StopFailure`.
+
+[ADR 0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)
+has since widened the rule for an overtaken turn's end to every event that
+arrives after its session, or its sub-agent, has moved on.
 
 Subscribing both and recording them as `Stop` is recorded is not enough, for
 two reasons measured on 2.1.358
@@ -68,8 +73,7 @@ two reasons measured on 2.1.358
 ## Consequences
 
 These sessions still read wrong, because Claude Code publishes nothing that
-says otherwise, or because Dashpot remembers only one overtaken prompt. Each
-is right again once the next turn ends:
+says otherwise. Each is right again once the next turn ends:
 
 - **A prompt queued in a terminal reads `waiting` while it runs**, unless the
   turn it was queued behind takes it in. Its `UserPromptSubmit` fires when it
@@ -82,27 +86,20 @@ is right again once the next turn ends:
   is killed, and the session read `waiting` when measured moments after that
   hook started; if it had finished while another hook of the person's own
   still ran, the session reads `running`.
-- **Two prompts that each overtake a turn, before the first turn's end is
-  stored,** can leave the third turn reading `waiting`.
 
 Others:
 
-- **`/clear` straight after Esc** starts its `SessionEnd` hook before the
-  `Interrupt` hook has finished. The `Interrupt` finished first in all three
-  measured cases, by 54 to 115 ms. Stored second, or stored
-  first but stamped later, since the store refuses an end older than its
-  record, it would list the ended conversation as waiting until its Host
-  Process exits.
-- **A late `Interrupt` or `StopFailure` can leave a wrong state.** Its hook may
-  store the event up to 10 s after the turn ended, on an overloaded machine; the
-  limit was 3 s until [#784](https://github.com/ned2/dashpot/issues/784). The
-  rule above only keeps the turn that overtook it running. A late event can
-  still show a third turn as `waiting`, list a conversation `/clear` ended,
-  place the session at the Worktree it has since left, or drop a sub-agent
-  resumed after an API error. The last two can also lift a Cleanup blocker until
-  a later event restores it. The longer limit widens that window, and in return
-  keeps the event of a hook that needs more than 3 s, whose loss left an
-  interrupted session reading `running`.
+- **A late `Interrupt` or `StopFailure`.** Its hook may store the event up to
+  10 s after the turn ended, on an overloaded machine; the limit was 3 s until
+  [#784](https://github.com/ned2/dashpot/issues/784). The rule above keeps only
+  the turn that overtook it running.
+  [#787](https://github.com/ned2/dashpot/issues/787) then measured that a late
+  event could also show a third turn as `waiting`, list a conversation `/clear`
+  ended, place the session at the Worktree it had since left, or drop a
+  sub-agent resumed after an API error.
+  [ADR 0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)
+  has it change nothing in each, save where a sub-agent is resumed in the very
+  turn it failed in, which no payload tells apart.
 - **A release before 2.1.335 does not know `Interrupt`.** 2.1.317, the
   supported release when this was decided, skips that
   subscription and keeps the rest, but opens a Settings Warning at every
