@@ -83,7 +83,7 @@ implementation records its own ADR.
 | Title with the default items | No id | No id | No id | No id | No id | Rejected: holds a conversation's name, not its id |
 | Title ending in `thread-id` | Right | Right | Both panes | Follows `/new`, `/resume` and the agents overview | Cleared by `/exit`; **left behind** by a killed client | Rejected on its own |
 | The same, checked by age | Right | Right | Refused, both named | Right after `/new`; refused after `/resume` to an older conversation | Refused, but **wrong** when a stopped client comes back after a second one is killed | Rejected |
-| The same, checked by a tmux hook | Right | Right | Refused, both named | Right, older conversations too | Refused, there too | Meets the rule but for the agents overview; needs two settings |
+| The same, checked by a tmux hook | Right | Right | Refused, both named | Right, older conversations too, but for [one resumed after a kill](#what-the-hook-leaves) | Refused, there too | Meets the rule but for the agents overview; needs two settings |
 | The client's arguments | None on a plain `codex` | None | Right for `codex resume <id>` | **Stale**: still the first id | Gone with the process | Rejected. `codex fork <id>` names a conversation it does not show (source) |
 | The client's open files | No id | No id | No id | No id | Gone | Rejected: the daemon holds the conversations' files |
 | The client's text log | No id | No id | No id | No id | Outlives the client | Rejected |
@@ -123,8 +123,9 @@ The first three are Codex's defaults, which the setting replaces.
   setting must put `thread-id` last (measured).
 - **`/title` turns it on without a restart.** `/title activity thread-name
   project-name thread-id` typed in a running client changed that client's title
-  at once (measured) and saves the setting (source,
-  `tui/src/app/event_dispatch.rs`).
+  at once (measured). Typed like that it lasts for that client only (source,
+  `tui/src/chatwidget/status_surface_commands.rs`); the picker a bare `/title`
+  opens saves its choice (source, `tui/src/app/event_dispatch.rs`).
 - **A client that exits clears its title.** One ended by SIGKILL or SIGTERM
   leaves it on the pane (measured).
 - **A client does not repeat itself.** It remembers the last title it wrote and
@@ -164,7 +165,7 @@ title too, and its thread is younger than both clients:
 
 - **The second client is only stopped.** Refusing a terminal with two Codex
   clients closes this. It also refuses the second client while that is in front
-  and right (measured).
+  and right (in the trace, not checked by its verifier).
 - **The second client was killed.** The title named the first client's pane for
   the killed one's conversation (measured). This spike found nothing left on
   the machine that tells this from a right answer: one Codex client is on the
@@ -200,7 +201,13 @@ made of hexadecimal digits, `-` and a final `...`.
 
 #### What the hook leaves
 
-The agents overview. The client in front did write the title, but its screen
+**A right pane refused.** When a client is killed and `codex resume <id>`
+reopens the same conversation in that terminal, the title's end does not change,
+so the hook records no new writer and the pane is refused until it does. This
+was seen with stand-in processes on a private tmux server, not with Codex, which
+might write another title first as it starts.
+
+**The agents overview.** The client in front did write the title, but its screen
 shows the overview, not the conversation; it is the right terminal and not the
 right view. By source the title is not refreshed while any other view has the
 focus, so voice mode, for one, may do the same.
@@ -268,6 +275,8 @@ An implementation must:
 - treat a record as good only while it is fresh, and refresh it only after the
   current route has been written. Removing a record on failure narrows the
   window but is not enough, since the removal can fail as well;
+- refuse a record dated in the future, which a clock set back would otherwise
+  keep fresh. The prototype does not;
 - never let a failure reach the client: an exception in the plugin's timer is
   thrown inside OpenCode;
 - publish to Dashpot's state directory, record the PID namespace as hook records
