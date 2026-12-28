@@ -36,7 +36,9 @@ The machine is a shared Linux x86-64 host with CPython 3.14.10, Pydantic
 ## Before and after
 
 Twenty interleaved runs at a load average of 2.4 to 3.5. Times are medians,
-with the 90th percentile after the stroke.
+with the 90th percentile after the stroke. They were taken before the
+review's fixes, which left the instruction counts of the commands with a target
+within 2% of these.
 
 | | Target | Before | After | Instructions before | After |
 | --- | ---: | ---: | ---: | ---: | ---: |

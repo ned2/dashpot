@@ -34,7 +34,8 @@ went.
   loads the one chosen. Root help loads them all, since it describes them.
 - A module that several groups share loads what only one of them needs when
   that one runs. The exception is `composition.py`, through which a query
-  command still loads Cleanup, and which no command with a target loads.
+  command still loads Cleanup, and which neither `dashpot work` nor a hook
+  loads.
 - `DashpotModel` defers its validator to first use. A process that validates
   on several threads first loads and builds every one they share, because
   Pydantic before 2.14 does not lock a first build.
@@ -57,10 +58,10 @@ exit does this.
 
 **A command bound to a key will load neither Pydantic nor Cyclopts.** Starting
 Python and importing those two takes 140 of its 150 ms, before any of Dashpot's
-code. No such command exists yet. When one is built, it reads the hook records and Work Store
-records with the standard library, as the one exception to
-[ADR 0013](0013-adopt-pydantic-models-by-seam.md)'s rule that persisted state
-is read through a model, on these terms:
+code. No such command exists yet. When one is built, it reads the hook records
+and Work Store records with the standard library, as the one exception to [ADR
+0013](0013-adopt-pydantic-models-by-seam.md)'s rule that persisted state is
+read through a model, on these terms:
 
 - It has its own console script and module, and `LIGHT_PATHS` holds it to the
   standard library.
