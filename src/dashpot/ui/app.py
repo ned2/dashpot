@@ -1428,8 +1428,8 @@ class DashpotApp(App[None]):
             return
         if worktree is None:
             self.notify(
-                "This session is outside the Project, which has no Worktree of it "
-                "to review",
+                "This session is outside the Project, so there is no Worktree to "
+                "review",
                 title="Review changes",
                 severity="warning",
             )

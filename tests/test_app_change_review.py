@@ -16,7 +16,10 @@ from app_harness import (
     dashboard_app,
     first_load_landed,
     footer_showing,
+    settle_screen,
+    snapshot_of,
     toasts,
+    with_first_project_snapshot,
     with_first_target,
     workspace_snapshot,
 )
@@ -152,3 +155,26 @@ async def test_an_empty_pane_offers_no_review() -> None:
         await pilot.pause()
         assert not app.screen.active_bindings["d"].enabled
         reviewer.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_the_worktree_is_the_one_the_row_named_at_the_key_press() -> None:
+    reviewer = Mock(return_value="feat since main")
+    snapshot = with_first_target(workspace_snapshot(), path=WORKTREE)
+    (first,) = snapshot_of(snapshot.projects[0]).observation_targets
+    second = first.model_copy(update={"id": "target:other", "path": "/work/other"})
+    snapshot = with_first_project_snapshot(
+        snapshot, observation_targets=(first, second)
+    )
+    app = dashboard_app(SequenceCollector(snapshot), reviewer=reviewer)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        table = app.query_one(WorktreeTable)
+        table.focus()
+        await settle_screen(app, pilot, "the dashboard")
+        assert table.row_count == 2 and table.cursor_row == 0
+        # The selection moves before the request is handled.
+        table.action_review_changes()
+        table.move_cursor(row=1)
+        await wait_until(lambda: reviewer.called)
+        reviewer.assert_called_once_with(Path(WORKTREE))

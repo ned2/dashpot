@@ -1035,7 +1035,8 @@ Worktrees supports `Enter` to open a terminal and `y` to copy its full path.
 See [Open Worktrees and copy paths](docs/installation.md#open-worktrees-and-copy-paths)
 for custom launchers, tmux behavior, and clipboard requirements, and
 [Review a Worktree's changes](docs/installation.md#review-a-worktrees-changes)
-for `d`. Opening or reviewing a Worktree does not create or relocate an Agent Session or establish Issue work.
+for `d`. Opening or reviewing a Worktree does not create or relocate an Agent
+Session or establish Issue work.
 
 Machine-local settings use flat snake_case TOML keys. See the
 [settings guide](docs/installation.md#machine-local-settings) for syntax and

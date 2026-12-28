@@ -31,8 +31,10 @@ def literal_text(text: str) -> str:
     A starting directory (``-c``) and a window name (``-n``) are such
     arguments. tmux expands ``#`` in them, and separately reads a final
     semicolon of any argument as the end of the command, even without a shell.
+    It leaves a run of ``#`` before ``[``, a style, as written, so that run
+    is not doubled.
     """
-    literal = text.replace("#", "##")
+    literal = re.sub(r"#+(?![#\[])", lambda run: run[0] * 2, text)
     return literal[:-1] + r"\;" if literal.endswith(";") else literal
 
 

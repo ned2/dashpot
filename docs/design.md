@@ -583,7 +583,8 @@ a person scrolled it to. `Enter` on a session shows its tmux pane
 ([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)) and
 is unbound on Pull Requests. `d` on a session or a Worktree reviews what
 changed there since it left the Integration Branch
-([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)). Each list pane is declared once as a spec in
+([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)). Each
+list pane is declared once as a spec in
 [`panes.py`](../src/dashpot/ui/panes.py) — its columns, empty state, the read
 model it lists, its filtering controls, and how its rows take part in
 relationship emphasis — so each peer composes, refreshes and cycles its own

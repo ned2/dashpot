@@ -225,6 +225,7 @@ def test_a_path_and_a_branch_reach_tmux_literally(
         ("plain é", "plain é"),
         ("#S #{x} #(y)", "##S ##{x} ##(y)"),
         ("a;b;", r"a;b\;"),
+        ("a#[b c##[d #{e}#[f", "a#[b c##[d ##{e}#[f"),
         ("", ""),
     ],
 )
@@ -334,11 +335,13 @@ class Review:
         self.dashboard = tmux.run("display-message", "-p", "-t", "dash", "#{pane_id}")
         tmux.run("new-session", "-d", "-t", "dash", "-s", "twin")
         tmux.run("new-session", "-d", "-s", "away", "exec sleep 600")
-        self.others = [tmux.attach("dash"), tmux.attach("away")]
-        # ``client_activity`` counts whole seconds, and the last one used is
-        # the client whose tmux session gets the window.
-        time.sleep(1.1)
         self.mine = tmux.attach("twin")
+        # The other client of the group looks at another window and was used
+        # last, so tmux, left to choose, opens the review in its tmux session.
+        # ``client_activity`` counts whole seconds.
+        tmux.run("new-window", "-t", "dash:", "exec sleep 600")
+        time.sleep(1.1)
+        self.others = [tmux.attach("away"), tmux.attach("dash")]
         self.before = tmux.shown()
         server_pid = tmux.run("display-message", "-p", "#{pid}")
         monkeypatch.setenv("TMUX", f"{tmux.socket},{server_pid},0")
@@ -391,7 +394,7 @@ def test_a_window_opens_for_the_dashboards_client_alone(
     monkeypatch.setenv("PATH", f"{commands}{os.pathsep}{os.environ['PATH']}")
     asked = tmp_path / "asked"
     private_tmux.run("set-environment", "-g", "HUNK_ASKED", str(asked))
-    path = tmp_path / "#{pane_id} é;"
+    path = tmp_path / "#{pane_id} #[é;"
     git(git_repository, "worktree", "add", "-q", "-b", "a#{pane_id}", str(path))
     review = Review(private_tmux, monkeypatch)
 
@@ -422,11 +425,12 @@ def test_a_window_opens_for_the_dashboards_client_alone(
     assert "remain-on-exit" not in options
 
 
-def test_real_hunk_lists_every_kind_of_change(
+def test_real_hunk_lists_every_change_and_keeps_its_error(
     private_tmux: PrivateTmux,
     monkeypatch: pytest.MonkeyPatch,
     git_repository: Path,
     left: str,
+    tmp_path: Path,
 ) -> None:
     if shutil.which("hunk") is None:
         pytest.skip("hunk is not installed")
@@ -434,6 +438,9 @@ def test_real_hunk_lists_every_kind_of_change(
     # reviews, and nothing sent.
     for name in ("MCP_DISABLE", "DISABLE_ANALYTICS", "DISABLE_UPDATE_NOTICE"):
         private_tmux.run("set-environment", "-g", f"HUNK_{name}", "1")
+    # Not the person's own configuration either.
+    settings = tmp_path / "config"
+    private_tmux.run("set-environment", "-g", "XDG_CONFIG_HOME", str(settings))
     (git_repository / "first").write_text("unstaged\n")
     (git_repository / "staged").write_text("staged\n")
     git(git_repository, "add", "staged")
@@ -452,4 +459,12 @@ def test_real_hunk_lists_every_kind_of_change(
     private_tmux.run("send-keys", "-t", pane, "q")
     private_tmux.wait_until(
         lambda: pane not in review.panes(), "the review's window never closed"
+    )
+
+    (settings / "hunk").mkdir(parents=True)
+    (settings / "hunk" / "config.toml").write_text("theme = [broken")
+    pane = review.open(git_repository)
+    review.wait_for(pane, "hunk: TOML Parse error")
+    private_tmux.wait_until(
+        lambda: review.field(pane, "pane_dead") == "1", "hunk never ended"
     )
