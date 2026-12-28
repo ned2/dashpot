@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-01
+amended-by: 0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md
 ---
 
 # Remove an ended session's records from every store of its Repository
@@ -46,3 +47,8 @@ store that places the session outside the Repository is untouched.
 - The guards are unchanged, so another process's `SessionEnd` for the same
   identity, an unobservable Host Process, and a record written after the
   `SessionEnd` (a cold resume's `SessionStart` at the target) remove nothing.
+- Amended by [ADR 0205](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)
+  ([#594](https://github.com/ned2/dashpot/issues/594)): the end speaks for the
+  process its own store gave it to, so it removes that process's records even
+  when its own probe failed, and removes a record that names no process. A
+  `SessionEnd` its store refuses removes nothing.

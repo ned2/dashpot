@@ -277,7 +277,10 @@ stop then also leaves every ended record of its Host Process
 and the live records its session left behind in other stores
 ([ADR 0102](adr/0102-clear-a-stopped-sub-agent-from-the-records-a-moved-session-left-behind.md)).
 Reconciliation ([`work_reconciliation.py`](../src/dashpot/sessions/work_reconciliation.py))
-then runs in one order: an ended event first continues an orphaned run the
+then runs in one order: an ended event its store would refuse is not reconciled
+([ADR 0205](adr/0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)),
+unless it is a replaced worker's, which the next step shows;
+any other first continues an orphaned run the
 session holds at its Worktree
 ([ADR 0075](adr/0075-end-an-orphaned-run-at-its-replacements-session-end.md)),
 then ends the session's run before its record is written, or leaves it to a

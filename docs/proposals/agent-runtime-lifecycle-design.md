@@ -419,14 +419,18 @@ has reconciled the Work Store, but only records that:
   for S's id (the refused `2.1.285` `claude -p --resume`) removes nothing;
 - have an observed Host Process key, as the event does: when either key is
   missing or unobservable nothing is removed, unlike today's same-store
-  write, which treats two missing keys as a match;
+  write, which treats two missing keys as a match (ADR 0205, below, since
+  replaced this condition);
 - are not newer than the `SessionEnd` by `lastActivityAt`, so a record
   written after it, such as the target's `SessionStart` about 100 ms after the
   origin's `SessionEnd` in ADR 0029's daemon cold resume, is kept.
 
 No other session's record is touched, even when it shares the Host
 Process. [ADR 0069](../adr/0069-remove-an-ended-sessions-records-from-every-store-of-its-repository.md)
-counts the global store among those Worktrees' stores, and
+counts the global store among those Worktrees' stores,
+[ADR 0205](../adr/0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)
+has the end speak for the process its own store gave it to and also remove a
+record that names none, and
 [ADR 0070](../adr/0070-refuse-a-live-relocation-on-evidence-it-cannot-read.md)
 refuses a carry on any of the session's evidence that cannot be read. ADR 0029's confirmation
 is unchanged: it sees S's record at A as a live claimant until S ends, which

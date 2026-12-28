@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0134-place-a-session-by-its-freshest-current-hook-record.md, 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md
+amended-by: 0134-place-a-session-by-its-freshest-current-hook-record.md, 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md, 0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md
 ---
 
 # Refuse a session's end only on another named Host Process
@@ -113,3 +113,9 @@ The rule is the store's, so it applies to every harness.
   the store reads its previous record as a scan does, so a recorded Host
   Process it cannot parse names none. Two unreadable process records no
   longer match only when identical: a newer end beside either is accepted.
+- Amended by [ADR 0205](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md):
+  a refused end leaves the Work Store and every other store as they were,
+  except a replaced worker's that ends the orphaned run it continues (ADR
+  0075), and an accepted one also removes, in the other stores, the records of the process
+  it was given to and those naming none. The two bullets above that call ADR
+  0069 and the Work Store's reconciliation unchanged no longer hold.
