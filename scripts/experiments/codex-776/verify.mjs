@@ -26,7 +26,8 @@ const unique = (values) => [...new Set(values)].sort();
 // ---- What the samples of a pane that changes hands say.
 //
 // Times count from the first sample that has the kept client in front. The
-// true start of the gap is up to one sample earlier.
+// true start of the gap is up to one sample earlier, and its end is up to one
+// sample before the end of the last sample that read the wrong id.
 const inFront = (record) => record.spans.filter((span) => span.client !== null && span.client !== record.dead);
 const handover = (record) => {
   const front = inFront(record);
@@ -58,10 +59,11 @@ const askedTable = () => {
 };
 const MODES = ["full-screen", "coloured", "inline"];
 const WIDTHS = [140, 80, 60, 40];
-// The share of samples that named the right pane, per state, mode and width.
+// The percentage of samples that named the right pane, unrounded, per state,
+// mode and width.
 const stateTable = () => {
   const table = {};
-  for (const record of of("state")) (table[record.state] ??= {})[`${record.mode} ${record.width}`] = Math.round(100 * record.right / record.samples);
+  for (const record of of("state")) (table[record.state] ??= {})[`${record.mode} ${record.width}`] = 100 * record.right / record.samples;
   return table;
 };
 const hookTable = () => {
@@ -78,7 +80,7 @@ const hookTable = () => {
 const directoryTimes = () => of("startup-in-a-directory-named-as-an-id").flatMap(({ spans }) => spans.filter((span) => span.strict === "dead").map((span) => Math.round(span.to - span.from))).sort((a, b) => a - b);
 if (flags.includes("--summary")) {
   console.log(JSON.stringify({ environment: records[0], gap: gapTable(), asked: askedTable(), hook: hookTable(), directory: directoryTimes(), sampleMs: range(of("pass").map((record) => record.medianMs)) }, null, 1));
-  for (const [state, row] of Object.entries(stateTable())) console.log(state.padEnd(18), MODES.map((mode) => WIDTHS.map((width) => String(row[`${mode} ${width}`] ?? "-").padStart(4)).join("")).join(" |"));
+  for (const [state, row] of Object.entries(stateTable())) console.log(state.padEnd(18), MODES.map((mode) => WIDTHS.map((width) => (row[`${mode} ${width}`]?.toFixed(2) ?? "-").padStart(7)).join("")).join(" |"));
   process.exit(0);
 }
 
@@ -170,14 +172,17 @@ check("no state of a composer, in any mode or width, gives a wrong id", () => {
   assert.equal(states.length, 17 * 4 * 3 - 4, "every state but browsing, in every mode, at every width");
   assert(states.every((record) => record.wrong === 0 && record.samples > 50));
 });
-check("typing, working and copy mode read right in at least 99% of samples, in every mode and width", () => {
-  for (const state of ["idle", "draft", "long-draft", "working", "working-draft", "streaming", "streaming-draft", "slash-menu", "file-menu", "copy-mode"]) for (const mode of MODES) for (const width of WIDTHS) assert(share(state, mode, width) >= 99, `${state} ${mode} ${width}: ${share(state, mode, width)}`);
+check("typing, working, the menus, shortcut help and copy mode read right in every sample, in every mode and width", () => {
+  for (const state of ["idle", "draft", "long-draft", "working", "working-draft", "slash-menu", "file-menu", "shortcut-help", "copy-mode"]) for (const mode of MODES) for (const width of WIDTHS) assert.equal(share(state, mode, width), 100, `${state} ${mode} ${width}`);
+});
+check("a streaming answer reads right in at least 98.5% of samples, least often in the two panes the document names", () => {
+  const streaming = states.filter((record) => ["streaming", "streaming-draft"].includes(record.state)).sort((a, b) => a.right / a.samples - b.right / b.samples);
+  assert.equal(streaming.length, 2 * 3 * 4);
+  for (const { state, mode, width } of streaming) assert(share(state, mode, width) >= 98.5, `${state} ${mode} ${width}: ${share(state, mode, width)}`);
+  assert.deepEqual(streaming.slice(0, 2).map(({ state, mode, width, right, samples }) => [state, mode, width, right, samples]), [["streaming-draft", "coloured", 40, 267, 271], ["streaming", "inline", 40, 542, 548]]);
 });
 check("where a state that reads right was missed, the cursor was outside the composer for that frame", () => {
   for (const record of states) if (record.right > 0) assert(record.reasons.every((reason) => reason === "the cursor is not in the composer"), `${record.state} ${record.mode} ${record.width}: ${record.reasons}`);
-});
-check("shortcut help reads right", () => {
-  for (const mode of MODES) for (const width of WIDTHS) assert(share("shortcut-help", mode, width) >= 99, `${mode} ${width}`);
 });
 check("an approval prompt, history search, both pickers, browsing and the overview are always refused", () => {
   for (const state of ["approval", "history-search", "model-picker", "resume-picker", "browsing", "agents-overview"]) for (const record of states.filter((entry) => entry.state === state)) assert.equal(record.right, 0, `${state} ${record.mode} ${record.width}`);
@@ -221,15 +226,34 @@ check("only the clients that take over a silent terminal leave a wrong id to rea
     assert(!other && !back, "it is the dead client's id, and never after the right one");
   }
 });
+check("every takeover through a shell left no wrong id: 40 on an idle machine and 25 on a loaded one", () => {
+  const shell = of("pass").filter((record) => record.way.startsWith("shell"));
+  assert.deepEqual(["idle", "loaded"].map((condition) => shell.filter((record) => record.condition === condition).length), [40, 25]);
+  assert.equal(shell.length, 65);
+  assert(shell.every((record) => handover(record).wrong === 0));
+});
+check("each takeover was watched for about half a second after the right id was first read, and the wrong one did not come back", () => {
+  for (const record of of("pass")) {
+    const front = inFront(record);
+    const watched = record.spans.at(-1).to - front.find((span) => span.strict === "kept").from;
+    assert(watched >= 500 && watched < 600, String(watched));
+    assert(!handover(record).back);
+  }
+});
+check("no sample took over 30 ms, but for three starved starts, up to 145 ms", () => {
+  const long = of("pass").filter((record) => record.longestMs > 30);
+  assert.deepEqual(long.map((record) => `${record.way} ${record.condition}`), Array(3).fill("silent-start starved"));
+  assert(long.every((record) => record.longestMs < 146));
+});
 check("a sample of a pane changing hands took a median of 2 to 8 ms", () => {
   for (const record of of("pass")) assert(record.medianMs > 2 && record.medianMs < 8, String(record.medianMs));
 });
-check("a client that changes conversation itself never shows one id over the other conversation", () => {
+check("a client that changes conversation itself never shows an id without that conversation's prompt, but for a new conversation, which has none", () => {
   const changes = of("change");
   assert.deepEqual(unique(changes.map((record) => `${record.way} ${record.condition}`)), ["new idle", "new loaded", "picker idle", "picker loaded", "resume idle", "resume loaded"]);
   assert.equal(changes.length, 3 * (6 + 4));
   for (const { way, to, spans } of changes) {
-    for (const span of spans) if (span.strict && span.markers.length) assert(span.markers.includes(span.strict), `${way}: ${span.strict} over ${span.markers}`);
+    for (const span of spans) if (span.strict) assert.deepEqual(span.markers, span.strict === "unlisted" ? [] : [span.strict], `${way}: ${span.strict} over ${span.markers.join() || "no prompt"}`);
     // The old id is never read again once the new one is.
     const read = spans.map((span) => span.strict).filter(Boolean);
     assert.deepEqual(unique(read.slice(read.indexOf(to ?? "unlisted"))), [to ?? "unlisted"], way);
@@ -254,6 +278,14 @@ const ASKED = {
   "silent-resume held --challenge": [4, 0, 1],
 };
 check("the prototype, asked just after the change, answers as the document's table says", () => assert.deepEqual(Object.fromEntries(Object.entries(askedTable()).map(([key, row]) => [key, [row.right, row.wrong, row.refused]])), ASKED));
+check("the age check refused every new client, and the second read each stopped one that was refused", () => {
+  const refused = of("asked").filter((record) => record.options.includes("--age") && record.status.thread === null).map((record) => `${record.way} ${record.condition}: ${record.status.reason}`);
+  const times = (count, text) => Array(count).fill(text);
+  assert.deepEqual(refused.sort(), [
+    ...times(1, "silent-resume held: two reads disagree"), ...times(5, "silent-resume starved: two reads disagree"),
+    ...times(5, "silent-start idle: the client has just started"), ...times(5, "silent-start starved: the client has just started"),
+  ]);
+});
 
 // ---- The hook's own race.
 const HOOK = {
@@ -269,6 +301,12 @@ check("a client killed as its title changes can leave the hook naming the wrong 
   for (const record of of("hook-race")) {
     // Wrong exactly when the hook recorded the next client as the writer.
     assert.equal(record.hook.dead === record.pane, record.titleNames === "dead" && record.recordedWriter === record.kept);
+    // A new client wrote a title of its own, but the writer recorded was neither
+    // client: it was the program that started both, in its own process group.
+    if (record.way === "silent-start") {
+      assert.equal(record.titleNames, "other");
+      assert(![record.dead, record.kept, null].includes(record.recordedWriter));
+    }
     if (record.wait > 0) assert.deepEqual([record.hook.dead, record.hook.kept], [null, null]);
     assert([null, record.pane].includes(record.hook.dead) && record.hook.kept !== record.pane === (record.hook.kept === null));
   }

@@ -50,12 +50,15 @@ could still go to the terminal just switched away from (inference).
 **Codex.** The title, even with every check the first version recommended,
 named a wrong pane after this sequence: stop a client with Ctrl-Z, start a
 second one in the same terminal, have it killed, and bring the first back. By
-the Issue's rule that rejects it. One thing does close it,
+the Issue's rule that rejects it. One thing closed it as it was run here,
 [a tmux hook](#a-tmux-hook-that-records-the-writer) that records which client
 wrote each title, but the person would have to add it to their tmux
 configuration as well as the title setting to Codex's. If Codex is wanted
-before upstream support, that is the only route measured here that meets the
-rule, the [agents overview](#what-the-hook-leaves) aside.
+before upstream support, that is the route measured here that comes closest to
+the rule. It does not meet it: the [agents overview](#what-the-hook-leaves) is
+one exception, and [#776's spike](codex-status-line-terminal-spike.md#the-hooks-race)
+has since measured it naming a wrong pane when a client is killed just as its
+title changes.
 
 ## Decisions
 
@@ -83,7 +86,7 @@ implementation records its own ADR.
 | Title with the default items | No id | No id | No id | No id | No id | Rejected: holds a conversation's name, not its id |
 | Title ending in `thread-id` | Right | Right | Both panes | Follows `/new`, `/resume` and the agents overview | Cleared by `/exit`; **left behind** by a killed client | Rejected on its own |
 | The same, checked by age | Right | Right | Refused, both named | Right after `/new`; refused after `/resume` to an older conversation | Refused, but **wrong** when a stopped client comes back after a second one is killed | Rejected |
-| The same, checked by a tmux hook | Right | Right | Refused, both named | Right, older conversations too, but for [one resumed after a kill](#what-the-hook-leaves) | Refused, there too | Meets the rule but for the agents overview; needs two settings |
+| The same, checked by a tmux hook | Right | Right | Refused, both named | Right, older conversations too, but for [one resumed after a kill](#what-the-hook-leaves) | Refused, there too | Closest to the rule, but for the agents overview and a [race measured since](codex-status-line-terminal-spike.md#the-hooks-race); needs two settings |
 | The client's arguments | None on a plain `codex` | None | Right for `codex resume <id>` | **Stale**: still the first id | Gone with the process | Rejected. `codex fork <id>` names a conversation it does not show (source) |
 | The client's open files | No id | No id | No id | No id | Gone | Rejected: the daemon holds the conversations' files |
 | The client's text log | No id | No id | No id | No id | Outlives the client | Rejected |

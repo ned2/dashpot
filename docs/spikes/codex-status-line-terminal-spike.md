@@ -25,26 +25,44 @@ Each answer is marked:
 
 ## Answer
 
-**The status line does not meet the rule, though it comes close.** At rest it
-named no wrong pane, whatever was put on the screen. But when one client
-takes a terminal over from another, the old client's id stays readable until the
-new one draws, and nothing that only reads can tell that apart. The gap was
-5 to 24 ms when a stopped client came back on an idle machine, and about 280 ms
-when a new one started. It has no upper limit (inference): with the client held
-back by the scheduler it lasted up to 4.5 seconds.
+**The status line does not meet the rule, though it comes close.** With
+`thread-id` first in the line the client actually draws, it named no wrong pane
+at rest, whatever was put on the screen. Three things count against it:
+
+- **It is silent at every approval prompt**, which is when `Enter` is most
+  useful. Codex takes the line off the screen there, so no reader of the screen
+  can do better.
+- **It depends on the layout of Codex's screen**, which is not a contract and
+  which any release may change.
+- **When one client takes a terminal over from another, the old client's id
+  stays readable until the new one draws.** That took 5 to 24 ms when a stopped
+  client came back on an idle machine, and about 280 ms when a new one started.
+  With the client held back by the scheduler it took up to 4.5 seconds, and it
+  has no upper limit (inference). No check tried or found here that only reads
+  closes it for a reader that looks once (inference); one
+  [possible check](#a-check-not-tried) was not tried.
+
+The gap appeared only when the program that passed the terminal on wrote nothing
+itself. A stand-in did that:
+[`handover.py`](../../scripts/experiments/codex-776/handover.py). In all 65
+handovers through an interactive `bash`, 40 on an idle machine and 25 on a loaded
+one, this reader saw no wrong id (measured). That is where the shell's text
+happened to land, not something `bash` or Codex guarantees (inference).
 
 | | Leave it unsupported | The tmux hook on the title (#770) | The status line |
 | --- | --- | --- | --- |
-| Wrong pane at rest | None | None, but for the full-screen agents overview | None |
-| Wrong pane as clients change | None | Rare, but **it stays** until the title next changes: a client killed just as its title changed, and a stopped one brought back | **For a moment**, each time a client takes over a terminal nothing else wrote to |
+| Wrong pane at rest | None | None, but for the full-screen agents overview | None, if `thread-id` is first in the line the client draws. In another place, a [conversation's name](#the-setting) can take its place |
+| Wrong pane as clients change | None | Seen when a client was killed just as its title changed and a stopped one came back, and **it stays** until the title next changes. Run only with the silent stand-in, never through a shell, and [asked only three seconds later](#the-hooks-race) | **For a moment**, when a client takes over a terminal from the same silent stand-in. Not seen through a shell |
 | Right pane refused | Always | A stopped client brought back after another ran there, and a conversation reopened where its client was killed (#770), until the title changes | **At every approval prompt**, picker and overview, and with a side conversation |
 | What the person sets up | Nothing | Codex's title and a hook in `tmux.conf` | Codex's status line, with `thread-id` first |
-| What it depends on | Nothing | The title's last part | The layout of Codex's screen, which each release may change |
+| What it depends on | Nothing | The title's last part | The layout of Codex's screen |
 
 **Recommendation: leave Codex unsupported** until it can say which client shows
-a thread. Neither route meets the rule as it is written, and the status line is
-silent when a session waits for an approval, which is when `Enter` is most
-useful.
+a thread. The status line would leave `Enter` doing nothing for the sessions that
+wait for an approval, and would have to be checked against the screen of each
+Codex release. The gap comes third: it is short and was not seen through a shell,
+but it does break the rule as written. The hook answers during an approval, but
+breaks the rule too, needs two settings, and its wrong answer stays.
 
 If the operator would accept a rule of "never wrong at rest", the choice between
 the two is closer. The status line needs one setting instead of two, changes
@@ -82,21 +100,27 @@ A pane keeps what the last client drew. A stopped client that comes back clears
 the screen and draws in one update (source, `tui/job_control.rs`, `tui.rs`), so
 a leftover lasts until that update. A sampler read one pane over
 and over, at a median of 2 to 8 ms a read, while a client showing conversation B
-was killed and one showing A took its place. It timed how long B's id passed
-every check with A in front.
+was killed and one showing A took its place. It timed how long B's id was read
+from the line with A in front. It applied the locator's checks 2 and 3 and
+looked for the client's pid before and after each capture. It did not compare
+start times, look for a program the client had given the terminal to, tell
+`codex exec` from an interactive client, or ask whether another pane passed too.
 
 | How A takes over | Idle machine | Loaded | Starved | Held back |
 | --- | --- | --- | --- | --- |
 | Silent: A was stopped and is continued | **17–24 ms** (20 runs) | 53–94 ms (10) | 310–418 ms (5) | 1.7–4.5 s (5) |
 | The same, one or both clients inline | 5–12 ms (24) | 21–42 ms (15) | | |
-| Silent: A is started | **273–281 ms** (20) | 386–429 ms (10) | 1.1–1.5 s (5) | |
+| Silent: A is started | **273–281 ms** (20) | 386–429 ms (10) | 1.1–1.5 s (5) | Not run |
 | The same, both inline | 274–279 ms (8) | 374–461 ms (5) | | |
 | An interactive shell: A started after B is killed | None (8) | None (5) | | |
 | The shell: `fg` after B is killed, also with a tall draft in B or both inline | None (24) | None (15) | | |
 | The shell: `fg` after B is stopped | None (8) | None (5) | | |
 
-A time can be short by one sample, since it counts from the first sample with A
-in front.
+A time can be off by about one sample either way: A can be in front before the
+first sample that finds it there, and the last sample that read B's id ends after
+its capture. For the same reason "none" means none that lasted longer than a
+sample. The longest sample was 30 ms, but for three starved starts, where it was
+up to 145 ms (measured).
 
 "Silent" means that a program with no output of its own passed the terminal on,
 so the next client met exactly the dead one's screen. "Loaded" shares one core
@@ -112,25 +136,31 @@ stopped (inference).
 - **A shell does not protect a careless reader.** One that takes the last id
   near the bottom of the screen was wrong for 284 to 292 ms after a new
   client was started from a shell on the idle machine (measured).
-- **The wrong answer never stays.** Once the kept client had drawn, no later
-  sample read the dead one's id (measured). The title, by contrast, was still
+- **The wrong answer did not come back.** In the half second that each run was
+  watched after A's id was first read, no sample read B's id again (measured).
+  That it stays right after that is inference. The title, by contrast, was still
   wrong 20 seconds later (#770).
 - **The wrong pane is the one just left.** It is where B was on screen until its
   client was killed, not some unrelated terminal. The rule still counts it as
   wrong.
 - **One client changing conversation leaves no gap.** Through `/resume`, the
-  picker and `/new`, no sample read one conversation's id over the other's
-  prompts, and none read the old id after the new one (measured).
+  picker and `/new`, no sample read the old id without the old conversation's
+  prompt on the screen, or over the new one's, and none read the old id after the
+  new one (measured).
 
 ### Whether a check closes it
+
+No check tried or found here that only reads closes the gap for a reader that
+looks once (inference: these are the ones we thought of).
 
 | Check | Verdict |
 | --- | --- |
 | The client's pid and start time, before and after | Does not help: the new client is in front throughout the gap |
-| Two agreeing reads a second apart, and a client at least five seconds old | Shrinks it only. Refused or right when idle and starved; **wrong in 4 of 5** with the client held back |
-| When the client last came to the foreground | Not available: neither tmux nor Linux records it (inference, from tmux 3.8a's formats and `/proc`) |
+| A client at least five seconds old | Covers a new client whose gap is under five seconds, as each one here was. No help with a stopped client that comes back, which is old already |
+| Two agreeing reads a second apart | Shrinks it only. Refused the stopped client that came back starved; **wrong in 4 of 5** with it held back |
+| When the client last came to the foreground | Not recorded by tmux or Linux (inference, from tmux 3.8a's formats and `/proc`). A Dashpot that keeps running could remember when it first saw the client in front, but that is not enough alone: no wait is long enough for a client that has not drawn (inference) |
 | tmux's own state, such as the time or count of the pane's output | Does not help: it says that something was written, not by which process (inference) |
-| A challenge: widen the pane by a column and wait for a border as wide as the new pane | Closes it. Never wrong, even held back. But it resizes the person's window, and cannot work where Codex fills the composer with a colour and draws no borders, which it does when it knows the terminal's background (source, `bottom_pane/chat_composer.rs`) |
+| A challenge: widen the pane by a column and wait for a border as wide as the new pane | Never wrong in 25 tries, a stopped client held back among them; not tried on a new client held back. But it writes: it resizes the person's window and leaves tmux's `window-size` option on `manual` for it (by tmux's manual), which the prototype does not undo. And it cannot work where Codex fills the composer with a colour and draws no borders, which it does when it knows the terminal's background (source, `bottom_pane/chat_composer.rs`) |
 
 The prototype itself, asked as soon as A was in front, five times each. "Wrong"
 is B's id, and the rest are right unless they say refused:
@@ -143,8 +173,36 @@ is B's id, and the rest are right unless they say refused:
 | A continued, starved | **5 wrong** | 5 refused | 5 right |
 | A continued, held back | **5 wrong** | **4 wrong**, 1 refused | 4 right, 1 refused |
 
-Two reads are worth having if this is ever built: they cost a second and cover
-every handover here that was not contrived. They do not change the verdict.
+The two checks in the middle column did different work (measured). All 10
+refusals of a new client came from its age. Two reads alone were not tried on a
+start. The second read refused the 5 starved clients that came back, and 1 of the
+5 held back. The age check costs a refusal of every client in its first five
+seconds, and the second read costs a second at every `Enter`. If this is ever
+built, the age check is the one that covers a new client, which had the longest
+gap on an idle machine. Neither changes the verdict.
+
+### A check not tried
+
+A full-screen client that has come back may give a sign that it has drawn. By
+source (`tui/size_monitor.rs`, `tui/job_control.rs`, `tui/alternate_screen.rs`),
+a thread in each client started inside tmux asks tmux for its mouse setting,
+through a child process, about every two seconds. It does so only while the
+client has the alternate screen, which a client gives up when it stops and takes
+back in the update that clears and redraws. So a new `tmux` child after `fg` may
+show that the redraw has happened (inference). Its limits, by source:
+
+- Taking the screen back asks tmux a question of its own just before the clear,
+  as does the client's return from the stop. A reader would have to tell those
+  children, a `display-message`, from the monitor's `if-shell`.
+- The client counts as having the alternate screen a moment before the clear, so
+  even the monitor's child is not proof.
+- The reader has to watch for the child at every `Enter`: for up to about two and
+  a half seconds to see one, and longer to see a second.
+- It says nothing about an inline client, which has no alternate screen.
+- A new full-screen client's monitor first asks two seconds after it starts at the
+  earliest. The same sign might serve there (inference), but the age check is
+  simpler.
+- The monitor starts no child when no terminal is attached to the tmux server.
 
 ## The cases of the #770 spike
 
@@ -197,15 +255,17 @@ composer, and inline (`--no-alt-screen`). None was wrong.
 
 | State | Named, in every mode and width |
 | --- | --- |
-| Idle, a draft, a long draft, tmux copy mode | 99 to 100% |
-| Working, with or without a draft; an answer streaming, with or without one | 99 to 100% |
-| Slash menu, file menu, shortcut help | 99 to 100% |
+| Idle, a draft, a long draft, tmux copy mode | 100% |
+| Working, with or without a draft | 100% |
+| Slash menu, file menu, shortcut help | 100% |
+| An answer streaming, with or without a draft | 98.5 to 100% |
 | **Approval prompt** | **0%** |
 | Agents overview; browsing the transcript | 0% |
 | History search, model picker, resume picker | 0% |
 
-The odd miss was a frame in which the cursor was outside the composer
-(measured).
+Each miss while an answer streamed was a frame in which the cursor was outside
+the composer (measured). The lowest shares were 267 of 271 samples with a draft
+in a filled composer, and 542 of 548 inline, both at 40 columns.
 
 An approval prompt replaces the status line, so no reader of the screen can do
 better there.
@@ -228,9 +288,8 @@ better there.
 - **One hole is left in first place.** While a new client starts, before its
   thread exists, the id is left out and the second item stands first. A project
   directory named as a thread id was read as the id for 11 to 16 ms in each of
-  eight starts (measured).
-  `["thread-id"]` alone, or a second item that cannot be an id, avoids it
-  (inference).
+  eight starts (measured). `["thread-id"]` alone, or a second item that cannot be
+  an id, avoids it (inference).
 
 So a reader should not work the position out. It should require `thread-id`
 first, look only there, and document that. Someone who puts a name there instead
@@ -240,19 +299,28 @@ and names a conversation as another's id would still mislead it; that takes both
 
 #770 left as an inference that its tmux hook could record the wrong writer.
 Here a stopped client came back as soon as the second one, just after setting its
-title, was killed (measured):
+title, was killed (measured). The terminal passed between them through the same
+silent stand-in as in [the gap](#the-gap). The race was never run through a
+shell.
 
 | The second client was killed | The hook's answer three seconds later |
 | --- | --- |
 | At once | **Wrong in 5 of 5** |
 | 25, 50 or 100 ms later | Named no pane in 15 of 15 |
 
-When the killed client was replaced by a new one, instead of a stopped one, the
-hook was not wrong (3 runs, measured): the new client writes a title of its own.
-On a busier machine, runs that were not retained were wrong at 25 and 50 ms too,
-so 25 ms is not a safe limit. By source nothing corrects the record until the
+The hook was asked only then, so an answer that was wrong for a moment and then
+corrected was not looked for. By source nothing corrects the record until the
 title next changes. The status line was right in every one of these panes at
 that moment (measured).
+
+When the killed client was replaced by a new one, instead of a stopped one, the
+hook was not wrong (3 runs, measured), since the new client wrote a title of its
+own. That is weak evidence. In those runs the stand-in kept both clients in its
+own process group, so the writer the hook recorded was the stand-in, the same for
+both, and the record could not have told them apart.
+
+25 ms is probably not a safe limit (inference): on a busier machine, runs that
+were not retained were wrong at 25 and 50 ms too.
 
 ## Prior art
 
@@ -291,6 +359,11 @@ also close the gap, since the reader could compare it with the client in front.
   a terminal between clients.
 - A client whose memory was really swapped out. Only its CPU was held back.
 - Reading many panes at once on a busy tmux server.
+- [Codex's own question to tmux](#a-check-not-tried) as a sign that it has drawn.
+- Two reads without the age check on a new client, and any check on a new client
+  held back.
+- The hook's race through a shell, and what the hook says in the first three
+  seconds.
 
 ## Reproduce
 
