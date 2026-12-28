@@ -93,6 +93,8 @@ observation is routed to the checkout the session runs in, landing in that
 worktree's ignored `.dashpot/state/sessions/`. Sessions outside any
 Dashpot-configured checkout fall back to the platform's normal
 application-state location; set `DASHPOT_STATE_DIR` to override that fallback.
+Each record keeps the whole command line of the session's Host Process, so
+[never put a secret there](installation.md#keep-secrets-off-the-command-line).
 
 ### Agent Sessions and Worktree Cleanup
 

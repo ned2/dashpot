@@ -161,11 +161,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   session hands off instead, and a `--standalone` lead stops before any
   worker. Issue work itself stays supported in both modes.
 - Document why a session in a linked Worktree can lack the main checkout's
-  credentials, such as a direnv-supplied `GH_TOKEN`, which environment each
-  measured Codex and OpenCode hosting gives an agent's commands, and two
-  operator-local options: a Worktree Root `.envrc` and a launcher wrapper
-  through direnv. The Issue-work skill says when `gh` keeps working across a
-  Codex resume or an OpenCode move, and where to run an OpenCode handoff.
+  credentials, such as a direnv-supplied `GH_TOKEN`, and compare the ways to
+  supply them: a token in the environment, `gh`'s own login, and a `gh` login
+  per project. The guide says which environment each measured harness hosting
+  gives an agent's commands, each arrangement's risks in each harness, and how
+  direnv can load one shared lookup in every Worktree. The Issue-work skill
+  says when `gh` keeps working across a Codex resume or an OpenCode move, and
+  where to run an OpenCode handoff.
 - The Issue-work skill checks that a session can still reach the Issue Source
   whenever it keeps an Agent Run, after a move or a resume, rather than
   leaving a missing credential to surface when the Pull Request is opened. On

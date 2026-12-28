@@ -355,7 +355,9 @@ as the paragraph below on a session's variables explains.
   applies `set` afterwards, so they never drop `GIT_CONFIG_KEY_<n>` set as
   above (source, `openai/codex` at `rust-v0.180.0`:
   `codex-rs/config/src/shell_environment_policy.rs:136` and
-  `codex-rs/protocol/src/shell_environment.rs:145-165`).
+  `codex-rs/protocol/src/shell_environment.rs:145-165`). Codex can also write
+  an inherited token to a shell snapshot file on disk: Dashpot's installation
+  guide says how to limit that, under "Credentials in a linked Worktree".
 - **SSH with the user's own configuration.** Set
   `GIT_SSH_COMMAND="ssh -F <user-owned config>"`, which skips the system
   configuration. Set `SSH_AUTH_SOCK` to their agent's socket: the worker

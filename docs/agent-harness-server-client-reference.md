@@ -1249,6 +1249,10 @@ Ledger file.
 | `--profile <name>` on a new session, or on a resume pinned with `-c 'default_permissions="<name>"'` | Passes, as on 0.166.0 |
 | `--profile <name>` alone on a resume of a `:workspace` thread | Keeps `:workspace` and refuses every grant, as on 0.166.0 |
 
+Every launch above that carried `--profile` or a `-c` option and started its
+session ran in its own client, as on 0.166.0: the session's hooks ran under
+that client with its terminal's environment, which also reached the Workers.
+
 By the `rust-v0.180.0` source (`tui/src/app/startup.rs:1009-1031`), a resume
 with any `--add-dir` starts only when the thread's saved workspace roots
 already hold every added directory, and never beside an option that sets the
@@ -1725,7 +1729,10 @@ are within a few records.
   supervisor resumed the same session in a new process (receipt 610). The
   resumed process's `SessionStart` (receipt 608) and its shell (receipt 629)
   still carried its `--settings` `env`, the shell beside the supervisor's
-  environment. This is the route for a per-session credential or stamp.
+  environment. This is the route for a per-session stamp or path. Never give
+  a credential inline this way: `ps` shows the command line and Dashpot
+  [records it](installation.md#keep-secrets-off-the-command-line). By Claude
+  Code's help, `--settings` also takes a file, a form this run did not measure.
 - **Dispatching from a session's own shell.** The bypass session's
   `cd <worktree> && claude --bg …`, into a Worktree outside its Claude Code
   project directory, left its shell at the main checkout (receipt 75), as a
