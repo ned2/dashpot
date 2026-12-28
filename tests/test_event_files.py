@@ -213,6 +213,18 @@ class HeldReads:
         monkeypatch.setattr(app, "off_loop", holding_off_loop)
 
 
+def deny(monkeypatch: pytest.MonkeyPatch, owner: object, name: str, path: Path) -> None:
+    """Have the call ``name`` refuse ``path``; mode bits would not stop root."""
+    call = getattr(owner, name)
+
+    def denying(asked: object, *args: object, **options: object) -> object:
+        if asked == path:
+            raise PermissionError(13, "Permission denied", str(path))
+        return call(asked, *args, **options)
+
+    monkeypatch.setattr(owner, name, denying)
+
+
 @pytest.fixture
 def repository(tmp_path: Path) -> Path:
     return init_repository(tmp_path / "alpha").resolve()
@@ -411,22 +423,22 @@ async def test_a_file_that_grows_shrinks_goes_or_is_replaced_is_read_as_it_stand
 
 @pytest.mark.asyncio
 async def test_what_cannot_be_read_is_counted_beside_the_events(
-    tmp_path: Path, repository: Path
+    tmp_path: Path, repository: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     directory = events_directory(repository)
     path = write_command(directory, NOW, "git")
     with path.open("ab") as stream:
         stream.write(b'not json\n{"dashpot.event.name": "of a newer Dashpot"}\n')
     denied = write_command(directory, NOW, "gh", run="b")
-    denied.chmod(0)
     app = files_app(tmp_path, repository)
 
     async with app.run_test(size=(140, 40)) as pilot:
-        await files_shown(app, pilot)
+        with monkeypatch.context() as patched:
+            deny(patched, Path, "open", denied)
+            await files_shown(app, pilot)
         assert summaries(app) == ["git status"]
         assert "1 unreadable file · 2 unreadable lines" in status(app)
         # A file that could not be read is tried again without having changed.
-        denied.chmod(0o644)
         await checked(app, pilot)
         assert "unreadable file" not in status(app)
         assert sorted(summaries(app)) == ["gh status", "git status"]
@@ -434,16 +446,15 @@ async def test_what_cannot_be_read_is_counted_beside_the_events(
 
 @pytest.mark.asyncio
 async def test_an_event_log_that_cannot_be_listed_is_counted(
-    tmp_path: Path, repository: Path
+    tmp_path: Path, repository: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     directory = events_directory(repository)
     write_command(directory, NOW, "git")
-    directory.chmod(0)
+    deny(monkeypatch, os, "scandir", directory)
     app = files_app(tmp_path, repository)
 
     async with app.run_test(size=(140, 40)) as pilot:
         await files_shown(app, pilot)
-        directory.chmod(0o755)
         assert "1 unreadable Event Log" in status(app)
 
 
