@@ -706,12 +706,15 @@ as well as `src/` and `tests/`, including modes and symlink targets. Staging
 and committing the same files preserves it; source edits, a different review
 base, or a replaced report require fresh evidence. A change since the run
 that touches only documentation paths, as CI's lane classifier defines them
-(`documentation_path` in [`scripts/ci_lane.py`](scripts/ci_lane.py)), leaves
-the evidence standing: `--check` accepts it, prints the recorded digest, and
-lists each documentation path it accepted. Rerun the all-files pre-commit
-checks after such a change all the same. Skill text under `src/`, the
-experiments and the traces are not documentation paths, so a change to one
-requires fresh evidence.
+(`documentation_path` in [`scripts/ci_lane.py`](scripts/ci_lane.py)), or
+[`CHANGELOG.md`](CHANGELOG.md), leaves the evidence standing: `--check`
+accepts it, prints the recorded digest, and lists each path it accepted.
+Rerun the all-files pre-commit checks after such a change all the same: they
+rerun the documentation gate, the only part of the suite that reads the
+changelog. CI's documentation lane still excludes the changelog, since the
+release checks read it. Skill text under `src/`, the experiments and the
+traces are not documentation paths, so a change to one requires fresh
+evidence.
 Ignored local state is excluded. This verifies freshness, not reviewer approval.
 Keep one writer and one coverage run per Worktree. Supply both reports to the
 reviewer and record useful conclusions in the PR; generated evidence is not

@@ -191,14 +191,43 @@ def test_documentation_changes_leave_evidence_standing_and_are_named(
     verified = review_coverage.verify(checkout, "HEAD")
 
     assert verified.evidence == evidence
-    assert verified.documentation_delta == ("AGENTS.md", "docs/guide.md", "docs/old.md")
+    assert verified.accepted_delta == ("AGENTS.md", "docs/guide.md", "docs/old.md")
     assert review_coverage.source_digest(checkout) != evidence.source_digest
 
 
-def test_unchanged_sources_accept_no_documentation_delta(checkout, monkeypatch):
+def test_a_changelog_edit_leaves_the_evidence_standing(checkout, monkeypatch, capsys):
+    changelog = checkout / "CHANGELOG.md"
+    changelog.write_text("## 0.1.0\n\n- Intial.\n")
+    subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
+    commit_checkout(checkout, "Release notes")
+    fake_pytest(monkeypatch, report)
+    evidence = review_coverage.collect(checkout, "HEAD")
+    changelog.write_text("## 0.1.0\n\n- Initial.\n")
+    monkeypatch.chdir(checkout)
+    monkeypatch.setattr(
+        sys, "argv", ["review_coverage.py", "--base", "HEAD", "--check"]
+    )
+
+    assert review_coverage.main() == 0
+
+    out = capsys.readouterr().out
+    assert f"source SHA-256: {evidence.source_digest}" in out
+    assert out.endswith("Accepted paths changed since coverage:\n  CHANGELOG.md\n")
+
+
+def test_a_changelog_edit_does_not_excuse_a_source_change(checkout, monkeypatch):
     fake_pytest(monkeypatch, report)
     review_coverage.collect(checkout, "HEAD")
-    assert review_coverage.verify(checkout, "HEAD").documentation_delta == ()
+    (checkout / "CHANGELOG.md").write_text("## 0.1.0\n")
+    (checkout / "module.py").write_text("value = 2\n")
+    with pytest.raises(ValueError, match=r"run it again: module\.py$"):
+        review_coverage.verify(checkout, "HEAD")
+
+
+def test_unchanged_sources_leave_no_delta_to_accept(checkout, monkeypatch):
+    fake_pytest(monkeypatch, report)
+    review_coverage.collect(checkout, "HEAD")
+    assert review_coverage.verify(checkout, "HEAD").accepted_delta == ()
 
 
 @pytest.mark.parametrize(
@@ -207,7 +236,7 @@ def test_unchanged_sources_accept_no_documentation_delta(checkout, monkeypatch):
         "src/dashpot/skills/example/SKILL.md",
         "scripts/experiments/example/run.mjs",
         "docs/spikes/measurements/issue-1-trace.jsonl",
-        "CHANGELOG.md",
+        "src/CHANGELOG.md",
         "README-pypi.md",
     ],
 )
@@ -252,12 +281,10 @@ def test_check_reports_the_documentation_it_accepted(checkout, monkeypatch, caps
 
     out = capsys.readouterr().out
     assert f"source SHA-256: {evidence.source_digest}" in out
-    assert out.endswith("Accepted documentation changed since coverage:\n  NOTES.md\n")
+    assert out.endswith("Accepted paths changed since coverage:\n  NOTES.md\n")
 
 
-def test_check_without_a_delta_names_no_accepted_documentation(
-    checkout, monkeypatch, capsys
-):
+def test_check_without_a_delta_names_no_accepted_path(checkout, monkeypatch, capsys):
     fake_pytest(monkeypatch, report)
     review_coverage.collect(checkout, "HEAD")
     monkeypatch.chdir(checkout)
@@ -265,7 +292,7 @@ def test_check_without_a_delta_names_no_accepted_documentation(
         sys, "argv", ["review_coverage.py", "--base", "HEAD", "--check"]
     )
     assert review_coverage.main() == 0
-    assert "Accepted documentation" not in capsys.readouterr().out
+    assert "Accepted paths" not in capsys.readouterr().out
 
 
 def test_check_refuses_a_source_change_on_stderr(checkout, monkeypatch, capsys):
@@ -290,7 +317,7 @@ def test_collection_prints_the_evidence_it_recorded(checkout, monkeypatch, capsy
     assert review_coverage.main() == 0
     out = capsys.readouterr().out
     assert f"source SHA-256: {review_coverage.source_digest(checkout)}" in out
-    assert "Accepted documentation" not in out
+    assert "Accepted paths" not in out
 
 
 def test_the_digest_keeps_its_formula_for_files_executables_and_symlinks(checkout):

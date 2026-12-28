@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Measurements
@@ -60,9 +60,8 @@ line per write, the seconds since the previous write and the bytes written.
 
 This index is written by hand, and each measurement adds its own row and may
 move the `date:` line. Two branches that each add one conflict here, so a
-rebase resolves the conflict by keeping both sides' rows and the later date;
-one whose only other conflicts are the generated indexes stays
-content-preserving
+rebase resolves the conflict by keeping both sides' rows unchanged and the
+later date. A rebase with only such conflicts stays content-preserving
 ([AGENTS.md](../../../AGENTS.md#integration-and-rebase)).
 
 | Trace | Format | Issue | Produced by | Recorded in |
