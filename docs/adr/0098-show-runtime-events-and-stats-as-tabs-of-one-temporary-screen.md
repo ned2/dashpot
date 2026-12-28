@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-06
-amended-by: 0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md
+amended-by: 0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md, 0216-read-the-event-log-files-on-the-events-tab.md
 ---
 
 # Show Runtime Events and Stats as tabs of one temporary screen

@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from textual import events
 from textual.pilot import Pilot
-from textual.widgets import Select, Static
+from textual.widgets import Select
 
 from app_harness import footer_showing, legend_keys_text, settle_screen
 from dashpot.core.event_filter import (
@@ -153,7 +153,7 @@ def figure_count(app: DashpotApp, name: str, row_key: str) -> int:
 
 
 def match_text(app: DashpotApp) -> str:
-    return str(app.screen.query_one("#runtime-match-count", Static).render())
+    return str(event_table(app).border_subtitle)
 
 
 async def press_figure(
@@ -621,19 +621,16 @@ async def test_the_filter_bar_fits_a_narrow_terminal(
         await pilot.press("up")
         await wait_until(lambda: follow_text(app) == "paused · End follows")
         await settle_screen(app, pilot, "the narrow Events tab")
-        for name in ("match-count", "follow"):
-            status = screen.query_one(f"#runtime-{name}", Static)
-            assert status.region.right <= 80
-            text = str(status.render())
-            assert status.region.width > len(text)
-            # Under the same margins as the header, whatever the height.
-            assert (
-                status.region.right
-                == screen.query_one("#runtime-event-filters").region.right
-            )
-        assert screen.query_one("#runtime-show").region.x == 1
-        # A short terminal still has an event row under the column names.
         table = event_table(app)
+        status = f"{table.border_title}{table.border_subtitle}"
+        assert len(match_text(app)) == len("1,100 of 1,100")
+        assert table.region.width > len(status) + 6
+        # Every control is on screen whole, under the header's margin.
+        for control in screen.query("#runtime-event-filters Select, #runtime-errors"):
+            if control.display and control.region:
+                assert control.region.right <= 80
+        assert screen.query_one("#runtime-source").region.x == 1
+        # A short terminal still has an event row under the column names.
         assert table.scrollable_content_region.height >= 2
 
 

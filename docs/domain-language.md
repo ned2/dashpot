@@ -1011,7 +1011,12 @@ itself — computed when read from an in-memory buffer, never kept as running
 totals ([#315](https://github.com/ned2/dashpot/issues/315)). It is the Stats
 tab of the dashboard's Runtime screen, whose Events tab lists the same
 buffered Runtime Events one by one
-([ADR 0098](adr/0098-show-runtime-events-and-stats-as-tabs-of-one-temporary-screen.md)).
+([ADR 0098](adr/0098-show-runtime-events-and-stats-as-tabs-of-one-temporary-screen.md)),
+or on request the Runtime Events of one Repository's Event Log files, which
+Runtime Stats never counts
+([ADR 0216](adr/0216-read-the-event-log-files-on-the-events-tab.md)). The
+Events tab's Source control chooses between the two; it is neither
+an Issue Source nor a Query Source.
 A **figure** marked `→` opens the events it counts there, through the one
 event filter that defines both
 ([ADR 0215](adr/0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md)).

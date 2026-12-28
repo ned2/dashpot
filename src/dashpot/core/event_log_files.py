@@ -331,45 +331,76 @@ class UnreadableEventLog:
     error: str | None = None
 
 
-def _error_text(error: OSError) -> str:
+def read_error_text(error: OSError) -> str:
+    """Why a file or directory of an Event Log could not be read."""
     return error.strerror or type(error).__name__
+
+
+def read_event_lines(
+    lines: Iterable[bytes], selection: EventSelection
+) -> Iterator[tuple[int, bytes, RuntimeEvent | None]]:
+    """Each line of one file the selection keeps, numbered from 1, with its event.
+
+    A line that cannot be read comes with no event. One that is not a JSON
+    object naming an event this Dashpot knows is always unreadable. A known
+    event's line the selection leaves out by its raw fields is not validated,
+    so it never comes out, readable or not.
+    """
+    for number, line in enumerate(lines, start=1):
+        fields = runtime_event_fields(line)
+        if fields is None:
+            yield number, line, None
+            continue
+        if not selection.may_admit(fields):
+            continue
+        event = runtime_event_from_fields(fields)
+        if event is None or selection.admits(event):
+            yield number, line, event
 
 
 def _read_file(
     file: Path, selection: EventSelection
 ) -> tuple[list[RuntimeEvent], UnreadableEventLog | None]:
-    """The selected events of one file, and what of it could not be read.
-
-    A line that is not a JSON object naming an event this Dashpot knows is
-    always unreadable. A known event's line the selection leaves out by its
-    raw fields is not validated, so it is never reported, readable or not.
-    """
+    """The selected events of one file, and what of it could not be read."""
     events: list[RuntimeEvent] = []
     bad: list[int] = []
     try:
         with file.open("rb") as stream:
-            for number, line in enumerate(stream, start=1):
-                fields = runtime_event_fields(line)
-                if fields is None:
-                    bad.append(number)
-                    continue
-                if not selection.may_admit(fields):
-                    continue
-                event = runtime_event_from_fields(fields)
+            for number, _line, event in read_event_lines(stream, selection):
                 if event is None:
                     bad.append(number)
-                elif selection.admits(event):
+                else:
                     events.append(event)
     except FileNotFoundError:
         # Removed between listing and reading: there is nothing left to read.
         return [], None
     except OSError as exc:
         return events, UnreadableEventLog(
-            path=str(file), lines=tuple(bad), error=_error_text(exc)
+            path=str(file), lines=tuple(bad), error=read_error_text(exc)
         )
     if not bad:
         return events, None
     return events, UnreadableEventLog(path=str(file), lines=tuple(bad))
+
+
+def files_from_day(
+    directories: Iterable[Path],
+    first_day: date | None,
+    report: Callable[[UnreadableEventLog], None],
+) -> Iterator[EventLogFile]:
+    """Every Event Log file from ``first_day`` on, one directory after another.
+
+    A directory that cannot be listed goes to ``report``.
+    """
+    for directory in directories:
+        try:
+            files = event_log_files(directory)
+        except OSError as exc:
+            report(UnreadableEventLog(path=str(directory), error=read_error_text(exc)))
+            continue
+        for file in files:
+            if first_day is None or file.day >= first_day:
+                yield file
 
 
 def _files_by_day(
@@ -379,15 +410,8 @@ def _files_by_day(
 ) -> dict[date, list[Path]]:
     """Every Event Log file from ``first_day`` on, by its UTC day, in directory order."""
     by_day: dict[date, list[Path]] = {}
-    for directory in directories:
-        try:
-            files = event_log_files(directory)
-        except OSError as exc:
-            report(UnreadableEventLog(path=str(directory), error=_error_text(exc)))
-            continue
-        for file in files:
-            if first_day is None or file.day >= first_day:
-                by_day.setdefault(file.day, []).append(file.path)
+    for file in files_from_day(directories, first_day, report):
+        by_day.setdefault(file.day, []).append(file.path)
     return by_day
 
 
@@ -553,7 +577,7 @@ def remove_event_logs(
         files = [file for file in event_log_files(directory) if file.day < cutoff]
     except OSError as exc:
         raise EventLogError(
-            f"cannot list the Event Log in {directory}: {_error_text(exc)}"
+            f"cannot list the Event Log in {directory}: {read_error_text(exc)}"
         ) from exc
     removals: list[EventLogFileRemoval] = []
     for file in files:
@@ -566,7 +590,7 @@ def remove_event_logs(
             except FileNotFoundError:
                 outcome = "already-absent"
             except OSError as exc:
-                outcome, error = "failed", _error_text(exc)
+                outcome, error = "failed", read_error_text(exc)
             else:
                 outcome = "removed"
         removals.append(

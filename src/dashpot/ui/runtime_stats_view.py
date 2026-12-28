@@ -64,6 +64,7 @@ from ..core.runtime_stats import (
     resident_memory,
     write_failures,
 )
+from ..core.text import counted
 from ..core.timestamps import local_clock_text, observed_instant
 from ..github.github import LatestRateLimit, RateLimit, RateLimitPause
 from .attendance import Attendance, UnattendedPause
@@ -206,7 +207,7 @@ def note(message: str) -> tuple[StatsRow, ...]:
 
 
 def points_text(points: int) -> str:
-    return f"{points:,} point" if points == 1 else f"{points:,} points"
+    return counted(points, "point", thousands=True)
 
 
 def allowance_rows(
