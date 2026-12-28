@@ -378,6 +378,32 @@ def test_a_terminal_ps_cannot_report_is_never_guessed(
         assert process_terminal(42) == observed
 
 
+@pytest.mark.parametrize(
+    ("platform", "observed"),
+    [
+        pytest.param(
+            "linux", ProcessUnobservable(42, "isolated-terminal"), id="unreadable"
+        ),
+        pytest.param(
+            "darwin",
+            ProcessTerminal(STARTED, "/dev/ttys003", True),
+            id="macos-has-one-set-of-terminals",
+        ),
+    ],
+)
+def test_a_terminal_whose_device_cannot_be_read_is_refused_on_linux(
+    platform: str, observed: ProcessTerminal | ProcessUnobservable
+) -> None:
+    completed = subprocess.CompletedProcess([], 0, f"{STARTED} ttys003 42 42\n", "")
+    with (
+        patch("dashpot.sessions.processes.os.kill"),
+        patch("dashpot.sessions.processes.subprocess.run", return_value=completed),
+        patch("dashpot.sessions.processes.os.stat", side_effect=PermissionError),
+        patch("dashpot.sessions.processes.sys.platform", platform),
+    ):
+        assert process_terminal(42) == observed
+
+
 # Becomes a process whose controlling terminal is the first of the devpts
 # mount at ``sys.argv[1]``, with it or ``/dev/null`` as its descriptors.
 ON_OWN_TERMINAL = """
