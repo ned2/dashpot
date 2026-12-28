@@ -154,6 +154,7 @@ content-preserving
 | [`issue-770-opencode-trace.jsonl`](issue-770-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#770](https://github.com/ned2/dashpot/issues/770) | [`opencode-770`](../../../scripts/experiments/opencode-770/) | [Which terminal shows a session on a shared server](../shared-server-session-terminal-spike.md) |
 | [`issue-787-claude-trace.jsonl`](issue-787-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#787](https://github.com/ned2/dashpot/issues/787) | [`claude-787`](../../../scripts/experiments/claude-787/) | [Claude Code late hooks experiment](../claude-code-late-hooks-spike.md) |
 | [`issue-659-codex-trace.jsonl`](issue-659-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#659](https://github.com/ned2/dashpot/issues/659) | [`codex-659`](../../../scripts/experiments/codex-659/) | [Harness reference: shell snapshots at 0.180.0](../../agent-harness-server-client-reference.md#shell-snapshots-at-01800) |
+| [`issue-776-codex-trace.jsonl`](issue-776-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#776](https://github.com/ned2/dashpot/issues/776) | [`codex-776`](../../../scripts/experiments/codex-776/) | [Whether Codex's status line shows which terminal displays a session](../codex-status-line-terminal-spike.md) |
 
 The #279, #327, #472, #530, #659 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
 the ones whose writeups are not spikes: their findings went straight into the

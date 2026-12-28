@@ -626,7 +626,11 @@ The daemon has no terminal and does not say which terminals show a thread, so
 Dashpot cannot tell which one does. A
 [spike](spikes/shared-server-session-terminal-spike.md#codex) at 0.180.0 found
 that the terminal title can name the thread, but also a thread that terminal no
-longer shows. Nothing uses it ([#776](https://github.com/ned2/dashpot/issues/776)).
+longer shows. Codex's [status line](spikes/codex-status-line-terminal-spike.md)
+can show the thread's id too, but says nothing while Codex waits for an
+approval, depends on the layout of Codex's screen, and can hold the previous
+client's id until the next one draws. Nothing uses either
+([#776](https://github.com/ned2/dashpot/issues/776)).
 
 In the dashboard, a Codex session's state means:
 
