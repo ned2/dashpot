@@ -141,7 +141,11 @@ def paint_readout(
     shown: str,
     text: Callable[[Alert], str],
 ) -> None:
-    """Show one shared readout with its severity, or hide it entirely."""
+    """Show one shared readout with its severity, or hide it entirely.
+
+    A readout quotes Diagnostics, errors and Project labels, so ``widget`` is
+    one composed with ``markup=False``.
+    """
     widget.set_class(readout is not None, shown)
     for severity in ("error", "warning", "info"):
         widget.set_class(
@@ -242,8 +246,8 @@ class DashboardScreen(Screen[None]):
             # The alert floats on the body's own readout layer, so appearing
             # and disappearing never changes the height the panes are fitted
             # into; see the pane stack's note in the stylesheet.
-            yield Static("", id="alert")
-        yield Static("", id="diagnostics")
+            yield Static("", id="alert", markup=False)
+        yield Static("", id="diagnostics", markup=False)
         yield Footer()
 
     def status_bar(self) -> PeerStatusBar:
@@ -533,8 +537,8 @@ class IssuesPullRequestsScreen(Screen[None]):
                     yield IssueTable(
                         id="issues", cursor_type="row", zebra_stripes=False
                     )
-            yield Static("", id="alert")
-        yield Static("", id="diagnostics")
+            yield Static("", id="alert", markup=False)
+        yield Static("", id="diagnostics", markup=False)
         yield Footer()
 
     def issue_table(self) -> IssueTable:

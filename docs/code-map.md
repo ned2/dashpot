@@ -224,7 +224,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/item_filter.py`](../src/dashpot/ui/item_filter.py) | Presents a filter's status, query and matched count. |
 | Glyph | [`ui/glyphs.py`](../src/dashpot/ui/glyphs.py) | The Glyph vocabulary: a rendered symbol is never separated from its meaning. |
 | Legend, Column Description | [`ui/legend.py`](../src/dashpot/ui/legend.py) | The Legend: every column, Glyph and key the Peer Screens render, explained. |
-| Tables and widgets | [`ui/focus_table.py`](../src/dashpot/ui/focus_table.py) | A table whose row cursor shows only while focused, with a header tooltip for each column. |
+| Tables and widgets | [`ui/focus_table.py`](../src/dashpot/ui/focus_table.py) | A table whose row cursor shows only while focused, with a header tooltip for each column, and whose string cells are shown as written, never read as markup. |
 | | [`ui/spread_table.py`](../src/dashpot/ui/spread_table.py) | A table whose columns share its spare width. |
 | | [`ui/keyed_table.py`](../src/dashpot/ui/keyed_table.py) | Keeps a keyed table's selection across refreshes. |
 | | [`ui/marked_widgets.py`](../src/dashpot/ui/marked_widgets.py) | `MarkedSelectionList` and `MarkedCheckbox`: toggles whose `X` shows only when on. |

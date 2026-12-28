@@ -22,6 +22,10 @@ from textual.screen import Screen
 from textual.theme import Theme
 from textual.widgets import Footer, Markdown, Static
 
+# Textual exports no public name for the widgets a Markdown table is made of.
+from textual.widgets._markdown import MarkdownTable, MarkdownTableContent
+from textual.widgets.markdown import MarkdownBlock
+
 from ..core.ages import relative_age
 from ..core.issue_profile import IssueProfile, issue_location
 from ..core.model import ProjectObservation
@@ -41,6 +45,41 @@ EMPTY_BODY_MESSAGE = "This Issue has no description."
 # Below this width the metadata pane stacks under the body instead of
 # squeezing it into an unreadable column.
 STACK_BELOW_WIDTH = 90
+
+
+class LiteralTableContent(MarkdownTableContent):
+    """A Markdown table's cells, each explained on hover by its text as written.
+
+    Textual offers a body cell's text as a string tooltip, which it then reads
+    as markup, so a cell quoting a bracketed path would end the dashboard.
+    """
+
+    @override
+    def compose(self) -> ComposeResult:
+        for cell in super().compose():
+            if isinstance(cell.tooltip, str):
+                cell.tooltip = Content(cell.tooltip)
+            yield cell
+
+
+class LiteralTable(MarkdownTable):
+    """A Markdown table that shows its cells as ``LiteralTableContent`` does."""
+
+    @override
+    def compose(self) -> ComposeResult:
+        for content in super().compose():
+            assert isinstance(content, MarkdownTableContent)
+            yield LiteralTableContent(content.headers, content.rows)
+
+
+class IssueMarkdown(Markdown):
+    """An Issue body's Markdown, its table cells explained as written."""
+
+    @override
+    def get_block_class(self, block_name: str) -> type[MarkdownBlock]:
+        if block_name == "table_open":
+            return LiteralTable
+        return super().get_block_class(block_name)
 
 
 class IssueScreen(Screen[None]):
@@ -81,7 +120,7 @@ class IssueScreen(Screen[None]):
                     )
                 # Both are composed and one is shown, so a body that comes
                 # or goes later changes only which.
-                markdown = Markdown(rendering.body, id="issue-view-markdown")
+                markdown = IssueMarkdown(rendering.body, id="issue-view-markdown")
                 empty = Static(EMPTY_BODY_MESSAGE, id="issue-view-empty", markup=False)
                 markdown.display = bool(rendering.body)
                 empty.display = not rendering.body

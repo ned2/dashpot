@@ -11,12 +11,14 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
 from rich.text import Text
+from textual.content import Content
 from textual.widgets import DataTable
 
 from ..observation.issue_list import IssueListRow, IssueListSummary
 from ..observation.list_result import ListResult
 from ..queries.page_navigation import PageDetail, page_text
 from ..queries.pages import QueryRequest
+from .focus_table import literal_cell
 from .glyphs import ACTIVITY_WIDTH
 from .issue_cells import TableCell, cells_match
 from .issue_table import (
@@ -124,9 +126,10 @@ class IssueTableController:
             page_text(navigation, now, detail=detail)
         )
         # The summary carries a reader's age; the tooltip has room for the
-        # observation itself.
-        self.screen.issue_filter_bar.count.tooltip = page_text(
-            navigation, now, detail="exact"
+        # observation itself. Both can carry a page error verbatim, and only
+        # the summary's widget is told not to read a string as markup.
+        self.screen.issue_filter_bar.count.tooltip = Content(
+            page_text(navigation, now, detail="exact")
         )
 
     def update_loading(self) -> None:
@@ -191,7 +194,9 @@ class IssueTableController:
             for column, shown, cell in zip(
                 table.ordered_columns, table.get_row(key), cells, strict=True
             ):
-                if not cells_match(shown, cell):
+                # The table holds a string cell as Text, so the two compare
+                # as the table would hold them.
+                if not cells_match(shown, literal_cell(cell)):
                     table.update_cell(key, column.key, cell, update_width=True)
 
     def show_row(self, key: str) -> None:
