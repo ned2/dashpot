@@ -93,8 +93,8 @@ from Cleanup.
 
 A missing, unreadable, oversized or misshapen file is an **unknown parent**. So
 is a `spawnDepth` that disagrees with `parentAgentId`. A `spawnDepth` of 2 is
-enough to say that the session started the parent it names, though the
-parent's own file was never read. An unknown parent is
+enough to trace that Sub-agent to the session, though its parent's own file
+was never read; the parent itself, if listed, stays unknown. An unknown parent is
 never read as "the session started it", and Dashpot says how many such
 Sub-agents there are wherever it groups them. The publisher asks again at the
 session's next event.
