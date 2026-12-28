@@ -55,7 +55,8 @@ const start = (label) => one("thread.start", { label });
 const command = (label, step = 0) => { const found = one("command", { label, step }); assert.equal(found.exitCode, 0); return found.probe; };
 const onlyFile = (files) => { assert.equal(files.length, 1); assert(files[0].named, "named <thread>.<nonce>.sh"); return files[0]; };
 const file = (label) => onlyFile(start(label).files);
-const daemon = (from, index = 0) => records.filter((record) => record.kind === "daemon.start" && record.from === from)[index];
+// The first daemon started under a umask.
+const daemon = (from) => records.find((record) => record.kind === "daemon.start" && record.from === from);
 
 check("no synthetic value is in the trace", () => assert(!raw.includes("not-a-real-value-")));
 check("a thread's snapshot appears before its first prompt and holds every inherited export and those of the login files", () => {
@@ -63,6 +64,10 @@ check("a thread's snapshot appears before its first prompt and holds every inher
   holds(file("default").exports, EVERY);
   interval("snapshot after thread/start", start("default").appearedMs, 0, 2000);
   assert.deepEqual(one("holding", { label: "default" }).files, ["codex-home/shell_snapshots/<default>.<nonce>.sh"]);
+});
+check("no snapshot and no command holds what `.bashrc` exports below its interactive guard", () => {
+  assert(lengths.DASHPOT_SPIKE_GUARDED);
+  assert.equal(raw.split("DASHPOT_SPIKE_GUARDED").length, 2, "only the environment record names it");
 });
 check("the daemon's umask sets the mode of the file, and of the directory it creates", () => {
   for (const [label, umask, mode, directory, created] of [["default", "0002", "0664", "0775", "664"], ["umask-0022", "0022", "0644", "0755", "644"], ["umask-0077", "0077", "0600", "0700", "600"]]) {
@@ -162,13 +167,21 @@ check("a mode of 0600 does not stop a sandboxed command", () => assert.deepEqual
 check("the file goes with its thread", () => {
   interval("snapshot gone after the last client left", one("gone", { by: "client disconnected" }).ms, 55000, 70000);
   interval("snapshot gone after the archive", one("gone", { by: "thread archived" }).ms, 0, 2000);
-  for (const route of ["stop", "SIGTERM"]) for (const end of records.filter((record) => record.kind === "daemon.end" && record.route === route)) assert(end.loadedFiles > 0 && end.left === 0, `${end.label} left no file`);
+  for (const [route, count] of [["stop", 6], ["SIGTERM", 1]]) {
+    const ends = records.filter((record) => record.kind === "daemon.end" && record.route === route);
+    assert.equal(ends.length, count, `every daemon ended by ${route}`);
+    for (const end of ends) assert(end.loadedFiles > 0 && end.left === 0, `${end.label} left no file`);
+  }
 });
 check("SIGKILL leaves the files, and only a later new thread sweeps them, by the rollout's age", () => {
   const left = (step) => Object.values(one("leak", { step }).left);
   const killed = one("daemon.end", { route: "SIGKILL" });
   assert.deepEqual([killed.loadedFiles, killed.left], [3, 3]);
   assert.deepEqual(one("leak", { step: "killed" }).rollouts, { "leaked-four-days": true, "leaked-two-days": true, "leaked-no-turn": false });
+  for (const files of Object.values(one("leak", { step: "killed" }).held)) {
+    assert.equal(onlyFile(files).mode, "0664");
+    holds(files[0].exports, EVERY);
+  }
   // In the order four days, two days, no turn.
   assert.deepEqual(left("killed"), [1, 1, 1]);
   assert.deepEqual(left("daemon started again"), [1, 1, 1]);
@@ -178,7 +191,15 @@ check("SIGKILL leaves the files, and only a later new thread sweeps them, by the
   assert.deepEqual(left("leaked thread archived"), [0, 1, 0]);
   assert.deepEqual(left("new thread, leaked thread archived"), [0, 0, 0]);
 });
-check("the run left no process and no entry in the shared daemon directory", () => assert.deepEqual([stopped.remaining, stopped.sharedOwnBefore, stopped.sharedOwnLeft], [0, 0, 0]));
+check("a loaded thread that has had no turn loses its file when another thread writes one", () => {
+  // Three threads were loaded, by one client, and none of them had a turn.
+  const from = records.indexOf(one("leak", { step: "daemon started again" }));
+  const loaded = records.slice(from).filter((record) => record.kind === "thread.start");
+  assert.deepEqual(loaded.map((record) => [record.label, record.files.length]), [["sweep-fresh", 1], ["sweep-aged", 1], ["sweep-archived", 1]]);
+  assert.equal(records.slice(from).filter((record) => record.kind === "command").length, 0);
+  assert.equal(one("daemon.end", { label: "leaked-resumed" }).loadedFiles, 1);
+});
+check("the run had to kill nothing, and left no process and no entry in the shared daemon directory", () => assert.deepEqual([stopped.killed.length, records.filter((record) => record.kind === "terminal.killed").length, stopped.remaining, stopped.sharedOwnBefore, stopped.sharedOwnLeft], [0, 0, 0, 0, 0]));
 
 for (const claim of checks) console.log(`ok - ${claim}`);
 for (const line of intervals) console.log(`interval - ${line}`);
