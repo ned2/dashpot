@@ -838,6 +838,14 @@ instead. The check reads your own Codex configuration: a project whose
 `.codex/config.toml` turns hooks off for itself is not reported
 ([ADR 0175](adr/0175-ask-codex-whether-it-runs-the-registered-hooks.md)).
 
+Codex keeps an approval by the hook's position in its file as well, so
+`dashpot integrate` updates each of Dashpot's hooks where it stands, and adds a
+missing one after every other hook of its event. Taking one out can still move
+another tool's hook: with `--remove`, or when `integrate` drops a duplicate or
+one for a matcher Dashpot no longer uses. The command then names the events of
+the hooks it moved, which Codex may skip until you approve them again in
+`/hooks`.
+
 ### Integrate several harnesses
 
 `dashpot integrate` takes several harnesses at once, and `dashpot integrate

@@ -181,6 +181,22 @@ def test_status_calls_the_hooks_approved_when_codex_says_so_of_every_one(
     assert approval_lines(messages) == [APPROVED]
 
 
+@pytest.mark.parametrize("listed_matcher", [None, ""])
+def test_a_hook_under_an_empty_matcher_is_found_however_codex_lists_it(
+    tmp_path: Path, home: Path, listed_matcher: str | None
+) -> None:
+    """``integrate`` leaves the matcher; Codex drops it for an event that takes none."""
+    install(tmp_path, home, FakeCodex())
+    document = json.loads((home / "hooks.json").read_text())
+    document["hooks"]["Stop"][0]["matcher"] = ""
+    (home / "hooks.json").write_text(json.dumps(document))
+
+    messages = install(tmp_path, home, FakeCodex(Stop={"matcher": listed_matcher}))
+
+    assert json.loads((home / "hooks.json").read_text()) == document
+    assert approval_lines(messages) == [APPROVED]
+
+
 def test_a_trust_status_dashpot_does_not_know_is_not_read_as_approved(
     tmp_path: Path, home: Path
 ) -> None:

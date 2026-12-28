@@ -66,6 +66,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `--status` name each hook that is unapproved, changed since it was approved,
   disabled or not loaded, or say that approval could not be checked. `--status`
   also says when a hook update is available.
+- Update Dashpot's hooks where they stand in Codex's and Claude Code's hooks
+  files. Rerunning `dashpot integrate` moved each after every other hook of its
+  event, and Codex keeps approvals by position, so it skipped the hooks that
+  moved, another tool's included, until they were approved again. When taking
+  out one of Dashpot's Codex hooks still moves another tool's, as `--remove`
+  can, the command names the events to review in `/hooks`.
 - A session that starts, resumes or is cleared and has not been prompted
   reads waiting, not running with a turn clock ticking from its start. A
   sub-agent it lists still holds it running, and its first prompt starts its

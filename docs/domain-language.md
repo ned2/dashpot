@@ -487,7 +487,8 @@ is still registered
 ([ADR 0111](adr/0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md)).
 Integrated says that the hooks are registered, not that the harness runs
 them: Codex skips a hook until the person **approves** its exact definition,
-and again whenever the definition changes. `integrate codex` and `--status`
+and again whenever the definition, or the hook's position in its file,
+changes. `integrate codex` and `--status`
 report what Codex says of each hook, and only the person approves one
 ([ADR 0175](adr/0175-ask-codex-whether-it-runs-the-registered-hooks.md)).
 In code, a `HarnessIntegration` describes what one harness's integration
