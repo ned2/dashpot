@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-29
 ---
 
 # Code map
@@ -231,6 +231,9 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/item_filter.py`](../src/dashpot/ui/item_filter.py) | Presents a filter's status, query and matched count. |
 | Glyph | [`ui/glyphs.py`](../src/dashpot/ui/glyphs.py) | The Glyph vocabulary: a rendered symbol is never separated from its meaning. |
 | Legend, Column Description | [`ui/legend.py`](../src/dashpot/ui/legend.py) | The Legend: every column, Glyph and key the Peer Screens render, explained. |
+| Key Action, Key Override | [`ui/key_actions.py`](../src/dashpot/ui/key_actions.py) | Every Key Action ID with its built-in key, the keys in effect, and the key names filled into text. |
+| | [`ui/key_names.py`](../src/dashpot/ui/key_names.py) | Turns a key as a person writes it into the name Textual matches, and back into prose. |
+| | [`ui/key_settings.py`](../src/dashpot/ui/key_settings.py) | Loads the Key Overrides and refuses any that would lose an action. |
 | Tables and widgets | [`ui/focus_table.py`](../src/dashpot/ui/focus_table.py) | A table whose row cursor shows only while focused, with a header tooltip for each column, and whose string cells are shown as written, never read as markup. |
 | | [`ui/spread_table.py`](../src/dashpot/ui/spread_table.py) | A table whose columns share its spare width. |
 | | [`ui/keyed_table.py`](../src/dashpot/ui/keyed_table.py) | Keeps a keyed table's selection across refreshes. |

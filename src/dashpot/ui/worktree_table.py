@@ -6,24 +6,22 @@ from dataclasses import dataclass
 from typing import ClassVar, override
 
 from rich.text import Text
-from textual.binding import Binding, BindingType
+from textual.binding import BindingType
 from textual.message import Message
 from textual.reactive import reactive
 
+from .key_actions import action_binding
 from .keyed_table import capture_selection
 from .review_table import REVIEW_BINDING, ReviewTable
 
 
 class WorktreeTable(ReviewTable[str | Text]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("enter", "open_worktree", "Open Worktree"),
+        action_binding("worktrees.open", "open_worktree", "Open Worktree"),
         REVIEW_BINDING,
-        ("y", "copy_path", "Copy path"),
-        Binding(
-            "X",
-            "remove_finished",
-            "Remove finished",
-            id="worktrees.remove-finished",
+        action_binding("worktrees.copy-path", "copy_path", "Copy path"),
+        action_binding(
+            "worktrees.remove-finished", "remove_finished", "Remove finished"
         ),
     ]
     opening = reactive(False, bindings=True)

@@ -37,7 +37,7 @@ from .targets import CleanupBlocker, ListedWorker, SubagentListing, SubagentWarn
 # an agent reads these lines too (ADR 0112).
 OVERRIDE_POINTER = (
     "Only a person who has checked that none of these sub-agents works in this "
-    "Worktree may remove it despite them: its Cleanup preview (x in the "
+    "Worktree may remove it despite them: its Cleanup preview (in the "
     "dashboard, or dashpot worktree remove with --dry-run) can offer that once "
     "nothing else blocks it."
 )

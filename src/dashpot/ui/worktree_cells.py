@@ -64,7 +64,7 @@ FINISHED_DESCRIPTION = (
     "⚑ when what the dashboard observes suggests the Worktree is finished: it "
     "is linked and clean, no Agent Session is located there and no Worker "
     "assigned to it, and the Integration Branch holds its Branch's work; a "
-    "hint only, since X checks everything else, its merged Pull Request "
+    "hint only, since {worktrees.remove-finished} checks everything else, its merged Pull Request "
     "included, before it lists a Worktree"
 )
 PATH_DESCRIPTION = (

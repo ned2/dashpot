@@ -40,6 +40,7 @@ from dashpot.ui.issue_table import (
     column_specs,
     shown_columns,
 )
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.list_pane import ListPane
 from dashpot.ui.list_rows import DescribedColumn, column_help
 from dashpot.ui.pull_request_cells import PULL_REQUEST_COLUMNS
@@ -251,7 +252,8 @@ async def test_every_branches_header_shows_its_help_and_only_its_help() -> None:
             await hover_header(pilot, tooltip, "#branches", index)
             await wait_until(lambda: tooltip.display)
             assert str(tooltip.content) == required(column_help(column))
-            assert required(column.description) in str(tooltip.content)
+            described = DEFAULT_KEYS.fill(required(column.description))
+            assert described in str(tooltip.content)
             # A box a person can take in beside the header, not a page:
             # the help stays a short paragraph at the widened tooltip.
             box = await settled(pilot, lambda: tooltip.region, f"the {column.key} help")

@@ -23,8 +23,9 @@ from typing import ClassVar, Protocol, cast, get_args, override
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
-from textual.binding import Binding, BindingType
+from textual.binding import BindingType
 from textual.containers import Horizontal, Vertical
+from textual.content import Content
 from textual.message import Message
 from textual.scrollbar import ScrollTo, ScrollUp
 from textual.widgets import Checkbox, DataTable, Select, Static
@@ -73,6 +74,7 @@ from .event_files import (
     FileDays,
 )
 from .focus_table import literal_cell
+from .key_actions import action_binding, effective_keys_of
 from .marked_widgets import MarkedCheckbox
 from .runtime_stats_view import buffer_since, duration_text
 
@@ -117,7 +119,7 @@ STACK_BELOW_WIDTH = 90
 # control of each row takes a row of its own.
 WRAP_FILTERS_BELOW_WIDTH = 71
 FOLLOWING = "following"
-PAUSED = "paused · End follows"
+PAUSED = "paused · {runtime.follow-newest} follows"
 # Taking a row out of the table costs as much as adding a hundred, so past
 # this many it is emptied and filled again.
 REBUILD_ROWS = 100
@@ -306,7 +308,7 @@ class EventTable(DataTable[str | Text]):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("end", "follow", "Follow Newest"),
+        action_binding("runtime.follow-newest", "follow", "Follow Newest"),
     ]
 
     def __init__(self, *, id: str | None = None) -> None:
@@ -559,7 +561,7 @@ class EventsPane(Vertical):
     """The filter bar over the event table and the selected event's detail."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("c", "clear_filters", "Clear Filters", id="runtime.clear-filters"),
+        action_binding("runtime.clear-filters", "clear_filters", "Clear Filters"),
     ]
 
     def __init__(self, subject: EventsSubject, *, id: str | None = None) -> None:
@@ -959,7 +961,11 @@ class EventsPane(Vertical):
         self.show_following()
 
     def show_following(self) -> None:
-        self.table.border_title = FOLLOWING if self.table.following else PAUSED
+        self.table.border_title = Content(
+            FOLLOWING
+            if self.table.following
+            else effective_keys_of(self.app).fill(PAUSED)
+        )
 
     class SourceChanged(Message):
         """A person chose what the tab reads."""

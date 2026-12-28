@@ -24,7 +24,7 @@ from typing import ClassVar, Literal, Protocol, override
 from rich.text import Text
 from textual import events, on
 from textual.app import ComposeResult
-from textual.binding import Binding, BindingType
+from textual.binding import BindingType
 from textual.containers import VerticalScroll
 from textual.geometry import Region
 from textual.message import Message
@@ -68,6 +68,12 @@ from ..core.text import counted
 from ..core.timestamps import local_clock_text, observed_instant
 from ..github.github import LatestRateLimit, RateLimit, RateLimitPause
 from .attendance import Attendance, UnattendedPause
+from .key_actions import (
+    DEFAULT_KEYS,
+    EffectiveKeys,
+    action_binding,
+    effective_keys_of,
+)
 
 ALLOWANCE_LABEL = "GITHUB ALLOWANCE"
 SPEND_LABEL = "GITHUB REQUESTS"
@@ -463,12 +469,14 @@ def process_rows(
     window: str,
     size: int | None,
     memory: ResidentMemory,
+    keys: EffectiveKeys = DEFAULT_KEYS,
 ) -> tuple[StatsRow, ...]:
     """What the process is, how long it has run, and where its Event Log goes.
 
     ``failures`` counts the writes dropped within ``window``; the first
     failure's error stays named however long ago it was.
     """
+    change = keys.fill("{runtime.change-level}")
     first = "" if log.write_failure is None else f", first {log.write_failure}"
     return labelled_rows(
         (
@@ -476,7 +484,7 @@ def process_rows(
             ("uptime", long_duration_text(log.uptime_seconds())),
             ("memory", memory_text(memory)),
             *event_log_rows(log, size),
-            ("level", f"{log.level} · l changes it for this run"),
+            ("level", f"{log.level} · {change} changes it for this run"),
             ("write failures", f"{failures:,} {window}{first}"),
         )
     )
@@ -514,7 +522,7 @@ class StatsSection(OptionList, inherit_bindings=False, inherit_css=False):
     COMPONENT_CLASSES: ClassVar[set[str]] = OptionList.COMPONENT_CLASSES
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("enter", "select", "Show Events", id="runtime.show-events"),
+        action_binding("runtime.show-events", "select", "Show Events"),
     ]
 
     def __init__(self, *, id: str) -> None:
@@ -591,10 +599,10 @@ class RuntimeStatsPane(VerticalScroll, can_focus=False):
     """Every Runtime Stats section, redrawn when asked from what the dashboard holds."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding(
-            "up", "move_row(-1)", "Previous Row", show=False, id="runtime.previous-row"
+        action_binding(
+            "runtime.previous-row", "move_row(-1)", "Previous Row", show=False
         ),
-        Binding("down", "move_row(1)", "Next Row", show=False, id="runtime.next-row"),
+        action_binding("runtime.next-row", "move_row(1)", "Next Row", show=False),
     ]
 
     @dataclass
@@ -737,5 +745,6 @@ class RuntimeStatsPane(VerticalScroll, can_focus=False):
                 window=covered,
                 size=self.subject.event_log_bytes,
                 memory=resident_memory(),
+                keys=effective_keys_of(self.app),
             ),
         )

@@ -13,13 +13,15 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from .glyphs import MUTED_COLORS, Glyph
+from .key_actions import effective_keys_of
 from .navigation_summary import NavigationSummary
 
 PeerName = Literal["dashboard", "issues-pull-requests"]
 PEER_ORDER: tuple[PeerName, ...] = ("dashboard", "issues-pull-requests")
+# Each choice names the key that shows it.
 PEER_LABELS: dict[PeerName, str] = {
-    "dashboard": "Dashboard",
-    "issues-pull-requests": "Issues & Pull Requests",
+    "dashboard": "{app.show-dashboard} Dashboard",
+    "issues-pull-requests": ("{app.show-issues-pull-requests} Issues & Pull Requests"),
 }
 
 FRESH_TOTALS_GLYPH = Glyph("◆", "every displayed open total is fresh", MUTED_COLORS)
@@ -61,10 +63,11 @@ class PeerStatusBar(Widget):
     @override
     def compose(self) -> ComposeResult:
         with Horizontal(id="peer-status-screens"):
-            for position, peer in enumerate(PEER_ORDER, start=1):
+            keys = effective_keys_of(self.app)
+            for peer in PEER_ORDER:
                 yield PeerSelector(
                     peer,
-                    f"{position} {PEER_LABELS[peer]}",
+                    keys.fill(PEER_LABELS[peer]),
                     id=f"peer-{peer}",
                 )
         yield Static("Open PRs: - | Open Issues: -", id="peer-summary", markup=False)

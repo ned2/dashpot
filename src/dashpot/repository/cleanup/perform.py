@@ -615,7 +615,7 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
             target,
             "refused",
             f"{remote} no longer has {name} at the leased {target.expected[:7]}: "
-            f"it moved since the last fetch; press f (or "
+            f"it moved since the last fetch; fetch in the dashboard (or "
             f"{shell_command('git', 'fetch', '--prune', remote)}), then confirm "
             f"against the revised preview",
         )
@@ -625,7 +625,7 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
 def _prune_hint(remote: str, tracking: str) -> str:
     """How a stale Remote-Tracking Branch goes: the next Remote Fetch, never Cleanup."""
     return (
-        f"{tracking} is pruned by the next Remote Fetch: press f, or "
+        f"{tracking} is pruned by the next Remote Fetch, in the dashboard or by "
         f"{shell_command('git', 'fetch', '--prune', remote)}"
     )
 

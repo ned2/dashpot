@@ -49,6 +49,7 @@ from .issue_cells import (
     priority_cell,
     waiting_on_cell,
 )
+from .key_actions import action_binding
 from .list_rows import truncate_end
 from .spread_table import SpreadTable
 
@@ -75,7 +76,7 @@ class IssueTable(SpreadTable[TableCell]):
     """The Issue query table with its contextual activation binding."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("enter", "select_cursor", "Open Issue"),
+        action_binding("issues.open", "select_cursor", "Open Issue"),
     ]
 
     @override
@@ -134,12 +135,12 @@ AGENT_STATE_DESCRIPTION = (
 ISSUE_STATE_DESCRIPTION = (
     "the Issue's state on its Issue Source, as a block in the state's colour: "
     "open, or closed as completed, not planned, or duplicate; the same colour "
-    "frames the Issue view, and o cycles which states the table lists"
+    "frames the Issue view, and {issues-pull-requests.lifecycle} cycles which states the table lists"
 )
 NUMBER_DESCRIPTION = "the Issue's number in its Issue Source"
 TITLE_DESCRIPTION = (
-    f"the Issue's title, clipped past {TITLE_LIMIT} characters; Enter opens "
-    "the Issue view with the whole of it"
+    f"the Issue's title, clipped past {TITLE_LIMIT} characters; "
+    "{issues.open} opens the Issue view with the whole of it"
 )
 
 

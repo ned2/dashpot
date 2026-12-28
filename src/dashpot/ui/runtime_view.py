@@ -29,6 +29,12 @@ from textual.widgets import Footer, Static, TabbedContent, TabPane
 
 from ..core.event_log import EventLog
 from ..core.text import counted
+from .key_actions import (
+    DEFAULT_KEYS,
+    EffectiveKeys,
+    action_binding,
+    effective_keys_of,
+)
 from .runtime_events_view import (
     STACK_BELOW_WIDTH,
     WRAP_FILTERS_BELOW_WIDTH,
@@ -52,12 +58,18 @@ class RuntimeSubject(RuntimeStatsSubject, EventsSubject, Protocol):
     """What the Runtime screen reads from the dashboard that opened it."""
 
 
-def header_text(log: EventLog, files: str | None = None) -> str:
+def header_text(
+    log: EventLog,
+    files: str | None = None,
+    *,
+    keys: EffectiveKeys = DEFAULT_KEYS,
+) -> str:
     """The Event Level, whose events these are, the window, and how many it holds.
 
     ``files`` says the same of the Event Log files, while those are shown.
     """
-    level = f"Event Level: {log.level} (l changes it)"
+    change = keys.fill("{runtime.change-level}")
+    level = f"Event Level: {log.level} ({change} changes it)"
     if files is not None:
         return f"{level} · {files}"
     now = log.clock()
@@ -72,10 +84,10 @@ class RuntimeScreen(Screen[None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "Close"),
-        Binding("e", "show_tab('events')", "Events"),
-        Binding("s", "show_tab('stats')", "Stats"),
-        Binding("l", "cycle_level", "Change Event Level"),
-        Binding("r", "reload_files", "Reload Files", id="runtime.reload-files"),
+        action_binding("runtime.events-tab", "show_tab('events')", "Events"),
+        action_binding("runtime.stats-tab", "show_tab('stats')", "Stats"),
+        action_binding("runtime.change-level", "cycle_level", "Change Event Level"),
+        action_binding("runtime.reload-files", "reload_files", "Reload Files"),
     ]
 
     def __init__(
@@ -123,6 +135,7 @@ class RuntimeScreen(Screen[None]):
             header_text(
                 self.subject.event_log,
                 events_pane.source_text() if events_shown else None,
+                keys=effective_keys_of(self.app),
             )
         )
         if not events_shown:

@@ -46,6 +46,7 @@ from dashpot.ui.issue_table import (
     build_rows,
     shown_columns,
 )
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.list_rows import column_help
 from helpers import required
 
@@ -456,7 +457,7 @@ def test_every_column_help_is_its_description_and_the_legend_glyphs() -> None:
     for spec in COLUMN_SPECS:
         help_text = column_help(spec)
         assert help_text is not None
-        assert help_text.startswith(spec.description), spec.key
+        assert help_text.startswith(DEFAULT_KEYS.fill(spec.description)), spec.key
     assert {spec.key for spec in COLUMN_SPECS if spec.glyphs} == {
         "issue_state",
         "agent_state",

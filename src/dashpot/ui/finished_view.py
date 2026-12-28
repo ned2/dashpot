@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import ClassVar, override
 
 from textual.app import ComposeResult
-from textual.binding import Binding, BindingType
+from textual.binding import BindingType
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.content import Content
 from textual.screen import ModalScreen
@@ -42,15 +42,22 @@ from .cleanup_view import (
     target_facts,
     target_ref_label,
 )
+from .key_actions import (
+    DEFAULT_KEYS,
+    EffectiveKeys,
+    action_binding,
+    effective_keys_of,
+)
 
 
-def unfetched_hint(count: int) -> str:
+def unfetched_hint(count: int, keys: EffectiveKeys = DEFAULT_KEYS) -> str:
     """Say how the Worktrees whose merge is not fetched yet could be listed."""
+    fetch = keys.fill("{dashboard.fetch}")
     return (
         f"{counted(count, 'more Worktree')} "
         f"{'has a merged Pull Request' if count == 1 else 'have merged Pull Requests'}"
         " whose merge is not fetched yet. To list "
-        f"{'it' if count == 1 else 'them'}, close this, press f, and open it again."
+        f"{'it' if count == 1 else 'them'}, close this, press {fetch}, and open it again."
     )
 
 
@@ -134,7 +141,7 @@ class FinishedWorktreesScreen(ModalScreen[tuple[FinishedWorktree, ...] | None]):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("a", "toggle_all", "All/none", id="finished.toggle-all"),
+        action_binding("finished.toggle-all", "toggle_all", "All/none"),
         ("escape", "cancel", "Cancel"),
     ]
 
@@ -182,7 +189,7 @@ class FinishedWorktreesScreen(ModalScreen[tuple[FinishedWorktree, ...] | None]):
             yield Static(note, markup=False, classes="finished-note -warning")
         if found.unfetched:
             yield Static(
-                unfetched_hint(found.unfetched),
+                unfetched_hint(found.unfetched, effective_keys_of(self.app)),
                 id="finished-unfetched",
                 classes="finished-note",
             )

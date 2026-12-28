@@ -910,6 +910,21 @@ presentation of the Column Description. A description shared between
 columns that show different facts, such as the activity column's located
 Agent Sessions and the Issue table's bound Agent Runs
 
+**Key Action**:
+A dashboard action a person can press a key for, named by a stable ID such as
+`app.refresh`. The ID is a contract with every settings file, so it is never
+renamed. Most keys that lead out of a dialog or move within a list are fixed and
+belong to no Key Action
+([ADR 0217](adr/0217-override-dashboard-keys-one-action-at-a-time.md)).
+_Avoid_: binding ID or shortcut name; a binding is one place a Key Action is
+offered, and one Key Action can have several
+
+**Key Override**:
+The one key the machine-local settings give a Key Action in place of its
+built-in key. The key in effect is the override's, or else the built-in one,
+and it is the one every surface names.
+_Avoid_: keymap; there is no second complete set of keys, only what differs
+
 ## Source queries
 
 **Query Source**:

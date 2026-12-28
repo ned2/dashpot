@@ -105,7 +105,7 @@ LOCAL_DESCRIPTION = "whether a local Branch exists: a ref under refs/heads"
 REMOTE_DESCRIPTION = (
     "whether a Remote-Tracking Branch exists as of the last fetch, which can "
     "outlive the Branch at the remote until pruned; the pane border carries "
-    "the fetch age and f fetches and prunes, including inside either Cleanup "
+    "the fetch age and {dashboard.fetch} fetches and prunes, including inside either Cleanup "
     "dialog"
 )
 UPSTREAM_DESCRIPTION = (
@@ -120,7 +120,7 @@ INTEGRATION_DESCRIPTION = (
     "Branch: the local Branch and each same-name Remote-Tracking Branch as of "
     "the last fetch, not a differently named upstream. Known unintegrated "
     "work outranks missing evidence, which never reads as integrated. An "
-    "integrated row is the prerequisite for the Cleanup x opens, not a "
+    "integrated row is the prerequisite for the Cleanup {dashboard.cleanup} opens, not a "
     "verdict on its targets: the preview checks each target's own "
     "integration and commit count, blockers, selection, and confirmation"
 )

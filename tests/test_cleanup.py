@@ -2106,7 +2106,7 @@ def test_a_remote_that_moved_refuses_the_lease_and_halts_the_local(
     assert remote.outcome == "refused"
     assert remote.detail == (
         f"origin no longer has feat at the leased {tip[:7]}: it moved since the "
-        f"last fetch; press f (or git fetch --prune origin), then confirm against "
+        f"last fetch; fetch in the dashboard (or git fetch --prune origin), then confirm against "
         f"the revised preview"
     )
     assert local.outcome == "refused"
@@ -2130,7 +2130,8 @@ def test_a_branch_already_gone_at_the_remote_is_already_absent(
     assert remote.outcome == "already-absent"
     assert remote.detail == (
         "feat at origin was already gone; the stale refs/remotes/origin/feat is "
-        "pruned by the next Remote Fetch: press f, or git fetch --prune origin"
+        "pruned by the next Remote Fetch, in the dashboard or by "
+        "git fetch --prune origin"
     )
     assert report.succeeded is True
     # Nothing was fetched: the stale Remote-Tracking Branch is for ``f``.
@@ -2181,7 +2182,7 @@ def test_a_push_that_does_not_answer_is_unknown(tmp_path: Path) -> None:
     assert remote.detail == (
         "git push did not complete: timed out after 5.0s; check with: "
         "git ls-remote --heads origin refs/heads/feat; a surviving "
-        "refs/remotes/origin/feat is pruned by the next Remote Fetch: press f, or "
+        "refs/remotes/origin/feat is pruned by the next Remote Fetch, in the dashboard or by "
         "git fetch --prune origin"
     )
     assert remote.recovery == f"git push origin {tip}:refs/heads/feat"

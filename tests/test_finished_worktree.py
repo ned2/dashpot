@@ -79,6 +79,7 @@ from dashpot.sessions.working_directories import (
 )
 from dashpot.ui import launch
 from dashpot.ui.cleanup_view import FETCH_HINT
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from factories import completed, git, write_project_config
 from helpers import scan_of, wait_until
 from test_cleanup import (
@@ -1559,9 +1560,9 @@ async def test_the_dialog_says_why_the_block_is_kept(
         )
         assert kept.endswith(reason)
         unintegrated = [one for one in said if "not reachable from" in one]
-        assert [one.endswith(FETCH_HINT) for one in unintegrated] == (
-            [] if hinted is None else [hinted]
-        )
+        assert [
+            one.endswith(DEFAULT_KEYS.fill(FETCH_HINT)) for one in unintegrated
+        ] == ([] if hinted is None else [hinted])
         # The Sub-agent Override is still a person's to give.
         assert screen.query("#cleanup-despite-subagents")
         await pilot.press("escape")

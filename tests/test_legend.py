@@ -30,6 +30,7 @@ from dashpot.ui.app import FOCUS_CYCLE_BINDINGS, legend_keys
 from dashpot.ui.glyphs import Glyph, LegendSection
 from dashpot.ui.issue_cells import IssueStateKind
 from dashpot.ui.issue_table import COLUMN_SPECS, DEFAULT_COLUMNS
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.list_pane import ISSUE_PANE_LABEL
 from dashpot.ui.list_rows import DescribedColumn, ListColumn, column_help
 from dashpot.ui.panes import LIST_PANE_SPECS
@@ -245,12 +246,13 @@ def test_every_column_is_in_the_legend_from_its_own_definition(
         # meanings, formatted for a mouse rather than the modal.
         help_text = column_help(column)
         assert help_text is not None
-        assert help_text.startswith(column.description)
+        described = DEFAULT_KEYS.fill(column.description)
+        assert help_text.startswith(described)
         for glyph in column.glyphs:
             assert glyph.symbol in help_text
             assert glyph.meaning in help_text
         rendered = legend.section_text(section, dark=False).plain
-        assert rendered.endswith(column.description)
+        assert rendered.endswith(described)
         for glyph in column.glyphs:
             assert glyph.meaning in rendered
 
@@ -332,7 +334,7 @@ def test_the_issue_columns_note_lists_the_optional_columns() -> None:
     assert section.glyphs == issue_cells.LEGEND_SORT
     assert optional
     assert ", ".join(optional) in required(section.note)
-    assert "c chooses" in required(section.note)
+    assert "c chooses" in legend.section_text(section, dark=False).plain
     assert "PRIORITY" in required(section.note)
 
 

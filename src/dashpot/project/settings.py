@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import math
 import os
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -57,6 +58,33 @@ def _refresh_seconds(value: object) -> float:
 RefreshSeconds = Annotated[float, PlainValidator(_refresh_seconds)]
 
 
+def _key_overrides(value: object) -> Mapping[str, str]:
+    """Read the ``keys`` table as one flat map of Key Action ID to written key.
+
+    TOML reads an unquoted dotted ID as nested tables, which name the same
+    actions as quoted ones. Whether an ID or a key exists is for the
+    dashboard to say: every hook loads the settings, and none needs Textual.
+    """
+    if not isinstance(value, Mapping):
+        raise ValueError("must be a table of dashboard actions and their keys")
+    overrides: dict[str, str] = {}
+    pending = [(str(name), entry) for name, entry in value.items()]
+    while pending:
+        name, entry = pending.pop(0)
+        if isinstance(entry, Mapping):
+            pending.extend((f"{name}.{part}", nested) for part, nested in entry.items())
+            continue
+        if not isinstance(entry, str) or not entry.strip():
+            raise ValueError(f"{name} must be text naming one key")
+        if name in overrides:
+            raise ValueError(f"{name} is given twice")
+        overrides[name] = entry
+    return overrides
+
+
+KeyOverrides = Annotated[Mapping[str, str], PlainValidator(_key_overrides)]
+
+
 class SettingsError(DashpotError):
     """A settings file that cannot be read or does not validate."""
 
@@ -78,6 +106,7 @@ class SettingsFile(PublishedModel):
     github_refresh_seconds: RefreshSeconds | None = None
     unattended_seconds: RefreshSeconds | None = None
     event_level: EventLevel | None = None
+    keys: KeyOverrides | None = None
 
     @field_validator("worktree_open_command", "review_command")
     @classmethod
@@ -112,6 +141,8 @@ class Settings:
     github_refresh_seconds: float | None = None
     unattended_seconds: float | None = None
     event_level: EventLevel | None = None
+    # Each Key Override as written, by Key Action ID.
+    keys: Mapping[str, str] = field(default_factory=dict)
 
 
 def machine_config_directory() -> Path:
@@ -193,4 +224,5 @@ def load_settings(path: Path | None = None) -> Settings:
         github_refresh_seconds=file.github_refresh_seconds,
         unattended_seconds=file.unattended_seconds,
         event_level=file.event_level,
+        keys=file.keys or {},
     )

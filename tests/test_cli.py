@@ -374,6 +374,31 @@ def test_tui_mode_paces_each_refresh_from_its_flag_or_setting(
 
 
 @pytest.mark.parametrize(
+    ("argv", "overrides"),
+    [([], {"app.quit": "Q"}), (["--default-keys"], {})],
+)
+def test_tui_mode_reads_the_key_overrides_unless_told_not_to(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    argv: list[str],
+    overrides: dict[str, str],
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    (tmp_path / "dashpot").mkdir()
+    (tmp_path / "dashpot" / "config.toml").write_text('[keys]\napp.quit = "Q"\n')
+    sources = {key: mock.Mock() for key in QUERY_SOURCE_KEYS}
+
+    with (
+        mock.patch.object(composition, "create_collector"),
+        mock.patch.object(composition, "create_query_sources", return_value=sources),
+        mock.patch.object(launch, "DashpotApp") as app,
+    ):
+        cli.main(["--workspace", "/repo", *argv])
+
+    assert app.call_args.kwargs["effective_keys"].overrides == overrides
+
+
+@pytest.mark.parametrize(
     ("argv", "idle"), [([], 600.0), (["--unattended-seconds", "0"], 0.0)]
 )
 def test_tui_mode_watches_attendance_from_its_flag_or_setting(
@@ -2341,6 +2366,7 @@ def test_default_command_parses_every_observation_option(tmp_path: Path) -> None
             "120",
             "--unattended-seconds",
             "600",
+            "--default-keys",
             "--state-dir",
             "/state",
             "--compact-json",
@@ -2357,6 +2383,7 @@ def test_default_command_parses_every_observation_option(tmp_path: Path) -> None
         "refresh_seconds": 0.0,
         "github_refresh_seconds": 120.0,
         "unattended_seconds": 600.0,
+        "default_keys": True,
         "state_dir": Path("/state"),
         "json_output": False,
         "compact_json": True,

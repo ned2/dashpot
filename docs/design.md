@@ -533,6 +533,16 @@ key:
 | `d` | Reviews the changes of the Worktree a Sessions or Worktrees row names | Unavailable |
 | `Enter` | Opens the Worktree from the Worktrees table, and shows the selected session's tmux pane from the Sessions table; has no Session-to-Issue action | Opens Issue Detail from an Issue row; unbound for Pull Requests |
 
+These are the built-in keys. Each action with a key has a Key Action ID, and
+a Key Override in the settings replaces its key
+([ADR 0217](adr/0217-override-dashboard-keys-one-action-at-a-time.md)):
+[`key_actions.py`](../src/dashpot/ui/key_actions.py) holds the IDs and their
+built-in keys, Textual's keymap applies the overrides, and every text that
+names such a key holds the ID in braces until it is shown.
+[`key_settings.py`](../src/dashpot/ui/key_settings.py) checks the overrides
+against the binding declarations of every place a key can be pressed, before
+any is applied.
+
 The Footer exposes the active peer's available actions. The Legend groups
 global keys and each peer's keys rather than implying that a hidden screen's
 actions are available. Peer Screen navigation stays out of the compact Footer

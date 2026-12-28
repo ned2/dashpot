@@ -11,6 +11,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Button, SelectionList, Static
 
 from .issue_table import COLUMN_KEYS, COLUMNS_BY_KEY, ColumnKey
+from .key_actions import action_binding
 from .marked_widgets import MarkedSelectionList
 
 
@@ -19,8 +20,8 @@ class IssueColumnEditor(ModalScreen[tuple[ColumnKey, ...] | None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("escape", "cancel", "Cancel"),
-        ("ctrl+up", "move_up", "Move up"),
-        ("ctrl+down", "move_down", "Move down"),
+        action_binding("columns.move-up", "move_up", "Move up"),
+        action_binding("columns.move-down", "move_down", "Move down"),
     ]
 
     def __init__(self, visible_columns: tuple[ColumnKey, ...]) -> None:

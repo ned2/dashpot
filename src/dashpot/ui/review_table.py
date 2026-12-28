@@ -14,11 +14,14 @@ from ..observation.related_rows import FocusedSource
 from ..observation.session_list import SessionListRow
 from ..observation.worktree_list import WorktreeListRow
 from .focus_table import FocusCursorTable
+from .key_actions import action_binding
 from .keyed_table import capture_selection
 from .list_pane import ListPane
 
 # Each table lists it among its own keys, which the Legend reads.
-REVIEW_BINDING = ("d", "review_changes", "Review changes")
+REVIEW_BINDING = action_binding(
+    "dashboard.review-changes", "review_changes", "Review changes"
+)
 
 
 def row_worktree(record: FocusedSource) -> Path | None:
