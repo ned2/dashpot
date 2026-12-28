@@ -317,6 +317,21 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   checked that the sub-agent no longer works; the bundled skills forbid an
   agent from running it. The command's Event Log outcome names the sub-agents
   it forgot, as `dashpot.sub_agent.ids`, with or without `--agent`.
+- Read GitHub's refusal of a request that `gh` sent without a token, as when
+  its stored login's keyring is locked, as an authentication failure. GitHub
+  words it as a rate limit, so Dashpot told the person to wait for a reset
+  that would not help, and held its GitHub queries. The message now says to
+  unlock the keyring or log in again, and no Rate Limit Pause starts. A
+  signed-in account's rate limit is read as before.
+- Name the cause of a GitHub authentication failure in the headless snapshot
+  (`dashpot --json`) and in a Repository Anchor's Diagnostic too, as `dashpot
+  issue list` does.
+- Read an empty `GH_HOST` as unset, as `gh` does. It ended `dashpot issue
+  list` with a traceback.
+- Print every command failure as one `dashpot:` line, never wrapped, and each
+  refusal of an `integrate`, `worktree` or `branch` command as one, even when
+  `gh`, Git or a path put several lines in its text. JSON output keeps the
+  text as it was.
 - Start faster: `dashpot work show` and `dashpot work start` take a little
   over half the time they took, and a Claude Code hook about two thirds. A
   command no longer loads the other commands' modules. Nothing else about any

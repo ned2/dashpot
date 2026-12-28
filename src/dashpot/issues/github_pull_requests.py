@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal, override
@@ -21,6 +22,7 @@ from ..core.pydantic import (
     Rfc3339Timestamp,
     WireModel,
 )
+from ..github.authentication import diagnostic_text
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,
@@ -42,7 +44,7 @@ from .pull_request_sources import (
     PullRequestSource,
     PullRequestSourceRefreshError,
 )
-from .retaining_source import Clock
+from .retaining_source import Clock, SourceRefreshError
 
 _PAGE_SIZE = 100
 
@@ -198,6 +200,11 @@ class GitHubPullRequestsSource(PullRequestSource):
     @override
     def code_prefix(self) -> str:
         return "github"
+
+    @override
+    def _failure_text(self, exc: SourceRefreshError) -> str:
+        """Name the cause too when GitHub authentication failed."""
+        return diagnostic_text(exc, environ=os.environ)
 
     @override
     def _collect(self) -> CollectedPullRequests:

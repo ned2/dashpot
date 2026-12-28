@@ -21,7 +21,7 @@ from dashpot.cli import sources as cli_sources
 from dashpot.cli import work as cli_work
 from dashpot.cli import worktrees as cli_worktrees
 from dashpot.core.command_outcomes import OutcomeNote
-from dashpot.core.errors import DashpotError
+from dashpot.core.errors import DashpotError, one_line
 from dashpot.core.event_log import EventLogDestination
 from dashpot.core.git import GitError
 from dashpot.core.issue_profile import IssueProfileError, conform_issue
@@ -691,6 +691,61 @@ def test_every_error_family_is_one_line_and_exits_two(
     assert captured.err == f"dashpot: {error}\n"
 
 
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        ("", ""),
+        # One line already: every character is kept.
+        ("  a  path ", "  a  path "),
+        ("ends here\n", "ends here"),
+        ("\nfatal: no  repo\n\n  hint: init\n", "fatal: no  repo; hint: init"),
+        ("files:\n\ta\n\tb\n", "files: a; b"),
+        ("done.\r\nnext\u2028last", "done. next; last"),
+    ],
+)
+def test_text_of_several_lines_reads_as_one(text: str, line: str) -> None:
+    assert one_line(text) == line
+
+
+def test_a_failure_whose_text_is_blank_lines_is_named_by_its_class(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with mock.patch("dashpot.cli.sources.show_issue", side_effect=DashpotError("\n\n")):
+        assert cli.main(["issue", "show", "9"]) == 2
+    assert capsys.readouterr().err == "dashpot: DashpotError\n"
+
+
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        ("a\nb", "a; b"),
+        # Wider than any terminal Cyclopts would wrap it for.
+        ("long " * 60 + "end", "long " * 60 + "end"),
+        ("[red]q", "[red]q"),
+    ],
+    ids=["lines", "long", "markup"],
+)
+def test_a_usage_error_is_one_line_whatever_it_quotes(
+    capsys: pytest.CaptureFixture[str], value: str, shown: str
+) -> None:
+    assert cli.main(["--timeout", value]) == 2
+    assert capsys.readouterr().err == (
+        "dashpot: Invalid value for --timeout: unable to convert "
+        f'"{shown}" into float.\n'
+    )
+
+
+def test_a_nested_command_s_long_usage_error_is_one_line(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(["issue", "lists"]) == 2
+    assert capsys.readouterr().err == (
+        'dashpot: Unknown command "lists". Did you mean "list"? '
+        "Available commands: show, list.\n"
+    )
+
+
 GONE = (
     "dashpot: the working directory no longer exists; change to a directory "
     "that does and run the command again\n"
@@ -1283,6 +1338,37 @@ def test_worktree_create_refusal_exits_2_in_both_output_modes(
     assert payload["created"] is False
     assert payload["refusals"] == ["Branch 35-worktree-protocol already exists"]
     assert payload["baseCommit"] == "e319d3c"
+
+
+def test_each_worktree_refusal_is_one_line_whatever_text_it_carries(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(tmp_path)
+    refusals = ("fatal: no commit\nhint: fetch first", "another")
+    lines = (
+        "dashpot: refused: fatal: no commit; hint: fetch first\n"
+        "dashpot: refused: another\n"
+    )
+    plan = PLAN.model_copy(update={"created": False, "refusals": refusals})
+    preview = cleanup_preview("branch")
+    report = cleanup_report(preview, performed=False, refusals=refusals)
+
+    with mock.patch.object(cli_worktrees, "create_issue_worktree", return_value=plan):
+        assert cli.main(["worktree", "create", "35"]) == 2
+        assert capsys.readouterr().err == lines
+        assert cli.main(["worktree", "create", "35", "--json"]) == 2
+        assert json.loads(capsys.readouterr().out)["refusals"] == list(refusals)
+
+    with (
+        mock.patch.object(composition, "cleanup_git", return_value=object()),
+        mock.patch.object(composition, "inspect_cleanup", return_value=preview),
+        mock.patch.object(composition, "perform_cleanup", return_value=report),
+    ):
+        assert cli.main(["branch", "delete", "feat", "--local"]) == 2
+    assert capsys.readouterr().err == lines
 
 
 def test_worktree_check_dispatches_and_prints_the_report(
@@ -2106,6 +2192,21 @@ def test_integrate_runs_several_harnesses_together_and_groups_their_output(
         "OpenCode: refused",
     ]
     assert captured.err == "dashpot: OpenCode: the opencode on PATH is 1.x\n"
+
+
+def test_a_harness_s_refusal_of_several_lines_is_printed_as_one(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    reports = [
+        HarnessReport("codex", "refused", note="refused", error="no home\nset one"),
+        HarnessReport("opencode", "refused", note="refused", error="v1"),
+    ]
+    with mock.patch.object(cli_integrate, "install_integrations", return_value=reports):
+        assert cli.main(["integrate", "codex", "opencode"]) == 2
+
+    assert capsys.readouterr().err == (
+        "dashpot: Codex: no home; set one\ndashpot: OpenCode: v1\n"
+    )
 
 
 @pytest.mark.parametrize(

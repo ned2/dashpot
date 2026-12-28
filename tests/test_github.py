@@ -91,6 +91,20 @@ def graphql_failure(*, type: str, path: list[str | int], message: str) -> Comman
     return completed(stdout=body, stderr=f"gh: {message}", returncode=1)
 
 
+# GitHub's refusal of a request that carried no token, as ``gh`` 2.108.0 passed
+# it on when its stored login could not be read, with a documentation address.
+SENT_WITHOUT_TOKEN = (
+    "API rate limit exceeded for 192.0.2.7. (But here's the good news: "
+    "Authenticated requests get a higher rate limit. Check out the documentation "
+    "for more details.)"
+)
+
+
+def error_body(message: str, **fields: str) -> str:
+    """The JSON body of a request GitHub refused before running its query."""
+    return json.dumps({"message": message, **fields})
+
+
 class ClassificationTests(unittest.TestCase):
     def test_graphql_error_type_is_read_before_any_prose(self) -> None:
         # The message alone would read as a repository fault; the type wins.
@@ -191,6 +205,79 @@ class ClassificationTests(unittest.TestCase):
                     gateway(result).graphql(QUERY, {})
                 self.assertEqual(code, caught.exception.code)
                 self.assertEqual(credential, caught.exception.credential)
+
+    def test_a_request_sent_without_a_token_is_an_authentication_failure(self) -> None:
+        ipv6 = SENT_WITHOUT_TOKEN.replace("192.0.2.7", "2001:db8::7")
+        typed = json.dumps(
+            {"errors": [{"type": "RATE_LIMITED", "message": SENT_WITHOUT_TOKEN}]}
+        )
+        untyped = json.dumps({"errors": [{"message": SENT_WITHOUT_TOKEN}]})
+        cases = [
+            (error_body(SENT_WITHOUT_TOKEN, documentation_url="https://x"), ""),
+            (error_body(SENT_WITHOUT_TOKEN, status="403"), ""),
+            (error_body(ipv6), ""),
+            (error_body(SENT_WITHOUT_TOKEN.replace(" (", "\n(")), ""),
+            ("", f"gh: {SENT_WITHOUT_TOKEN} (HTTP 403)"),
+            ("", f"gh: {SENT_WITHOUT_TOKEN} (HTTP 429)"),
+            (typed, ""),
+            (untyped, ""),
+        ]
+        for stdout, stderr in cases:
+            for request in (
+                lambda asked: asked.graphql(QUERY, {}),
+                lambda asked: asked.graphql_result(QUERY, {}),
+                lambda asked: asked.rest("repos/ned2/dashpot"),
+            ):
+                with self.subTest(stdout=stdout, stderr=stderr):
+                    asked = gateway(completed(stdout, stderr, returncode=1))
+                    with self.assertRaises(GitHubRequestError) as caught:
+                        request(asked)
+                    self.assertEqual("github-authentication", caught.exception.code)
+                    self.assertEqual("unsent", caught.exception.credential)
+                    self.assertIsNone(asked.latest_rate_limit.pause)
+
+    def test_a_signed_in_account_s_rate_limit_still_starts_a_pause(self) -> None:
+        user = "API rate limit exceeded for user ID 1."
+        support = f"{user} If you reach out to GitHub Support for help, please"
+        graphql = json.dumps(
+            {
+                "errors": [
+                    {
+                        "type": "RATE_LIMIT",
+                        "code": "graphql_rate_limit",
+                        "message": "API rate limit already exceeded for user ID 1.",
+                    }
+                ]
+            }
+        )
+        secondary = "You have exceeded a secondary rate limit. Please wait"
+        advice = "Authenticated requests get a higher rate limit."
+        cases = [
+            (error_body(support), "", "primary"),
+            (error_body(user, status="429"), "", "primary"),
+            (
+                error_body("API rate limit exceeded for installation ID 1."),
+                "",
+                "primary",
+            ),
+            (graphql, "", "primary"),
+            ("", f"gh: {secondary} (HTTP 403)", "secondary"),
+            (error_body(secondary), "", "secondary"),
+            # Either part of the other refusal alone is not enough.
+            (error_body(f"{user} {advice}"), "", "primary"),
+            (error_body(f"API rate limit exceeded for 1. {advice}"), "", "primary"),
+            (error_body("API rate limit exceeded for 192.0.2.7."), "", "primary"),
+        ]
+        for stdout, stderr, limit in cases:
+            with self.subTest(stdout=stdout, stderr=stderr):
+                asked = gateway(completed(stdout, stderr, returncode=1))
+                with self.assertRaises(GitHubRequestError) as caught:
+                    asked.graphql(QUERY, {})
+                self.assertEqual("github-rate-limit", caught.exception.code)
+                self.assertIsNone(caught.exception.credential)
+                pause = asked.latest_rate_limit.pause
+                assert pause is not None
+                self.assertEqual(limit, pause.limit)
 
     def test_permission_prose_is_never_read_as_an_expired_login(self) -> None:
         # Both families of words in one message: the resource, not the login,

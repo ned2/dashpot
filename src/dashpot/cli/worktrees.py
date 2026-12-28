@@ -16,6 +16,7 @@ from cyclopts import App, Parameter
 
 from ..composition import cleanup_protection, run_cleanup
 from ..core.command_outcomes import OutcomeNote
+from ..core.errors import one_line
 from ..core.working_directory import current_directory
 from ..repository.cleanup import (
     NO_ACKNOWLEDGEMENT,
@@ -137,7 +138,7 @@ def worktree_create(
         # Refusals go to stderr straight off the structured field, in the
         # same one-line ``dashpot:`` voice as every other command failure.
         for item in plan.refusals:
-            print(f"dashpot: refused: {item}", file=sys.stderr)
+            print(f"dashpot: refused: {one_line(item)}", file=sys.stderr)
     return USAGE_EXIT_CODE if plan.refusals else 0
 
 
@@ -226,7 +227,7 @@ def _cleanup(
     else:
         print_lines(describe_cleanup_report(report))
         for item in report.refusals:
-            print(f"dashpot: refused: {item}", file=sys.stderr)
+            print(f"dashpot: refused: {one_line(item)}", file=sys.stderr)
     if report.dry_run:
         return USAGE_EXIT_CODE if report.refusals else 0
     return 0 if report.succeeded else USAGE_EXIT_CODE

@@ -209,6 +209,18 @@ an hour. While it lasts:
   next GraphQL request goes to GitHub and the rest stay held. Its success
   ends the pause; a refusal pauses again.
 
+One refusal in a rate limit's words is not the account's limit. When `gh` has
+a stored login but cannot read its token, as when the keyring is locked, it
+sends its request with none, and GitHub answers "API rate limit exceeded for"
+an IP address and "Authenticated requests get a higher rate limit". GraphQL
+answers no request without a token, so waiting does not help: Dashpot reports
+`github-authentication` instead, saying to unlock the keyring or log in, and
+starts no pause. Where a token variable is set, which `gh` uses before any
+stored login, the message names that variable instead. GitHub's refusal of a
+signed-in account names a user or installation ID and gives no such advice, so
+Dashpot requires both the address and the advice before it reads a refusal
+this way.
+
 The pause belongs to one dashboard. Another dashboard, or an agent's `gh`,
 still spends the allowance and is refused in its own way.
 

@@ -38,3 +38,25 @@ def failure_text(exc: BaseException) -> str:
     names nothing.
     """
     return str(exc) or type(exc).__name__
+
+
+# What ends a line that needs no more than a space before the next one.
+_LINE_ENDINGS = (".", ":", ";", ",", "!", "?")
+
+
+def one_line(text: str) -> str:
+    """Text of any number of lines on one, each still told apart from the next.
+
+    A line that ends without punctuation gets a semicolon, so two statements
+    never run together. Spacing inside a line is kept, since it can be part
+    of a path, and text that is one line already is returned as it is.
+    """
+    lines = text.splitlines()
+    if len(lines) <= 1:
+        return "".join(lines)
+    joined = ""
+    for line in filter(None, map(str.strip, lines)):
+        if joined:
+            joined += " " if joined.endswith(_LINE_ENDINGS) else "; "
+        joined += line
+    return joined

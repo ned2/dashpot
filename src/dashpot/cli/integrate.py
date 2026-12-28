@@ -9,6 +9,7 @@ from typing import Annotated
 from cyclopts import Group, Parameter, validators
 
 from ..core.command_outcomes import OutcomeNote
+from ..core.errors import one_line
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.working_directory import current_directory
 from ..sessions.integrate import (
@@ -139,4 +140,4 @@ def _report_harnesses(reports: Iterable[HarnessReport]) -> None:
         for message in report.messages:
             print(f"  {message}")
         if report.error is not None:
-            print(f"dashpot: {display}: {report.error}", file=sys.stderr)
+            print(f"dashpot: {display}: {one_line(report.error)}", file=sys.stderr)
