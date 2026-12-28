@@ -382,6 +382,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   over half the time they took, and a Claude Code hook about two thirds. A
   command no longer loads the other commands' modules. Nothing else about any
   command or hook changes.
+- Keep an assigned Worker's Issue running in the Issues pane while a sub-agent
+  the Worker started, such as its reviewer, is still working, although Claude
+  Code reports the waiting Worker as stopped. The `sub-agent` blocker and
+  `dashpot work show` group a session's sub-agents under the Worker they work
+  for, and count apart those whose parent Dashpot does not know: all of
+  Codex's and OpenCode's, and a Claude Code one until its session's next hook
+  event. What blocks a Cleanup is unchanged. `workers` in `dashpot --json`
+  gain `listed` and `descendants`; in a `sub-agent` blocker's `listing`,
+  `workers` gain `listed` and `subAgents`, and the listing gains
+  `unknownParentage`.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

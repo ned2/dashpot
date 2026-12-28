@@ -2099,7 +2099,8 @@ whether the file keeps its shape in a later release.
   `SubagentStart` or on observation, not at that start. Treat a missing or
   unreadable file as an unknown parent, never as no parent. Read
   `parentAgentId` and `spawnDepth` alone: `description` is task text.
-  #477 would first have to decide whether the file is within the observation
+  [ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)
+  has since taken it up so, and decided that the file is within the observation
   scope for which
   [ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md)
   and

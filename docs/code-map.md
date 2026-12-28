@@ -130,7 +130,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |
 | | [`repository/cleanup/obstacles.py`](../src/dashpot/repository/cleanup/obstacles.py) | Assesses what obstructs removing a Worktree or deleting its Branch: the one Worktree verdict. |
-| | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers and its unassigned sub-agents. |
+| | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers with their own sub-agents, and its unassigned ones. |
 | | [`repository/cleanup/unlisted_workers.py`](../src/dashpot/repository/cleanup/unlisted_workers.py) | Warns of a Worker declared to work in a Worktree and not listed as working. |
 | | [`repository/cleanup/protection.py`](../src/dashpot/repository/cleanup/protection.py) | Names the checkouts a Cleanup never removes. |
 | | [`repository/cleanup/selection.py`](../src/dashpot/repository/cleanup/selection.py) | Retains a person's Cleanup choices against refreshed evidence. |
@@ -151,6 +151,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | Background Command | [`sessions/working_directories.py`](../src/dashpot/sessions/working_directories.py) | Finds the processes on this host whose working directory is inside a directory. |
 | Hook publication, Session History | [`sessions/hook_publish.py`](../src/dashpot/sessions/hook_publish.py) | Publishes a hook event to its Agent Session's record stores. |
 | | [`sessions/hook_records.py`](../src/dashpot/sessions/hook_records.py) | The hook record and its store: what each event writes, under the store's lock. |
+| Sub-agent | [`sessions/subagent_parents.py`](../src/dashpot/sessions/subagent_parents.py) | Follows each Sub-agent's parents, and groups a session's Sub-agents under its assigned Workers. |
+| | [`sessions/claude_subagent_metadata.py`](../src/dashpot/sessions/claude_subagent_metadata.py) | Reads what started a Claude Code Sub-agent from the metadata file Claude Code keeps of it. |
 | | [`sessions/hook_scan.py`](../src/dashpot/sessions/hook_scan.py) | Classifies and scans hook records into each session's Session History. |
 | | [`sessions/hook_claims.py`](../src/dashpot/sessions/hook_claims.py) | Validates a claimed Agent Session Identity against hook evidence. |
 | | [`sessions/deferred_end.py`](../src/dashpot/sessions/deferred_end.py) | Settles a deferred `SessionEnd`: a managed Codex daemon's by the daemon's fate and whether the session has started again, and a Claude Code `--bg` session's by whether it has started again. |

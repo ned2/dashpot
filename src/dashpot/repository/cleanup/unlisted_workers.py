@@ -33,7 +33,8 @@ def unlisted_workers(
     only a Lead whose Agent Run is not orphaned: observation reports nothing
     of an orphaned run's Workers either. A Lead of unknown liveness counts,
     as it does for the ``sub-agent`` blocker. Listed is what that blocker
-    counts, so a Worker it covers is never warned of too. An assignment is
+    counts, so a Worker it lists itself is never warned of too, while one of
+    which it lists only sub-agents is (ADR 0209). An assignment is
     made only by a session with a confirmed identity, so a run that names
     none has no Worker to report.
     """

@@ -938,8 +938,10 @@ OpenCode; its working record stays in a local Arc Ledger under
 GitHub
 ([ADR 0147](docs/adr/0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md)).
 Its lead assigns each worker to its Issue with `dashpot work assign`, so the
-Issues pane shows that Issue running while the worker works
-([ADR 0096](docs/adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).
+Issues pane shows that Issue running while the worker, or under Claude Code a
+sub-agent it started, works
+([ADR 0096](docs/adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md),
+[ADR 0209](docs/adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)).
 A declared
 Codex resume can preserve the same Agent Run and `startedAt` across client
 processes; Claude Code continues to relocate its live client. The
@@ -1062,7 +1064,8 @@ a `sub-agent` that an Agent
 Session elsewhere in the Repository still lists as working, which may be
 working here because Dashpot cannot tell which Worktree a sub-agent works in
 (it names the session with its Issue Binding, each assigned Worker's Issue
-and declared Worktree, and how many sub-agents are unassigned:
+and declared Worktree with how many sub-agents work under it, and how many are
+unassigned:
 [what a `sub-agent` blocker says](docs/agent-sessions.md#what-a-sub-agent-blocker-says);
 it also names how to end that session if none is still working, with the
 `dashpot work forget-subagents` command to run after that end where Codex's

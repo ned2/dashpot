@@ -5,8 +5,9 @@ harness's internals: which host process is the harness itself (never a
 sandbox helper), what Agent Session Identity the harness lets a command
 running inside the session see, whether that Host Process is exclusive to one
 session, which of its hook events are designated location evidence
-(ADR 0067), and which accepted call gives a Sub-agent a turn whose start the
-harness does not publish (ADR 0161). No harness documents its identity
+(ADR 0067), which accepted call gives a Sub-agent a turn whose start the
+harness does not publish (ADR 0161), and what started a Sub-agent (ADR
+0209). No harness documents its identity
 variables as stable, so an adapter's claim is never trusted on its own:
 Issue opt-in validates every claim against the lifecycle hook record the
 harness published for the same Worktree, and a claim that names no such
@@ -26,6 +27,8 @@ from pydantic import AfterValidator, BeforeValidator
 
 from ..core.errors import DashpotError
 from ..core.harness_names import Harness, is_harness
+from .claude_subagent_metadata import claude_code_subagent_parent
+from .subagent_parents import SubagentParent
 
 # ``processes`` imports this module's adapters to walk a command's ancestry,
 # and each adapter's host-process predicate is typed on the ``ProcessIdentity``
@@ -123,6 +126,10 @@ def _follows_up_nothing(_event: HookEvent) -> str | None:
     return None
 
 
+def _knows_no_parent(_event: HookEvent, _agent: str) -> SubagentParent | None:
+    return None
+
+
 def _defers_nothing(_process: ProcessIdentity) -> bool:
     return False
 
@@ -168,6 +175,12 @@ class HarnessAdapter:
     # starts one: a turn whose own start the harness does not publish
     # (ADR 0161).
     follows_up: Callable[[HookEvent], str | None] = _follows_up_nothing
+    # What started a Sub-agent of the session a hook event names, when the
+    # harness says so anywhere Dashpot may read; None is unknown, and never
+    # says the session itself started it (ADR 0209).
+    subagent_parent: Callable[[HookEvent, str], SubagentParent | None] = (
+        _knows_no_parent
+    )
     # Whether this Host Process is a server whose sessions people see through
     # clients elsewhere. Its own terminal, if it has one, is then not where
     # its sessions are shown (ADR 0198).
@@ -564,6 +577,7 @@ CLAUDE_CODE = HarnessAdapter(
     exclusive_session_process=True,
     locates=_claude_code_locates,
     is_supervised=is_claude_code_background_session,
+    subagent_parent=claude_code_subagent_parent,
 )
 
 # One OpenCode server serves every session of every location it has an

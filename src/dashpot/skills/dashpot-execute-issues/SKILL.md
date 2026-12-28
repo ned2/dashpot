@@ -341,11 +341,13 @@ never from a worker:
   launch. Never assign an ID you did not get from the launch or the worker.
 
 The Issue then reads `running` in Dashpot's Issues pane while your hooks
-report the worker working, and goes quiet when its stop is recorded. The
-assignment does not change your binding, your location, or what blocks
+report the worker working, and goes quiet when its stop is recorded. Under
+Claude Code, a sub-agent the worker started keeps it `running` too, once
+Dashpot has read what started it. Under Codex and OpenCode Dashpot cannot
+tell, so only the worker itself does. The assignment does not change your binding, your location, or what blocks
 Cleanup, though an offer to remove the worker's Worktree may warn of it.
-`<dashpot> work show` lists every assignment and whether its worker is
-still listed as working. Assignments end with your Issue work.
+`<dashpot> work show` lists every assignment and whether its worker, or a
+sub-agent known to be the worker's, is still listed as working. Assignments end with your Issue work.
 Maintain them as workers come and go:
 
 - **A resumed worker** keeps its ID and its assignment. Assign it again if
@@ -709,7 +711,9 @@ Dashpot fixes it.
   to wait on a background command, such as a CI watch, or on a reviewer as
   when it finishes. Dashpot lists the worker again only once it resumes.
   Until then its Issue does not read `running`, and Cleanup's `sub-agent`
-  blocker does not cover its Worktree. A notice that the worker stopped with
+  blocker does not cover its Worktree, unless a sub-agent is still listed. A
+  listed reviewer holds that blocker, and keeps the Issue `running` once
+  Dashpot knows the worker started it. A notice that the worker stopped with
   background work still running is not a hand-back: take the worker's state
   from its report, not from Dashpot. A worker can also hand back while its
   command still runs, and resumes when the command ends. So don't remove its

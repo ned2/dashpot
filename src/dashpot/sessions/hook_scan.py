@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -38,6 +38,7 @@ from .processes import (
     host_process_lookup,
 )
 from .session_matching import SessionEvidence
+from .subagent_parents import SubagentLineage, SubagentParent, SubagentParents
 
 # A hook record's outcome is its Session Liveness, plus the one fact liveness
 # cannot express: a graceful SessionEnd, which is a record state, not a probe.
@@ -66,6 +67,14 @@ class HookRecordClassification:
     # stopped (ADR 0016), from Claude Code or Codex (ADR 0067), save one
     # whose Host Process is proved gone (ADR 0107).
     live_subagents: tuple[str, ...] = ()
+    # What started each of them, and each one above it, as far as the
+    # record, or every record of the listing it stands for, knows (ADR 0209).
+    subagent_parents: SubagentParents = field(default_factory=dict)
+
+    @property
+    def lineage(self) -> SubagentLineage:
+        """The sub-agents listed as working, with what is known to have started each."""
+        return SubagentLineage(frozenset(self.live_subagents), self.subagent_parents)
 
     @property
     def session_id(self) -> str:
@@ -343,6 +352,7 @@ def _classify_validated_record(
         reason=liveness.reason,
         degraded=degraded,
         live_subagents=living,
+        subagent_parents=record.subagent_parents,
     )
 
 
@@ -690,6 +700,16 @@ class SessionHistory:
         )
 
     @property
+    def retained_lineage(self) -> SubagentLineage:
+        """``retained_subagents``, with what those records know started each."""
+        return SubagentLineage(
+            self.retained_subagents,
+            _listed_parents(
+                scanned for scanned in self.records if scanned.record.retains_subagents
+            ),
+        )
+
+    @property
     def subagent_listings(self) -> tuple[ScannedRecord, ...]:
         """The records whose listed sub-agents may still be working, freshest first.
 
@@ -708,6 +728,15 @@ class SessionHistory:
             or scanned.record.retains_subagents
             or scanned.record.retains_other_host_subagents
         )
+
+
+def _listed_parents(records: Iterable[ScannedRecord]) -> SubagentParents:
+    """What any of one session's ``records`` knows started its sub-agents, by agent."""
+    parents: dict[str, SubagentParent] = {}
+    for scanned in records:
+        for agent, parent in scanned.record.subagent_parents.items():
+            parents.setdefault(agent, parent)
+    return parents
 
 
 def group_histories(scanned: Iterable[ScannedRecord]) -> list[SessionHistory]:
@@ -834,7 +863,11 @@ def sessions_with_live_subagents(
         if working and placed:
             found.append(
                 SessionLocation(
-                    replace(freshest.record, live_subagents=tuple(working)),
+                    replace(
+                        freshest.record,
+                        live_subagents=tuple(working),
+                        subagent_parents=_listed_parents(listings),
+                    ),
                     freshest.store,
                 )
             )

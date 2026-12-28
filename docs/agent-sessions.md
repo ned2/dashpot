@@ -330,8 +330,8 @@ sub-agents hold the Worktree
 ([#478](https://github.com/ned2/dashpot/issues/478)). On a terminal:
 
 ```text
-sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#470) has 2 sub-agents listed as working:
-  - a Worker assigned to example/project#472, declared Worktree: /repo.worktrees/472
+sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#470) has 4 sub-agents listed as working:
+  - a Worker assigned to example/project#472 and 2 of its sub-agents, declared Worktree: /repo.worktrees/472
   - 1 sub-agent assigned to no Issue
 ```
 
@@ -343,15 +343,26 @@ sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#
   Issue and its declared Worktree, which is what the
   [Worker Assignment](#worker-assignments) states and never where Dashpot
   saw the Worker. One declared in the Worktree being removed comes first and
-  reads `this one`. An assigned Worker that is not listed as working blocks
-  nothing and is not shown, a Claude Code Worker waiting on background work
-  of its own included; an offered removal
-  [warns of that one](#an-assigned-worker-that-is-not-listed) instead.
-- **The other listed sub-agents** are counted. They are not grouped under the
-  Workers that may have started them
-  ([#477](https://github.com/ned2/dashpot/issues/477)). An assignment ends
-  with its Lead's Agent Run, so once an ended session's run is settled its
-  sub-agents are all counted here.
+  reads `this one`. The line counts the listed sub-agents that descend from
+  the Worker
+  ([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)),
+  each under the nearest assigned Worker above it. When the Worker is not
+  itself listed, as while it waits on its reviewer, the line reads
+  `1 sub-agent of a Worker assigned to example/project#472 that is not itself
+  listed`. An assigned Worker with neither itself nor a descendant listed
+  blocks nothing and is not shown. An offered removal
+  [warns of any Worker not itself listed](#an-assigned-worker-that-is-not-listed),
+  with or without such a line.
+- **The other listed sub-agents** are counted as assigned to no Issue. An
+  assignment ends with its Lead's Agent Run, so once an ended session's run is
+  settled its sub-agents are all counted here.
+- **Those of unknown parentage** are counted apart beside a Worker, which may
+  have started them. Only Claude Code reports what started a sub-agent, so
+  every unassigned one of a Codex or OpenCode Lead reads so, and a Claude Code
+  one does until its session's next hook event.
+
+A sub-agent's parent only explains the block. Every listed sub-agent blocks
+the same, whatever started it.
 
 When some Agent Run may be the session's without Dashpot being able to tell,
 a binding it did not find reads as unknown, and a sub-agent without an
@@ -379,7 +390,8 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 | `worktree` | The session's own location |
 | `liveness` | `live`, `unknown`, `gone` or `ended` |
 | `issueId`, `issueReferenceHint` | The session's Issue Binding, or `null` |
-| `workers` | Each assigned Worker's `workerId`, `issueId`, `issueReferenceHint` and `declaredWorktree` |
+| `workers` | Each assigned Worker's `workerId`, `issueId`, `issueReferenceHint` and `declaredWorktree`, whether it is `listed` itself, and as `subAgents` the listed sub-agents under it |
+| `unknownParentage` | The listed sub-agents that are no Worker and whose parentage is unknown |
 | `runKnown` | `false` when some Agent Run may be the session's without Dashpot being able to tell |
 | `managedDaemon` | `true` when the managed Codex daemon is known to host the session, so its end alone does not end the listing |
 
@@ -1312,7 +1324,8 @@ holding a NUL, is read without that field and reported degraded
 (`agent-session-record-degraded`). A malformed `subagentProcesses` entry is
 reported the same way, and leaves that one Sub-agent's Host Process unknown,
 so it stays listed rather than being judged by the session's own process. A
-record without a harness is a Codex one, as before. A Work Store record
+malformed `subagentParents` entry leaves that one Sub-agent's parent unknown,
+and is read again at the session's next hook event. A record without a harness is a Codex one, as before. A Work Store record
 naming such a PID is reported unreadable, as any malformed Work Store record
 is.
 
@@ -1431,26 +1444,32 @@ not its Issue Binding, run identity, Observation Location, relocation state or
 and the run's end at `SessionEnd` end it, and `stop` and `start` name the
 assignments they ended. `work show` lists each assignment under its run, and
 whether the Lead's records list the Worker as working, list it with unknown
-liveness, or do not list it, as the Issues pane would report it. A Claude
+liveness, or do not list it, as the Issues pane would report it, with how many
+listed sub-agents descend from it. One below two nested Workers is counted for
+both, as both their Issues count it. A Claude
 Code Worker that is not listed may be waiting on background work of its own,
-and the line says so. In
+and the line says so. The session's other sub-agents are counted after the
+Workers, those of unknown parentage apart. In
 `dashpot --json`, each Agent Run carries its assignments as
 `workers`, each with its observed `state`, or `null` when nothing reports the
-Worker.
+Worker or a sub-agent of its own; `listed`, whether the Worker itself is
+listed; and `descendants`, how many listed sub-agents descend from it.
 
 The Issues pane counts an assigned Worker toward its own Issue's `◈` cell,
 never toward its Lead's Issue, and only while the Lead's hook records report
-the Worker:
+the Worker or a sub-agent that descends from it, at any depth
+([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)):
 
 - **`running`** while the Lead's freshest current hook record lists
-  it, and that record's Host Process is the run's own and is live.
+  either, and that record's Host Process is the run's own and is live.
 - **`unknown`** while that record's Host Process cannot be observed, or while
   an ended record that
-  [kept its Sub-agents](#sub-agents-and-worktree-cleanup) lists it, whichever
-  Host Process wrote it.
-- **Nothing** otherwise, including once the Worker's stop is reported, while
-  its Lead's run is orphaned, or when only another Host Process's record
-  lists it. An assignment alone never shows anything.
+  [kept its Sub-agents](#sub-agents-and-worktree-cleanup) lists either,
+  whichever Host Process wrote it.
+- **Nothing** otherwise, including once the stops of the Worker and of all
+  that descend from it are reported, while its Lead's run is orphaned, or when
+  only another Host Process's record lists them. An assignment alone never
+  shows anything.
 
 The cell's existing precedence combines assigned Workers with any directly
 bound runs. When one Worker on an Issue finishes, any other contributor keeps
@@ -1474,9 +1493,14 @@ What each harness reports bounds what the cell can claim:
   publishes no start, and one addressed by path is not observed
   ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md)).
 - **An OpenCode Worker between executions** reads as not working.
-- **A Claude Code Worker waiting on background work of its own**, such as a
-  CI watch or a reviewer, reads as not working until it resumes, since Claude
-  Code reports a stop when the wait begins
+- **What started a sub-agent.** Only Claude Code reports it, in a metadata
+  file the hook publisher reads two fields of, never its task text. Under
+  Codex and OpenCode, and wherever that file cannot be read, the parent is
+  unknown, and the Worker's Issue is active only while the Worker is listed.
+- **A Claude Code Worker waiting on a background command or a monitor**, such
+  as a CI watch, reads as not working until it resumes, since Claude Code
+  reports a stop when the wait begins. One waiting on a sub-agent of its own,
+  such as a reviewer, reads as working while that one is listed
   ([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)).
 
 An assignment is attribution only. The Worktree it names is a declaration,

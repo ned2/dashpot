@@ -4,8 +4,9 @@ A live sub-agent blocks every Worktree of its Repository, because no hook
 says where it works (ADR 0066). What blocks is decided in ``obstacles``;
 this module only says what a person needs to judge it: which session lists
 the sub-agents, which Issue and declared Worktree each assigned Worker has,
-and how many sub-agents no Lead assigned. A declared Worktree is quoted as
-the Lead's statement, never as where the Worker is (ADR 0096).
+how many sub-agents work under it, and how many no Lead assigned. A declared
+Worktree is quoted as the Lead's statement, never as where the Worker is (ADR
+0096), and what started a sub-agent lifts no block (ADR 0209).
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from ...sessions.session_exits import (
     forget_subagents_command,
     listed_subagents,
     other_host_subagent_stop,
+    unknown_parentage,
     unreported_subagent_stop,
 )
 from ...sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
@@ -108,6 +110,7 @@ def sub_agent_blocker(
     assignments: dict[str, WorkerAssignment] = {
         worker.worker_id: worker for run in runs for worker in run.workers
     }
+    groups = record.lineage.by_worker(assignments)
     listing = SubagentListing(
         worktree=str(record.worktree),
         liveness=record.outcome,
@@ -115,14 +118,17 @@ def sub_agent_blocker(
         issue_reference_hint=bound.issue_reference if bound else None,
         workers=tuple(
             ListedWorker(
-                worker_id=agent,
+                worker_id=worker,
                 issue_id=assignment.issue_id,
                 issue_reference_hint=assignment.issue_reference,
                 declared_worktree=assignment.worktree,
+                listed=worker in record.live_subagents,
+                sub_agents=groups.under.get(worker, ()),
             )
-            for agent in record.live_subagents
-            if (assignment := assignments.get(agent)) is not None
+            for worker, assignment in sorted(assignments.items())
+            if worker in record.live_subagents or worker in groups.under
         ),
+        unknown_parentage=groups.unknown,
         run_known=known,
         managed_daemon=record.on_managed_daemon,
     )
@@ -151,7 +157,8 @@ class SubagentExplanation:
 
     ``reason`` is the session and its count, for a refusal that is explained
     beneath; ``opening`` adds where the session is, its state and its Issue
-    Binding. ``groups`` is each assigned Worker, then the count of the rest.
+    Binding. ``groups`` is each assigned Worker with the count of its
+    sub-agents, then the counts of the rest.
     ``caveat`` says what Dashpot cannot tell and ``way_out`` how the block
     ends.
     """
@@ -316,23 +323,39 @@ def _binding(listing: SubagentListing) -> str:
 def _groups(
     listing: SubagentListing, count: int, path: str | Path | None, *, brief: bool
 ) -> tuple[str, ...]:
-    """Each assigned Worker, one declared here first, then the rest as a count."""
+    """Each assigned Worker, one declared here first, then the rest as counts.
+
+    A sub-agent of unknown parentage is counted apart only beside a Worker,
+    which may have started it: without one it is assigned to no Issue
+    whatever started it. Nor is it where an Agent Run is unknown, since an
+    assignment of its own may be missing too.
+    """
     here: list[str] = []
     elsewhere: list[str] = []
     for worker in listing.workers:
         declared = Path(worker.declared_worktree)
         assigned = f"a Worker assigned to {worker.issue_reference_hint}"
+        under = len(worker.sub_agents)
+        if not worker.listed:
+            assigned = (
+                f"{counted(under, 'sub-agent')} of {assigned} that is not itself listed"
+            )
+        elif under:
+            assigned = f"{assigned} and {under} of its sub-agents"
         if path is not None and same_path(declared, Path(path)):
             here.append(f"{assigned}, declared Worktree: this one")
         else:
             shown = declared.name if brief else worker.declared_worktree
             elsewhere.append(f"{assigned}, declared Worktree: {shown}")
-    unassigned = count - len(listing.workers)
-    rest = (
-        (f"{counted(unassigned, 'sub-agent')} {_unassigned(listing)}",)
-        if unassigned
-        else ()
-    )
+    apart = bool(listing.workers) and listing.run_known
+    untraced = len(listing.unknown_parentage) if apart else 0
+    grouped = sum(worker.listed + len(worker.sub_agents) for worker in listing.workers)
+    unassigned = count - grouped - untraced
+    rest: list[str] = []
+    if unassigned:
+        rest.append(f"{counted(unassigned, 'sub-agent')} {_unassigned(listing)}")
+    if untraced:
+        rest.append(unknown_parentage(untraced))
     return (*here, *elsewhere, *rest)
 
 

@@ -63,7 +63,8 @@ of `dashpot-execute-issues` does, keeps its one Issue Binding and attributes
 the Sub-agent to that Issue with `<dashpot> work assign <reference> --worker
 <id> --worktree <path>`. The assignment ends with this session's Agent Run,
 or with `<dashpot> work unassign <id>`, and `work show` lists it. The Issue
-reads `running` only while the hooks report that Sub-agent working.
+reads `running` only while the hooks report that Sub-agent, or one Dashpot
+knows it started, working.
 
 ## Finish the engagement
 

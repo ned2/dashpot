@@ -7,9 +7,10 @@ from typing import Literal
 from .pydantic import NonEmptyString, ObservationModel
 
 # What a Worker's harness reports of it: working while its Lead's live hook
-# record lists it, or unknown while only a record whose process cannot be
-# observed, or one its ended Lead kept (ADR 0095), lists it. No harness
-# reports a Worker waiting, so a Worker never is (ADR 0096).
+# record lists it, or a Sub-agent that descends from it (ADR 0209), or
+# unknown while only a record whose process cannot be observed, or one its
+# ended Lead kept (ADR 0095), does. No harness reports a Worker waiting, so a
+# Worker never is (ADR 0096).
 WorkerState = Literal["running", "unknown"]
 
 
@@ -19,8 +20,11 @@ class AssignedWorker(ObservationModel):
     The run that carries it is its Lead's, which keeps the relationship for
     a person to read. ``worktree`` is where the Lead declared the Worker's
     commands run, never evidence that it is there; ``state`` is ``None``
-    while no hook record of the Lead lists the Worker as working, whether it
-    finished, failed, was stopped, or has not started.
+    while no hook record of the Lead lists the Worker or a Sub-agent that
+    descends from it as working, whether it finished, failed, was stopped, or
+    has not started. ``listed`` says the record lists the Worker itself, and
+    ``descendants`` how many Sub-agents known to descend from it, at any
+    depth: one whose parent is unknown is not counted (ADR 0209).
     """
 
     worker_id: NonEmptyString
@@ -29,3 +33,5 @@ class AssignedWorker(ObservationModel):
     worktree: NonEmptyString
     assigned_at: NonEmptyString
     state: WorkerState | None = None
+    listed: bool = False
+    descendants: int = 0

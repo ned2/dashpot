@@ -216,7 +216,7 @@ def test_observation_prunes_the_record_a_fresher_end_superseded(
     lookup = present(CODEX)
 
     evidence = WorkerEvidence.recorded(stores, lookup)
-    assert evidence.state("codex", CODEX_SESSION, None, WORKER) is None
+    assert evidence.activity("codex", CODEX_SESSION, None, WORKER).state is None
     assert observed(a, b, lookup=lookup) == []
     assert observed(a, b, lookup=lookup) == []
     assert session_histories(stores, lookup) == []

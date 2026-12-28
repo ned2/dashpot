@@ -1,9 +1,14 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md
 ---
 
 # Leave a Claude Code Sub-agent unlisted while it waits on its own background work
+
+Amended by [ADR 0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md):
+while a Worker waits on a Sub-agent it started, that Sub-agent's listing keeps
+the Worker's Issue active. The Worker itself stays unlisted.
 
 Dashpot lists a Sub-agent as working from its `SubagentStart` until its
 `SubagentStop`

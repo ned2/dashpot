@@ -34,6 +34,7 @@ from .processes import (
     process_started_at,
 )
 from .session_matching import SessionEvidence
+from .subagent_parents import NO_SUBAGENTS, SubagentLineage
 from .work_store import ActiveWork, SessionProcess, WorkStore
 from .worker_evidence import (
     NO_WORKER_EVIDENCE,
@@ -52,8 +53,9 @@ class HookSessionObservation:
     process_key: ProcessKey | None
     liveness: LivenessObservation
     session_id: str
-    # The sub-agents the session's freshest current record lists as working.
-    live_subagents: tuple[str, ...] = ()
+    # The sub-agents the session's freshest current record lists as working,
+    # with what is known to have started each.
+    lineage: SubagentLineage = NO_SUBAGENTS
 
 
 @dataclass(frozen=True, slots=True)
@@ -567,7 +569,7 @@ def observe_hook_sessions(
 ) -> tuple[
     list[HookSessionObservation],
     list[GoneHookRecord],
-    dict[SessionIdentityKey, frozenset[str]],
+    dict[SessionIdentityKey, SubagentLineage],
     list[Diagnostic],
 ]:
     """Read every visible hook store into live and unknown Agent Sessions.
@@ -644,13 +646,13 @@ def observe_hook_sessions(
     # and a session that record places at no Observation Target is not
     # observed here, wherever an older record of it was left.
     sessions: list[HookSessionObservation] = []
-    kept: dict[SessionIdentityKey, frozenset[str]] = {}
+    kept: dict[SessionIdentityKey, SubagentLineage] = {}
     for history in group_histories(scanned_records):
         current = history.freshest_current
         if current is not None and current.path in placed:
             sessions.append(placed[current.path])
         if history.retained_subagents:
-            kept[history.identity] = history.retained_subagents
+            kept[history.identity] = history.retained_lineage
         for superseded in history.superseded:
             with contextlib.suppress(OSError):
                 handles[superseded.store].prune(superseded.path.stem, superseded.raw)
@@ -731,7 +733,7 @@ def record_to_session(
                 "live" if record.outcome == "live" else "unknown", record.reason
             ),
             record.session_id,
-            tuple(record.live_subagents),
+            record.lineage,
         ),
         diagnostics,
     )
