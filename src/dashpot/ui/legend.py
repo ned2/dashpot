@@ -34,6 +34,12 @@ from .glyphs import (
     align_symbols,
 )
 from .issue_table import COLUMN_SPECS, DEFAULT_COLUMNS
+from .key_actions import (
+    DEFAULT_KEYS,
+    EffectiveKeys,
+    action_binding,
+    effective_keys_of,
+)
 from .list_pane import (
     BRANCHES_PANE_LABEL,
     ISSUE_PANE_LABEL,
@@ -52,9 +58,15 @@ KEYS_LABEL = "KEYS"
 RELATED_ROWS_LABEL = "RELATED ROWS"
 STATUS_BAR_LABEL = "STATUS BAR"
 # The sections that are not one column: a pane's keys, the Issue table's
-# choice of columns, and the emphasis the panes share.
-SESSION_ACTIONS_SECTION = "Enter · d · y"
-WORKTREE_ACTIONS_SECTION = "x · X · Enter · d · y"
+# choice of columns, and the emphasis the panes share. A key is named by its
+# Key Action ID, which the Legend fills with the key in effect.
+SESSION_ACTIONS_SECTION = (
+    "{sessions.show-pane} · {dashboard.review-changes} · {sessions.copy-resume}"
+)
+WORKTREE_ACTIONS_SECTION = (
+    "{dashboard.cleanup} · {worktrees.remove-finished} · {worktrees.open} · "
+    "{dashboard.review-changes} · {worktrees.copy-path}"
+)
 ISSUE_COLUMNS_SECTION = "column headers"
 RELATED_ROWS_SECTION = "emphasis"
 RELATED_ROWS_NOTE = (
@@ -75,34 +87,35 @@ RELATED_ROWS_NOTE = (
     "unchanged; selection performs no observation or mutation"
 )
 REVIEW_NOTE = (
-    "d reviews everything changed there since it left the Integration Branch, "
+    "{dashboard.review-changes} reviews everything changed there since it left the Integration Branch, "
     "committed or not, in hunk in a new tmux window or through review_command"
 )
 SESSION_ACTIONS_NOTE = (
-    "Enter shows the tmux pane running the session, or says why it cannot; "
+    "{sessions.show-pane} shows the tmux pane running the session, or says why it cannot; "
     f"for the session's Worktree, {REVIEW_NOTE}; "
-    "on an Orphaned Agent Run's row, y sends the command that resumes its "
+    "on an Orphaned Agent Run's row, {sessions.copy-resume} sends the command that resumes its "
     "session to the terminal clipboard; resuming a Claude Code session there "
     "continues the run, and dashpot worktree check at that Worktree names the "
     "work stop --session command that ends one that will not be resumed"
 )
 WORKTREE_ACTIONS_NOTE = (
-    "x removes a linked Worktree only when it is clean, unlocked, no Agent "
+    "{dashboard.cleanup} removes a linked Worktree only when it is clean, unlocked, no Agent "
     "Session or Agent Run is here, and no Agent Session in the "
     "Repository has a sub-agent working, since Dashpot cannot tell where one "
     "works; it retains its Branch unless that is selected too; the primary "
-    "Worktree needs no checkbox, and f fetches and "
-    "rebuilds the preview before confirmation; X lists every Worktree of the "
+    "Worktree needs no checkbox, and {dashboard.fetch} fetches and "
+    "rebuilds the preview before confirmation; {worktrees.remove-finished} lists every Worktree of the "
     "selected row's Project that is finished, with its Pull Request merged and "
     "nothing left in it, and removes those left selected after one "
-    "confirmation; Enter opens the selected "
+    "confirmation; {worktrees.open} opens the selected "
     "Worktree in tmux or a custom launcher, "
-    f"{REVIEW_NOTE}, and y sends its full path to the terminal clipboard"
+    f"{REVIEW_NOTE}, and "
+    "{worktrees.copy-path} sends its full path to the terminal clipboard"
 )
 
 
 def _issue_columns_note() -> str:
-    """What the Issue headers and c offer, listing the columns by default and on request."""
+    """What the Issue headers and the Columns key offer, listing the columns by default and on request."""
     default = [
         spec.label
         for spec in COLUMN_SPECS
@@ -111,7 +124,8 @@ def _issue_columns_note() -> str:
     optional = [spec.label for spec in COLUMN_SPECS if spec.key not in DEFAULT_COLUMNS]
     return (
         "a marked header orders the page by its column when selected, and again "
-        "reverses it, where the Issue Source can order by that column; c chooses "
+        "reverses it, where the Issue Source can order by that column; "
+        "{issues.columns} chooses "
         f"and orders the columns after {ACTIVITY_COLUMN_GLYPH.symbol}, "
         f"which are {', '.join(default)} until chosen otherwise and "
         f"{', '.join(optional)} on request"
@@ -184,8 +198,9 @@ def legend_glyphs() -> tuple[Glyph, ...]:
     return tuple(seen)
 
 
-def section_heading(section: LegendSection) -> str:
-    return f"{section.pane} · {section.column}"
+def section_heading(section: LegendSection, keys: EffectiveKeys = DEFAULT_KEYS) -> str:
+    """Name the pane and the column, or the keys, a section explains."""
+    return f"{section.pane} · {keys.fill(section.column)}"
 
 
 def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
@@ -211,7 +226,11 @@ def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
 
 
 def section_text(
-    section: LegendSection, *, dark: bool, theme: Mapping[str, str] | None = None
+    section: LegendSection,
+    *,
+    dark: bool,
+    theme: Mapping[str, str] | None = None,
+    keys: EffectiveKeys = DEFAULT_KEYS,
 ) -> Text:
     """One line per Glyph, the symbol in the colour the cell shows it in.
 
@@ -228,7 +247,7 @@ def section_text(
     if section.note:
         if section.glyphs:
             text.append("\n")
-        text.append(section.note, style="dim italic")
+        text.append(keys.fill(section.note), style="dim italic")
     return text
 
 
@@ -237,7 +256,7 @@ class LegendScreen(ModalScreen[None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("escape", "close", "Close"),
-        ("question_mark", "close", "Close"),
+        action_binding("app.legend", "close", "Close"),
     ]
 
     def __init__(self, keys: Sequence[KeyGroup]) -> None:
@@ -248,11 +267,13 @@ class LegendScreen(ModalScreen[None]):
 
     @override
     def compose(self) -> ComposeResult:
+        bindings = effective_keys_of(self.app)
         with VerticalScroll(id="legend-dialog"):
             yield Static("LEGEND", id="legend-title")
             for index, section in enumerate(LEGEND):
                 yield Static(
-                    section_heading(section),
+                    section_heading(section, bindings),
+                    markup=False,
                     classes="legend-heading",
                     id=f"legend-heading-{index}",
                 )
@@ -261,6 +282,7 @@ class LegendScreen(ModalScreen[None]):
                         section,
                         dark=self.app.current_theme.dark,
                         theme=theme_colors(self.app.get_css_variables()),
+                        keys=bindings,
                     ),
                     classes="legend-section",
                     id=f"legend-section-{index}",
@@ -279,7 +301,10 @@ class LegendScreen(ModalScreen[None]):
 
     def keys_text(self, group: KeyGroup) -> Text:
         """The group's documented bindings, including hidden keys when requested."""
-        bindings = list(Binding.make_bindings(group.bindings))
+        keys = effective_keys_of(self.app)
+        bindings = [
+            keys.effective(binding) for binding in Binding.make_bindings(group.bindings)
+        ]
         if not group.include_hidden:
             bindings = [binding for binding in bindings if binding.show]
         width = max(len(self.app.get_key_display(binding)) for binding in bindings)

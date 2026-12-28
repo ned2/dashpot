@@ -21,6 +21,8 @@ from ..repository.worktree_launcher import configure_worktree_launcher
 from ..sessions.session_panes import tmux_pane_switcher
 from .app import DashpotApp
 from .attendance import Attendance, tmux_attachment
+from .key_actions import DEFAULT_KEYS
+from .key_settings import configure_keys
 
 
 def run_dashboard(
@@ -33,13 +35,15 @@ def run_dashboard(
     unattended_seconds: float | None,
     timeout: float,
     event_log: EventLog | None,
+    default_keys: bool = False,
 ) -> int:
     """Open the dashboard on ``collector`` and return the status its run ends with.
 
     ``rate_limit`` is the reading the Query Sources share, which Runtime
     Stats shows. ``unattended_seconds`` is how long without a key or mouse
     event pauses the automatic GitHub refreshes, or ``None`` when no Query
-    Source reads GitHub and nothing needs pausing.
+    Source reads GitHub and nothing needs pausing. ``default_keys`` opens it on
+    the built-in keys, whatever the settings say.
     """
     # The dashboard's modules define models that its thread pools share.
     build_deferred_models()
@@ -66,6 +70,7 @@ def run_dashboard(
         finished_cleaner=GitFinishedCleanupAdapter(timeout, finished),
         launcher_configuration=configure_worktree_launcher(timeout),
         reviewer=configure_change_reviewer(os.environ, timeout),
+        effective_keys=(DEFAULT_KEYS if default_keys else configure_keys()),
         pane_shower=tmux_pane_switcher(os.environ, timeout),
     )
     try:

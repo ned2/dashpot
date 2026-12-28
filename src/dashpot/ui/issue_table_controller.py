@@ -31,6 +31,7 @@ from .issue_table import (
     column_specs,
     shown_columns,
 )
+from .key_actions import effective_keys_of
 from .keyed_table import cursor_row_key, restore_selection
 from .list_rows import column_help
 
@@ -85,7 +86,7 @@ class IssueTableController:
                 key=column.key,
                 width=ACTIVITY_WIDTH if column.key == "agent_state" else None,
                 spread_weight=column.spread_weight,
-                tooltip=column_help(column),
+                tooltip=column_help(column, effective_keys_of(self.screen.app)),
             )
 
     def column_label(self, name: ColumnKey) -> Text:

@@ -11,6 +11,7 @@ from textual.reactive import reactive
 from textual.widgets import DataTable
 
 from ..observation.session_list import SessionListRow, resume_command
+from .key_actions import action_binding
 from .keyed_table import capture_selection
 from .list_pane import ListPane
 from .list_rows import ListCell
@@ -19,9 +20,9 @@ from .review_table import REVIEW_BINDING, ReviewTable
 
 class SessionTable(ReviewTable[ListCell]):
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("enter", "show_pane", "Show tmux pane"),
+        action_binding("sessions.show-pane", "show_pane", "Show tmux pane"),
         REVIEW_BINDING,
-        ("y", "copy_resume", "Copy resume command"),
+        action_binding("sessions.copy-resume", "copy_resume", "Copy resume command"),
     ]
     showing = reactive(False, bindings=True)
 

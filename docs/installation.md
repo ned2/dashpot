@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Install and maintain Dashpot
@@ -157,7 +157,8 @@ worktree_open_command = [
 ```
 
 A command that [reviews a Worktree's changes](#review-a-worktrees-changes) is
-set the same way, as `review_command`.
+set the same way, as `review_command`. The `[keys]` table
+[changes the dashboard's keys](#change-the-dashboards-keys).
 
 Set how often the dashboard refreshes by itself, in seconds
 ([ADR 0056](adr/0056-refresh-github-queries-on-their-own-period.md)):
@@ -205,6 +206,110 @@ This file contains machine-local preferences only. Workspace inventory remains
 tracked Project configuration remains `.dashpot/config.json`. Work Store
 records, public JSON output, and external harness configuration retain their
 formats.
+
+## Change the dashboard's keys
+
+Give a dashboard action another key in the `[keys]` table of the
+[machine-local settings](#machine-local-settings)
+([ADR 0217](adr/0217-override-dashboard-keys-one-action-at-a-time.md)):
+
+```toml
+[keys]
+app.refresh = "F5"
+worktrees.remove-finished = "F8"
+```
+
+Each line names one action by its ID and gives it one key, which replaces its
+built-in one. Every action you leave out keeps its built-in key. The Footer,
+the Legend, the header tooltips and every message that names the key show the
+one you chose. The dashboard reads the table when it opens, so restart it
+after an edit.
+
+| ID | Built-in key | Where | What it does |
+| --- | --- | --- | --- |
+| `app.show-dashboard` | `1` | Both Peer Screens | Show Dashboard |
+| `app.show-issues-pull-requests` | `2` | Both Peer Screens | Show Issues & Pull Requests |
+| `app.previous-peer` | `Ctrl+Shift+Left` | Both Peer Screens | Move to the previous Peer Screen |
+| `app.next-peer` | `Ctrl+Shift+Right` | Both Peer Screens | Move to the next Peer Screen |
+| `app.quit` | `q` | Everywhere but in a dialog | Quit |
+| `app.legend` | `?` | Everywhere but in a dialog | Open the Legend, and close it again |
+| `app.refresh` | `r` | Everywhere but in a dialog | Refresh everything |
+| `app.runtime-events` | `e` | Both Peer Screens | Open the Runtime screen on its Events tab |
+| `app.runtime-stats` | `s` | Both Peer Screens | Open the Runtime screen on its Stats tab |
+| `dashboard.fetch` | `f` | Dashboard and the Cleanup preview | Fetch and prune the remotes |
+| `dashboard.cleanup` | `x` | Dashboard | Preview a Cleanup of the selected Branch or Worktree |
+| `dashboard.review-changes` | `d` | Sessions and Worktrees | Review the changes of the row's Worktree |
+| `sessions.show-pane` | `Enter` | Sessions | Show the session's tmux pane |
+| `sessions.copy-resume` | `y` | Sessions | Copy the command that resumes the session |
+| `worktrees.open` | `Enter` | Worktrees | Open the Worktree |
+| `worktrees.copy-path` | `y` | Worktrees | Copy the Worktree's path |
+| `worktrees.remove-finished` | `X` | Worktrees | List the finished Worktrees to remove |
+| `finished.toggle-all` | `a` | The list of finished Worktrees | Select all or none |
+| `issues-pull-requests.search` | `/` | Issues & Pull Requests | Focus the search |
+| `issues-pull-requests.lifecycle` | `o` | Issues & Pull Requests | Cycle the lifecycle listed |
+| `issues-pull-requests.next-page` | `n` | Issues & Pull Requests | Next page |
+| `issues-pull-requests.previous-page` | `p` | Issues & Pull Requests | Previous page |
+| `issues-pull-requests.first-page` | `g` | Issues & Pull Requests | First page |
+| `issues.open` | `Enter` | Issues | Open the Issue |
+| `issues.columns` | `c` | Issues | Open the column editor |
+| `columns.move-up` | `Ctrl+Up` | The column editor | Move the column up |
+| `columns.move-down` | `Ctrl+Down` | The column editor | Move the column down |
+| `runtime.events-tab` | `e` | Runtime screen | Show the Events tab |
+| `runtime.stats-tab` | `s` | Runtime screen | Show the Stats tab |
+| `runtime.change-level` | `l` | Runtime screen | Change the Event Level for this run |
+| `runtime.reload-files` | `r` | Runtime Events | Read the Event Log files again |
+| `runtime.follow-newest` | `End` | Runtime Events | Follow the newest event |
+| `runtime.clear-filters` | `c` | Runtime Events | Clear the filters |
+| `runtime.previous-row` | `Up` | Runtime Stats | Move to the previous row |
+| `runtime.next-row` | `Down` | Runtime Stats | Move to the next row |
+| `runtime.show-events` | `Enter` | Runtime Stats | Show the events behind a figure |
+
+Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
+name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
+Put `ctrl+`, `alt+`, `shift+` or `super+` before it to combine them. Names and
+modifiers may be in any case, but `x` and `X` are different keys.
+
+Some combinations never reach the dashboard. A terminal, tmux, the window
+manager or the operating system can keep one for itself, and some terminals
+send two combinations as the same key. If a key does nothing, try it in
+another terminal, or choose a plain letter or a function key.
+
+These keys are fixed, so no setting can leave you without a way out:
+
+- `Escape` closes or cancels, and `Enter` also closes a Cleanup's report.
+- `Tab` and `Shift+Tab` move the focus.
+- `Ctrl+Q` always quits, `Ctrl+P` opens the command palette, which lists Quit
+  and the Legend, and `Ctrl+C` copies.
+- The arrow keys and the other keys that move within a list, a scrolling view
+  or a Cleanup's choices, apart from the two Runtime Stats rows above.
+- The keys of a filter, a button, a checkbox or a menu while it has the focus.
+  A letter you give to an action still types into a filter. An action whose
+  built-in key is a character waits until you leave the filter, whatever key
+  you give it.
+
+### When a key is refused
+
+The dashboard checks the whole table when it opens. It refuses a key that:
+
+- it does not know, or that some terminals cannot tell from another, such as
+  `Ctrl+M` from `Enter`;
+- is one of the fixed keys where the action is offered;
+- another action has in the same place. Two actions offered in different
+  places may share a key, and so may Refresh and Reload Files, as they do
+  built in, because only one of them is offered at a time;
+- opens a Cleanup or the list of finished Worktrees and also does something
+  inside it, so holding the key down can never confirm a removal.
+
+If any key is refused, the dashboard opens with every built-in key and a
+Diagnostic says what is wrong with each. An ID it does not know is only warned
+about, since another version of Dashpot may know it. A value that is not text
+makes the whole settings file invalid, as any other invalid value does.
+
+### Go back to the built-in keys
+
+Run `dashpot --default-keys` to open the dashboard with every built-in key for
+that run, whatever the settings say. To go back for good, delete the action's
+line, or the whole `[keys]` table.
 
 ## Check a Codex Arc launch profile
 

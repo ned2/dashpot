@@ -197,6 +197,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   untracked changes. Inside tmux it opens [hunk](https://hunk.dev) in a new
   window; the `review_command` setting runs another tool, inside or outside
   tmux.
+- Change the dashboard's keys. The `[keys]` table of the machine-local
+  `config.toml` gives an action another key by its ID, such as
+  `app.refresh = "F5"`, and the Footer, the Legend, the tooltips and the
+  messages name the key in effect. A key that is unknown, fixed or taken by
+  another action in the same place keeps every key built in, with a
+  Diagnostic that says why. `dashpot --default-keys` opens the dashboard with
+  the built-in keys, and the command palette (`Ctrl+P`) now lists the Legend.
 - Install as an isolated Python application with `uv tool install dashpot`.
   Hook publishers work when their installation path contains spaces or shell
   metacharacters. `dashpot integrate` refuses to bind the hooks to a publisher

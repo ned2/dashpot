@@ -14,6 +14,7 @@ from typing import Literal, Protocol
 from rich.text import Text
 
 from .glyphs import MEANING_GUTTER, Glyph, align_symbols
+from .key_actions import DEFAULT_KEYS, EffectiveKeys
 
 ListCell = str | Text
 
@@ -57,7 +58,9 @@ class ListColumn:
     glyphs: tuple[Glyph, ...] = ()
 
 
-def column_help(column: DescribedColumn) -> str | None:
+def column_help(
+    column: DescribedColumn, keys: EffectiveKeys = DEFAULT_KEYS
+) -> str | None:
     """The column's description with its Glyph meanings, for a header tooltip.
 
     Nothing when the column carries no description: a Glyph alone is
@@ -66,7 +69,7 @@ def column_help(column: DescribedColumn) -> str | None:
     """
     if column.description is None:
         return None
-    lines = [column.description]
+    lines = [keys.fill(column.description)]
     lines.extend(
         f"{symbol}{MEANING_GUTTER}{meaning}"
         for symbol, meaning in align_symbols(column.glyphs)

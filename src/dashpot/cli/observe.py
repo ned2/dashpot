@@ -102,6 +102,14 @@ def observe(
             ),
         ),
     ] = None,
+    default_keys: Annotated[
+        bool,
+        Parameter(
+            negative=(),
+            show_default=False,
+            help="open the TUI on its built-in keys, ignoring the keys setting",
+        ),
+    ] = False,
     state_dir: Annotated[
         Path | None,
         Parameter(
@@ -172,4 +180,5 @@ def observe(
         unattended_seconds=periods.unattended if reads_github(sources) else None,
         timeout=timeout,
         event_log=EVENT_LOG.get(),
+        default_keys=default_keys,
     )

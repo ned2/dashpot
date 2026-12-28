@@ -228,3 +228,44 @@ def test_a_tilde_in_xdg_config_home_is_expanded(
     monkeypatch.setenv("HOME", str(tmp_path))
 
     assert default_settings_path() == tmp_path / "config" / "dashpot" / "config.toml"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[keys]\n"app.quit" = "Q"\n"app.refresh" = "f5"\n',
+        '[keys]\napp.quit = "Q"\napp.refresh = "f5"\n',
+        '[keys.app]\nquit = "Q"\nrefresh = "f5"\n',
+    ],
+)
+def test_key_overrides_are_read_however_toml_spells_the_id(
+    tmp_path: Path, text: str
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text)
+    settings = load_settings(path)
+    assert settings.keys == {"app.quit": "Q", "app.refresh": "f5"}
+    assert settings.diagnostics == ()
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("keys = 'q'", "keys must be a table"),
+        ("[keys]\napp.quit = 5", "keys app.quit must be text naming one key"),
+        ("[keys]\napp.quit = ['q']", "keys app.quit must be text naming one key"),
+        ("[keys]\napp.quit = ' '", "keys app.quit must be text naming one key"),
+        (
+            "[keys]\n'app.quit' = 'a'\napp.quit = 'b'",
+            "keys app.quit is given twice",
+        ),
+    ],
+)
+def test_malformed_key_overrides_are_refused(
+    tmp_path: Path, text: str, message: str
+) -> None:
+    path = tmp_path / "config.toml"
+    path.write_text(text)
+    with pytest.raises(SettingsError, match=message) as error:
+        load_settings(path)
+    assert str(path) in str(error.value)

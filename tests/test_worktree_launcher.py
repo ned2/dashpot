@@ -111,7 +111,7 @@ def test_invalid_tmux_origin_never_launches(tmp_path, pane):
 def test_outside_tmux_guidance_names_setting_and_copy_action(tmp_path):
     runner = Mock()
     with pytest.raises(
-        WorktreeLaunchError, match=r"worktree_open_command.*config.toml.*press y"
+        WorktreeLaunchError, match=r"worktree_open_command.*config.toml.*copy the path"
     ):
         WorktreeLauncher(None, None, False, tmp_path / "config.toml", runner=runner)(
             tmp_path

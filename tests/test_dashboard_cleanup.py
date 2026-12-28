@@ -72,6 +72,7 @@ from dashpot.ui.cleanup_view import (
     target_facts,
     target_summary,
 )
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.list_pane import ListPane
 from dashpot.ui.marked_widgets import MarkedCheckbox
@@ -1504,7 +1505,10 @@ def test_only_an_integration_block_against_a_remote_tracking_branch_hints_at_fet
             ),
         }
     )
-    assert blocker_summary(blocker, blocked).endswith(FETCH_HINT) is hinted
+    assert (
+        blocker_summary(blocker, blocked).endswith(DEFAULT_KEYS.fill(FETCH_HINT))
+        is hinted
+    )
 
 
 @pytest.mark.parametrize(

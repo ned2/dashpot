@@ -128,7 +128,7 @@ class WorktreeLauncher:
         else:
             raise WorktreeLaunchError(
                 f"Configure worktree_open_command in {self.settings_path} or run "
-                "Dashpot inside tmux; press y to copy the path"
+                "Dashpot inside tmux; the Worktrees pane can also copy the path"
             )
         request_launch(args, path, self.timeout, self.runner)
 

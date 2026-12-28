@@ -75,7 +75,7 @@ LIVE = table_lookup({PARENT.pid: PARENT})
 WAY_OUT = f"{unreported_subagent_stop('claude-code')}."
 POINTER = (
     "Only a person who has checked that none of these sub-agents works in this "
-    "Worktree may remove it despite them: its Cleanup preview (x in the "
+    "Worktree may remove it despite them: its Cleanup preview (in the "
     "dashboard, or dashpot worktree remove with --dry-run) can offer that once "
     "nothing else blocks it."
 )

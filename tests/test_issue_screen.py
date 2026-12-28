@@ -48,6 +48,7 @@ from dashpot.ui.issue_view import (
     issue_metadata_items,
     issue_state_class,
 )
+from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs, section_heading
 from dashpot.ui.list_pane import ISSUE_PANE_LABEL
 from dashpot.ui.panes import LIST_PANE_SPECS
@@ -1015,7 +1016,9 @@ async def test_the_legend_scrolls_through_every_column_description() -> None:
                         if section.pane == pane and section.column == column.label
                     )
                 )
-                assert rendered[index].endswith(required(column.description)), (
+                assert rendered[index].endswith(
+                    DEFAULT_KEYS.fill(required(column.description))
+                ), (
                     pane,
                     column.label,
                 )

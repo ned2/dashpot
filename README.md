@@ -177,6 +177,11 @@ the management commands `init`, `integrate`, `work start` / `relocate` /
 
 ### Keys
 
+These are the built-in keys. You can
+[give an action another key](docs/installation.md#change-the-dashboards-keys);
+the Footer and the Legend always show the keys in effect, and
+`dashpot --default-keys` opens the dashboard with the built-in ones.
+
 | Key | Action |
 |---|---|
 | `1` / `2` | Switch directly between Dashboard and Issues & Pull Requests; the complete labels in the top status bar are clickable too |

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-20
+amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md
 ---
 
 # Adopt long-lived peer dashboard screens
@@ -138,3 +139,6 @@ representative wireframes live in
 - [Issue #270](https://github.com/ned2/dashpot/issues/270) delivers the decision
   as one vertical feature and replaces the maintained design's transitional
   account; exact layout is not a supported extension interface.
+- Amended 2026-12-29 by [ADR 0217](0217-override-dashboard-keys-one-action-at-a-time.md):
+  a key that a person configures for a cycling action does not take a focused
+  filter's keys. The built-in `Ctrl+Shift+Left` and `Ctrl+Shift+Right` still do.

@@ -53,6 +53,12 @@ from ..repository.cleanup import (
 )
 from ..repository.refs import REMOTE_REF_PREFIX, short_ref
 from .branch_cells import fetch_age_text
+from .key_actions import (
+    DEFAULT_KEYS,
+    EffectiveKeys,
+    action_binding,
+    effective_keys_of,
+)
 from .marked_widgets import MarkedCheckbox
 
 CHANGED_HELP = (
@@ -95,7 +101,7 @@ def required_label(preview: CleanupPreview, target: CleanupTarget) -> str:
     return required.label if required else "the Worktree"
 
 
-FETCH_HINT = "If it has since merged, press f to fetch and check again."
+FETCH_HINT = "If it has since merged, press {dashboard.fetch} to fetch and check again."
 
 NOTHING_DELETABLE = "Nothing here can be deleted."
 
@@ -136,7 +142,11 @@ def freshness_line(
 
 
 def blocker_summary(
-    blocker: CleanupBlocker, target: CleanupTarget, *, landed: bool = False
+    blocker: CleanupBlocker,
+    target: CleanupTarget,
+    *,
+    landed: bool = False,
+    keys: EffectiveKeys = DEFAULT_KEYS,
 ) -> str:
     """Keep each blocking condition visible beside its target.
 
@@ -147,7 +157,7 @@ def blocker_summary(
     summary = _blocker_text(blocker, target)
     integration = blocker.kind in {"unintegrated", "unknown-integration"}
     if integration and not landed and judged_against_remote_tracking(target):
-        return f"{summary} {FETCH_HINT}"
+        return f"{summary} {keys.fill(FETCH_HINT)}"
     return summary
 
 
@@ -462,7 +472,12 @@ class CleanupTargetView(Horizontal):
                 yield SubagentBlockerView(explanation)
                 continue
             yield Static(
-                blocker_summary(blocker, target, landed=landed),
+                blocker_summary(
+                    blocker,
+                    target,
+                    landed=landed,
+                    keys=effective_keys_of(self.app),
+                ),
                 markup=False,
                 classes="cleanup-blocker",
             )
@@ -526,7 +541,7 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
 
     BINDINGS: ClassVar[list[BindingType]] = [
         ("escape", "cancel", "Cancel"),
-        ("f", "fetch", "Fetch & prune remotes"),
+        action_binding("dashboard.fetch", "fetch", "Fetch & prune remotes"),
     ]
     # The three facts a Remote Fetch changes while the preview is open; each
     # change re-derives the controls, so no caller refreshes them by hand.
@@ -731,7 +746,8 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
         if choice is not None:
             choice.focus()
         elif self.can_confirm:
-            # Never the confirm button: a stray Enter after x must not confirm.
+            # Never the confirm button: a stray Enter after the
+            # key that opened this must not confirm.
             self.query_one("#cleanup-body", VerticalScroll).focus()
         else:
             self.query_one("#cleanup-cancel", Button).focus()
@@ -758,7 +774,10 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
         if self.busy:
             return "Fetching and rebuilding this preview; wait before confirming."
         if not self.preview_valid:
-            return "The preview could not be refreshed. Press f to retry or cancel."
+            return effective_keys_of(self.app).fill(
+                "The preview could not be refreshed. Press {dashboard.fetch} to "
+                "retry or cancel."
+            )
         selected = self.selected()
         if not self.can_confirm:
             # Said once, above the targets, rather than beside the buttons.

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-12
+amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md
 ---
 
 # Read machine-local settings as TOML
@@ -45,3 +46,6 @@ rewrites settings or discovers the old JSON file.
   superseded for the settings migration. Dashboard loading and launcher
   behavior are defined separately in
   [ADR 0035](0035-open-worktrees-on-explicit-key-press.md).
+- Amended 2026-12-29 by [ADR 0217](0217-override-dashboard-keys-one-action-at-a-time.md):
+  the file may hold one table, `[keys]`, whose keys are the dashboard's Key
+  Action IDs, such as `app.refresh`. Every other key stays flat and snake_case.

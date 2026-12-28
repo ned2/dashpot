@@ -16,6 +16,7 @@ from textual.widgets import Static
 from ..observation.related_rows import FocusedSource
 from .focus_table import FocusCursorTable
 from .item_filter import ItemFilterBar
+from .key_actions import effective_keys_of
 from .keyed_table import capture_selection, restore_selection
 from .list_rows import ListCell, ListColumn, ListRow, column_help
 from .pane_layout import content_height_wish, pane_wish
@@ -180,7 +181,7 @@ class ListPane(Vertical):
                 label,
                 key=column.key,
                 width=column.width,
-                tooltip=column_help(column),
+                tooltip=column_help(column, effective_keys_of(self.app)),
             )
 
     def show_rows(self, rows: Sequence[ListRow]) -> None:

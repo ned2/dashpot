@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
 from datetime import UTC, datetime
-from functools import partial
+from functools import cache, partial
 from itertools import chain
 from pathlib import Path
 from typing import Any, ClassVar, cast, override
@@ -78,6 +78,8 @@ from .issue_table import COLUMNS_BY_KEY, ColumnKey, IssueTable, shown_columns
 from .issue_table_controller import IssueTableController
 from .issue_view import IssueScreen
 from .item_filter import ISSUE_LIFECYCLE_STATUSES, ItemFilterBar, next_status
+from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
+from .key_names import NAMED_KEYS, key_character
 from .keyed_table import capture_selection
 from .legend import KeyGroup, LegendScreen
 from .list_pane import ISSUE_PANE_LABEL, ListPane
@@ -119,7 +121,7 @@ from .panes import (
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
 from .runtime_events_view import EventProject, EventsPane, EventTable
-from .runtime_stats_view import StatsSection
+from .runtime_stats_view import RuntimeStatsPane, StatsSection
 from .runtime_view import RuntimeScreen, RuntimeTab
 from .session_table import SessionTable
 from .status_bar import PEER_ORDER, PeerName, PeerSelected, PeerStatusBar
@@ -240,8 +242,8 @@ class DashboardScreen(Screen[None]):
     """Present Sessions, Worktrees and Branches as the default long-lived peer."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("f", "fetch", "Fetch & prune remotes"),
-        ("x", "cleanup", "Delete Branch/Worktree"),
+        action_binding("dashboard.fetch", "fetch", "Fetch & prune remotes"),
+        action_binding("dashboard.cleanup", "cleanup", "Delete Branch/Worktree"),
     ]
 
     @property
@@ -494,14 +496,18 @@ class IssuesPullRequestsScreen(Screen[None]):
     """Own the Pull Request and Issue query panes and their contextual actions."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        ("slash", "focus_search", "Search"),
-        ("c", "columns", "Columns"),
-        ("o", "cycle_issue_state", "Lifecycle"),
-        ("n", "next_page", "Next page"),
-        ("p", "previous_page", "Previous page"),
+        action_binding("issues-pull-requests.search", "focus_search", "Search"),
+        action_binding("issues.columns", "columns", "Columns"),
+        action_binding(
+            "issues-pull-requests.lifecycle", "cycle_issue_state", "Lifecycle"
+        ),
+        action_binding("issues-pull-requests.next-page", "next_page", "Next page"),
+        action_binding(
+            "issues-pull-requests.previous-page", "previous_page", "Previous page"
+        ),
         # Not Home: the focused table and the search Input both bind it, so
         # the screen would never see it. Neither owns a plain letter.
-        ("g", "restart_page", "First page"),
+        action_binding("issues-pull-requests.first-page", "restart_page", "First page"),
     ]
 
     def __init__(self) -> None:
@@ -876,32 +882,32 @@ class DashpotApp(App[None]):
     ALLOW_SELECT = True
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("1", "show_dashboard", "Dashboard", show=False),
-        Binding(
-            "2",
+        action_binding("app.show-dashboard", "show_dashboard", "Dashboard", show=False),
+        action_binding(
+            "app.show-issues-pull-requests",
             "show_issues_pull_requests",
             "Issues & Pull Requests",
             show=False,
         ),
-        Binding(
-            "ctrl+shift+left",
+        action_binding(
+            "app.previous-peer",
             "previous_peer",
             "Previous Peer Screen",
             show=False,
             priority=True,
         ),
-        Binding(
-            "ctrl+shift+right",
+        action_binding(
+            "app.next-peer",
             "next_peer",
             "Next Peer Screen",
             show=False,
             priority=True,
         ),
-        ("q", "quit", "Quit"),
-        ("question_mark", "legend", "Legend"),
-        ("r", "refresh", "Refresh"),
-        ("e", "runtime_events", "Runtime Events"),
-        ("s", "runtime_stats", "Runtime Stats"),
+        action_binding("app.quit", "quit", "Quit"),
+        action_binding("app.legend", "legend", "Legend"),
+        action_binding("app.refresh", "refresh", "Refresh"),
+        action_binding("app.runtime-events", "runtime_events", "Runtime Events"),
+        action_binding("app.runtime-stats", "runtime_stats", "Runtime Stats"),
     ]
 
     def __init__(
@@ -922,8 +928,13 @@ class DashpotApp(App[None]):
         rate_limit: LatestRateLimit | None = None,
         attendance: Attendance | None = None,
         runtime_stats_seconds: float = 1.0,
+        effective_keys: EffectiveKeys = DEFAULT_KEYS,
     ) -> None:
         super().__init__()
+        # The key each Key Action has in this run, read once at the start;
+        # Textual applies the overrides to every binding by its ID.
+        self.effective_keys = effective_keys
+        self.set_keymap(dict(effective_keys.overrides))
         self._dashboard = DashboardScreen()
         self._query_screen = IssuesPullRequestsScreen()
         self.install_screen(self._dashboard, "dashboard")
@@ -1095,6 +1106,9 @@ class DashpotApp(App[None]):
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
         """Expose peer navigation only where its screen-switch contract applies."""
+        ahead = priority_key_actions().get(action)
+        if ahead is not None and self.typed_into_focus(ahead):
+            return None
         direct_actions = {"show_dashboard", "show_issues_pull_requests"}
         peer_actions = {*direct_actions, "previous_peer", "next_peer"}
         if action in peer_actions:
@@ -1108,10 +1122,43 @@ class DashpotApp(App[None]):
             return self.is_peer_screen()
         return True
 
+    def typed_into_focus(self, action_id: str) -> bool:
+        """Whether a Key Override's key is text to the focused control.
+
+        A priority binding is matched ahead of the focused control, so a letter
+        given to one would otherwise never reach a filter.
+        """
+        key = self.effective_keys.key(action_id)
+        focused = self.focused
+        return focused is not None and focused.check_consume_key(
+            key, key_character(key)
+        )
+
+    @override
+    def get_key_display(self, binding: Binding) -> str:
+        """Show the character a key types where Textual would show its name."""
+        shown = super().get_key_display(binding)
+        name = binding.parse_key()[1]
+        # Space types a character too, but is read by its name.
+        typed = None if name in NAMED_KEYS else key_character(name)
+        if typed is None or not typed.isprintable() or not shown.endswith(name):
+            return shown
+        return f"{shown.removesuffix(name)}{typed}"
+
     @override
     def get_system_commands(self, screen: Screen[Any]) -> Iterable[SystemCommand]:
-        """Add the Runtime screen's two tabs to the palette on a Peer Screen."""
+        """Add the Legend, and on a Peer Screen the Runtime screen's two tabs.
+
+        The palette's own key is fixed, so the Legend can be read even when
+        the key configured for it never reaches the terminal.
+        """
         yield from super().get_system_commands(screen)
+        if not screen.is_modal:
+            yield SystemCommand(
+                "Legend",
+                "Every key, column and symbol the dashboard shows",
+                self.action_legend,
+            )
         if not self.is_peer_screen(screen):
             return
         yield SystemCommand(
@@ -1368,6 +1415,7 @@ class DashpotApp(App[None]):
                     ObservedDiagnostic(diagnostic)
                     for diagnostic in (
                         *self.launcher_configuration.diagnostics,
+                        *self.effective_keys.diagnostics,
                         *self.event_log_diagnostics,
                         *self.event_log_size_diagnostics,
                     )
@@ -1833,6 +1881,17 @@ def launch_worktree(opener: WorktreeOpener, path: Path) -> Path:
     return path
 
 
+@cache
+def priority_key_actions() -> Mapping[str, str]:
+    """The Key Action ID behind each action matched ahead of the focused control."""
+    return {
+        # Textual asks about an action by its name, without its parameters.
+        binding.action.partition("(")[0]: binding.id
+        for binding in Binding.make_bindings(DashpotApp.BINDINGS)
+        if binding.priority and binding.id is not None
+    }
+
+
 def legend_keys() -> tuple[KeyGroup, ...]:
     """Every shipped key, grouped by where it is pressed, for the Legend.
 
@@ -1872,6 +1931,8 @@ def legend_keys() -> tuple[KeyGroup, ...]:
                 *EventTable.BINDINGS,
                 *EventsPane.BINDINGS,
                 *StatsSection.BINDINGS,
+                *RuntimeStatsPane.BINDINGS,
             ),
+            include_hidden=True,
         ),
     )

@@ -66,8 +66,8 @@ of date.
 | 0048 | [Adopt Python 3.13 typing backports on the 3.12 baseline](0048-adopt-python-3-13-typing-backports-on-the-3-12-baseline.md) | superseded | [0105](0105-raise-the-python-floor-to-3-13.md) |
 | 0049 | [Interrupt observation commands at dashboard exit](0049-interrupt-observation-commands-at-dashboard-exit.md) | accepted | — |
 | 0050 | [Describe every pane column once for the tooltip and the Legend](0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md) | accepted | — |
-| 0051 | [Adopt long-lived peer dashboard screens](0051-adopt-long-lived-peer-dashboard-screens.md) | accepted | — |
-| 0052 | [Read machine-local settings as TOML](0052-read-machine-local-settings-as-toml.md) | accepted | — |
+| 0051 | [Adopt long-lived peer dashboard screens](0051-adopt-long-lived-peer-dashboard-screens.md) | amended | [0217](0217-override-dashboard-keys-one-action-at-a-time.md) |
+| 0052 | [Read machine-local settings as TOML](0052-read-machine-local-settings-as-toml.md) | amended | [0217](0217-override-dashboard-keys-one-action-at-a-time.md) |
 | 0053 | [Continue an Orphaned Agent Run when its session resumes](0053-continue-an-orphaned-agent-run-when-its-session-resumes.md) | amended | [0072](0072-keep-every-codex-host-process-non-exclusive.md), [0075](0075-end-an-orphaned-run-at-its-replacements-session-end.md), [0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md), [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) |
 | 0054 | [Finish a Worktree with its Branch by default](0054-finish-a-worktree-with-its-branch-by-default.md) | accepted | — |
 | 0055 | [Verify the query context in the response that carries it](0055-verify-the-query-context-in-the-response-that-carries-it.md) | accepted | — |
@@ -155,6 +155,7 @@ of date.
 | 0214 | [Remove Finished Worktrees together after one confirmation](0214-remove-finished-worktrees-together-after-one-confirmation.md) | accepted | — |
 | 0215 | [Open a Stats figure's events through the filter that counted them](0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md) | amended | [0216](0216-read-the-event-log-files-on-the-events-tab.md) |
 | 0216 | [Read the Event Log files on the Events tab](0216-read-the-event-log-files-on-the-events-tab.md) | accepted | — |
+| 0217 | [Override dashboard keys one action at a time](0217-override-dashboard-keys-one-action-at-a-time.md) | accepted | — |
 | 0218 | [Catch up on the turns OpenCode is running when the plugin loads](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) | accepted | — |
 | 0219 | [Show an OpenCode session waiting on a permission ask as asking](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md) | accepted | — |
 | 0221 | [Never renew a gh login in a check that can be stopped](0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md) | accepted | — |

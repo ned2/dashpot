@@ -79,6 +79,7 @@ from dashpot.ui.attendance import Attendance
 from dashpot.ui.cleanup_view import CleanupScreen
 from dashpot.ui.detail_fields import detail_items_text
 from dashpot.ui.issue_view import IssueScreen, issue_metadata_items, selection_title
+from dashpot.ui.key_actions import DEFAULT_KEYS, EffectiveKeys
 from dashpot.ui.list_pane import ListPane, ListRow
 from dashpot.ui.pane_layout import PANE_MARGIN
 from helpers import required, settled, snapshot_of, wait_until
@@ -594,6 +595,7 @@ def dashboard_app(
     rate_limit: LatestRateLimit | None = None,
     attendance: Attendance | None = None,
     runtime_stats_seconds: float = 1.0,
+    effective_keys: EffectiveKeys = DEFAULT_KEYS,
 ) -> DashpotApp:
     """Build the shipped app over a collector, its queries served from a snapshot.
 
@@ -630,6 +632,7 @@ def dashboard_app(
         rate_limit=rate_limit,
         attendance=attendance,
         runtime_stats_seconds=runtime_stats_seconds,
+        effective_keys=effective_keys,
     )
     # These tests assert settled layout and state, not intermediate animation frames.
     # Keep real rendering and Pilot synchronization while avoiding optional motion.
