@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import pty
 import shutil
-import signal
 import subprocess
 import sys
 import time
@@ -379,36 +378,103 @@ def test_a_terminal_ps_cannot_report_is_never_guessed(
         assert process_terminal(42) == observed
 
 
-# A process with a devpts mount of its own, in this PID namespace, as in a
-# container started with the host's. Its first terminal is number 0 there.
-OWN_TERMINALS = (
-    "mount -t devpts -o newinstance,ptmxmode=0666,mode=0600 devpts /dev/pts && "
-    "mount --bind /dev/pts/ptmx /dev/ptmx && "
-    "exec script -qc 'echo $$; exec sleep 60' /dev/null"
+# Becomes a process whose controlling terminal is the first of the devpts
+# mount at ``sys.argv[1]``, with it or ``/dev/null`` as its descriptors.
+ON_OWN_TERMINAL = """
+import fcntl, os, struct, sys, termios
+master = os.open(sys.argv[1] + "/ptmx", os.O_RDWR | os.O_NOCTTY)
+os.set_inheritable(master, True)  # Closing it would hang up the terminal.
+fcntl.ioctl(master, 0x40045431, struct.pack("i", 0))  # TIOCSPTLCK
+terminal = fcntl.ioctl(master, 0x5441, os.O_RDWR | os.O_NOCTTY)  # TIOCGPTPEER
+os.setsid()
+fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+held = terminal if sys.argv[2] == "terminal" else os.open("/dev/null", os.O_RDWR)
+print("up", flush=True)
+for descriptor in range(3):
+    os.dup2(held, descriptor)
+os.execvp("sleep", ["sleep", "60"])
+"""
+# The host's terminal, with nothing under its name: as ``bwrap --dev /dev``.
+ON_HOSTS_TERMINAL = """
+import fcntl, os, sys, termios
+terminal = os.open(sys.argv[1], os.O_RDWR | os.O_NOCTTY)
+os.setsid()
+fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
+print("up", flush=True)
+for descriptor in range(3):
+    os.dup2(terminal, descriptor)
+os.execvp("unshare", ["unshare", "-Urm", "sh", "-c",
+    "mount -t tmpfs none /dev/pts && exec sleep 60"])
+"""
+
+
+def ready(process: subprocess.Popen[str]) -> None:
+    """Wait until the process is ``sleep``, or skip where the host forbids that."""
+    assert process.stdout is not None
+    process.stdout.readline()
+    for _ in range(500):
+        command = Path(f"/proc/{process.pid}/comm")
+        if process.poll() is not None or not command.exists():
+            pytest.skip("this host allows no user namespace with such a mount")
+        if command.read_text() == "sleep\n":
+            return
+        time.sleep(0.01)
+    pytest.fail("the process never became sleep")
+
+
+@pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
+@pytest.mark.parametrize(
+    ("mounted", "descriptors"),
+    [("host", "terminal"), ("elsewhere", "terminal"), ("host", "redirected")],
 )
-
-
-def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts() -> None:
-    if shutil.which("unshare") is None or shutil.which("script") is None:
-        pytest.skip("needs unshare and script")
+def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts(
+    tmp_path: Path, mounted: str, descriptors: str
+) -> None:
+    # In this PID namespace, as a container started with the host's is.
+    at = "/dev/pts" if mounted == "host" else str(tmp_path)
+    mount = f"mount -t devpts -o newinstance,ptmxmode=0666 devpts {at}"
+    command = f'{mount} && exec "$@"'
+    program = [sys.executable, "-c", ON_OWN_TERMINAL, at, descriptors]
+    # The host has a terminal of that number: the lowest free is taken first.
+    controllers = [os.openpty()] if not Path("/dev/pts/0").exists() else []
     with subprocess.Popen(
-        ["unshare", "-Urm", "sh", "-c", OWN_TERMINALS],
-        stdin=subprocess.DEVNULL,
+        ["unshare", "-Urm", "sh", "-c", command, "sh", *program],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         text=True,
     ) as process:
-        assert process.stdout is not None
-        told = process.stdout.readline().strip()
-        if not told.isdigit():
-            pytest.skip("this host allows no user namespace with a devpts mount")
-        pid = int(told)
         try:
-            assert process_terminal(pid) == ProcessUnobservable(
-                pid, "isolated-terminal"
+            ready(process)
+            assert process_terminal(process.pid) == ProcessUnobservable(
+                process.pid, "isolated-terminal"
             )
         finally:
-            os.kill(pid, signal.SIGKILL)
+            process.kill()
+            for descriptor in (one for pair in controllers for one in pair):
+                os.close(descriptor)
+
+
+@pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
+def test_a_sandbox_that_hides_the_hosts_terminals_keeps_its_own() -> None:
+    controller, terminal = os.openpty()
+    path = os.ttyname(terminal)
+    try:
+        with subprocess.Popen(
+            [sys.executable, "-c", ON_HOSTS_TERMINAL, path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+        ) as process:
+            try:
+                ready(process)
+                observed = process_terminal(process.pid)
+                assert isinstance(observed, ProcessTerminal)
+                assert (observed.path, observed.foreground) == (path, True)
+            finally:
+                process.kill()
+    finally:
+        os.close(controller)
+        os.close(terminal)
 
 
 def test_a_terminal_whose_process_cannot_be_probed_is_unobservable() -> None:

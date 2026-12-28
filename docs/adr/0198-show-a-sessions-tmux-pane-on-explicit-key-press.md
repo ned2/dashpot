@@ -82,4 +82,5 @@ Amended by [ADR 0220](0220-find-an-opencode-sessions-pane-by-a-record-its-termin
 found by the record its terminal client keeps, and its Host Process is not
 consulted. The rule that told a `--standalone` client's private server from a
 shared one is gone. When several terminals show one session, Dashpot goes to
-the one in its own tmux session if exactly one is there.
+the one in its own tmux session if exactly one is there. For every harness, a
+terminal in a container is no longer taken for the host's of the same number.

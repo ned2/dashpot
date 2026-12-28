@@ -36,18 +36,20 @@ would keep naming the session it had left.
 **Dashpot then observes the client.** On each `Enter`, the recorded pid must be
 a live process of Dashpot's own PID namespace with the recorded start time, in
 the foreground of its terminal, and that terminal must be one pane's. A killed,
-suspended or replaced client is refused. The terminal must also be the same
-device from the client's own root as from Dashpot's: `ps` names a terminal by
-number, and a container that shares the host's PID namespace numbers its own
-from 0. That check is made for every harness's Host Process too. The start time is compared exactly, as
-a Host Process's is; the plugin reads its own again every minute, because `ps`
-derives it from a clock that can be set.
+suspended or replaced client is refused. The terminal must also be the very
+device Dashpot knows by that name: `ps` names a terminal by number, and a
+container that shares the host's PID namespace numbers its own from 0. On Linux
+the client's standard descriptors say which device it is, or, when none is open
+on a terminal, what the name means from the client's own root. The start time
+is compared exactly, as a Host Process's is; the plugin reads its own again
+every minute, because `ps` derives it from a clock that can be set.
 
 **The record is the only evidence for an OpenCode session, however it is
 served.** A `--standalone` client's private server is that client's child, and
 still is after the client has switched to another session. The Host Process is
 therefore not consulted at all, and the rule that took a private server's own
-terminal is gone. Codex and Claude Code sessions are found as before.
+terminal is gone. Codex and Claude Code sessions are found as before, by their
+Host Process, whose terminal now passes the same check of its device.
 
 **Several terminals can show one session.** All are right. Dashpot shows the
 one already in the dashboard's tmux session when exactly one is, and otherwise

@@ -592,7 +592,8 @@ stays put, the message says why:
 
 - Dashpot is not running inside tmux.
 - The session's Host Process is gone, cannot be observed, or has no terminal.
-  `isolated-terminal` means it runs in a container with terminals of its own.
+  `isolated-terminal` means its terminal could not be shown to be one of this
+  host's, as in a container with terminals of its own.
 - No pane on this tmux server has its terminal, as when it runs in another
   terminal, a nested tmux server or a Claude Code `--bg` worker.
 - The session runs on a shared Codex server: the managed daemon or another
@@ -1206,8 +1207,8 @@ the hooks it moved, which Codex may skip until you approve them again in
   hook name or hook timeout is behind, and installs a skill, agent or hook
   event a new release adds.
 - **Partial**, with some hooks missing, or a managed skill, agent or OpenCode
-  terminal plugin left without any hook, is left unchanged and reported, naming `dashpot
-  integrate <harness>` to complete it and `dashpot integrate <harness>
+  terminal plugin left without any hook, is left unchanged and reported, naming
+  `dashpot integrate <harness>` to complete it and `dashpot integrate <harness>
   --remove` to clear it.
 - **Not integrated** gets one line. `--installed` never installs into a
   harness you have not integrated, even one on `PATH`.

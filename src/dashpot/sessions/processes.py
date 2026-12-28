@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Generator, Iterable, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -130,8 +131,8 @@ class ProcessUnobservable:
 
     ``reason`` is one of ``isolated-namespace``, ``ps-unavailable``,
     ``ps-timeout``, ``ps-failed``, ``ps-unparseable``, ``kill-failed``, or
-    ``isolated-terminal``, for a process whose terminal is not one this
-    command can name.
+    ``isolated-terminal``, for a process whose terminal is not shown to be
+    the one this command knows by that name, as in a container.
     ``isolated-namespace`` says the process was recorded in another PID
     namespace than this command's, or, for a process recorded without one,
     that this command runs where processes outside its namespace are hidden.
@@ -451,11 +452,22 @@ def _names_own_terminal(pid: int, path: str) -> bool:
     mount numbers its terminals from 0. A process in a container that shares
     this PID namespace can therefore report ``/dev/pts/0`` for a terminal
     that is not this host's ``/dev/pts/0``.
+
+    A standard descriptor open on a terminal of that number is the terminal
+    itself, so it decides, also for a sandboxed process that has the host's
+    terminal but no name for it. With all three redirected, what the name
+    means from the process's own root does.
     """
     if sys.platform != "linux":
         return True
     try:
-        return os.path.samestat(os.stat(f"/proc/{pid}/root{path}"), os.stat(path))
+        named = os.stat(path)
+        for descriptor in range(3):
+            with suppress(OSError):
+                held = os.stat(f"/proc/{pid}/fd/{descriptor}")
+                if stat.S_ISCHR(held.st_mode) and held.st_rdev == named.st_rdev:
+                    return os.path.samestat(held, named)
+        return os.path.samestat(os.stat(f"/proc/{pid}/root{path}"), named)
     except OSError:
         return False
 
