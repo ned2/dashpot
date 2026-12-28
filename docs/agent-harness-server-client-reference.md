@@ -221,6 +221,10 @@ and keeping both sides' entries resolves it
 - The [#531 run](#permission-prompts-at-21358) on `2.1.358` (2026-12-29):
   when a session's transcript is written while a permission prompt is open and
   once it is answered, in interactive, auto and `--bg` sessions.
+- The [#531 listing run](#what-claude-agents---json-changes-at-21358) on
+  `2.1.358` (2026-12-29): what running `claude agents --json` costs, whether it
+  takes the login refresh lock, and what it changes in a configuration
+  directory.
 
 ### OpenCode evidence
 
@@ -1601,6 +1605,8 @@ not the stable interface. Workers receive credentials from the supervisor;
 reattaching from a new shell does not replace that supervisor environment,
 and neither does dispatching from one
 ([measured at 2.1.287 and 2.1.289](#background-session-environment-at-21287-and-21289)).
+Running the listing
+[can take the lock a login refresh uses](#what-claude-agents---json-changes-at-21358).
 [Session listing and settings](https://code.claude.com/docs/en/agent-view#list-sessions-as-json)
 
 Background sessions normally move into a Worktree before editing, with documented
@@ -2547,12 +2553,114 @@ node scripts/experiments/claude-531/verify.mjs docs/spikes/measurements/issue-53
 before the answer, a sub-agent's prompt included (measured). About 12 s after
 the answer none was still listed so (seen).
 
-**Unknown:** how soon after an answer the listing changes, what running it
-costs, and whether running it changes anything; an approval of another
-session's message; a prompt after auto mode's safety check has blocked a call;
-two prompts at once; a nested sub-agent; what a `PreToolUse` or `PostToolUse`
-hook on every tool would show; a real model; other operating systems and
-releases.
+What running the listing costs and changes was
+[measured afterwards](#what-claude-agents---json-changes-at-21358).
+
+**Unknown:** how soon after an answer the listing changes; an approval of
+another session's message; a prompt after auto mode's safety check has blocked
+a call; two prompts at once; a nested sub-agent; what a `PreToolUse` or
+`PostToolUse` hook on every tool would show; a real model; other operating
+systems and releases.
+
+### What `claude agents --json` changes at 2.1.358
+
+The [#531 listing run](../scripts/experiments/claude-531-listing/run.mjs) asks
+whether a program can run `claude agents --json` again and again without
+changing anything. **It cannot be relied on to**: with an expired login, the
+command can take the lock Claude Code uses to refresh that login. Even the
+quieter form tried here did, once in 50 runs of one setup. Dashpot therefore
+doesn't run it.
+
+The run was on Linux on 2026-12-29, with no session open and only made-up
+logins. It was cut off from the network, with local stand-ins for DNS and for
+Claude Code's servers. They were set up to answer a login refresh, but none was
+sent, so that was not exercised. `strace` recorded the file, network and
+process calls of the traced runs. The command ran in two forms: **plain**, with
+`DISABLE_AUTOUPDATER=1`, and **guarded**, with
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` as well. The
+[verifier](../scripts/experiments/claude-531-listing/verify.mjs) checks every
+claim marked measured against the retained
+[trace](spikes/measurements/issue-531-claude-listing-trace.jsonl), which is the
+run that decided the question. It followed a few trials by hand that were not
+kept, and has not been repeated. It ran the runner's parts `configurations` and
+`cost`. To check the trace:
+
+```bash
+node scripts/experiments/claude-531-listing/verify.mjs docs/spikes/measurements/issue-531-claude-listing-trace.jsonl
+```
+
+**Whether a run took the login refresh lock** (measured)
+
+| Login | Plain, two sets of 20 runs | Guarded |
+| --- | --- | --- |
+| Expired | 17 and 16 | 0 of 100 |
+| Expired, in a configuration that names a key helper, a status line command, hooks and an MCP server | Not run | **1 of 50** |
+| Two minutes from its expiry | 9 and 16 | 0 of 100 |
+| Valid, or none | 0 | 0 of 100 each |
+
+The lock is `.oauth_refresh.lock`, a directory in the configuration directory.
+These are the traced runs. Tracing roughly doubled a run's time (seen), so the
+rates may not be those of an untraced run. Another 100 guarded runs with
+each login, not traced and without the second row's configuration, changed no
+file (measured), but could not show a lock taken and then removed.
+
+- **What else the runs share** (measured). With an expired login or one near
+  its expiry, a run also tried to create the configuration directory, which
+  already existed. Every traced plain run did, and so did 100 of 100, 99 of 100
+  and 49 of 50 guarded ones. No traced run did when signed out or with a valid
+  login, where `.claude.json` existed. In each of two signed-out sets that
+  began without that file, one run did, so the call is not peculiar to a
+  refresh.
+- **What that suggests.** The variable did not rule the lock out (measured).
+  That it only makes the lock rarer, because the command starts towards a
+  refresh and usually exits first, is a reading. The trace counts calls and
+  does not keep their order, and the setup that took the lock was not run in
+  the plain form.
+- **What never happened** (measured). Neither form sent a refresh request or
+  changed a login file. Whether a refresh cut short could cost a person their
+  sign-in is unknown.
+- **What plain runs left.** With an expired login or one near its expiry, each
+  set of plain runs left a `.oauth_refresh.lock.owner` file (measured). Some
+  also took a second lock beside the configuration directory, named after it
+  with `.lock` added (measured). No traced guarded run with such a login did
+  (measured).
+
+**What the documentation says.** The
+[environment variables page](https://code.claude.com/docs/en/env-vars#variables),
+read on 2026-12-29, says the variable is there "to disable nonessential network
+traffic: auto-updates, telemetry, error reporting" and more. Its entry does not
+mention refreshing a login.
+
+**Other effects of the guarded command**
+
+- **It creates `.claude.json`, and a backup, where there is none** (measured).
+  Naming the default directory in `CLAUDE_CONFIG_DIR` has the same effect: the
+  default `.claude.json` lies in the home, beside `~/.claude`, but the command
+  then makes one inside the directory (measured). To list the default directory's
+  sessions, leave the variable unset, which wrote nothing (measured).
+- **It looked up `api.anthropic.com`** with a valid login, though only when
+  not traced: 196 lookups and 2 connections in 100 runs (measured). Every traced
+  plain run looked it up (measured), and nearly all sent `HEAD /api/hello` (seen).
+- **It started no program, hook or supervisor** (measured), not even the
+  programs the configuration in the table's second row names.
+- **Cut short, it left nothing.** `SIGKILL` stopped 89 runs part way and
+  `SIGTERM` 67, with an expired login. No file or process was left (measured).
+  These runs were not traced, and none is known to have held the lock when it
+  was stopped, so what a kill at that moment leaves is unknown.
+- **Cost, signed out:** a median over 40 runs of 62 ms, 64 ms of CPU time and
+  100 MB of memory, and 193 ms over 6 runs with the program not yet in memory
+  (measured).
+- **Signed out, it answers `[]` and exits 0**, as with any login and no session
+  (measured).
+
+**Unknown:** everything about the command with a session open, since the
+measurement stopped at the lock. That covers its cost with many sessions, how
+soon the listing follows a prompt or its answer, whether it disturbs either,
+and what it says of a crashed session or of one under another configuration
+directory. The runner holds parts for these that were never run. Also unknown:
+what it answers offline, since local stand-ins answered here; which of the four
+things that configuration names mattered, if any; a login kept in the macOS
+keychain; and other releases.
 
 ### The Agent SDK normally owns a CLI subprocess
 
