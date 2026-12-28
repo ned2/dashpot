@@ -225,6 +225,10 @@ and keeping both sides' entries resolves it
   `2.1.358` (2026-12-29): what running `claude agents --json` costs, whether it
   takes the login refresh lock, and what it changes in a configuration
   directory.
+- The [#531 mod run](#what-a-mods-sessionstate-event-says-at-21358) on
+  `2.1.358` (2026-12-29): what a mod hears of permission prompts and their
+  answers, in terminal, `--bg` and stdio sessions, what watching costs, and
+  where a mod does not load.
 
 ### OpenCode evidence
 
@@ -2520,10 +2524,10 @@ node scripts/experiments/claude-531/verify.mjs docs/spikes/measurements/issue-53
   written within 1 s of the answer to its prompt (measured in the fifth row's
   scenario). From 1 s after the ask it was not written while the prompt was
   open, in the four scenarios where a sub-agent asked (seen).
-- **Lifecycle events do not mark the answer either.** With a prompt open, a
-  sub-agent that ended published `SubagentStop`, and in the fourth row's
-  scenario the main session's `UserPromptSubmit` and `Stop` followed
-  (measured).
+- **The settings hooks tried here do not mark the answer either.** With a
+  prompt open, a sub-agent that ended published `SubagentStop`, and in the
+  fourth row's scenario the main session's `UserPromptSubmit` and `Stop`
+  followed (measured).
 - **Attaching** to a `--bg` session at a prompt did not write the transcript
   (measured).
 
@@ -2558,13 +2562,16 @@ before the answer, a sub-agent's prompt included (measured). About 12 s after
 the answer none was still listed so (seen).
 
 What running the listing costs and changes was
-[measured afterwards](#what-claude-agents---json-changes-at-21358).
+[measured afterwards](#what-claude-agents---json-changes-at-21358), and so was
+a third way to learn of an answer, neither file nor listing: a mod's
+[`session.state` event](#what-a-mods-sessionstate-event-says-at-21358), which
+also covers two prompts at once.
 
 **Unknown:** how soon after an answer the listing changes; an approval of
 another session's message; a prompt after auto mode's safety check has blocked
-a call; two prompts at once; a nested sub-agent; what a `PreToolUse` or
-`PostToolUse` hook on every tool would show; a real model; other operating
-systems and releases.
+a call; what the transcript shows with two prompts at once; a nested
+sub-agent; what a `PreToolUse` or `PostToolUse` hook on every tool would show; a
+real model; other operating systems and releases.
 
 ### What `claude agents --json` changes at 2.1.358
 
@@ -2573,7 +2580,8 @@ whether a program can run `claude agents --json` again and again without
 changing anything. **It cannot be relied on to**: with an expired login, the
 command can take the lock Claude Code uses to refresh that login. Even the
 quieter form tried here did, once in 50 runs of one setup. Dashpot therefore
-doesn't run it.
+doesn't run it. The [next section](#what-a-mods-sessionstate-event-says-at-21358)
+measures another way to learn the same state.
 
 The run was on Linux on 2026-12-29, with no session open and only made-up
 logins. It was cut off from the network, with local stand-ins for DNS and for
@@ -2665,6 +2673,178 @@ directory. The runner holds parts for these that were never run. Also unknown:
 what it answers offline, since local stand-ins answered here; which of the four
 things that configuration names mattered, if any; a login kept in the macOS
 keychain; and other releases.
+
+### What a mod's `session.state` event says at 2.1.358
+
+A mod is a plugin with a JavaScript module that Claude Code runs inside its own
+process. Its `session.state` event says whether the session is `busy`, `idle`
+or `waiting` on the person, and on what. The
+[#531 mod run](../scripts/experiments/claude-531-mod/run.mjs) asks whether that
+can show a permission prompt opening and being answered. **It can**, wherever
+the mod loads: no prompt was hidden or missed by a mod that only wrote the
+state down, and the state changed within 75 ms of the answer, long before the
+end of a command that takes seconds. It says that the session waits, not which
+prompt or whose. Dashpot ships no mod.
+
+The run was on Linux on 2026-12-29, with an isolated configuration, made-up
+logins, a loopback model, and no network but local stand-ins. The updater,
+telemetry and other nonessential traffic were turned off. The mod wrote each
+state, with the time, to a file. The runner recorded when each prompt's
+`PermissionRequest` hook ran, when it typed the answer, and when the approved
+command began and ended. The
+[verifier](../scripts/experiments/claude-531-mod/verify.mjs) checks the claims
+marked measured against the retained
+[trace](spikes/measurements/issue-531-claude-mod-trace.jsonl.gz), whose
+uncompressed SHA-256 is
+`547e2219818f026bf774c6d5548b4d5dba7fe0b5e22392fcd138cd21709c3dfb`. Six
+programs that the machine's own shell start-up ran, the same with and without
+the mod, were taken out of its lists of started programs. Claims marked seen
+are in the trace, and no check covers them; those marked documented were only
+read. "The declarations" are the TypeScript ones Claude Code writes beside a
+mod. Each scenario ran once unless a count is given. The runner's header says
+how to launch it, which takes about an hour. To check the trace:
+
+```bash
+node scripts/experiments/claude-531-mod/verify.mjs docs/spikes/measurements/issue-531-claude-mod-trace.jsonl.gz
+```
+
+**Prompts and answers**
+
+| Prompts, in terminal sessions | What the mod heard (measured) |
+| --- | --- |
+| 10 of the main session's, allowed | `waiting`, `permission prompt` until the answer, then `busy` after 7 to 13 ms, a median of 9 |
+| 50 of the main session's, denied | The same, then `idle` after 11 to 24 ms, a median of 14 |
+| 50 of the main session's, left with Esc | The same, then `idle` after 60 to 75 ms, a median of 62 |
+| 50 of the main session's, beside a background sub-agent at work | `waiting` until each answer, then `busy` within 26 ms, as in the next two rows |
+| 50 of a foreground sub-agent's | The same |
+| 150 of a background sub-agent's: 50 each with the main session idle, with it at work, and beside another sub-agent at work | The same |
+| Two open at once, from the main session and a sub-agent or from two sub-agents: 200 prompts | `waiting` throughout: 190 answers given while another prompt was open caused no gap |
+| Two calls made in one message, 50 times | One prompt after the other, with `busy` between them for 27 to 60 ms, a median of 29 |
+| 50 answered as fast as the runner was set to: 304 to 347 ms after the hook ran, and about 2.1 s after it for each session's first, which ignored an earlier key | `waiting` before each answer |
+| 50 allowed by a `PermissionRequest` hook, without the person | `waiting` each time, for a median of 73 ms |
+
+- **An allowed prompt is told apart from its command's end** (measured). The
+  ten allowed commands ran for 6 s; the state went to `busy` over 5.5 s before
+  each ended.
+- **`waiting` wins over `busy`** between a session and its own sub-agents
+  (measured). The declarations say that of several conversations open in one
+  process, busy wins, then waiting (documented). How one process comes to
+  hold several conversations was not found, so whether a prompt can be hidden
+  that way is unknown.
+- **Nothing says whose prompt it is.** The event has no prompt, tool or agent
+  identity (documented). `PermissionRequest` names the sub-agent, but nothing
+  says which of two open prompts an answer went to.
+- **A short wait is not always a person's.** A main session's prompt that a
+  hook allows reads as `waiting` too, as the last row shows. A sub-agent's was
+  not tried.
+- **When it starts.** `waiting` came before the `PermissionRequest` hook of the
+  main session's prompts ran, and 44 to 115 ms after a sub-agent's (measured).
+- **The state settled.** None of the 90 sessions whose prompts were all
+  answered was last heard as `waiting`, the faulty mods and the ended sessions
+  below left aside (measured).
+
+**Other waits.** `AskUserQuestion` gave `input needed`; asking to leave plan
+mode with no plan file written gave `permission prompt`, like a tool; `/model`,
+`/config` and `/help` gave `dialog open` (measured). The declarations also name
+`goal proposal`, `sandbox request` and `worker request` (measured), which were
+not raised.
+
+**How a session ends** (measured)
+
+| With a prompt open | What the mod heard |
+| --- | --- |
+| `SIGTERM`, 5 sessions | `idle`, then `session.end` |
+| `SIGHUP`, 5 sessions | `session.end`, with no change of state first |
+| `SIGKILL`, 5 sessions | Nothing: `waiting` stayed the last state |
+| Resumed after a `SIGKILL` | `session.start`, `idle`, with the same session id |
+
+`/clear` gave `session.end`, then states under a new session id with no
+`session.start`; `/exit` gave `session.end` (measured, with no prompt open).
+
+**A mod that loads during a prompt.** This was tried with mods loaded by
+`--plugin-dir`, not with an update to an installed one. When a mod's file
+changed during the main session's prompt, the new code loaded only after the
+turn, so the old code heard the answer, and a mod that was new heard nothing of
+the prompt. During a background sub-agent's prompt with the main session idle,
+it loaded at once and heard `waiting` again. Each case ran once (measured).
+
+**Where it loads**
+
+- **It heard prompts** in a terminal, in a `--bg` session answered through
+  `claude attach`, in a session that answers over stdio as the Agent SDK does,
+  and on 2.1.353, the oldest release retained here (measured, one prompt each).
+  Mods are [on by
+  default](https://code.claude.com/docs/en/plugins/mods/overview#turn-mods-on-or-off)
+  from 2.1.287 in a terminal, but Anthropic can turn installed ones [off
+  remotely](https://code.claude.com/docs/en/plugins/mods/troubleshoot) (both
+  documented). In plain `claude -p`, where nobody can be asked, it heard only
+  its start, `busy`, `idle` and the end (measured).
+- **It heard nothing** with `--safe-mode`, though prompts still appeared, or in
+  an untrusted directory until the person had trusted it (measured).
+- **Installing it.** `claude plugin install`, run without a terminal, asked
+  nothing, and did not say that the plugin holds a mod. `/plugin install`
+  inside a session warned that plugins can run code on the computer, also
+  without naming the mod, and the mod was at work at once (measured). The
+  screen after it said `1 mod active` with the plugin's name (seen).
+- **An organization can refuse it.** In managed settings, each of
+  `disableAllHooks`, `allowManagedHooksOnly`, an empty
+  `strictKnownMarketplaces` and the built-in guard's `allowManagedModsOnly`
+  stopped a mod already installed (measured). The managed settings file was in
+  a private copy of `/etc`.
+- **What it needs.** `claude plugin validate` lists the events a mod hooks,
+  the calls it makes and the environment variables it reads (measured). It
+  lists them for the author; no person was asked to grant them (seen).
+
+**What watching costs and risks**
+
+- **Little delay was found.** Over 50 prompts with the mod and 50 without, in
+  alternating sessions, the median time from the model's call to the prompt's
+  hook was 34 and 33 ms, and from the key to the command's start 24 and 23 ms
+  (measured). The time to the drawn prompt was not measured closely: the runner
+  looked for it only once the hook had reported, and found it a median of 75 ms
+  after the call in both, and near 570 ms for each session's first (seen). The
+  first command of each session did start later with the mod: 52 ms after the
+  key against 25, a median over 5 sessions each (measured). Those sessions used
+  about 106 and 91 MB of memory (seen).
+- **A faulty mod stopped nothing.** With one that throws, hangs, blocks its
+  thread, or calls a slow or missing helper, all 11 prompts and commands of
+  each session went on, and no line naming the mod was drawn (measured). The
+  mod was an installed one.
+- **A faulty mod can go quiet.** One that hung was skipped after 40 s and heard
+  none of its 11 prompts; one that blocked its thread was unloaded, and heard
+  nothing after (measured). The last state such a mod had handed on would then
+  stand, which is a reading: neither had handed on a prompt.
+- **A slow one misses prompts.** Events come one at a time, and changes that
+  come meanwhile fold into the latest. A hook that waited 3 s for its helper
+  missed all 11 prompts, though it did hear the final `idle` (measured).
+- **The login was left alone.** In 6 traced sessions with a valid login,
+  neither those with the mod nor those without wrote to the login file or took
+  the refresh lock. In 6 with an expired login, each refreshed it once, with
+  the same writes. All made the same requests, connections and lookups as
+  their fellows without the mod (measured). With 3 sessions of each kind, a
+  rare event would not show. The sessions with the mod ran Claude Code's own
+  `rg` two more times (seen).
+
+**Handing the state on.** Medians over 66 states, each awaited (measured):
+
+| Call | Time | Five sent at once, not awaited |
+| --- | --- | --- |
+| `$.fs.write`, replacing a file | 1.8 ms | **Overtook**: in 55 of 66 bursts an older state was left in the file |
+| `$.process.run` of `tee` | 4.9 ms | **Overtook**: 20 times among 330 sent |
+| `$.process.run` of `python3`, importing only `json` | 18.9 ms | Not run |
+| `$.process.send` to a `tee` kept open | 0.3 ms | Kept their order, 330 sent |
+
+Awaited, none of those sent through a process overtook another, and with
+`$.fs.write` the file held the last state at the end (measured). So a mod that
+hands the state on should await a quick call, or send to one open process.
+
+**Unknown:** `goal proposal`, `sandbox request` and `worker request`; the
+approval of a written plan; an answer sooner than about 300 ms after the hook
+ran; a sub-agent's prompt that a hook allows; prompts of an agent team; prompts
+in auto mode; several conversations in one process; a nested sub-agent; an
+update to an installed mod; the Desktop app; a real network; a crash of the
+hooks worker by another mod; other operating systems; and releases other than
+these two.
 
 ### The Agent SDK normally owns a CLI subprocess
 

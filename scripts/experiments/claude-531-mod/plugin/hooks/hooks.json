@@ -1,0 +1,4 @@
+{
+  "description": "The fixture's hooks module",
+  "modules": ["./register.js"]
+}

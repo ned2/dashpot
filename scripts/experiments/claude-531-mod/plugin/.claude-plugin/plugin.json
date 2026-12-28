@@ -1,0 +1,6 @@
+{
+  "name": "state-observer",
+  "version": "0.1.0",
+  "description": "Fixture of the Issue #531 mod experiment: records what session.state says",
+  "author": { "name": "Dashpot" }
+}
