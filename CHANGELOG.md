@@ -7,6 +7,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 
 - Observe GitHub Issues or Local Issue Markdown, with complete profiles,
   freshness, and actionable Diagnostics.
+- Name the cause when GitHub authentication fails. Every command that fails
+  for it, and the Diagnostic the dashboard, `dashpot issue list` and
+  `dashpot pr list` show, says on one line which source `gh` used —
+  `GH_TOKEN`, `GITHUB_TOKEN` or their GitHub Enterprise Server
+  counterparts, or its stored login and the configuration directory that
+  holds it — and whether the credential was missing or rejected, with a
+  link to "Credentials in a linked Worktree". A command run in a linked
+  Worktree says so too. No token is ever printed. A missing credential is
+  now read from `gh`'s exit code, whatever its text.
 - List the Ready Issues — open, with no blocker still open — from the Issue
   lifecycle selector or `dashpot issue list --state ready`, and see what each
   open Issue waits on in the `WAITING ON` column, with waiting rows dimmed.

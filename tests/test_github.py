@@ -140,6 +140,44 @@ class ClassificationTests(unittest.TestCase):
                 self.assertEqual(expected, caught.exception.code)
                 self.assertEqual(stderr, str(caught.exception))
 
+    def test_gh_s_exit_code_for_no_credential_is_read_whatever_its_text(self) -> None:
+        # Nothing here is a word the classifier reads as authentication.
+        for stderr in ("To get started, please run:  gh auth login", "timed out", ""):
+            for request in (
+                lambda asked: asked.graphql(QUERY, {}),
+                lambda asked: asked.graphql_result(QUERY, {}),
+                lambda asked: asked.rest("repos/ned2/dashpot"),
+            ):
+                with self.subTest(stderr=stderr):
+                    with self.assertRaises(GitHubRequestError) as caught:
+                        request(gateway(completed(stderr=stderr, returncode=4)))
+                    self.assertEqual("github-authentication", caught.exception.code)
+                    self.assertEqual("missing", caught.exception.credential)
+
+    def test_only_a_refused_credential_is_named_as_rejected(self) -> None:
+        body = json.dumps({"message": "Bad credentials", "status": "401"})
+        unauthorized = json.dumps(
+            {"errors": [{"type": "UNAUTHORIZED", "message": "no"}]}
+        )
+        untyped = json.dumps({"errors": [{"message": "Bad credentials"}]})
+        proxy = "Proxy Authentication Required"
+        forbidden = json.dumps({"errors": [{"type": "FORBIDDEN", "message": "no"}]})
+        cases = [
+            (body, "", "github-authentication", "rejected"),
+            ("", "gh: Expired (HTTP 401)", "github-authentication", "rejected"),
+            (unauthorized, "", "github-authentication", "rejected"),
+            (untyped, "", "github-authentication", "rejected"),
+            ("", proxy, "github-authentication", None),
+            (forbidden, "", "github-permission", None),
+        ]
+        for stdout, stderr, code, credential in cases:
+            with self.subTest(stdout=stdout, stderr=stderr):
+                result = completed(stdout=stdout, stderr=stderr, returncode=1)
+                with self.assertRaises(GitHubRequestError) as caught:
+                    gateway(result).graphql(QUERY, {})
+                self.assertEqual(code, caught.exception.code)
+                self.assertEqual(credential, caught.exception.credential)
+
     def test_permission_prose_is_never_read_as_an_expired_login(self) -> None:
         # Both families of words in one message: the resource, not the login,
         # is what GitHub refused.

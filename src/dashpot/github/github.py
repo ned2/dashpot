@@ -45,6 +45,11 @@ RATE_LIMIT_SELECTION = "rateLimit { cost limit remaining resetAt }"
 # strings (an ``[ID!]!`` of nodes to look up).
 GraphQLVariables = Mapping[str, str | int | Sequence[str]]
 
+# What was wrong with the credential of a failed authentication: ``gh`` had
+# none to send, or GitHub refused the one it sent.
+CredentialFailure = Literal["missing", "rejected"]
+
+AUTHENTICATION = "github-authentication"
 MALFORMED_RESPONSE = "github-malformed-response"
 NOT_FOUND = "github-not-found"
 RATE_LIMIT = "github-rate-limit"
@@ -67,8 +72,11 @@ _GRAPHQL_ERROR_TYPES = {
     "FORBIDDEN": "github-permission",
     "INSUFFICIENT_SCOPES": "github-permission",
     "RATE_LIMITED": RATE_LIMIT,
-    "UNAUTHORIZED": "github-authentication",
+    "UNAUTHORIZED": AUTHENTICATION,
 }
+# The exit code ``gh`` reserves for having no credential to send
+# (``gh help exit-codes``); a credential GitHub rejects exits 1.
+_GH_REQUIRES_AUTHENTICATION = 4
 # ``gh`` names an HTTP failure as ``(HTTP 404)`` after a REST message and as
 # ``HTTP 404:`` before one in its other commands; the status is read wherever
 # it appears.
@@ -83,12 +91,22 @@ class GitHubRequestError(DashpotError, RuntimeError):
 
     ``path`` is the GraphQL error path when GitHub reported one, so a caller
     can tell a missing Issue (``("node", "issue")``) from a missing node.
+    ``credential`` is what an authentication failure said of the credential,
+    when a structured signal said it.
     """
 
-    def __init__(self, code: str, message: str, *, path: tuple[str, ...] = ()) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        path: tuple[str, ...] = (),
+        credential: CredentialFailure | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.path = path
+        self.credential: CredentialFailure | None = credential
 
 
 @dataclass(frozen=True, slots=True)
@@ -581,12 +599,14 @@ class GitHubGateway:
                     text = message
                     if isinstance(status, str):
                         text = f"{message} (HTTP {status})"
-                    raise GitHubRequestError(classify_failure_text(text), text)
+                    raise _described_failure(text)
             message = (
                 result.stderr.strip()
                 or f"{' '.join(args[:3])} exited {result.returncode}"
             )
-            raise GitHubRequestError(classify_failure_text(message), message)
+            if result.returncode == _GH_REQUIRES_AUTHENTICATION:
+                raise GitHubRequestError(AUTHENTICATION, message, credential="missing")
+            raise _described_failure(message)
         if payload is None:
             raise GitHubRequestError(
                 MALFORMED_RESPONSE, "GitHub returned malformed JSON"
@@ -634,6 +654,21 @@ def _record_reading(span: Span | None, reading: RateLimit | None) -> None:
         span.set_attributes(attributes)
 
 
+def _described_failure(message: str) -> GitHubRequestError:
+    """The failure GitHub or gh described in prose, by its HTTP status or its words."""
+    code = classify_failure_text(message)
+    status = _HTTP_STATUS.search(message)
+    # Other words the classifier reads as authentication, such as a proxy
+    # asking for its own, do not say that GitHub refused the credential.
+    rejected = code == AUTHENTICATION and (
+        (status is not None and status.group(1) == "401")
+        or "bad credentials" in message.casefold()
+    )
+    return GitHubRequestError(
+        code, message, credential="rejected" if rejected else None
+    )
+
+
 def classify_failure_text(message: str) -> str:
     """Name the diagnostic code of a failure GitHub or gh described in prose.
 
@@ -669,7 +704,7 @@ def classify_failure_text(message: str) -> str:
         text in normalized
         for text in ("bad credentials", "not logged", "authentication", "unauthorized")
     ):
-        return "github-authentication"
+        return AUTHENTICATION
     if any(
         text in normalized
         for text in ("could not resolve to a repository", "repository not found")
@@ -705,7 +740,7 @@ def rate_limit_kind(message: str) -> RateLimitKind:
 
 def _status_code(status: str, normalized: str) -> str | None:
     if status == "401":
-        return "github-authentication"
+        return AUTHENTICATION
     if status == "403":
         if any(text in normalized for text in _RATE_LIMIT_TEXT):
             return RATE_LIMIT
@@ -748,8 +783,13 @@ def graphql_failure(errors: Sequence[object]) -> GitHubRequestError:
                 if isinstance(raw_path, list):
                     path = tuple(str(part) for part in raw_path)
     message = "; ".join(messages) or "GitHub GraphQL request failed"
+    if code is None:
+        return _described_failure(message)
     return GitHubRequestError(
-        code or classify_failure_text(message), message, path=path
+        code,
+        message,
+        path=path,
+        credential="rejected" if code == AUTHENTICATION else None,
     )
 
 
