@@ -5,10 +5,13 @@ plugin to what ADR 0090 makes its own: it observes OpenCode v2 only, admits
 each event once across every instance of one server, routes a child's
 activity to its root and a move by where its session was, prepares every
 shell, marks the server unobserved when its last instance goes, recovers a
-deletion no instance received, and bounds its queues and helpers. The fake
-server's events, sessions and errors take the shapes the #405 trace
+deletion no instance received, and bounds its queues and helpers; and to
+what ADR 0218 adds, the catch-up of the turns already running when it loads.
+The fake server's events, sessions and errors take the shapes the #405 trace
 recorded at OpenCode 2.0.22; a missing session's error is also given the tag
-OpenCode 2.6.0 renamed it to (#759).
+OpenCode 2.6.0 renamed it to (#759), and a session's execution times and
+`wait` behave as the #526 trace recorded at 2.6.7, except that a turn of
+another process on the same data is OpenCode's source's.
 """
 
 from __future__ import annotations
@@ -60,10 +63,15 @@ const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mil
 const at = (directory) => ({ directory });
 
 // The server: its sessions, the sessions whose read fails, and every
-// instance's event subscription, each of which receives every event.
+// instance's event subscription, each of which receives every event. A
+// session's `busy` and `idle` are the times of its latest execution's start
+// and end, and `running` says that this process runs it, so a `wait` for it
+// is pending until `end` resolves it.
 const sessions = new Map([["ses_root", { location: "/repo" }]]);
 const broken = new Set();
 const slow = new Set();
+// What a scenario makes happen while a session is being read.
+let reading = null;
 const subscribers = new Set();
 const shellHooks = [];
 const stream = (signal) => {
@@ -92,16 +100,37 @@ const stream = (signal) => {
     }
   })();
 };
+const waits = new Set();
+let aborted = 0;
+const infoOf = (id) => {
+  const { location, parentID, busy, idle } = sessions.get(id);
+  return { id, location: at(location), ...(parentID ? { parentID } : {}), time: { created: 1, updated: 1, busy, idle } };
+};
 const context = (directory, version = "2.0.22") => ({
   app: version === null ? undefined : { name: "cli", version, channel: "latest" },
   location: at(directory),
   session: {
+    ...(process.env.STUB_NO_LISTING
+      ? {}
+      : {
+          list: async ({ directory }) => {
+            if (process.env.STUB_LISTING_FAILS) throw new Error("connection reset");
+            if (process.env.STUB_LISTING_HANGS) return new Promise(() => {});
+            return { data: [...sessions].filter(([, known]) => known.location === directory).map(([id]) => infoOf(id)) };
+          },
+        }),
+    wait: ({ sessionID }, { signal } = {}) => {
+      if (!sessions.get(sessionID)?.running) return Promise.resolve();
+      signal?.addEventListener("abort", () => aborted++);
+      return new Promise((resolve) => waits.add({ sessionID, resolve }));
+    },
     get: async ({ sessionID }) => {
+      if (reading) await reading(sessionID);
       if (broken.has(sessionID)) throw new Error("connection reset");
       if (slow.has(sessionID)) await sleep(2000);
       const known = sessions.get(sessionID);
       if (!known) throw Object.assign(new Error(""), { _tag: process.env.STUB_NOT_FOUND ?? "Session.NotFoundError", sessionID });
-      return { id: sessionID, location: at(known.location), ...(known.parentID ? { parentID: known.parentID } : {}) };
+      return infoOf(sessionID);
     },
   },
   event: { subscribe: ({ signal }) => stream(signal) },
@@ -109,18 +138,26 @@ const context = (directory, version = "2.0.22") => ({
 });
 let events = 0;
 const sequences = new Map();
-const emit = (type, sessionID, { location, data = {} } = {}) => {
+const emit = (type, sessionID, { location, data = {}, created = Date.now() } = {}) => {
   const seq = (sequences.get(sessionID) ?? -1) + 1;
   sequences.set(sessionID, seq);
   const event = {
     id: `evt_${++events}`,
-    created: Date.now(),
+    created,
     type,
     durable: { aggregateID: sessionID, seq, version: 1 },
     ...(location ? { location: at(location) } : {}),
     data: { sessionID, ...data },
   };
   for (const subscriber of subscribers) subscriber(event);
+};
+// End a running session's execution, as the server does: its recorded time,
+// the event, and then every `wait` for it.
+const end = (sessionID) => {
+  const known = sessions.get(sessionID);
+  Object.assign(known, { idle: Date.now(), running: false });
+  emit("session.execution.succeeded", sessionID, { created: known.idle });
+  for (const waiting of waits) if (waiting.sessionID === sessionID) waiting.resolve();
 };
 const logged = () =>
   existsSync(process.env.STUB_LOG)
@@ -262,6 +299,143 @@ if (scenario === "guard") {
     emit("session.execution.started", `ses_${session}`);
   }
   await until((requests) => count("event")(requests) >= 10);
+  await cleanup();
+} else if (scenario === "catch-up") {
+  // What a restarted server holds when it loads the plugin: a root it
+  // resumed, one that is idle, one whose times name a turn this process does
+  // not run, one whose end is recorded while a `wait` for it is still pending,
+  // one never prompted, the resumed root's child, and a resumed root elsewhere.
+  const busy = Date.now() - 1000;
+  sessions.set("ses_root", { location: "/repo", busy, idle: busy - 5000, running: true });
+  sessions.set("ses_idle", { location: "/repo", busy: busy - 9000, idle: busy - 8000 });
+  sessions.set("ses_foreign", { location: "/repo", busy });
+  sessions.set("ses_ending", { location: "/repo", busy, idle: busy + 900, running: true });
+  sessions.set("ses_unprompted", { location: "/repo" });
+  sessions.set("ses_child", { location: "/repo", parentID: "ses_root", busy, running: true });
+  sessions.set("ses_elsewhere", { location: "/elsewhere", busy, running: true });
+  const cleanups = [await plugin.setup(context("/repo")), await plugin.setup(context("/repo"))];
+  await until(count("busy"));
+  await sleep(500);
+  // Neither its start arriving late nor another instance publishes it again.
+  emit("session.execution.started", "ses_root", { created: busy });
+  cleanups.push(await plugin.setup(context("/repo")));
+  await sleep(500);
+  end("ses_root");
+  emit("session.execution.started", "ses_root");
+  await until((requests) => count("event")(requests) >= 2);
+  await sleep(200);
+  for (const cleanup of cleanups) await cleanup();
+  result.aborted = aborted;
+} else if (scenario === "catch-up-raced") {
+  const busy = Date.now() - 1000;
+  for (const id of ["ses_root", "ses_settling", "ses_unheard", "ses_superseded", "ses_replaced", "ses_moved", "ses_moving", "ses_placed", "ses_drifted", "ses_deleted"]) {
+    sessions.set(id, { location: "/repo", busy, running: true });
+  }
+  const move = (id) => {
+    sessions.get(id).location = "/repo/wt";
+    emit("session.moved", id, { location: "/repo", data: { location: at("/repo/wt") } });
+  };
+  // Two move while their second read is answered from before the move: when
+  // it is done, one is not placed yet, and one is.
+  reading = async (id) => {
+    if (id !== "ses_moving" && id !== "ses_placed") return;
+    if (sessions.get(id).location !== "/repo") return sleep(id === "ses_moving" ? 100 : 0);
+    setTimeout(() => move(id), 0);
+    await sleep(20);
+    sessions.get(id).location = "/repo";
+    setTimeout(() => (sessions.get(id).location = "/repo/wt"), 5);
+  };
+  const cleanup = await plugin.setup(context("/repo"));
+  await sleep(50);
+  // While catch-up asks: one ends; one ends before its times and `wait` say
+  // so; one ends, and one ends and starts again, before any event says so;
+  // one ends and starts again; one moves; one moves with its event late; and
+  // one is deleted.
+  end("ses_root");
+  emit("session.execution.succeeded", "ses_settling");
+  sessions.get("ses_unheard").idle = Date.now();
+  sessions.get("ses_superseded").busy = Date.now();
+  end("ses_replaced");
+  Object.assign(sessions.get("ses_replaced"), { busy: Date.now() + 1, running: true });
+  emit("session.execution.started", "ses_replaced", { created: sessions.get("ses_replaced").busy });
+  move("ses_moved");
+  sessions.get("ses_drifted").location = "/repo/wt";
+  sessions.delete("ses_deleted");
+  await sleep(500);
+  move("ses_drifted");
+  await sleep(500);
+  await cleanup();
+} else if (scenario === "catch-up-seen") {
+  // A turn this server's instances saw start, and a reload while it runs.
+  const first = await plugin.setup(context("/repo"));
+  await until(count("register"));
+  const busy = Date.now();
+  sessions.set("ses_root", { location: "/repo", busy, running: true });
+  emit("session.execution.started", "ses_root", { created: busy });
+  await until(count("event"));
+  await first();
+  const second = await plugin.setup(context("/repo"));
+  await until((requests) => count("register")(requests) >= 2);
+  await sleep(800);
+  await second();
+} else if (scenario === "catch-up-reload") {
+  // A turn this server's instances saw start, and one that began while none
+  // listened: a reload that sets the next instance up before the last one's
+  // cleanup marks anything.
+  const first = await plugin.setup(context("/repo"));
+  const busy = Date.now();
+  sessions.set("ses_root", { location: "/repo", busy, running: true });
+  emit("session.execution.started", "ses_root", { created: busy });
+  await until(count("event"));
+  // An admitted publication keeps the cleanup from marking until it is done.
+  emit("session.execution.started", "ses_other", { created: busy });
+  sessions.set("ses_other", { location: "/repo", busy, running: true });
+  await sleep(50);
+  const cleaning = first();
+  sessions.set("ses_missed", { location: "/repo", busy: Date.now(), running: true });
+  const second = await plugin.setup(context("/repo"));
+  await cleaning;
+  await until(count("busy"));
+  await sleep(500);
+  // The caught-up turn's end is missed too, and its next start is published.
+  emit("session.execution.started", "ses_missed", { created: Date.now() + 1 });
+  await until((requests) => count("event")(requests) >= 3);
+  await second();
+} else if (scenario === "catch-up-gone") {
+  // The instance is cleaned up before it has finished asking.
+  sessions.set("ses_root", { location: "/repo", busy: Date.now() - 1000, running: true });
+  const cleanup = await plugin.setup(context("/repo"));
+  await sleep(50);
+  await cleanup();
+  await sleep(500);
+} else if (scenario === "catch-up-older-registry") {
+  // The registry a plugin from before catch-up left in a reloaded server.
+  globalThis[Symbol.for("dashpot.opencode.registry.v2")] = {
+    live: new Map(), seen: new Map(), sessions: new Map(), queues: new Map(), pending: new Set(),
+    routed: new Set(), helpers: 0, waiters: [], barrier: Promise.resolve(),
+  };
+  sessions.set("ses_root", { location: "/repo", busy: Date.now() - 1000, running: true });
+  const cleanup = await plugin.setup(context("/repo"));
+  await until(count("busy"));
+  end("ses_root");
+  await until(count("event"));
+  await cleanup();
+} else if (scenario === "catch-up-shell") {
+  sessions.set("ses_root", { location: "/repo", busy: Date.now() - 1000, running: true });
+  const cleanup = await plugin.setup(context("/repo"));
+  result.model = await shell({ OPENCODE_SESSION_ID: "ses_root", OPENCODE: "1" });
+  result.answered = Date.now();
+  await cleanup();
+} else if (scenario === "catch-up-failed") {
+  sessions.set("ses_root", { location: "/repo", busy: Date.now() - 1000, running: true });
+  if (process.env.STUB_READ_FAILS) broken.add("ses_root");
+  const cleanup = await plugin.setup(context("/repo"));
+  // Past the time a shell would wait for a catch-up that never answers.
+  await sleep(process.env.STUB_LISTING_HANGS ? 3300 : 500);
+  broken.clear();
+  result.shell = await shell({ OPENCODE_SESSION_ID: "ses_root", OPENCODE: "1" });
+  end("ses_root");
+  await until(count("event"));
   await cleanup();
 }
 console.log(JSON.stringify(result));
@@ -530,3 +704,135 @@ def test_at_most_eight_helpers_run_at_once(tmp_path: Path) -> None:
     assert len(started) == 10
     # The ninth waits for a slot an earlier helper releases.
     assert started[8] - started[0] >= 400
+
+
+def caught_up(requests: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """The sessions the plugin published as already running when it loaded."""
+    return [request["session"] for request in requests if request["kind"] == "busy"]
+
+
+def test_a_load_publishes_only_the_turns_this_server_is_already_running(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "catch-up")
+
+    # Not the idle session, the one this process does not run, the one whose
+    # end is recorded, the child, or the one at another location, whose own
+    # instance publishes it.
+    assert caught_up(requests) == [
+        {"id": "ses_root", "root": "ses_root", "location": "/repo"}
+    ]
+    # A catch-up is no event: it names none, and claims no sequence.
+    (busy,) = [request for request in requests if request["kind"] == "busy"]
+    assert "event" not in busy
+    # The caught-up start is not published again when its event arrives; the
+    # turn's end and the next turn's start are, after it.
+    after = requests[requests.index(busy) + 1 :]
+    assert [event[3] for event in published(after)] == [
+        "session.execution.succeeded",
+        "session.execution.started",
+    ]
+    assert published(requests) == published(after)
+    # Both instances that asked let go of their `wait`; the third had no need
+    # to ask about a turn already caught up.
+    assert result["aborted"] == 2
+
+
+def test_what_happens_while_a_load_catches_up_settles_the_session_itself(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "catch-up-raced")
+
+    assert caught_up(requests) == []
+    assert sorted((event[0], event[3]) for event in published(requests)) == [
+        ("ses_drifted", "session.moved"),
+        ("ses_moved", "session.moved"),
+        ("ses_moving", "session.moved"),
+        ("ses_placed", "session.moved"),
+        ("ses_replaced", "session.execution.started"),
+        ("ses_replaced", "session.execution.succeeded"),
+        ("ses_root", "session.execution.succeeded"),
+        ("ses_settling", "session.execution.succeeded"),
+    ]
+
+
+def test_a_load_after_the_server_went_unobserved_catches_up_on_a_known_turn(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "catch-up-seen")
+
+    # The last cleanup marked the running session unobserved, so the instance
+    # set up later publishes it again, though its start was received.
+    assert sorted(kinds(requests)[:3]) == ["event", "register", "unobserved"]
+    assert [session["id"] for session in caught_up(requests)] == ["ses_root"]
+    assert [event[3] for event in published(requests)] == ["session.execution.started"]
+
+
+def test_a_reload_catches_up_only_on_a_start_no_instance_received(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "catch-up-reload", STUB_DELAY_MS="300")
+
+    assert "unobserved" not in kinds(requests)[:-1]
+    assert [session["id"] for session in caught_up(requests)] == ["ses_missed"]
+    # The start of a later turn than the one caught up is no duplicate.
+    assert [(event[0], event[3]) for event in published(requests)][-1] == (
+        "ses_missed",
+        "session.execution.started",
+    )
+
+
+def test_an_instance_cleaned_up_while_it_asks_catches_up_on_nothing(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "catch-up-gone")
+
+    assert kinds(requests) == ["register"]
+
+
+def test_a_reload_after_an_upgrade_catches_up_on_the_older_registry(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "catch-up-older-registry")
+
+    assert [session["id"] for session in caught_up(requests)] == ["ses_root"]
+    assert [event[3] for event in published(requests)] == [
+        "session.execution.succeeded"
+    ]
+
+
+def test_a_resumed_turns_first_shell_waits_for_its_catch_up(tmp_path: Path) -> None:
+    result, requests = drive(tmp_path, "catch-up-shell", STUB_DELAY_MS="700")
+
+    (busy,) = [request for request in requests if request["kind"] == "busy"]
+    # The shell is prepared only once the helper has answered.
+    assert result["answered"] - busy["started"] >= 600
+    assert result["model"]["elapsed"] < 2500
+    # The last cleanup marks a session only a catch-up published, too.
+    (unobserved,) = [item for item in requests if item["kind"] == "unobserved"]
+    assert unobserved["locations"] == ["/repo"]
+
+
+# A release that offers no listing, a listing that fails or never answers, and
+# a session whose second read fails.
+@pytest.mark.parametrize(
+    "stub",
+    [
+        {"STUB_NO_LISTING": "1"},
+        {"STUB_LISTING_FAILS": "1"},
+        {"STUB_LISTING_HANGS": "1"},
+        {"STUB_READ_FAILS": "1"},
+    ],
+    ids=["no-listing", "listing-fails", "listing-hangs", "read-fails"],
+)
+def test_a_failed_catch_up_publishes_nothing_and_reaches_no_one(
+    tmp_path: Path, stub: dict[str, str]
+) -> None:
+    result, requests = drive(tmp_path, "catch-up-failed", **stub)
+
+    assert caught_up(requests) == []
+    assert result["shell"]["elapsed"] < 500
+    # The instance goes on publishing what it receives.
+    assert [event[3] for event in published(requests)] == [
+        "session.execution.succeeded"
+    ]

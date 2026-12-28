@@ -256,6 +256,9 @@ harness sent it. OpenCode has no hook events: its plugin's helper
 translates a session's own events, ordered by OpenCode's per-session
 sequence, into these events, a child session's as its root's Sub-agent
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)), and then calls the same publisher.
+A plugin instance that finds a root session's turn running when it loads, its
+start not known, publishes it as a start too
+([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)).
 
 The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose

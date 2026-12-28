@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md
+amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md
 ---
 
 # Keep sub-agent Workers, and qualify root-session Workers one harness at a time
@@ -50,6 +50,8 @@ reasons are weaker than the design stated, and the cost differs by harness:
 - **OpenCode.** A restarted service resumes cut-off turns the plugin does
   not observe, so their runs stay orphaned and `work start` is refused as
   stale, and an `always` answer saves a Project-wide rule.
+  [ADR 0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)
+  removes the first: the plugin catches up on those turns when it loads.
 - **The Lead link the design leaned to does not hold.** A link stored on the
   Worker's Agent Run is deleted by the Worker's own `work stop`.
 
@@ -65,6 +67,10 @@ harness re-opens when its trigger is met:
 | Codex | `codex queue` works from `workspace-write`, or `exec` accepts mail while it runs |
 | OpenCode | the plugin observes turns a restarted service resumes, and a pending ask survives a restart |
 | Any | [#474](https://github.com/ned2/dashpot/issues/474) shows a Sub-agent can be placed in a Worktree, which could narrow ADR 0066's blocker with no root sessions |
+
+[ADR 0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)
+meets the first half of OpenCode's trigger. The second half stands: at 2.6.7 a
+restart still cancels a pending ask.
 
 **[#444](https://github.com/ned2/dashpot/issues/444),
 [#477](https://github.com/ned2/dashpot/issues/477),
