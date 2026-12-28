@@ -1423,9 +1423,11 @@ login shells.
 
 **How to avoid it.** The running daemon applied each of these edits to
 `config.toml` to the next thread it started. A thread already loaded, which had
-had a turn, kept its file. By the source, a thread that writes no file
-[does not sweep](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/shell_snapshot.rs#L288-L297) either,
-so files left behind before `shell_snapshot = false` stay until someone deletes
+had a turn, kept its file. By the source, the sweep
+[starts with writing a snapshot](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/shell_snapshot.rs#L288-L297),
+and a thread with the feature off
+[never writes one](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/session.rs#L1674-L1695).
+So files left behind before `shell_snapshot = false` stay until someone deletes
 them.
 
 | Setting | The file | Commands |
@@ -1438,8 +1440,9 @@ them.
 
 An exclusion also dropped variables that only `.profile` or `.bashrc` exports.
 That was measured with the snapshot file on: with `shell_snapshot = false` each
-command runs those files, which may export them again. `shell_snapshot_v2`
-hands the state to each command through a temporary file that,
+command runs those files, which may export them again.
+
+`shell_snapshot_v2` hands the state to each command through a temporary file that,
 [by the source](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/exec-server/src/shell_snapshot_file.rs#L1-L28),
 has no name by the time anything is written to it.
 

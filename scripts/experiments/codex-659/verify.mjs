@@ -100,6 +100,7 @@ check("`daemon restart` takes the umask and environment of the terminal that ran
   assert.equal(onlyFile(restart.reloaded).mode, "0644");
   holds(restart.reloaded[0].exports, EVERY, changed);
   assert.equal(file("restart").mode, "0644");
+  holds(file("restart").exports, EVERY, changed);
   holds(command("restart").vars, EVERY, changed);
 });
 
@@ -173,12 +174,14 @@ check("the file goes with its thread", () => {
     for (const end of ends) assert(end.loadedFiles > 0 && end.left === 0, `${end.label} left no file`);
   }
 });
-check("SIGKILL leaves the files, and only a later new thread sweeps them, by the rollout's age", () => {
+check("SIGKILL leaves the files, and only a thread that writes a snapshot sweeps them, by the rollout's age", () => {
   const left = (step) => Object.values(one("leak", { step }).left);
   const killed = one("daemon.end", { route: "SIGKILL" });
   assert.deepEqual([killed.loadedFiles, killed.left], [3, 3]);
   assert.deepEqual(one("leak", { step: "killed" }).rollouts, { "leaked-four-days": true, "leaked-two-days": true, "leaked-no-turn": false });
-  for (const files of Object.values(one("leak", { step: "killed" }).held)) {
+  const { held } = one("leak", { step: "killed" });
+  assert.deepEqual(Object.keys(held), ["leaked-four-days", "leaked-two-days", "leaked-no-turn"]);
+  for (const files of Object.values(held)) {
     assert.equal(onlyFile(files).mode, "0664");
     holds(files[0].exports, EVERY);
   }
