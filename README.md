@@ -997,7 +997,10 @@ moves anything. Its conventions are recorded in
 - **Rollback:** when `git worktree add` fails, only a Branch this invocation
   created that still points at the base commit and is checked out nowhere,
   and the empty directories it created, are removed; a populated path, a
-  lock, or another creator's Worktree is reported and left alone. The
+  lock, or another creator's Worktree is reported and left alone. When the
+  Branch exists but this invocation did not confirm creating it, the empty
+  directories stay too, since another creator may be about to add its
+  Worktree there. The
   command verifies the result: a registered, unlocked, clean Worktree at the
   base commit on the new Branch, with the main Worktree unchanged.
 

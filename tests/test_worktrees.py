@@ -687,6 +687,33 @@ def test_a_losing_creator_never_owns_the_winners_branch(
     assert git(path, "status", "--porcelain") == ""
 
 
+@pytest.mark.parametrize("made_so_far", ["root", "path"])
+def test_a_losing_creator_leaves_the_winners_empty_directories(
+    tmp_path: Path, made_so_far: str
+) -> None:
+    """The winner's add is stopped just after it makes a directory, still empty."""
+    root = sim(tmp_path)
+    worktree_root = tmp_path / "p" / "sim.worktrees"
+    path = worktree_root / "worktree-protocol"
+    base = git(root, "rev-parse", "HEAD")
+    directory = worktree_root if made_so_far == "root" else path
+
+    def racing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if list(args[:2]) == ["git", "update-ref"]:
+            # The loser has made the Worktree Root, and the winner takes the Branch.
+            assert worktree_root.is_dir()
+            git(root, "branch", "worktree-protocol", base)
+            directory.mkdir(exist_ok=True)
+        return run_command(args, cwd, timeout)
+
+    with pytest.raises(WorktreeCreateError) as failure:
+        create(root, git_adapter=Git(root, runner=racing))
+
+    assert "Branch worktree-protocol was left alone" in str(failure.value)
+    assert directory.is_dir()
+    assert local_branches(root) == {"main", "worktree-protocol"}
+
+
 def test_concurrent_creators_yield_one_worktree_one_branch_and_one_error(
     tmp_path: Path,
 ) -> None:
@@ -705,7 +732,8 @@ def test_concurrent_creators_yield_one_worktree_one_branch_and_one_error(
     errors = [item for item in outcomes if isinstance(item, WorktreeCreateError)]
     created = [plan for plan in plans if plan.created]
     expected = str(tmp_path / "p" / "sim.worktrees" / "worktree-protocol")
-    assert len(created) == 1
+    # A failure reports what each creator got back, which names the interleaving.
+    assert len(created) == 1, outcomes
     # The loser failed either in Git (an error naming the winner) or on a
     # refusal computed after the winner finished.
     assert len(errors) + len([plan for plan in plans if plan.refusals]) == 1
@@ -728,6 +756,8 @@ def test_lost_race_rolls_back_only_the_branch_this_invocation_created(
             assert git(root, "rev-parse", "worktree-protocol") == git(
                 root, "rev-parse", "HEAD"
             )
+            # An add stopped early can leave the directory it made, still empty.
+            (tmp_path / "p" / "sim.worktrees" / "worktree-protocol").mkdir()
             return CommandResult(list(args), 128, "", "fatal: simulated failure")
         return run_command(args, cwd, timeout)
 
@@ -817,7 +847,8 @@ def test_a_branch_made_after_the_plan_is_never_rolled_back(
     assert "Branch worktree-protocol was left alone" in message
     assert "git branch -D" not in message
     assert "worktree-protocol" in local_branches(root)
-    assert not (tmp_path / "p" / "sim.worktrees").exists()
+    # The Branch's creator may be about to add its Worktree under this root.
+    assert list((tmp_path / "p" / "sim.worktrees").iterdir()) == []
 
 
 @pytest.mark.parametrize("ending", ["refused", "missing", "timed-out", "unconfirmed"])
@@ -859,7 +890,9 @@ def test_branch_creation_without_confirmed_success_never_authorizes_deletion(
         {"main", "worktree-protocol"} if ending == "unconfirmed" else {"main"}
     )
     assert worktree_paths(root) == [str(root)]
-    assert not path.parent.exists()
+    assert not path.exists()
+    # A Branch nobody confirmed making may be another creator's, still adding.
+    assert path.parent.exists() == (ending == "unconfirmed")
     assert git(root, "status", "--porcelain") == ""
 
 
