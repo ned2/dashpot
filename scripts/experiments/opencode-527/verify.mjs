@@ -128,7 +128,15 @@ check("a question is a form: it publishes no permission event", () => {
   assert(!story("question").some((event) => event.startsWith("permission.")));
   assert.deepEqual(story("question").filter((event) => event.startsWith("form.")), ["form.created", "form.replied", "form.created", "form.cancelled"]);
 });
+// The plugins go down with their location or service, so an instance may miss a
+// cancellation, and every instance may; one that is heard is a rejection.
+const cancelled = (names) => {
+  const heard = names.map((name) => story(name).slice(0, 3)).filter((events) => events[2]?.startsWith("permission.replied"));
+  assert(heard.length > 0, `a cancellation of ${names} was heard`);
+  for (const events of heard) assert.deepEqual(events, ["execution.started", "permission.asked", "permission.replied reject"]);
+};
 check("a reload cancels every open ask, and the turns go on without them", () => {
+  cancelled(RELOADS.flatMap((round) => [round, `${round}-child`]));
   for (const round of RELOADS) {
     assert.equal(labelled("reload", round).status, 0);
     for (const name of [round, `${round}-child`]) {
@@ -144,6 +152,7 @@ check("a restarted service resumes the turns with none of their asks open", () =
     }
     assert.equal(openIn(`${round}-resumed`, round).active, true);
   }
+  cancelled(["stop", "stop-child"]);
   // Killed, it publishes no answer; the ask's only later event is the next ask.
   assert.deepEqual(story("kill").slice(0, 3), ["execution.started", "permission.asked", "permission.asked"]);
 });

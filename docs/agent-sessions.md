@@ -1125,8 +1125,9 @@ In the dashboard, an OpenCode session's state means:
   up on a root's turn; the session and its Issue work are unchanged.
   Cleanup names that server. `opencode reload` cleans every instance up
   before setting any up again, but at 2.0.22 sets them up within that
-  second, so a reload changes no session's state. As for every harness,
-  unknown also means Dashpot cannot observe the server at all.
+  second, so a reload changes no session's state but that of one asking,
+  whose asks it cancels. As for every harness, unknown also means Dashpot
+  cannot observe the server at all.
 - **Gone.** The server exited. A bound run is listed as an
   [Orphaned Agent Run](domain-language.md) (`◌`) under the gone server
   ([ADR 0080](adr/0080-keep-a-retired-opencode-generations-backend-on-its-sessions.md)),

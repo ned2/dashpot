@@ -30,6 +30,7 @@ from test_opencode import (
     CHILD,
     REPLACEMENT,
     ROOT,
+    SERVER,
     Server,
     answer,
     below,
@@ -303,6 +304,15 @@ def test_forgetting_a_child_forgets_its_ask(project: Path, server: Server) -> No
     assert list(kept["permissionAsks"]) == ["per_root"]
     assert state(project, server) == "asking"
 
+    # With its last ask gone, the record has the shape of one that had none.
+    server.replied(project, "per_root")
+    server.asked(project, "per_other", OTHER_CHILD, root=ROOT)
+    forget_named_subagents(project, ROOT, [OTHER_CHILD])
+    kept = record(project)
+    assert kept is not None
+    assert "permissionAsks" not in kept
+    assert state(project, server) == "running"
+
 
 # --- Answers that say nothing -------------------------------------------------
 
@@ -328,8 +338,60 @@ def test_an_answer_leaves_a_session_marked_unobserved_as_it_was(
     server.unobserved(project)
 
     assert answer(server.replied(project)) == {"result": "stale"}
-
     assert state(project, server) == "unknown"
+    marked = record(project)
+    assert marked is not None
+    assert "permissionAsks" not in marked
+
+    # The next events that clear the mark do not bring the ask back.
+    server.asked(project, "per_two")
+    assert state(project, server) == "asking"
+    server.replied(project, "per_two")
+    assert state(project, server) == "running"
+
+
+def test_a_childs_next_event_brings_back_no_ask_answered_unobserved(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    server.asked(project, "per_root")
+    server.asked(project, "per_kept")
+    server.unobserved(project)
+
+    server.replied(project, "per_root")
+    # Of two asks open, only the one answered goes.
+    marked = record(project)
+    assert marked is not None
+    assert set(marked["permissionAsks"]) == {"per_kept"}
+    server.replied(project, "per_kept")
+    server.finish(project, CHILD, root=ROOT)
+
+    assert state(project, server) == "running"
+
+
+def test_an_answer_is_heard_from_the_server_that_runs_the_child(
+    project: Path, server: Server, below: Callable[..., ProcessLookup]
+) -> None:
+    # A Sub-agent goes on in one server while another runs its root (ADR 0107).
+    other = Server(below(REPLACEMENT, SERVER), host=REPLACEMENT)
+    server.lookup = below(SERVER, REPLACEMENT)
+    other.turn(project, CHILD, root=ROOT)
+    other.asked(project, "per_child", CHILD, root=ROOT)
+    server.turn(project)
+    assert state(project, server) == "asking"
+
+    # The server that runs neither has nothing to say of the ask.
+    assert answer(other.replied(project, "per_child")) == {"result": "stale"}
+    assert state(project, server) == "asking"
+    replied = other.replied(project, "per_child", CHILD, root=ROOT)
+
+    assert replied.written == ("PermissionReplied",)
+    assert state(project, server) == "running"
+    kept = record(project)
+    assert kept is not None
+    assert kept["sessionProcess"]["pid"] == SERVER.pid
+    assert kept["liveSubagents"] == [CHILD]
 
 
 @pytest.mark.parametrize(
@@ -407,6 +469,45 @@ def test_an_ask_open_across_a_move_goes_with_its_session(
     server.replied(other, "per_root")
     server.replied(other, "per_child", CHILD, root=ROOT)
     assert state(other, server) == "running"
+
+
+def test_a_root_that_moves_to_another_project_while_asking_is_in_its_turn(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    other = repository(tmp_path / "other").resolve()
+    server.turn(project)
+    server.asked(project)
+    server.event("moved", project, to=other)
+
+    arrived = record(other)
+    assert arrived is not None
+    # What an older Dashpot reads, and what a catch-up leaves alone.
+    assert arrived["state"] == "running"
+    assert answer(server.busy(other)) == {"result": "stale"}
+    assert state(other, server) == "asking"
+    server.unobserved(other)
+    assert state(other, server) == "unknown"
+    server.replied(other)
+    server.finish(other)
+    assert state(other, server) == "waiting"
+
+
+def test_forgetting_a_child_leaves_a_moved_roots_own_ask_in_its_turn(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    other = repository(tmp_path / "other").resolve()
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    server.asked(project)
+    server.event("moved", project, to=other)
+
+    forget_named_subagents(other, ROOT, [CHILD])
+
+    kept = record(other)
+    assert kept is not None
+    assert (kept["state"], kept["liveSubagents"]) == ("running", [])
+    server.unobserved(other)
+    assert state(other, server) == "unknown"
 
 
 # --- What an asking session protects ------------------------------------------

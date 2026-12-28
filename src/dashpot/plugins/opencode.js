@@ -234,26 +234,31 @@ const route = async (shared, sessionID) => {
 // One ordered queue per root: a root's publications and its children's reach
 // the helper one at a time, in the order they were admitted, so a child's
 // event never overtakes its root's move; separate roots publish
-// concurrently. Every publication first waits for a last instance's
-// cleanup to finish marking its sessions.
-const enqueue = (shared, key, task) => {
+// concurrently. A child whose root was not known yet has a queue of its own,
+// which its later publications in its root's wait for. Every publication
+// first waits for a last instance's cleanup to finish marking its sessions.
+const enqueue = (shared, key, sessionID, task, { answer = false } = {}) => {
   let queue = shared.queues.get(key);
   if (!queue) {
     queue = { tail: Promise.resolve(), pending: 0 };
     shared.queues.set(key, queue);
   }
   // A full queue loses the event; the session's next accepted publication
-  // corrects its state.
-  if (queue.pending >= QUEUE_LIMIT) return undefined;
-  queue.pending++;
+  // corrects its state. None would correct a lost answer to a permission ask,
+  // so an answer is always taken, and takes no other event's place. The asks
+  // kept bound them.
+  if (!answer && queue.pending >= QUEUE_LIMIT) return undefined;
+  if (!answer) queue.pending++;
+  const apart = key === sessionID ? undefined : shared.queues.get(sessionID)?.tail;
   const run = queue.tail
+    .then(() => apart)
     .then(() => shared.barrier)
     .then(task)
     .catch(() => null)
     .finally(() => {
-      queue.pending--;
+      if (!answer) queue.pending--;
       shared.pending.delete(run);
-      if (queue.pending === 0 && shared.queues.get(key) === queue) shared.queues.delete(key);
+      if (queue.tail === run && shared.queues.get(key) === queue) shared.queues.delete(key);
     });
   queue.tail = run;
   shared.pending.add(run);
@@ -276,18 +281,24 @@ const learn = (shared, sessionID, at, caughtUp) => {
 
 // Publish that a session's ask opened or is over. OpenCode numbers neither
 // event, so the queue's order alone places them among the session's others.
+// An answer the helper did not acknowledge is published once more, since
+// until the asker's next boundary nothing else would end the ask.
 const publishAsk = (shared, generation, sessionID, type, request, id) => {
   const admitted = routeKnown(shared, sessionID);
-  return enqueue(shared, admitted?.root ?? sessionID, async () => {
+  const answer = type === "permission.replied";
+  const publish = async () => {
     const found = admitted ?? (await route(shared, sessionID));
     if (!found) return null;
     routed(shared, found.location);
-    return invoke(shared, generation, {
+    const publication = {
       kind: "event",
       session: { id: sessionID, root: found.root, location: found.location },
       event: { id, type, request },
-    });
-  });
+    };
+    const acknowledgment = await invoke(shared, generation, publication);
+    return acknowledgment || !answer ? acknowledgment : invoke(shared, generation, publication);
+  };
+  return enqueue(shared, admitted?.root ?? sessionID, sessionID, publish, { answer });
 };
 
 // Admit a permission ask or its answer. An ask with no `source` was made by
@@ -348,7 +359,7 @@ const admit = (shared, generation, event) => {
   }
   const admitted = routeKnown(shared, sessionID);
   const reason = typeof data.reason === "string" && REASON.test(data.reason) ? data.reason : undefined;
-  enqueue(shared, admitted?.root ?? sessionID, async () => {
+  enqueue(shared, admitted?.root ?? sessionID, sessionID, async () => {
     const found = admitted ?? (await route(shared, sessionID));
     if (!found) return null;
     const moved = event.type === "session.moved";
@@ -380,7 +391,7 @@ const recover = async (shared, generation, location, sessions) => {
       if (typeof id !== "string") continue;
       const answer = await read(shared, id, METADATA_DEADLINE_MS);
       if (!answer?.missing) continue;
-      enqueue(shared, recovered.id, () =>
+      enqueue(shared, recovered.id, id, () =>
         invoke(shared, generation, { kind: "gone", session: { id, root: recovered.id, location } }),
       );
     }
@@ -440,7 +451,7 @@ const catchUp = async (shared, ctx, generation, location) => {
     // Nothing yields between those checks and the queue, so an end is admitted
     // either before them or behind this publication.
     learn(shared, id, busy, true);
-    await enqueue(shared, id, () => {
+    await enqueue(shared, id, id, () => {
       routed(shared, location);
       return invoke(shared, generation, { kind: "busy", session: { id, root: id, location } });
     });
@@ -452,19 +463,29 @@ const catchUp = async (shared, ctx, generation, location) => {
 // earlier instance went. A location that shuts down, as every one does on
 // `opencode reload`, cancels its asks, and may do so once no instance is left
 // to hear it; `ctx.permission.list` gives those still open here (ADR 0219).
+// Where OpenCode does not say, the ask is taken to be cancelled, as every one
+// a reload finds is.
 const settleAsks = async (shared, ctx, generation, location) => {
+  const openOf = async (sessionID) => {
+    try {
+      const answer = await Promise.race([ctx.permission.list({ sessionID }), sleep(METADATA_DEADLINE_MS)]);
+      const open = answer?.data ?? answer;
+      return Array.isArray(open) ? open : [];
+    } catch {
+      return [];
+    }
+  };
   const settleOne = async ([request, { sessionID }]) => {
-    const answer = await ctx.permission.list({ sessionID });
-    const open = answer?.data ?? answer;
+    const open = await openOf(sessionID);
     // Its own answer, or its session's boundary, may have arrived meanwhile.
-    if (!Array.isArray(open) || !shared.asks.has(request) || !shared.live.has(generation)) return;
+    if (!shared.asks.has(request) || !shared.live.has(generation)) return;
     const still = open.some((ask) => ask?.id === request);
     if (!still) shared.asks.delete(request);
     const type = still ? "permission.asked" : "permission.replied";
     await publishAsk(shared, generation, sessionID, type, request, randomUUID());
   };
   const asked = [...shared.asks].filter(([, ask]) => ask.location === location);
-  await Promise.all(asked.map((ask) => settleOne(ask).catch(() => {})));
+  await Promise.all(asked.map(settleOne));
 };
 
 const majorVersion = (version) => Number.parseInt(String(version ?? "").split(".")[0], 10);

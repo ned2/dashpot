@@ -651,7 +651,7 @@ def _open_asks(
     if current.event == "PermissionReplied":
         asks.pop(current.ask_id, None)
     elif current.event == "PermissionAsked":
-        # One published again, as after a reload, keeps its age.
+        # One published again while it is kept, as after a reload, keeps its age.
         asks.setdefault(
             current.ask_id,
             PermissionAsk(
@@ -984,9 +984,13 @@ def observed_state(current: HookRecord) -> StoredState:
 
     A main turn that stops while a sub-agent it delegated to is still working
     leaves the session running; a sub-agent stopping while the main turn is
-    still in flight leaves it running too.
+    still in flight leaves it running too. So does an open permission ask,
+    which a turn waits on: a session that arrives in another Project with one
+    is in the middle of that turn (ADR 0219).
     """
-    if current.state == "waiting" and current.live_subagents:
+    if current.state == "waiting" and (
+        current.live_subagents or current.permission_asks
+    ):
         return "running"
     if ends_subagent(current) and current.turn_started_at:
         return "running"
@@ -1541,6 +1545,8 @@ class HookRecordStore(LockedRecordStore):
                 not remaining
                 and record.state == "running"
                 and record.turn_started_at is None
+                # The session's own ask still waits in a turn (ADR 0219).
+                and not stored.get("permissionAsks")
             ):
                 stored["state"] = "waiting"
             self.replace(key, stored)

@@ -56,14 +56,21 @@ An ask ends at the first of these:
    deleted. A root's boundary ends the root's own asks and no Sub-agent's.
 3. **A Sub-agent no longer being listed as working**, for that Sub-agent's
    asks, whichever way it left the list.
-4. **Another Host Process taking the session over.** The service that
-   restarts holds none of the asks its predecessor had, so neither
+4. **Another Host Process taking the session over**, for the session's own
+   asks. A Sub-agent that another live server runs keeps its own. The service
+   that restarts holds none of the asks its predecessor had, so neither
    [ADR 0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)'s
    catch-up nor its absence leaves one showing.
 
 So an ask whose answer never arrives ends at the next boundary, and the
 session falls back to `running` or `waiting`. A move is no boundary: an open
-ask goes with the session, to another Project too.
+ask goes with the session, to another Project too. The run did not move a
+session with an ask open; a move is one of the events inside an execution
+([ADR 0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
+
+An answer also ends the ask of a session that reads `unknown` because no
+plugin instance observed it. The session goes on reading `unknown`, and its
+next event does not bring the ask back.
 
 A Sub-agent's ask counts on its root, as its other activity does
 ([ADR 0016](0016-hold-a-session-running-while-its-sub-agents-work.md)). The
@@ -80,8 +87,9 @@ absent while none is open. The state a person reads is derived from the two.
 - When the last ask ends, the state below it is already right. Nothing has to
   remember what to go back to.
 - The record of an asking session says `running` underneath, since a turn or a
-  Sub-agent is always waiting on the ask. So a catch-up leaves that record
-  alone, as it does any running one.
+  Sub-agent is always waiting on the ask. That holds after a move to another
+  Project too, where a session otherwise arrives `waiting`. So a catch-up
+  leaves that record alone, as it does any running one.
 - A Dashpot from before this one reads the record as `running`, as it did. It
   keeps the field it does not know. It would have refused a record whose state
   was `asking`, and shown no session at all.
@@ -95,11 +103,19 @@ since they have no sequence to compare.
 - **An ask no tool made is not published.** A client can open one over HTTP in
   an idle session. It names no `source`, no turn waits on it, and no boundary
   would end it.
+- **An answer is not dropped for want of room.** The queue for a root refuses
+  an event beyond its 16th, since the session's next publication corrects its
+  state. Nothing but the answer ends one ask of several, and an `always` can
+  answer many at once. So the queue takes every answer, and publishes one
+  again when the helper does not acknowledge it.
 - **An answer that reaches no instance is made up for.** `opencode reload`
-  cancels every ask, and in the run one cancellation reached no instance. So
-  when an instance is set up, it asks OpenCode, in process, which of the asks
-  known at its location are still open. It publishes the others as answered.
-  Observation itself still asks the service nothing.
+  cancels every ask as it takes the plugins down, so a cancellation can miss
+  an instance, as one did in the run's service stop, and in an earlier trial a
+  reload's missed them all. So when an instance is set up, it asks OpenCode, in
+  process, which of the asks known at its location are still open. It
+  publishes the others as answered, and all of them when OpenCode does not
+  say, since a reload leaves none open. Observation itself still asks the
+  service nothing.
 
 ### Questions are left out
 
@@ -125,8 +141,10 @@ asks alone. A session with a question open still reads `running`.
 
 ## Consequences
 
-- Each ask and each answer costs one run of the helper. OpenCode does not wait
-  for it, but a shell the session starts just after an answer does.
+- Each ask and each answer costs one run of the helper, and an answer the
+  helper does not acknowledge costs two. OpenCode does not wait for them, but a
+  shell the session starts just after an answer does. While a helper hangs, the
+  answers ahead of a turn's end delay its publication.
 - A Worker's Issue still reads `running` while the Worker asks: a Worker's
   state is only whether it is listed. The Lead's own row reads `asking`.
   Counting the Workers that wait on a person is

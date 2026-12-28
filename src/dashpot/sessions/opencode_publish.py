@@ -1,8 +1,8 @@
 """Translate an OpenCode plugin publication into the shared hook record rules.
 
-Dashpot's OpenCode plugin reports OpenCode v2's own session events, each
-with its durable sequence, and its own registration and last cleanup; this
-module decides what they mean (ADR 0090):
+Dashpot's OpenCode plugin reports OpenCode v2's own session events, each but
+a permission event with its durable sequence, and its own registration and
+last cleanup; this module decides what they mean (ADR 0090):
 
 - a root session's creation or fork starts its record, an execution's start
   is a running turn and its end, however it ended, a waiting one; a move is
@@ -17,8 +17,8 @@ module decides what they mean (ADR 0090):
   store it left (ADR 0109);
 - a permission ask and its answer are written on the root, a child's as its
   Sub-agent's; OpenCode numbers neither, so they are ordered by the plugin's
-  queue alone, and an answer says nothing where no live record of the root on
-  this Host Process could hold its ask (ADR 0219);
+  queue alone, and an answer never begins a record or an incarnation: it ends
+  its ask and says nothing else of the session (ADR 0219);
 - a root session the plugin finds busy when it loads, with no start of its
   own received, is written as an execution's start is, so a turn a restarted
   server resumed reads running (ADR 0218).
@@ -37,6 +37,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -512,8 +513,17 @@ def _publish(
             return _acknowledge("stale")
         if (
             name == "PermissionReplied"
-            and _observed_here(route.place.store, session.root, host) is None
+            and event is not None
+            and not _hears_answer(route.place.store, session, host)
         ):
+            # A marked root stays unknown, but must not read asking again once
+            # its next event clears the mark.
+            _rewrite_record(
+                route.place.store,
+                session.root,
+                host,
+                partial(_end_ask, request=event.request),
+            )
             return _acknowledge("stale")
         names: list[str] = []
         if name is not None:
@@ -550,9 +560,9 @@ def _publish(
             sessions = dict(record.sessions)
             deleted = list(record.deleted)
             sessions.pop(session.id, None)
-            if event is None or sequence is None or event.type == "session.deleted":
+            if event is None or event.type == "session.deleted":
                 deleted.append(session.id)
-            else:
+            elif sequence is not None:
                 sessions[session.id] = SessionEntry(
                     sequence=sequence, root=session.root if child else None
                 )
@@ -618,11 +628,12 @@ def _begins_incarnation(
 
     It does where the store holds no record of the root, or one naming
     another Host Process: the session began there, or resumed in a new
-    server. A move never begins one where it is written, nor does an end,
-    nor a Sub-agent's stop where there is no record to stop it on; a move to
-    another Project begins one in that Project's store (``_arrive``).
+    server. A move never begins one where it is written, nor does an end or
+    an answer to a permission ask, nor a Sub-agent's stop where there is no
+    record to stop it on; a move to another Project begins one in that
+    Project's store (``_arrive``).
     """
-    if name in {"SessionMoved", "SessionEnd"}:
+    if name in {"SessionMoved", "SessionEnd", "PermissionReplied"}:
         return False
     records, unreadable = stored_session_records([store], "opencode", root)
     if not records:
@@ -646,6 +657,37 @@ def _observed_here(store: Path, root: str, host: ProcessIdentity) -> HookRecord 
         and process.identity.key == host.key
     )
     return record if here else None
+
+
+def _hears_answer(store: Path, session: PluginSession, host: ProcessIdentity) -> bool:
+    """Whether an answer on ``host`` is an event of the record ``store`` holds.
+
+    It is where ``host`` runs and observes the root, and where the asker is a
+    Sub-agent ``host`` runs of a root another Host Process does (ADR 0107).
+    """
+    if _observed_here(store, session.root, host) is not None:
+        return True
+    records, _unreadable = stored_session_records([store], "opencode", session.root)
+    if not records:
+        return False
+    record = records[0].record
+    process = record.session_process
+    return (
+        process is not None
+        and process.identity.key != host.key
+        and session.id in subagents_hosted_by(record, SessionProcessRecord.of(host))
+    )
+
+
+def _end_ask(raw: dict[str, Any], *, request: str | None) -> bool:
+    """Drop one permission ask from a stored record, keeping all else it says."""
+    asks = raw.get("permissionAsks")
+    if not isinstance(asks, dict) or request not in asks:
+        return False
+    del asks[request]
+    if not asks:
+        del raw["permissionAsks"]
+    return True
 
 
 def _reads_running(store: Path, root: str, host: ProcessIdentity) -> bool:

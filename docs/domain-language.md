@@ -409,8 +409,8 @@ outlives its Host Process. Only OpenCode's are observed; a Claude Code or
 Codex session at a permission prompt reads running, since no reliable signal of
 the answer is in use for either yet
 ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
-_Avoid_: waiting for a session that asks, which means idle between turns;
-calling OpenCode's `question` tool a Permission Ask
+_Avoid_: the state name `waiting` for a session that asks, since that state
+means idle between turns; calling OpenCode's `question` tool a Permission Ask
 
 **Agent Run**:
 A time-bounded period during one Agent Session when it is explicitly working
@@ -532,11 +532,15 @@ A Publisher Generation is one instance of Dashpot's OpenCode plugin, named by
 a random value it draws when OpenCode sets the instance up. One OpenCode
 server sets up an instance per location it serves, and every live instance
 on a Host Process may publish any of its sessions: a generation no longer
-owns publication, and OpenCode's own per-session sequence orders it. As it is
-set up, a generation catches up on the turns its Host Process is already
-running at its location, publishing each root session's as a start unless that
-start is already known
-([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)). A
+owns publication, and OpenCode's own per-session sequence orders it, save
+for a Permission Ask and its answer, which have none and keep the order they
+were published in. As it is set up, a generation catches up on the turns its
+Host Process is already running at its location, publishing each root
+session's as a start unless that start is already known
+([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)),
+and publishes as answered each Permission Ask known at its location that is
+no longer open
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)). A
 Host Process whose last live instance is cleaned up leaves its running
 sessions unobserved
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).

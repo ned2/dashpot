@@ -3048,8 +3048,8 @@ session's open asks, from the instance at the ask's location.
 | The session is interrupted | `session.execution.interrupted` | Ends |
 | The session is deleted | `session.execution.interrupted`, then `session.deleted` | Ends |
 | A prompt is sent | Nothing | Waits on, with the ask open |
-| `opencode reload` | `permission.replied`, though it can reach no instance | Goes on, its tool told "Permission request cancelled because the location shut down." |
-| `opencode service stop` | `permission.replied` | [Resumed](#a-service-restart-with-turns-running-at-267) by the next service, with no ask open |
+| `opencode reload` | `permission.replied` with `reject`, if an instance is left to hear it | Goes on, its tool told "Permission request cancelled because the location shut down." |
+| `opencode service stop` | The same | [Resumed](#a-service-restart-with-turns-running-at-267) by the next service, with no ask open |
 | The service is killed | Nothing | Resumed the same way |
 
 - **A Sub-agent's ask is its own.** It stayed open, and the Sub-agent active,
@@ -3057,6 +3057,10 @@ session's open asks, from the instance at the ask's location.
 - **A tool's ask has a `source`,** naming the message and the call. One a
   client opened with `POST /api/session/<id>/permission` had none, and waited in
   an idle session with no turn running.
+- **A cancellation can go unheard.** A reload and a stop take the plugin
+  instances down as they cancel the asks. In the recorded stop, the probe
+  plugin heard one of the two cancellations, and Dashpot's plugin both. In an
+  earlier trial, which is not kept, one from a reload reached no instance.
 - **A question is a form.** The `question` tool published `form.created`, then
   `form.replied` or `form.cancelled`, and no permission event.
 

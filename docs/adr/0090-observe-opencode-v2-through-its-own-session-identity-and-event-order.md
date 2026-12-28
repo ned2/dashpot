@@ -397,6 +397,11 @@ it.
 
 ## Consequences
 
+- **Amended by [ADR 0219](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md).**
+  The plugin also publishes `permission.asked` and `permission.replied`, which
+  carry no durable sequence. The root's queue alone orders them, and a full
+  queue refuses no answer.
+
 - Amended by [ADR 0094](0094-let-a-root-opencode-session-move-itself-for-issue-work.md):
   a root session may move itself within its Repository for Issue work the
   person asked for, so who may trigger a move stays #148's question only

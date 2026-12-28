@@ -50,7 +50,8 @@ ISSUE_LIMIT = 36
 # sessions located on a row and the Issues column that summarizes the Agent
 # Runs bound to one.
 STATE_DESCRIPTION = (
-    "this Agent Session's own lifecycle state, observed at turn boundaries: "
+    "this Agent Session's own lifecycle state, observed at turn boundaries "
+    "and as a permission ask opens and ends: "
     "asking while a tool call waits for a person to grant it permission, which "
     "only OpenCode sessions report, running while a turn is in progress, "
     "waiting while idle between turns, "

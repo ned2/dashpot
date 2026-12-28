@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-29
 ---
 
 # Release Dashpot
@@ -119,8 +119,9 @@ package build as well as the installed-candidate checks below. Verify BSD
 - [ ] For each supported harness, install and diagnose integration, verify hook
   trust and the live process adapter, and start/switch/stop Issue work from an
   already-running Agent Session.
-- [ ] Verify running/waiting lifecycle, normal exit, killed-session recovery,
-  linked Worktree routing, and the documented relocation/resume procedure.
+- [ ] Verify running/waiting lifecycle, OpenCode's asking state, normal exit,
+  killed-session recovery, linked Worktree routing, and the documented
+  relocation/resume procedure.
 - [ ] Reinstall a candidate in another temporary tool location and rerun
   integration; confirm repaired publisher paths and matching managed skills.
   Remove integration and verify unrelated hooks remain.
