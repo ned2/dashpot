@@ -195,7 +195,8 @@ or a recording that failed, names no writer and so no pane.
 It costs a second setting, in the person's `tmux.conf`, which changes their tmux
 server and runs a short shell command each time the id in a title changes. The
 hook reads the foreground process just after the title is written, so a client
-replaced within those milliseconds would be recorded as the writer (inference).
+replaced within those milliseconds would be recorded as the writer (inference
+here, and [measured since](codex-status-line-terminal-spike.md#the-hooks-race)).
 A title is untrusted text, so the hook passes one to the shell only when it is
 made of hexadecimal digits, `-` and a final `...`.
 
@@ -219,6 +220,20 @@ a thread's subscribed connections with each client's pid, or a title item
 holding the client's own pid. A client that wrote its title, or cleared it when
 it has none, each time it starts and each time it returns to the foreground
 would close the measured cases too.
+
+By source, Codex already reports its pid and the thread it shows to some
+terminals, since 0.176.0: an `OSC 7577` sequence that lets a terminal offer to
+resume the conversation (`tui/src/app/terminal_resume.rs`). It sends it only to a
+terminal it is directly in, on the same machine, that passed it a token. Inside
+tmux it sends nothing (`tui/src/terminal_capabilities.rs`).
+
+### The status line
+
+This spike did not consider Codex's status line, which can show the whole thread
+id and which other tools read from tmux. The
+[status line spike](codex-status-line-terminal-spike.md) for
+[#776](https://github.com/ned2/dashpot/issues/776) measures it, and also runs
+the hook's race.
 
 ## OpenCode
 

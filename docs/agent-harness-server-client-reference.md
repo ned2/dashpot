@@ -156,6 +156,11 @@ and keeping both sides' entries resolves it
 - The [#659 run](#shell-snapshots-at-01800) on `0.180.0` (2026-12-28): which
   inherited variables Codex writes to its shell snapshot files, who can read
   them, when they go, and what each way of avoiding them costs.
+- The [status line spike](spikes/codex-status-line-terminal-spike.md) on
+  `0.180.0` (2026-12-28) for [#776](https://github.com/ned2/dashpot/issues/776):
+  what a daemon-attached terminal's status line, read with tmux, says about the
+  thread it displays, in each state of the composer and while one client takes
+  the terminal over from another, beside the title and its tmux hook.
 
 ### Claude Code evidence
 
