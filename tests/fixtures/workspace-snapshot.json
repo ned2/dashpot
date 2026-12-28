@@ -169,6 +169,7 @@
       "workingDirectory": "/project:one",
       "lastActivityAt": null,
       "turnStartedAt": null,
+      "askedAt": null,
       "startedAt": null,
       "orphaned": false,
       "hostRestarted": null,

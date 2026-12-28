@@ -19,11 +19,11 @@ from .pydantic import (
 )
 
 SourceStatus = Literal["fresh", "stale", "unavailable"]
-RunState = Literal["running", "waiting", "unknown"]
+RunState = Literal["asking", "running", "waiting", "unknown"]
 # What a person reads about a session: its turn state, or that its process is
 # gone while its Agent Run is still held (an Orphaned Agent Run). The two are
 # different facts, so the published ``RunState`` stays turn activity alone.
-SessionActivity = Literal["running", "waiting", "unknown", "orphaned"]
+SessionActivity = Literal["asking", "running", "waiting", "unknown", "orphaned"]
 TargetAvailability = Literal["available", "unavailable"]
 # Git topology, as `git worktree list` reports it: the main working tree is
 # listed first, followed by each linked working tree.
@@ -196,10 +196,12 @@ class AgentRun(ObservationModel):
     issue_reference_hint: str | None
     working_directory: str | None = None
     # When the run was last observed doing something, when its running turn
-    # began, and when the run itself began. They answer different questions
-    # and only the first is an activity observation.
+    # began, when the oldest permission ask holding it ``asking`` was opened,
+    # and when the run itself began. They answer different questions and only
+    # the first is an activity observation.
     last_activity_at: str | None = None
     turn_started_at: str | None = None
+    asked_at: str | None = None
     started_at: str | None = None
     # An Orphaned Agent Run: its session's recorded process is gone although
     # no graceful end ended the run. Its ``state`` is then ``unknown`` and its

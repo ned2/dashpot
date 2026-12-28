@@ -68,6 +68,11 @@ class LegendSection:
 ACTIVITY_COLUMN_GLYPH = Glyph("◈", "the agent activity column")
 ACTIVITY_WIDTH = 1
 SESSION_STATE_GLYPHS: dict[SessionActivity, Glyph] = {
+    # Needing a person is what tells it from ``running``, so its shape differs
+    # as well as its colour (ADR 0219).
+    "asking": Glyph(
+        "▲", "an Agent Session is asking a person for permission", ATTENTION_COLORS
+    ),
     "running": Glyph("●", "an Agent Session is running", GOOD_COLORS),
     "waiting": Glyph("◐", "an Agent Session is waiting", ATTENTION_COLORS),
     "orphaned": Glyph(
@@ -93,8 +98,9 @@ def align_symbols(glyphs: Sequence[Glyph]) -> list[tuple[str, str]]:
 def liveliest(states: Iterable[SessionActivity]) -> SessionActivity | None:
     """The liveliest of these Agent Session states, or None when there are none.
 
-    Running ranks before waiting, before orphaned, before unknown: the order
-    the Sessions pane lists them in, which every activity column summarizes by.
+    Asking ranks before running, before waiting, before orphaned, before
+    unknown: the order the Sessions pane lists them in, which every activity
+    column summarizes by.
     """
     return min(states, key=SESSION_STATE_ORDER.__getitem__, default=None)
 

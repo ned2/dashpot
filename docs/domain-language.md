@@ -394,9 +394,23 @@ the old Codex client while the declared conversation continuation remains
 pending. A Claude Code `--bg` session's `SessionEnd` ends its run only once the
 session has not started again for 30 s
 ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)). A session is never permanently bound to an Issue; its lifecycle state
-(running, waiting, or unknown) and activity age (how long the current turn has
-run, or how long it has been idle) are observations of the session itself,
-taken at turn boundaries.
+(asking, running, waiting, or unknown) and activity age (how long its oldest
+open Permission Ask has waited, how long the current turn has run, or how long
+it has been idle) are observations of the session itself, taken at turn
+boundaries and, for OpenCode, as a Permission Ask opens and ends.
+
+**Permission Ask**:
+A tool call waiting for a person to grant or refuse it. While one is open its
+session's lifecycle state is **asking**, whether the tool is the session's own
+or a Sub-agent's; several open at once read as one. An ask ends when it is
+answered, and otherwise at the next boundary of the execution that made it:
+the session's own for its own ask, the Sub-agent's for a Sub-agent's. It never
+outlives its Host Process. Only OpenCode's are observed; a Claude Code or
+Codex session at a permission prompt reads running, since no reliable signal of
+the answer is in use for either yet
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
+_Avoid_: the state name `waiting` for a session that asks, since that state
+means idle between turns; calling OpenCode's `question` tool a Permission Ask
 
 **Agent Run**:
 A time-bounded period during one Agent Session when it is explicitly working
@@ -518,11 +532,15 @@ A Publisher Generation is one instance of Dashpot's OpenCode plugin, named by
 a random value it draws when OpenCode sets the instance up. One OpenCode
 server sets up an instance per location it serves, and every live instance
 on a Host Process may publish any of its sessions: a generation no longer
-owns publication, and OpenCode's own per-session sequence orders it. As it is
-set up, a generation catches up on the turns its Host Process is already
-running at its location, publishing each root session's as a start unless that
-start is already known
-([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)). A
+owns publication, and OpenCode's own per-session sequence orders it, save
+for a Permission Ask and its answer, which have none and keep the order they
+were published in. As it is set up, a generation catches up on the turns its
+Host Process is already running at its location, publishing each root
+session's as a start unless that start is already known
+([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)),
+and publishes as answered each Permission Ask known at its location that is
+no longer open
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)). A
 Host Process whose last live instance is cleaned up leaves its running
 sessions unobserved
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
@@ -828,9 +846,9 @@ block, whose colours distinguish its states, and the `↑` that the Branches
 `INTEGRATED` cell and the Issues header sort marker share, each read on its
 own surface
 ([ADR 0040](adr/0040-summarize-integration-across-a-branch-rows-refs.md)).
-The shared agent-activity column (`◈`) uses `●` running, `◐` waiting, and
-`○` unknown. Sessions shows one Agent Session; Worktrees and Branches summarize
-located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
+The shared agent-activity column (`◈`) uses `▲` asking, `●` running, `◐`
+waiting, and `○` unknown. Sessions shows one Agent Session; Worktrees and
+Branches summarize located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
 Workers assigned to each Issue that their Lead's hooks report working, through
 their own Sub-agents too, never a Lead's own state on its Workers' Issues. The
 liveliest state wins and an absent aggregate is blank. While Sessions,

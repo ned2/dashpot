@@ -6,12 +6,14 @@ each event once across every instance of one server, routes a child's
 activity to its root and a move by where its session was, prepares every
 shell, marks the server unobserved when its last instance goes, recovers a
 deletion no instance received, and bounds its queues and helpers; and to
-what ADR 0218 adds, the catch-up of the turns already running when it loads.
+what ADR 0218 adds, the catch-up of the turns already running when it loads;
+and to what ADR 0219 adds, the permission asks it publishes and settles.
 The fake server's events, sessions and errors take the shapes the #405 trace
 recorded at OpenCode 2.0.22; a missing session's error is also given the tag
 OpenCode 2.6.0 renamed it to (#759), and a session's execution times and
 `wait` behave as the #526 trace recorded at 2.6.7, except that a turn of
-another process on the same data is OpenCode's source's.
+another process on the same data is OpenCode's source's. A permission event's
+shape is the #527 trace's, at 2.6.7.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -35,20 +38,24 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node
 
 # Answers like the helper: a registration with the roots in STUB_SESSIONS,
 # anything else accepted, after STUB_DELAY_MS (only for an event of
-# STUB_SLOW_TYPE, when that is set). Each invocation is logged with
+# STUB_SLOW_TYPE, when that is set), save that it never answers the first
+# publication of an event of STUB_LOSE_FIRST. Each invocation is logged with
 # when it started, so a test can read what the plugin sent and when.
 STUB = """#!/usr/bin/env node
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const started = Date.now();
+const logged = () => (existsSync(process.env.STUB_LOG) ? readFileSync(process.env.STUB_LOG, "utf8") : "");
 let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   const request = JSON.parse(input);
+  const lost = request.event?.type === (process.env.STUB_LOSE_FIRST ?? null) && !logged().includes(request.event.id);
   appendFileSync(process.env.STUB_LOG, JSON.stringify({ ...request, started }) + "\\n");
   const answer =
     request.kind === "register"
       ? { result: "accepted", sessions: JSON.parse(process.env.STUB_SESSIONS ?? "[]") }
       : { result: "accepted" };
+  if (lost) process.exit(1);
   const slow = process.env.STUB_SLOW_TYPE;
   const delay = slow && request.event?.type !== slow ? 0 : Number(process.env.STUB_DELAY_MS ?? 0);
   setTimeout(() => console.log(JSON.stringify(answer)), delay);
@@ -133,6 +140,12 @@ const context = (directory, version = "2.0.22") => ({
       return infoOf(sessionID);
     },
   },
+  permission: {
+    list: async ({ sessionID }) => {
+      if (process.env.STUB_ASKS_FAIL) throw new Error("connection reset");
+      return [...asks].filter(([, ask]) => ask.sessionID === sessionID).map(([id]) => ({ id, sessionID }));
+    },
+  },
   event: { subscribe: ({ signal }) => stream(signal) },
   shell: { hook: async (name, run) => shellHooks.push({ name, run }) },
 });
@@ -150,6 +163,20 @@ const emit = (type, sessionID, { location, data = {}, created = Date.now() } = {
     data: { sessionID, ...data },
   };
   for (const subscriber of subscribers) subscriber(event);
+};
+// The asks open now, and a permission event, which has no durable sequence.
+const asks = new Map();
+const broadcast = (type, location, data) => {
+  const event = { id: `evt_${++events}`, created: Date.now(), type, ...(location ? { location: at(location) } : {}), data };
+  for (const subscriber of subscribers) subscriber(event);
+};
+const ask = (id, sessionID, { location = "/repo", source = { type: "tool", id: "call_1", messageID: "msg_1" } } = {}) => {
+  asks.set(id, { sessionID });
+  broadcast("permission.asked", location, { id, sessionID, action: "bash", resources: ["ls"], save: [], ...(source ? { source } : {}) });
+};
+const reply = (requestID, sessionID, answer = "once") => {
+  asks.delete(requestID);
+  broadcast("permission.replied", null, { requestID, sessionID, reply: answer });
 };
 // End a running session's execution, as the server does: its recorded time,
 // the event, and then every `wait` for it.
@@ -436,6 +463,74 @@ if (scenario === "guard") {
   result.shell = await shell({ OPENCODE_SESSION_ID: "ses_root", OPENCODE: "1" });
   end("ses_root");
   await until(count("event"));
+  await cleanup();
+} else if (scenario === "asks") {
+  const cleanups = [await plugin.setup(context("/repo")), await plugin.setup(context("/repo/wt"))];
+  emit("session.created", "ses_root", { location: "/repo", data: { location: at("/repo") } });
+  emit("session.created", "ses_child", { location: "/repo", data: { location: at("/repo"), parentID: "ses_root" } });
+  emit("session.execution.started", "ses_root");
+  ask("per_root", "ses_root");
+  ask("per_child", "ses_child");
+  reply("per_child", "ses_child");
+  // Made over HTTP, by no tool call: neither it nor its answer is published.
+  ask("per_http", "ses_root", { source: null });
+  reply("per_http", "ses_root");
+  // Its own turn's end is what ends the root's ask: an answer after it is late.
+  emit("session.execution.interrupted", "ses_root", { data: { reason: "user" } });
+  reply("per_root", "ses_root", "reject");
+  // Neither names an ask Dashpot can keep.
+  ask("per bad", "ses_root");
+  ask("per_bad_session", "ses root");
+  emit("session.execution.started", "ses_root");
+  await until((requests) => count("event")(requests) >= 8);
+  await sleep(300);
+  for (const cleanup of cleanups) await cleanup();
+} else if (scenario === "asks-reload") {
+  // A reload, with an instance at another location still up: of the asks the
+  // reloaded location had, one was cancelled with no instance hearing it, one
+  // is still open, and one is another location's.
+  const other = await plugin.setup(context("/repo/wt"));
+  const first = await plugin.setup(context("/repo"));
+  sessions.set("ses_other", { location: "/repo/wt" });
+  emit("session.created", "ses_root", { location: "/repo", data: { location: at("/repo") } });
+  emit("session.created", "ses_child", { location: "/repo", data: { location: at("/repo"), parentID: "ses_root" } });
+  ask("per_lost", "ses_child");
+  ask("per_open", "ses_root");
+  ask("per_elsewhere", "ses_other", { location: "/repo/wt" });
+  await until((requests) => count("event")(requests) >= 5);
+  await first();
+  asks.delete("per_lost");
+  asks.delete("per_elsewhere");
+  const second = await plugin.setup(context("/repo"));
+  await sleep(1000);
+  // The one still open is answered as any other.
+  reply("per_open", "ses_root");
+  await sleep(500);
+  await second();
+  await other();
+} else if (scenario === "asks-burst") {
+  // More asks than a root's queue admits, opened a few at a time and all
+  // answered at once, as one `always` can, just before the turn ends.
+  const cleanup = await plugin.setup(context("/repo"));
+  emit("session.created", "ses_root", { location: "/repo", data: { location: at("/repo") } });
+  for (let step = 0; step < 20; step++) {
+    ask(`per_${step}`, "ses_root");
+    if (step % 10 === 9) await until((requests) => count("event")(requests) >= step + 2);
+  }
+  for (let step = 0; step < 20; step++) reply(`per_${step}`, "ses_root", "always");
+  emit("session.execution.succeeded", "ses_root");
+  await until((requests) => count("event")(requests) >= 42);
+  await cleanup();
+} else if (scenario === "asks-unknown-child") {
+  // A child no instance saw created: its ask is read into its root's queue
+  // only once OpenCode has said whose child it is, and is answered meanwhile.
+  sessions.set("ses_child", { location: "/repo", parentID: "ses_root" });
+  const cleanup = await plugin.setup(context("/repo"));
+  ask("per_child", "ses_child");
+  await until(count("event"));
+  reply("per_child", "ses_child");
+  emit("session.execution.interrupted", "ses_child");
+  await until((requests) => requests.some((request) => request.event?.type === "session.execution.interrupted"));
   await cleanup();
 }
 console.log(JSON.stringify(result));
@@ -836,3 +931,121 @@ def test_a_failed_catch_up_publishes_nothing_and_reaches_no_one(
     assert [event[3] for event in published(requests)] == [
         "session.execution.succeeded"
     ]
+
+
+def asks(requests: list[dict[str, Any]]) -> list[tuple[str, str, str, str]]:
+    """Each permission request as its ask, session, root and type."""
+    return [
+        (
+            request["event"]["request"],
+            request["session"]["id"],
+            request["session"]["root"],
+            request["event"]["type"],
+        )
+        for request in requests
+        if request["kind"] == "event" and "request" in request["event"]
+    ]
+
+
+def test_a_tools_ask_and_its_answer_are_published_once_on_the_askers_root(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks")
+
+    assert asks(requests) == [
+        ("per_root", "ses_root", "ses_root", "permission.asked"),
+        ("per_child", "ses_child", "ses_root", "permission.asked"),
+        ("per_child", "ses_child", "ses_root", "permission.replied"),
+    ]
+    # In order among the root's other publications, and with no sequence.
+    assert [event[3] for event in published(requests)] == [
+        "session.created",
+        "session.created",
+        "session.execution.started",
+        "permission.asked",
+        "permission.asked",
+        "permission.replied",
+        "session.execution.interrupted",
+        "session.execution.started",
+    ]
+    assert all(
+        "sequence" not in request["event"]
+        for request in requests
+        if request["kind"] == "event" and "request" in request["event"]
+    )
+
+
+def test_a_reloaded_location_settles_the_asks_its_last_instance_left(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks-reload")
+
+    opened, later = asks(requests)[:3], asks(requests)[3:]
+    assert {ask[3] for ask in opened} == {"permission.asked"}
+    # The lost answer is made up for, the open ask is said again, and the
+    # other location's is left to the instance there.
+    assert sorted(later[:2]) == [
+        ("per_lost", "ses_child", "ses_root", "permission.replied"),
+        ("per_open", "ses_root", "ses_root", "permission.asked"),
+    ]
+    assert later[2:] == [("per_open", "ses_root", "ses_root", "permission.replied")]
+
+
+def test_asks_that_cannot_be_read_after_a_reload_are_taken_to_be_cancelled(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks-reload", STUB_ASKS_FAIL="1")
+
+    # A reload cancels every ask, and one wrongly kept would read asking.
+    assert sorted((ask[0], ask[3]) for ask in asks(requests)[3:]) == [
+        ("per_lost", "permission.replied"),
+        ("per_open", "permission.replied"),
+    ]
+
+
+def test_a_full_queue_refuses_no_answer_and_no_event_for_an_answer(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks-burst")
+
+    answered = [ask[0] for ask in asks(requests) if ask[3] == "permission.replied"]
+    assert answered == [f"per_{step}" for step in range(20)]
+    assert published(requests)[-1][3] == "session.execution.succeeded"
+
+
+def test_an_answer_the_helper_did_not_acknowledge_is_published_again(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks", STUB_LOSE_FIRST="permission.replied")
+
+    assert [ask[3] for ask in asks(requests)] == [
+        "permission.asked",
+        "permission.asked",
+        "permission.replied",
+        "permission.replied",
+    ]
+    # An ask, like any other event, is published once.
+    again = tmp_path / "again"
+    again.mkdir()
+    _result, requests = drive(again, "asks", STUB_LOSE_FIRST="permission.asked")
+    assert [ask[3] for ask in asks(requests)] == [
+        "permission.asked",
+        "permission.asked",
+        "permission.replied",
+    ]
+
+
+def test_a_childs_answer_never_overtakes_the_ask_that_placed_the_child(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "asks-unknown-child", STUB_DELAY_MS="300")
+
+    events = [request for request in requests if request["kind"] == "event"]
+    *opened, answered, ended = [request["event"]["type"] for request in events]
+    # Set up just before, the instance may settle the ask and say it again.
+    assert set(opened) == {"permission.asked"}
+    assert (answered, ended) == ("permission.replied", "session.execution.interrupted")
+    assert {request["session"]["root"] for request in events} == {"ses_root"}
+    # Each waited for the one before it to be acknowledged.
+    starts = [request["started"] for request in events]
+    assert all(later - earlier >= 300 for earlier, later in pairwise(starts))

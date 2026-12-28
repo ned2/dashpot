@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md
+amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md
 ---
 
 # Observe OpenCode v2 through its own session identity and event order
@@ -396,6 +396,11 @@ it.
   - the session resumes at its next prompt, from any client.
 
 ## Consequences
+
+- **Amended by [ADR 0219](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md).**
+  The plugin also publishes `permission.asked` and `permission.replied`, which
+  carry no durable sequence. The root's queue alone orders them, and a full
+  queue refuses no answer.
 
 - Amended by [ADR 0094](0094-let-a-root-opencode-session-move-itself-for-issue-work.md):
   a root session may move itself within its Repository for Issue work the

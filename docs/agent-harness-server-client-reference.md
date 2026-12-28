@@ -258,6 +258,10 @@ and keeping both sides' entries resolves it
   (2026-12-29), through Dashpot's real plugin and helper: the shared service
   stopped, and killed, with sessions working, waiting on an ask, interrupted
   and idle, what the next service resumes, and what a plugin can ask of it.
+- The [#527 run](#permission-asks-at-267) on `2.6.7` (2026-12-29), through
+  Dashpot's real plugin and helper: permission asks answered each way, two at
+  once, a Sub-agent's, interrupted, deleted, and open when the plugins reload
+  and the service stops or is killed; and a question.
 
 ## Shared concepts
 
@@ -3019,6 +3023,46 @@ What a plugin can learn of the resumed turns:
 Before ADR 0218, a resumed session read unknown under the service that had
 exited, and its `dashpot work start` was refused as stale until a fresh
 prompt. After it, the session read running and the same command exited 0.
+
+### Permission asks at 2.6.7
+
+The [#527](https://github.com/ned2/dashpot/issues/527) run had OpenCode 2.6.7
+on Linux ask before `read` and `glob`, and answered, or did not answer, over
+the shared service's HTTP API. It used isolated configuration, a loopback
+model, a probe plugin, and Dashpot's installed plugin and helper with
+[ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md).
+Its [trace](spikes/measurements/issue-527-opencode-trace.jsonl) is metadata
+only.
+
+An ask publishes `permission.asked`, with its `id`, and an answer
+`permission.replied`, with that id as `requestID` and a `reply` of `once`,
+`always` or `reject`. Every plugin instance of the server receives both.
+Neither has a durable sequence. `ctx.permission.list({ sessionID })` gives a
+session's open asks, from the instance at the ask's location.
+
+| What happens to an open ask | What is published | The turn |
+| --- | --- | --- |
+| Answered `once` | `permission.replied` | Goes on |
+| Answered `always` | `permission.replied` for it, and for the session's other open asks the new rule allows | Goes on |
+| Answered `reject` | `permission.replied` for it alone, then `session.execution.interrupted` | Ends, and the session's other asks with it |
+| The session is interrupted | `session.execution.interrupted` | Ends |
+| The session is deleted | `session.execution.interrupted`, then `session.deleted` | Ends |
+| A prompt is sent | Nothing | Waits on, with the ask open |
+| `opencode reload` | `permission.replied` with `reject`, if an instance is left to hear it | Goes on, its tool told "Permission request cancelled because the location shut down." |
+| `opencode service stop` | The same | [Resumed](#a-service-restart-with-turns-running-at-267) by the next service, with no ask open |
+| The service is killed | Nothing | Resumed the same way |
+
+- **A Sub-agent's ask is its own.** It stayed open, and the Sub-agent active,
+  after its root's turn succeeded and after it was interrupted.
+- **A tool's ask has a `source`,** naming the message and the call. One a
+  client opened with `POST /api/session/<id>/permission` had none, and waited in
+  an idle session with no turn running.
+- **A cancellation can go unheard.** A reload and a stop take the plugin
+  instances down as they cancel the asks. In the recorded stop, the probe
+  plugin heard one of the two cancellations, and Dashpot's plugin both. In an
+  earlier trial, which is not kept, one from a reload reached no instance.
+- **A question is a form.** The `question` tool published `form.created`, then
+  `form.replied` or `form.cancelled`, and no permission event.
 
 ## Identity and lifecycle verification checklist
 

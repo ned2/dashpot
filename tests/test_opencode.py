@@ -185,6 +185,33 @@ class Server:
     def finish(self, at: Path, session: str = ROOT, **options: Any) -> str:
         return self.event("execution.succeeded", at, session, **options).result
 
+    def asked(
+        self,
+        at: Path,
+        request: str = "per_one",
+        session: str = ROOT,
+        *,
+        root: str | None = None,
+        kind: str = "asked",
+    ) -> OpenCodeOutcome:
+        """Open a permission ask, whose event carries no durable sequence."""
+        self.events += 1
+        return self.send(
+            "event",
+            session={"id": session, "root": root or session, "location": str(at)},
+            event={
+                "id": f"evt_{self.events:04d}",
+                "type": f"permission.{kind}",
+                "request": request,
+            },
+        )
+
+    def replied(
+        self, at: Path, request: str = "per_one", session: str = ROOT, **options: Any
+    ) -> OpenCodeOutcome:
+        """Answer a permission ask, whichever way."""
+        return self.asked(at, request, session, kind="replied", **options)
+
     def gone(self, at: Path, session: str = ROOT, root: str | None = None) -> str:
         return self.send(
             "gone",

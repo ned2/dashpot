@@ -1,8 +1,8 @@
 """Translate an OpenCode plugin publication into the shared hook record rules.
 
-Dashpot's OpenCode plugin reports OpenCode v2's own session events, each
-with its durable sequence, and its own registration and last cleanup; this
-module decides what they mean (ADR 0090):
+Dashpot's OpenCode plugin reports OpenCode v2's own session events, each but
+a permission event with its durable sequence, and its own registration and
+last cleanup; this module decides what they mean (ADR 0090):
 
 - a root session's creation or fork starts its record, an execution's start
   is a running turn and its end, however it ended, a waiting one; a move is
@@ -15,6 +15,10 @@ module decides what they mean (ADR 0090):
   another Host Process; a move does only in the store of another Project it
   takes the session to, which takes over the session's Sub-agents from the
   store it left (ADR 0109);
+- a permission ask and its answer are written on the root, a child's as its
+  Sub-agent's; OpenCode numbers neither, so they are ordered by the plugin's
+  queue alone, and an answer never begins a record or an incarnation: it ends
+  its ask and says nothing else of the session (ADR 0219);
 - a root session the plugin finds busy when it loads, with no start of its
   own received, is written as an execution's start is, so a turn a restarted
   server resumed reads running (ADR 0218).
@@ -33,6 +37,7 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self
 
@@ -79,6 +84,8 @@ EventType = Literal[
     "session.execution.interrupted",
     "session.moved",
     "session.deleted",
+    "permission.asked",
+    "permission.replied",
 ]
 AcknowledgmentResult = Literal["accepted", "stale", "refused", "rejected"]
 # OpenCode's own reason words, such as an interruption's ``inactivity``.
@@ -94,7 +101,16 @@ TRANSLATION: dict[EventType, tuple[str | None, str | None]] = {
     "session.execution.interrupted": ("Stop", "SubagentStop"),
     "session.moved": ("SessionMoved", None),
     "session.deleted": ("SessionEnd", "SubagentStop"),
+    "permission.asked": ("PermissionAsked", "PermissionAsked"),
+    "permission.replied": ("PermissionReplied", "PermissionReplied"),
 }
+PERMISSION_EVENTS: frozenset[EventType] = frozenset(
+    {"permission.asked", "permission.replied"}
+)
+# The hook events of a Sub-agent that name it.
+CHILD_EVENTS = frozenset(
+    {"SubagentStart", "SubagentStop", "PermissionAsked", "PermissionReplied"}
+)
 # The Host Processes' registrations recover at most this many sessions.
 RECOVERY_LIMIT = 64
 
@@ -114,18 +130,31 @@ class PluginSession(PublishedModel):
 
 
 class PluginEvent(PublishedModel):
-    """One OpenCode session event: its id, type and the session's durable sequence."""
+    """One OpenCode session event: its id, type and the session's durable sequence.
+
+    A permission event has no sequence, and names its ask instead.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=128)
     type: EventType
-    sequence: int = Field(ge=0)
+    sequence: int | None = Field(default=None, ge=0)
+    request: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._:-]{1,128}$")
     reason: NativeReason | None = Field(
         default=None, pattern=r"^[a-z][a-z0-9_-]{0,63}$"
     )
     # Where a move took its session.
     to: NonEmptyString | None = None
+
+    @model_validator(mode="after")
+    def _ordered_or_asking(self) -> Self:
+        permission = self.type in PERMISSION_EVENTS
+        if permission != (self.request is not None):
+            raise ValueError("a permission event, and no other, names its ask")
+        if permission != (self.sequence is None):
+            raise ValueError("every event but a permission event has a sequence")
+        return self
 
 
 class PluginRequest(PublishedModel):
@@ -477,9 +506,24 @@ def _publish(
         ):
             return _acknowledge("refused", "session-deleted")
         entry = record.sessions.get(session.id)
-        if event is not None and entry is not None and event.sequence <= entry.sequence:
+        sequence = None if event is None else event.sequence
+        if sequence is not None and entry is not None and sequence <= entry.sequence:
             return _acknowledge("stale")
         if caught_up and _reads_running(route.place.store, session.root, host):
+            return _acknowledge("stale")
+        if (
+            name == "PermissionReplied"
+            and event is not None
+            and not _hears_answer(route.place.store, session, host)
+        ):
+            # A marked root stays unknown, but must not read asking again once
+            # its next event clears the mark.
+            _rewrite_record(
+                route.place.store,
+                session.root,
+                host,
+                partial(_end_ask, request=event.request),
+            )
             return _acknowledge("stale")
         names: list[str] = []
         if name is not None:
@@ -502,7 +546,7 @@ def _publish(
             )
         publications = tuple(
             publish_hook_event(
-                _hook_event(written, session, route.cwd),
+                _hook_event(written, session, route.cwd, event),
                 directory=route.directory,
                 process=host,
                 harness="opencode",
@@ -510,23 +554,23 @@ def _publish(
             )
             for written in names
         )
-        # A catch-up carries no sequence, so the session's next event is
-        # judged against the last one published.
-        if not caught_up:
+        # A catch-up and a permission event carry no sequence, so the session's
+        # next event is judged against the last one published.
+        if request.kind == "gone" or sequence is not None:
             sessions = dict(record.sessions)
             deleted = list(record.deleted)
             sessions.pop(session.id, None)
             if event is None or event.type == "session.deleted":
                 deleted.append(session.id)
-            else:
+            elif sequence is not None:
                 sessions[session.id] = SessionEntry(
-                    sequence=event.sequence, root=session.root if child else None
+                    sequence=sequence, root=session.root if child else None
                 )
             publishers.write(
                 record.model_copy(update={"sessions": sessions, "deleted": deleted})
             )
-    if route.arrival is not None and event is not None and names:
-        arrived = _arrive(route, route.arrival, session, event, host, lookup)
+    if route.arrival is not None and sequence is not None and names:
+        arrived = _arrive(route, route.arrival, session, sequence, host, lookup)
         if arrived is not None:
             publications = (*publications, arrived)
             names.append("SessionStart")
@@ -538,7 +582,7 @@ def _arrive(
     move: Route,
     arrival: Place,
     session: PluginSession,
-    event: PluginEvent,
+    sequence: int,
     host: ProcessIdentity,
     lookup: ProcessLookup,
 ) -> HookPublication | None:
@@ -561,7 +605,7 @@ def _arrive(
         record = publishers.read()
         entry = record.sessions.get(session.id)
         if record.refuses(session.id, session.root) or (
-            entry is not None and event.sequence <= entry.sequence
+            entry is not None and sequence <= entry.sequence
         ):
             return None
         publication = publish_hook_event(
@@ -572,7 +616,7 @@ def _arrive(
             moved_from=move.place.store,
         )
         sessions = dict(record.sessions)
-        sessions[session.id] = SessionEntry(sequence=event.sequence, root=None)
+        sessions[session.id] = SessionEntry(sequence=sequence, root=None)
         publishers.write(record.model_copy(update={"sessions": sessions}))
     return publication
 
@@ -584,11 +628,12 @@ def _begins_incarnation(
 
     It does where the store holds no record of the root, or one naming
     another Host Process: the session began there, or resumed in a new
-    server. A move never begins one where it is written, nor does an end,
-    nor a Sub-agent's stop where there is no record to stop it on; a move to
-    another Project begins one in that Project's store (``_arrive``).
+    server. A move never begins one where it is written, nor does an end or
+    an answer to a permission ask, nor a Sub-agent's stop where there is no
+    record to stop it on; a move to another Project begins one in that
+    Project's store (``_arrive``).
     """
-    if name in {"SessionMoved", "SessionEnd"}:
+    if name in {"SessionMoved", "SessionEnd", "PermissionReplied"}:
         return False
     records, unreadable = stored_session_records([store], "opencode", root)
     if not records:
@@ -599,28 +644,73 @@ def _begins_incarnation(
     return process is None or process.identity.key != host.key
 
 
-def _reads_running(store: Path, root: str, host: ProcessIdentity) -> bool:
-    """Whether ``root`` already reads running on ``host``, leaving nothing to catch up."""
+def _observed_here(store: Path, root: str, host: ProcessIdentity) -> HookRecord | None:
+    """The record ``store`` holds of ``root``, if ``host`` runs and observes it."""
     records, _unreadable = stored_session_records([store], "opencode", root)
+    if not records:
+        return None
+    record = records[0].record
+    process = record.session_process
+    here = (
+        record.session_process_unobservable is None
+        and process is not None
+        and process.identity.key == host.key
+    )
+    return record if here else None
+
+
+def _hears_answer(store: Path, session: PluginSession, host: ProcessIdentity) -> bool:
+    """Whether an answer on ``host`` is an event of the record ``store`` holds.
+
+    It is where ``host`` runs and observes the root, and where the asker is a
+    Sub-agent ``host`` runs of a root another Host Process does (ADR 0107).
+    """
+    if _observed_here(store, session.root, host) is not None:
+        return True
+    records, _unreadable = stored_session_records([store], "opencode", session.root)
     if not records:
         return False
     record = records[0].record
     process = record.session_process
     return (
-        record.state == "running"
-        and record.session_process_unobservable is None
-        and process is not None
-        and process.identity.key == host.key
+        process is not None
+        and process.identity.key != host.key
+        and session.id in subagents_hosted_by(record, SessionProcessRecord.of(host))
     )
 
 
-def _hook_event(name: str, session: PluginSession, cwd: Path) -> dict[str, Any]:
+def _end_ask(raw: dict[str, Any], *, request: str | None) -> bool:
+    """Drop one permission ask from a stored record, keeping all else it says."""
+    asks = raw.get("permissionAsks")
+    if not isinstance(asks, dict) or request not in asks:
+        return False
+    del asks[request]
+    if not asks:
+        del raw["permissionAsks"]
+    return True
+
+
+def _reads_running(store: Path, root: str, host: ProcessIdentity) -> bool:
+    """Whether ``root`` is already running on ``host``, leaving nothing to catch up.
+
+    An asking root's record stores ``running`` too, so a catch-up never ends
+    an ask opened since the server started (ADR 0219).
+    """
+    record = _observed_here(store, root, host)
+    return record is not None and record.state == "running"
+
+
+def _hook_event(
+    name: str, session: PluginSession, cwd: Path, publication: PluginEvent | None = None
+) -> dict[str, Any]:
     event: dict[str, Any] = {
         "session_id": session.root,
         "hook_event_name": name,
         "cwd": str(cwd),
         "source": "opencode-plugin",
     }
-    if session.id != session.root and name in {"SubagentStart", "SubagentStop"}:
+    if session.id != session.root and name in CHILD_EVENTS:
         event["agent_id"] = session.id
+    if publication is not None and publication.request is not None:
+        event["ask_id"] = publication.request
     return event

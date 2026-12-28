@@ -58,7 +58,8 @@ class HookRecordClassification:
     published: HookRecord
     outcome: HookRecordOutcome
     # The record's state once its sub-agents' Host Processes are accounted
-    # for: running only while a main turn or a living sub-agent holds it.
+    # for: running only while a main turn or a living sub-agent holds it, and
+    # asking while one of them waits on a permission ask.
     state: HookRecordState
     reason: str | None = None
     # Malformed non-fatal fields the record was read without, by wire path.
@@ -67,6 +68,9 @@ class HookRecordClassification:
     # stopped (ADR 0016), from Claude Code or Codex (ADR 0067), save one
     # whose Host Process is proved gone (ADR 0107).
     live_subagents: tuple[str, ...] = ()
+    # When the oldest permission ask holding the session ``asking`` was opened;
+    # None in any other state (ADR 0219).
+    asked_at: str | None = None
     # What started each of them, and each one above it, as far as the
     # record, or every record of the listing it stands for, knows (ADR 0209).
     subagent_parents: SubagentParents = field(default_factory=dict)
@@ -334,7 +338,7 @@ def _classify_validated_record(
         for agent in record.live_subagents
         if _subagent_living(record, agent, probe, own_living=own_living)
     )
-    state = record.state
+    state: HookRecordState = record.state
     if (
         state == "running"
         and own_living
@@ -345,6 +349,14 @@ def _classify_validated_record(
         # No main turn runs, and every sub-agent that held the session
         # running ran in a Host Process since gone (ADR 0107).
         state = "waiting"
+    # A sub-agent's ask goes with the Host Process running it, as its listing does.
+    asked = [
+        ask.asked_at
+        for ask in record.permission_asks.values()
+        if ask.agent_id is None or ask.agent_id in living
+    ]
+    if asked and not record.ended:
+        state = "asking"
     return HookRecordClassification(
         published=record,
         outcome=outcome,
@@ -352,6 +364,7 @@ def _classify_validated_record(
         reason=liveness.reason,
         degraded=degraded,
         live_subagents=living,
+        asked_at=min(asked, key=observed_instant) if state == "asking" else None,
         subagent_parents=record.subagent_parents,
     )
 

@@ -958,9 +958,9 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
         # A dashboard key proves the screen's bindings reach the Legend too.
         assert any(line.startswith("o") and line.endswith("Lifecycle") for line in keys)
         # A colour-bearing Glyph shows the swatch the cell would.
-        running = SESSION_STATE_GLYPHS["running"]
+        asking = SESSION_STATE_GLYPHS["asking"]
         sessions_index = next(
-            index for index, section in enumerate(LEGEND) if running in section.glyphs
+            index for index, section in enumerate(LEGEND) if asking in section.glyphs
         )
         sessions = screen.query_one(f"#legend-section-{sessions_index}", Static)
         content = sessions.render()
@@ -969,7 +969,7 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
         assert isinstance(span_style, Style)
         swatch = span_style.foreground
         assert swatch is not None
-        assert swatch.hex6.casefold() == running.style(dark=app.current_theme.dark)
+        assert swatch.hex6.casefold() == asking.style(dark=app.current_theme.dark)
 
         # A second ? is absorbed by the Legend rather than stacking another.
         await pilot.press("question_mark")

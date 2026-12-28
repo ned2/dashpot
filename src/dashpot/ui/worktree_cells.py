@@ -40,9 +40,9 @@ def activity_description(where: str) -> str:
     bound Agent Runs instead.
     """
     return (
-        f"the liveliest Agent Session located {where}, running before waiting "
-        "before orphaned before unknown, or blank when none is; a session "
-        "counts by where its harness runs, not by any Issue it is bound to"
+        f"the liveliest Agent Session located {where}, asking before running "
+        "before waiting before orphaned before unknown, or blank when none is; a "
+        "session counts by where its harness runs, not by any Issue it is bound to"
     )
 
 

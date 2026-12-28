@@ -400,9 +400,9 @@ def test_section_text_renders_symbols_in_their_colour() -> None:
     text = legend.section_text(section, dark=True)
     lines = text.plain.splitlines()
 
-    assert lines[1].startswith(glyphs.SESSION_STATE_GLYPHS["running"].symbol)
-    assert lines[1].endswith(glyphs.SESSION_STATE_GLYPHS["running"].meaning)
-    assert str(text.spans[0].style) == glyphs.SESSION_STATE_GLYPHS["running"].style(
+    assert lines[1].startswith(glyphs.SESSION_STATE_GLYPHS["asking"].symbol)
+    assert lines[1].endswith(glyphs.SESSION_STATE_GLYPHS["asking"].meaning)
+    assert str(text.spans[0].style) == glyphs.SESSION_STATE_GLYPHS["asking"].style(
         dark=True
     )
 

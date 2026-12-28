@@ -171,6 +171,7 @@ AGENT_RUN_KEYS = {
     "workingDirectory",
     "lastActivityAt",
     "turnStartedAt",
+    "askedAt",
     "startedAt",
     "orphaned",
     "hostRestarted",
@@ -459,6 +460,7 @@ def test_unknown_values_are_explicit_nulls_not_omitted_keys() -> None:
     assert run_document["issueId"] is None
     assert run_document["lastActivityAt"] is None
     assert run_document["turnStartedAt"] is None
+    assert run_document["askedAt"] is None
     assert document["projects"][0]["snapshot"]["fetchedAt"] is None
     assert document["projects"][0]["snapshot"]["targetAttemptedAt"] is None
     assert document["projects"][0]["snapshot"]["pullRequests"] == []
