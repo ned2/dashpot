@@ -188,6 +188,8 @@ Written once, at setup, before you create the first Worktree:
   and each Issue's float;
 - the reservations, by Issue, and the spare;
 - your share of the machine's cores, and how it splits between workers;
+- the model the user directed for each class of Issue, or that they
+  directed none;
 - the other open arcs you read, with the files, numbers and cores each
   holds, and how each file both arcs touch was settled;
 - the checkout or tool install whose code your harness's hooks run, held

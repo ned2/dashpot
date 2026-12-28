@@ -10,6 +10,7 @@ from __future__ import annotations
 import dataclasses
 import os
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -965,6 +966,140 @@ def test_a_codex_worker_is_launched_without_the_leads_history() -> None:
     assert "so its brief must carry everything it needs" in launch
     template = " ".join(shipped("references/brief-template.md").split())
     assert "A brief must carry everything its worker needs." in template
+
+
+def test_a_codex_worker_first_reports_what_its_shell_has() -> None:
+    # Issue #682: the lead's own checks never cover a fresh worker's shell.
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    first = codex.split("**A worker's first report.**", 1)[1]
+    first = first.split("**Worker reports (v2).**", 1)[0]
+    worker_side, lead_side = first.split("Launch the wave at once", 1)
+    assert "each run in your Worktree" in worker_side
+    # The same command as the lead's fourth check, so the two compare.
+    cache_check = 'echo "UV_CACHE_DIR=$UV_CACHE_DIR PRE_COMMIT_HOME=$PRE_COMMIT_HOME"'
+    assert f"`{cache_check}`" in worker_side
+    assert codex.count(cache_check) == 2
+    # Only the exit status: the command's own output is discarded.
+    assert (
+        '`gh auth status >/dev/null 2>&1; echo "gh auth status exit: $?"`'
+    ) in worker_side
+    assert (
+        "Never send a token, or anything `gh auth status` itself prints."
+    ) in worker_side
+    # It exits 1 offline as well as on a bad token (#656).
+    assert "report `gh` unusable from the worker, as a blocker" in worker_side
+    assert "don't call it a credentials problem" in worker_side
+
+    assert "Give it no short timeout and never interrupt it" in worker_side
+
+    # Both reporting texts put it ahead of everything else the worker does.
+    placeholder = "<shell check>"
+    assert f"put this in place of `{placeholder}`" in worker_side
+    v2 = codex.split("**Worker reports (v2).**", 1)[1].split("**", 1)[0]
+    assert v2.startswith(' `{REPORTING}`: "Before anything else, call `send_message`')
+    assert f"and, in the same message, {placeholder}" in v2
+    v1 = codex.split("**Fallback: v1.**", 1)[1].split("**", 1)[0]
+    assert (
+        f"Before anything else, append an entry, as below, with {placeholder}"
+    ) in v1
+
+    # The lead holds only what it has not dispatched, and no canary goes first.
+    assert "no worker waits for another's report" in lead_side
+    assert "Compare each report, as it arrives, with your own fourth check." in (
+        lead_side
+    )
+    # A v1 lead gets no mail, and `wait_agent` returns only when a worker ends.
+    assert "Under v1 no report wakes you: wait with a short `timeout_ms`" in lead_side
+    assert (
+        "If a value differs or the exit is not 0, hold every worker you have not "
+        "dispatched yet."
+    ) in lead_side
+    assert "one message with every failure and a single remedy" in lead_side
+    assert "have each worker you resume run the two commands again" in lead_side
+    assert "cite it as observed, never as measured" in lead_side
+    dispatch = section(shipped("SKILL.md"), "3. Dispatch a wave")
+    assert "read **A worker's first report** in [Codex]" in dispatch
+
+
+def test_a_codex_workers_shell_check_prints_no_credential(tmp_path: Path) -> None:
+    text = shipped("references/harnesses.md")
+    command = re.search(r"`(gh auth status >[^`]+)`", text)
+    assert command is not None
+    stub = tmp_path / "gh"
+    stub.write_text("#!/bin/sh\necho token-out\necho token-err >&2\nexit 1\n")
+    stub.chmod(0o755)
+    ran = subprocess.run(
+        ["/bin/sh", "-c", command.group(1)],
+        env={"PATH": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert (ran.stdout, ran.stderr) == ("gh auth status exit: 1\n", "")
+
+
+def test_a_codex_worker_takes_the_issue_work_skills_credential_rule() -> None:
+    # A worker reads its brief and not the Issue-work skill, so the rule is
+    # copied, and the two copies must not drift.
+    issue_work = next(
+        skill for skill in BUNDLED_SKILLS if skill.name == "dashpot-issue-work"
+    )
+    text = " ".join((issue_work.source / "SKILL.md").read_text("utf-8").split())
+    rule = re.search(r"Never switch to or borrow credentials.+?still applies\.", text)
+    assert rule is not None
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    assert codex.count(rule.group(0)) == 1
+
+
+def test_a_worker_runs_a_baseline_gate_before_its_first_edit() -> None:
+    # Issue #647: a later failure is otherwise read as the worker's own.
+    explained, template = shipped("references/brief-template.md").split(
+        "## The template\n", 1
+    )
+    assert (
+        "Then, before your first edit, run the baseline gate at {BASE}, unless "
+        "this says `skipped`: {BASELINE}. If it fails, report the failing "
+        "baseline to the lead instead of fixing it"
+    ) in template
+    # A relaunched worker's Worktree may hold its predecessor's changes.
+    assert "skip the baseline gate, since it would test those and not {BASE}" in (
+        template
+    )
+    per_arc = explained.split("**Per-arc placeholders**", 1)[1]
+    per_arc = per_arc.split("**Per-wave and per-Issue placeholders**", 1)[0]
+    baseline = " ".join(per_arc.split("- `{BASELINE}`:", 1)[1].split("\n- ")[0].split())
+    assert "the repository's quickest gate" in baseline
+    assert (
+        "Where the arc's cores are too short for every worker to run it, `skipped`."
+    ) in baseline
+
+
+def test_a_worker_gets_a_model_only_where_the_user_directed_one() -> None:
+    # Issue #647: Codex and OpenCode restrict the choice to explicit direction.
+    mapping = section(shipped("SKILL.md"), "1. Map the arc")
+    assert "Offer the user a choice of model for each class of Issue" in mapping
+    assert (
+        "Record their direction in the arc map, and pass a worker a model only "
+        "where they directed one: never choose it yourself. Without a direction, "
+        "launch with none."
+    ) in mapping
+    arc_map = section(shipped("references/arc-ledger.md"), "The arc map")
+    assert "the model the user directed for each class of Issue" in arc_map
+    harnesses = shipped("references/harnesses.md")
+    for heading, launch, parameter in (
+        ("Claude Code", "**Launch.**", "goes in `model`"),
+        (
+            "Codex",
+            "**Launch (v2).**",
+            "goes in `model`, and a reasoning effort they directed in "
+            "`reasoning_effort`",
+        ),
+        ("OpenCode", "**Launch.**", "goes in `model`"),
+    ):
+        text = section(harnesses, heading).split(launch, 1)[1]
+        text = re.split(r"\*\*(?:Worker ID|Codex's own)", text, maxsplit=1)[0]
+        flat = text.replace("**", "")
+        assert f"A model the user directed for the Issue {parameter}" in flat, heading
 
 
 def test_each_harness_has_its_mechanics_and_fallbacks() -> None:

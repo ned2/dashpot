@@ -129,6 +129,11 @@ step 2.
   Issue. A re-pin changes the Issue's scope, so post the user's decision
   on the Issue
   ([What goes to GitHub](references/arc-ledger.md#what-goes-to-github)).
+- Offer the user a choice of model for each class of Issue in the arc, such
+  as a smaller one for documentation-only Issues. Record their direction in
+  the arc map, and pass a worker a model only where they directed one: never
+  choose it yourself. Without a direction, launch with none. Your harness's
+  **Launch** in [harnesses.md](references/harnesses.md) names the parameter.
 - List the Worktrees that already exist (`git worktree list`). Those you
   did not create are the user's: note the files they touch, and never
   remove them. If your session already sits in a Worktree, check whether
@@ -149,8 +154,8 @@ step 2.
 Done when you know the arc's Issues, its goal, the graph, the critical
 path, each Issue's float, each edge's gated slice, the user's Worktrees,
 and every other open arc with the files, numbers, cores and person it
-holds, and every pinned release either still runs or has gone to the
-user.
+holds, every pinned release either still runs or has gone to the user, and
+the user has been offered the choice of models.
 
 ## 2. Set up
 
@@ -304,13 +309,16 @@ For each Issue in the wave:
 3. Launch every worker of the wave at once, in the background, each with a
    short prompt that points at its brief. Record each worker's handle (its
    ID or task name) beside its Issue and the `{WORKER}` name its brief
-   gives it.
+   gives it. Under Codex, each worker's first report can hold the workers
+   you have not dispatched yet: read **A worker's first report** in
+   [Codex](references/harnesses.md#codex).
 4. Assign each worker to its Issue, as
    [Assign each worker](#assign-each-worker) says.
 
 Record the wave in the ledger, and its live workers in `arc.json`
 ([arc-ledger.md](references/arc-ledger.md#a-wave)). Done when every
-startable Issue has a live, assigned worker.
+startable Issue has a live, assigned worker, or is held for a failed first
+report.
 
 ### Assign each worker
 
