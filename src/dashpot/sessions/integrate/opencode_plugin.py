@@ -17,7 +17,7 @@ from typing import override
 
 from pydantic import Field, ValidationError
 
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from ...core.pydantic import PublishedModel, describe_validation_error
 from ...core.record_store import replace_atomically
 from ...core.working_directory import current_directory

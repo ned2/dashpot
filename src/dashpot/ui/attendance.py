@@ -15,7 +15,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from ..core.commands import CommandError, CommandRunner, run_command
-from ..core.model import Diagnostic
+from ..core.diagnostics import Diagnostic
 from ..core.runtime_events import UnattendedPauseChange, UnattendedSignal
 from ..core.timestamps import local_clock_text
 

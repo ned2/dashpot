@@ -150,7 +150,11 @@ def main() -> int:
     vars(opencode_publish)["_rewrite_record"] = record_rewrite(
         vars(opencode_publish)["_rewrite_record"]
     )
-    vars(hook)["publish_opencode"] = record_request(hook.publish_opencode)
+    # The helper loads this name when it runs, so the module that owns it is
+    # where the wrapper takes effect.
+    vars(opencode_publish)["publish_opencode"] = record_request(
+        opencode_publish.publish_opencode
+    )
     code = hook.opencode_main()
     probe.update(code=code, startedAt=started, endedAt=time.time() * 1000)
     try:

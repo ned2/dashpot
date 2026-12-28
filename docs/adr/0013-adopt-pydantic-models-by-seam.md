@@ -1,6 +1,6 @@
 ---
 status: amended
-amended-by: 0041-distinguish-github-wire-models-from-configuration.md
+amended-by: 0041-distinguish-github-wire-models-from-configuration.md, 0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md
 date: 2026-09-01
 ---
 
@@ -299,6 +299,10 @@ query values use `ObservationModel` with their existing closed key contracts.
   inventory as an audit document; the domain language is unchanged — no new
   shared term is introduced, and existing terms (Issue Profile, hook record,
   Work Store, Agent Run) keep their meanings.
+- [ADR 0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md)
+  allows one exception, not yet used: a command bound to a key may read
+  Dashpot's records without models, to find where to go and never to write.
+  It also has every model build its validator on first use.
 
 Retaining a field on read is not enough when Dashpot rewrites the record: the
 hooks run the main checkout's publisher while a Worktree's `uv run dashpot` is

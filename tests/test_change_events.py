@@ -11,8 +11,9 @@ import pytest
 
 from app_harness import SequenceCollector, dashboard_app, first_load_landed, issue
 from app_harness import workspace_snapshot as harness_snapshot
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import DASHBOARD_KIND, EventLog, EventLogDestination
-from dashpot.core.model import AgentRun, Diagnostic
+from dashpot.core.model import AgentRun
 from dashpot.core.runtime_events import ProcessIdentity, ProcessStart
 from dashpot.observation.observation_store import ObservedDiagnostic
 from dashpot.ui.change_events import (

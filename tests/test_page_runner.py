@@ -12,8 +12,8 @@ import pytest
 from textual.message import Message
 
 from app_harness import SnapshotQuerySource, issue, workspace_snapshot
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import EventLog
-from dashpot.core.model import Diagnostic
 from dashpot.core.runtime_events import ProcessIdentity, QueryAttributes, SpanEnded
 from dashpot.observation.paged_store import PagedObservationStore
 from dashpot.project.project_config import load_project_config

@@ -11,11 +11,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
 from ..core.model import (
     AgentRun,
     Branch,
-    Diagnostic,
     ObservationTarget,
     ProjectObservation,
     PullRequest,

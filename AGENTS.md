@@ -255,7 +255,7 @@ The conventions the tooling enforces or the code assumes:
   | Base | Seam | Unknown fields |
   | --- | --- | --- |
   | `WireModel` | A selected GitHub response | Forbidden: the response's field contract is closed |
-  | `ObservationModel` (`src/dashpot/core/model.py`) | A published observation or query value | Ignored unless the model sets a policy: query requests, contexts and continuations forbid them, keeping their closed key contracts |
+  | `ObservationModel` | A published observation or query value | Ignored unless the model sets a policy: query requests, contexts and continuations forbid them, keeping their closed key contracts |
   | `PersistedRecord` | A record Dashpot persists and a newer Dashpot may extend: a hook record, a Work Store record, a skill manifest | Kept (`extra="allow"`) |
   | `ConfigModel` | A configuration file whose key set is a closed contract | Forbidden, so a misspelt key is refused rather than ignored |
 

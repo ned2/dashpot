@@ -23,7 +23,8 @@ from typing import Any
 
 import pytest
 
-from dashpot.core.model import AgentRun, Diagnostic
+from dashpot.core.diagnostics import Diagnostic
+from dashpot.core.model import AgentRun
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions import processes
 from dashpot.sessions.agent_runs import locate_observation_target, observe_agent_runs

@@ -6,8 +6,9 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import Protocol
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
-from ..core.model import Diagnostic, SourceStatus
+from ..core.model import SourceStatus
 from ..core.timestamps import utc_now
 
 Clock = Callable[[], str]

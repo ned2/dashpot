@@ -16,8 +16,8 @@ from ..core.commands import (
     nonzero_exit_fails,
     recording_command,
 )
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
-from ..core.model import Diagnostic
 from ..project.settings import (
     WORKTREE_PATH_ARGUMENT,
     SettingsError,

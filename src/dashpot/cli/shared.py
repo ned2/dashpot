@@ -12,7 +12,6 @@ from cyclopts import Parameter, validators
 from ..core.command_outcomes import OutcomeNote, record_command_outcome
 from ..core.event_log import EventLog
 from ..core.runtime_events import ManagementCommand
-from ..project.project_config import declared_project_id
 
 USAGE_EXIT_CODE = 2
 # The Event Log of the command line's own process, while ``main`` runs it:
@@ -74,4 +73,6 @@ def command_outcome(
             destination = None if log is None else log.destination
             checkout = None if destination is None else destination.checkout
             if checkout is not None:
+                from ..project.project_config import declared_project_id
+
                 outcome.identify(project_id=declared_project_id(checkout))

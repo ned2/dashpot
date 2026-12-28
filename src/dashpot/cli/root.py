@@ -21,12 +21,14 @@ from ..core.event_log import (
     working_directory,
 )
 from ..event_logs import open_event_log
-from . import events, init, integrate, observe, preflight, sources, work, worktrees
+from . import observe
 from .shared import EVENT_LOG, USAGE_EXIT_CODE
 
 # The default command's flags that print instead of opening the dashboard.
 HEADLESS_FLAGS = frozenset({"--json", "--compact-json"})
-INFORMATION_FLAGS = frozenset({"--help", "-h", "--version"})
+HELP = "help"
+HELP_FLAGS = frozenset({"--help", "-h"})
+INFORMATION_FLAGS = HELP_FLAGS | {"--version"}
 
 
 def _format_usage_error(error: CycloptsError) -> str:
@@ -43,15 +45,22 @@ app = App(
     error_formatter=_format_usage_error,
 )
 app.default(observe.observe)
-app.command(init.init)
-app.command(work.work)
-app.command(events.events)
-app.command(sources.issue)
-app.command(sources.pr)
-app.command(worktrees.worktree)
-app.command(worktrees.branch)
-app.command(integrate.integrate, usage=integrate.INTEGRATE_USAGE)
-app.command(preflight.preflight)
+# Each command group loads when its command is chosen, so a command pays for
+# its own group's modules alone (ADR 0190). ``main`` loads them all for the
+# help that lists them, since Cyclopts lists one it has not loaded by name only.
+app.command("dashpot.cli.init:init", name="init")
+app.command("dashpot.cli.work:work", name="work")
+app.command("dashpot.cli.events:events", name="events")
+app.command("dashpot.cli.sources:issue", name="issue")
+app.command("dashpot.cli.sources:pr", name="pr")
+app.command("dashpot.cli.worktrees:worktree", name="worktree")
+app.command("dashpot.cli.worktrees:branch", name="branch")
+app.command(
+    "dashpot.cli.integrate:integrate",
+    name="integrate",
+    usage="Usage: dashpot integrate [OPTIONS] [HARNESS...]",
+)
+app.command("dashpot.cli.preflight:preflight", name="preflight")
 
 
 def process_kind(tokens: Sequence[str]) -> tuple[str, str | None]:
@@ -70,7 +79,7 @@ def process_kind(tokens: Sequence[str]) -> tuple[str, str | None]:
     if words:
         return f"command:{'-'.join(words)}", " ".join(words)
     if INFORMATION_FLAGS.intersection(tokens):
-        return "command:help", "help"
+        return f"command:{HELP}", HELP
     if HEADLESS_FLAGS.intersection(tokens) or not _opens_dashboard(tokens):
         return "command:observe", "observe"
     return DASHBOARD_KIND, None
@@ -114,6 +123,8 @@ def main(
         # The external commands and GitHub requests this invocation runs are
         # recorded as its spans.
         with use_event_log(log):
+            if subcommand == HELP and HELP_FLAGS.intersection(tokens):
+                app.resolved_commands()
             code = _dispatch(tokens)
     except SystemExit as stop:
         log.end(exit_status(stop))

@@ -24,10 +24,11 @@ from typing import Any
 import pytest
 
 from dashpot import hook
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import EventLogDestination
-from dashpot.core.model import Diagnostic
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
+from dashpot.sessions import opencode_publish
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_records import (
     HookRecord,
@@ -1389,7 +1390,7 @@ def test_the_helper_prints_one_acknowledgment_and_logs_its_outcome(
     tmp_path: Path,
 ) -> None:
     monkeypatch.setattr(
-        hook,
+        opencode_publish,
         "publish_opencode",
         functools.partial(publish_opencode, lookup=below(SERVER)),
     )
@@ -1475,7 +1476,7 @@ def test_the_helper_gives_up_at_its_deadline(
         time.sleep(5)
         raise AssertionError("the deadline should have interrupted the helper")
 
-    monkeypatch.setattr(hook, "publish_opencode", stalled)
+    monkeypatch.setattr(opencode_publish, "publish_opencode", stalled)
     monkeypatch.setattr(hook, "OPENCODE_DEADLINE_GRACE_SECONDS", 0.05)
     request = {
         "protocol": 2,

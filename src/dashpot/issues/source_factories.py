@@ -18,9 +18,7 @@ from ..project.project_config import (
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
 )
-from .github_issues import GitHubIssuesSource
 from .issue_sources import IssueSource
-from .local_markdown_issues import LocalMarkdownIssuesSource
 
 
 class IssueSourceError(DashpotError):
@@ -54,10 +52,12 @@ def build_issue_source(
     """Build the Issue Source the Project's configuration declares.
 
     ``git`` reuses a caller's adapter for the origin-remote check instead of
-    probing again.
+    probing again. Each kind's module loads when it is the one configured.
     """
     check_issue_source(root, config, git=git)
     if isinstance(config.issue_source, GitHubIssueSourceConfig):
+        from .github_issues import GitHubIssuesSource
+
         return GitHubIssuesSource(
             root,
             project_id=config.project_id,
@@ -65,6 +65,8 @@ def build_issue_source(
             timeout=timeout,
         )
     if isinstance(config.issue_source, LocalMarkdownIssueSourceConfig):
+        from .local_markdown_issues import LocalMarkdownIssuesSource
+
         return LocalMarkdownIssuesSource(
             root,
             project_id=config.project_id,

@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, override
@@ -18,10 +19,13 @@ from dashpot.sessions.processes import (
     ProcessPresent,
     ProcessUnobservable,
     boot_time,
+    host_process_identities,
     host_process_lookup,
+    local_process_lookup,
     lock_holder_probe,
     namespace_is_isolated,
     observe_agent_ancestry,
+    one_process_observation,
     pid_namespace,
     process_started_at,
 )
@@ -487,3 +491,63 @@ def test_a_host_without_a_pid_namespace_link_names_none() -> None:
     ):
         # The cached answer is this process's; the uncached read is the probe.
         assert pid_namespace.__wrapped__() is None
+
+
+def test_one_question_observes_each_process_once() -> None:
+    pid = os.getpid()
+    with mock.patch(
+        "dashpot.sessions.processes.subprocess.run", wraps=subprocess.run
+    ) as run:
+        with one_process_observation():
+            first = local_process_lookup(pid)
+            with one_process_observation():
+                again = local_process_lookup(pid)
+            assert again is first
+            assert isinstance(first, ProcessPresent)
+            assert run.call_count == 2
+        local_process_lookup(pid)
+
+    assert run.call_count == 4
+
+
+def test_one_question_batches_only_the_processes_it_has_not_observed() -> None:
+    pid, parent = os.getpid(), os.getppid()
+    with (
+        mock.patch(
+            "dashpot.sessions.processes.subprocess.run", wraps=subprocess.run
+        ) as run,
+        one_process_observation(),
+    ):
+        whole = local_process_lookup(pid)
+        both = host_process_identities([pid, parent])
+        again = host_process_identities([parent, pid])
+
+    assert isinstance(whole, ProcessPresent)
+    assert whole.identity.arguments is not None
+    assert both[pid] == ProcessPresent(replace(whole.identity, arguments=None))
+    assert isinstance(both[parent], ProcessPresent)
+    assert again == both
+    # Two for the first process, and one for the batch that adds its parent.
+    assert [call.args[0][3] for call in run.call_args_list] == [
+        str(pid),
+        str(pid),
+        str(parent),
+    ]
+
+
+def test_a_question_that_failed_does_not_answer_the_next() -> None:
+    with (
+        mock.patch(
+            "dashpot.sessions.processes.subprocess.run", side_effect=FileNotFoundError
+        ),
+        one_process_observation(),
+    ):
+        assert local_process_lookup(os.getpid()) == ProcessUnobservable(
+            os.getpid(), "ps-unavailable"
+        )
+        # A batch in the same question repeats that answer.
+        assert host_process_identities([os.getpid()]) == {
+            os.getpid(): ProcessUnobservable(os.getpid(), "ps-unavailable")
+        }
+
+    assert isinstance(local_process_lookup(os.getpid()), ProcessPresent)

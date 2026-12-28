@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...core.git import Git, GitError
-from ...core.model import HARNESS_DISPLAY, Harness
+from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.shell import in_directory, shell_command, then
 from ...core.text import counted
 from ...core.worktree_paths import is_within, same_path, worktree_paths, worktree_root

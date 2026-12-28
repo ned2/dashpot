@@ -6,9 +6,8 @@ from typing import Any
 
 import pytest
 
+from dashpot.project.anchors import RepositoryAnchor, Workspace
 from dashpot.project.workspace import (
-    RepositoryAnchor,
-    Workspace,
     WorkspaceConfigError,
     WorkspaceInventory,
     WorkspaceScopeError,

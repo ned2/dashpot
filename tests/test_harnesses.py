@@ -6,7 +6,7 @@ from typing import Any, cast
 
 import pytest
 
-from dashpot.core.model import Harness, harness_alternatives
+from dashpot.core.harness_names import Harness, harness_alternatives
 from dashpot.sessions.harnesses import (
     ADAPTERS,
     CLAUDE_CODE,

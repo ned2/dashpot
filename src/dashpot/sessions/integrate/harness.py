@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from .agent_copies import (
     agent_copies,
     agent_has_update,

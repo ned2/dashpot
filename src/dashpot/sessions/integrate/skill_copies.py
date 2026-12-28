@@ -14,7 +14,7 @@ from typing import Literal
 
 from pydantic import ValidationError
 
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from ...core.pydantic import PersistedRecord, RepositoryRelativePath
 from ...core.record_store import replace_atomically
 from .registry import (

@@ -20,9 +20,9 @@ from pathlib import Path
 from typing import Any, Literal
 
 from ..core.commands import CommandError, CommandRunner, operation_name, run_command
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.event_log import Span, current_event_log, recorded_span
-from ..core.model import Diagnostic
 from ..core.runtime_events import (
     GitHubRequestAttributes,
     RateLimitKind,

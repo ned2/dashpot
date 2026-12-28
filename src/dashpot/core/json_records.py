@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .errors import DashpotError
-from .model import Harness, is_harness
+from .harness_names import Harness, is_harness
 
 
 class HookRecordError(DashpotError):

@@ -7,8 +7,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import override
 
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile, issue_location
-from ..core.model import Diagnostic, IssueActivity, SourceStatus
+from ..core.model import IssueActivity, SourceStatus
 from ..core.pydantic import FrozenDict
 from .retaining_source import RetainingSource, SourceRefreshError
 

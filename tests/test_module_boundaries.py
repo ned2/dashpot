@@ -54,23 +54,173 @@ HEADLESS_MODULES = (
 )
 
 
-# A lifecycle hook event runs on every prompt and tool call; resolving an
-# Issue Hint serves ``work`` and ``worktree``. Neither observes a Project, so
-# neither loads the coordinator, and the hook never loads the GitHub gateway.
+# The coordinator and the gateway only observing a Project needs, and the
+# dashboard only opening one does.
+OBSERVING = (
+    "dashpot.composition",
+    "dashpot.github.github",
+    "dashpot.observation.collect",
+    "dashpot.serialization",
+)
+DASHBOARD = ("textual", "dashpot.ui")
+# Every command group's module, which ``cli.root`` loads by its path when the
+# command is chosen (ADR 0190).
+COMMAND_GROUPS = tuple(
+    f"dashpot.cli.{group}"
+    for group in (
+        "events",
+        "init",
+        "integrate",
+        "preflight",
+        "sources",
+        "work",
+        "worktrees",
+    )
+)
+# Standard-library modules costly enough to import that a hook, which runs on
+# every prompt, leaves them to the paths that use them.
+HOOK_FREE_MODULES = ("concurrent.futures", "logging", "platform", "tomllib")
+
+
+def without(*loaded: str) -> tuple[str, ...]:
+    """The command groups' modules other than ``loaded``."""
+    return tuple(group for group in COMMAND_GROUPS if group not in loaded)
+
+
+# What each path leaves unloaded, so that its start-up time stays its own
+# (ADR 0190); CI checks these imports rather than times. Importing the
+# package builds no model. A lifecycle hook event runs on every prompt, and
+# resolving an Issue Hint serves ``work`` and ``worktree``. Neither observes
+# a Project, so neither loads the coordinator, and the hook never loads the
+# GitHub gateway, the read model, or another harness's publisher.
 # Composition wires the headless entry points, so it loads neither the CLI
-# nor Textual. The command line loads Textual only to open the dashboard, so
-# ``dashpot work`` and every other command, run constantly by agents, never
-# pays for it; it observes, so it loads the coordinator composition builds.
+# nor Textual. The command line loads Textual only to open the dashboard, the
+# coordinator only to observe, and a command group only for its own commands,
+# so ``dashpot work``, run constantly by agents, never pays for another's.
+# A module several groups share can still bring in what only one of them runs:
+# ``composition`` loads Cleanup for a query command too.
 LIGHT_PATHS = (
-    ("dashpot.composition", ("dashpot.cli", "textual", "dashpot.ui")),
-    ("dashpot.cli", ("textual", "dashpot.ui")),
+    ("dashpot", ("pydantic", "dashpot.core")),
+    ("dashpot.entry", ("pydantic", "dashpot.core")),
+    (
+        "dashpot.composition",
+        ("dashpot.cli", *DASHBOARD, "dashpot.observation.collect"),
+    ),
+    ("dashpot.cli", (*DASHBOARD, *OBSERVING, *COMMAND_GROUPS)),
+    (
+        "dashpot.cli.work",
+        (
+            *without("dashpot.cli.work"),
+            *DASHBOARD,
+            *OBSERVING,
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.repository",
+            "dashpot.sessions.integrate",
+        ),
+    ),
+    (
+        "dashpot.cli.events",
+        (
+            *without("dashpot.cli.events"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.observation",
+            "dashpot.core.model",
+            "dashpot.github",
+            "dashpot.issues",
+            "dashpot.queries",
+            "dashpot.repository",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.init",
+        (
+            *without("dashpot.cli.init"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.observation",
+            "dashpot.queries",
+            "dashpot.repository",
+            "dashpot.serialization",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.integrate",
+        (
+            *without("dashpot.cli.integrate"),
+            *DASHBOARD,
+            *OBSERVING,
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.queries",
+            "dashpot.repository",
+        ),
+    ),
+    (
+        "dashpot.cli.preflight",
+        (
+            *without("dashpot.cli.preflight"),
+            *DASHBOARD,
+            "dashpot.composition",
+            "dashpot.observation",
+            "dashpot.queries",
+            "dashpot.repository.cleanup",
+            "dashpot.sessions",
+        ),
+    ),
+    (
+        "dashpot.cli.sources",
+        (
+            *without("dashpot.cli.sources"),
+            *DASHBOARD,
+            "dashpot.observation",
+            "dashpot.preflight",
+            "dashpot.repository.worktrees.create",
+            "dashpot.sessions.integrate",
+            "dashpot.sessions.work",
+        ),
+    ),
+    (
+        "dashpot.cli.worktrees",
+        (
+            *without("dashpot.cli.worktrees"),
+            *DASHBOARD,
+            "dashpot.observation",
+            "dashpot.preflight",
+            "dashpot.sessions.integrate",
+            "dashpot.sessions.work",
+        ),
+    ),
     ("dashpot.repository.cleanup", ("dashpot.repository.worktrees.create",)),
     (
         "dashpot.repository.worktrees.removability",
         ("dashpot.repository.worktrees.create",),
     ),
-    ("dashpot.hook", ("dashpot.github.github", "dashpot.observation.collect")),
-    ("dashpot.issues.issue_resolution", ("dashpot.observation.collect",)),
+    (
+        "dashpot.hook",
+        (
+            *OBSERVING,
+            *HOOK_FREE_MODULES,
+            "cyclopts",
+            "dashpot.cli",
+            "dashpot.core.issue_profile",
+            "dashpot.core.model",
+            "dashpot.sessions.opencode_publish",
+        ),
+    ),
+    (
+        "dashpot.issues.issue_resolution",
+        (
+            "dashpot.issues.github_issues",
+            "dashpot.issues.local_markdown_issues",
+            "dashpot.observation.collect",
+        ),
+    ),
 )
 
 

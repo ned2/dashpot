@@ -20,7 +20,7 @@ import pytest
 import factories
 from dashpot import hook
 from dashpot.core.event_log import EventLogDestination
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import session_directory

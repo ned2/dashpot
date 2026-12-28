@@ -37,7 +37,7 @@ async def check_tui(root: Path) -> None:
         create_collector,
         create_query_sources,
     )
-    from dashpot.project.workspace import RepositoryAnchor, Workspace
+    from dashpot.project.anchors import RepositoryAnchor, Workspace
     from dashpot.ui.app import DashpotApp
 
     for size in ((60, 20), (120, 40)):

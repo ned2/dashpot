@@ -12,8 +12,9 @@ from collections.abc import Sequence
 from dataclasses import replace
 from typing import override
 
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
-from ..core.model import Diagnostic, ProjectObservation, WorkspaceSnapshot
+from ..core.model import ProjectObservation, WorkspaceSnapshot
 from ..core.timestamps import observed_instant
 from ..queries.pages import (
     AuxiliaryObservation,

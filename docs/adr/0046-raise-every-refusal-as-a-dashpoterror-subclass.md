@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-18
+amended-by: 0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md
 ---
 
 # Raise every refusal as a DashpotError subclass
@@ -73,3 +74,7 @@ narrow their `except` clauses to the seam they call, so a fault in an
 unrelated layer no longer reads as that seam's refusal. `HARNESS_LABELS` is
 gone; adding a harness means extending `Harness` and `HARNESS_DISPLAY`
 together, and the type checker names every site that must follow.
+
+[ADR 0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md)
+moves `Harness`, `HARNESS_DISPLAY` and `is_harness` to
+`core/harness_names.py`, which a hook loads without the read model.

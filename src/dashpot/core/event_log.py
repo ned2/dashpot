@@ -33,10 +33,10 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Final
 
-from pydantic import TypeAdapter
+from pydantic import ConfigDict, TypeAdapter
 
 from .errors import DashpotError
-from .model import Harness
+from .harness_names import Harness
 from .runtime_events import (
     MAX_EVENT_BYTES,
     DiagnosticCode,
@@ -79,9 +79,17 @@ DASHBOARD_RECENT_WINDOW = timedelta(hours=1)
 DASHBOARD_RECENT_EVENTS = 10_000
 # The error type of an event too long to append whole.
 EVENT_TOO_LARGE = "EventTooLarge"
-_ERROR_TYPE: TypeAdapter[str] = TypeAdapter(ErrorType)
+_ERROR_TYPE: TypeAdapter[str] = TypeAdapter(
+    ErrorType, config=ConfigDict(defer_build=True)
+)
 # A Dashpot error that carries a code carries a Diagnostic's.
-_ERROR_CODE: TypeAdapter[str] = TypeAdapter(DiagnosticCode)
+_ERROR_CODE: TypeAdapter[str] = TypeAdapter(
+    DiagnosticCode, config=ConfigDict(defer_build=True)
+)
+
+
+class EventLogError(DashpotError):
+    """A refusal to remove Event Log files: nowhere to remove them from, or a directory that cannot be listed."""
 
 
 @dataclass(frozen=True, slots=True)

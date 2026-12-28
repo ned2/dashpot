@@ -9,7 +9,7 @@ from typing import Annotated
 from cyclopts import Group, Parameter, validators
 
 from ..core.command_outcomes import OutcomeNote
-from ..core.model import HARNESS_DISPLAY, Harness
+from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.working_directory import current_directory
 from ..sessions.integrate import (
     HarnessReport,
@@ -26,7 +26,6 @@ from ..sessions.integrate import (
 )
 from .shared import USAGE_EXIT_CODE, command_outcome, print_lines
 
-INTEGRATE_USAGE = "Usage: dashpot integrate [OPTIONS] [HARNESS...]"
 _integrate_action = Group("Action", validator=validators.MutuallyExclusive())
 
 

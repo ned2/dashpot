@@ -21,12 +21,8 @@ from dashpot.core.command_outcomes import (
     outcome_error,
     record_command_outcome,
 )
-from dashpot.core.event_log import EventLogDestination
-from dashpot.core.event_log_files import (
-    EventLogError,
-    EventLogFileRemoval,
-    EventLogRemoval,
-)
+from dashpot.core.event_log import EventLogDestination, EventLogError
+from dashpot.core.event_log_files import EventLogFileRemoval, EventLogRemoval
 from dashpot.core.git import GitError
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.github.github import GitHubRequestError

@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from importlib import import_module
 from pathlib import Path
+from typing import TYPE_CHECKING
 
+from .core.diagnostics import Diagnostic
 from .core.git import GitError
-from .core.model import Diagnostic
+from .core.pydantic import build_deferred_models
 from .core.state_paths import is_configured_checkout
 from .core.working_directory import current_directory
 from .core.worktree_paths import worktree_root
 from .github.github import LatestRateLimit
-from .observation.collect import ObservationCoordinator
+from .project.anchors import RepositoryAnchor, Workspace
 from .project.project_config import PROJECT_CONFIG_NAME, ProjectConfigError
 from .project.settings import Settings, SettingsError, load_settings
 from .project.workspace import (
-    RepositoryAnchor,
-    Workspace,
     WorkspaceConfigError,
     default_workspace_config,
     load_workspaces,
@@ -40,6 +41,9 @@ from .repository.cleanup import (
     perform_cleanup,
     protected_checkouts,
 )
+
+if TYPE_CHECKING:
+    from .observation.collect import ObservationCoordinator
 
 DEFAULT_REFRESH_SECONDS = 15.0
 DEFAULT_GITHUB_REFRESH_SECONDS = 60.0
@@ -188,6 +192,14 @@ def create_collector(
     options: ObservationOptions, *, recurring: bool = True
 ) -> ObservationCoordinator:
     """Resolve the Workspaces one run observes into its coordinator."""
+    # A Cleanup or a query command composes without the coordinator (ADR 0190).
+    from .observation.collect import ObservationCoordinator
+
+    # The coordinator observes on several threads. Load the Query Sources they
+    # would otherwise load themselves, so that every model they share is built.
+    for source in ("github_queries", "markdown_queries"):
+        import_module(f"{__package__}.queries.{source}")
+    build_deferred_models()
     inventory_diagnostics: Sequence[Diagnostic] = ()
     if options.workspaces:
         workspaces = merge_workspaces(list(options.workspaces))

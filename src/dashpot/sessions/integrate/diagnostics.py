@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ...core.git import GitError
-from ...core.model import HARNESS_DISPLAY
+from ...core.harness_names import HARNESS_DISPLAY
 from ...core.state_paths import is_configured_checkout
 from ...core.working_directory import current_directory
 from ...core.worktree_paths import same_path, worktree_root

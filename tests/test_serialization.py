@@ -24,14 +24,10 @@ import json
 from datetime import date
 from pathlib import Path
 
+from dashpot.core.assigned_worker import AssignedWorker
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log_files import EventLogFileRemoval, EventLogRemoval
-from dashpot.core.model import (
-    AssignedWorker,
-    Branch,
-    Diagnostic,
-    IssueActivity,
-    LinkedPullRequest,
-)
+from dashpot.core.model import Branch, IssueActivity, LinkedPullRequest
 from dashpot.core.runtime_events import (
     CommandAttributes,
     ProcessIdentity,

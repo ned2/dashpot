@@ -11,7 +11,7 @@ from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TextIO
+from typing import TYPE_CHECKING, Any, TextIO
 
 from .core.command_outcomes import outcome_error
 from .core.errors import DashpotError
@@ -21,8 +21,8 @@ from .core.event_log import (
     use_event_log,
     working_directory,
 )
+from .core.harness_names import Harness
 from .core.json_records import HookRecordError
-from .core.model import Harness
 from .core.runtime_events import HookOutcome, OutcomeResult, fitting
 from .core.text import counted
 from .event_logs import open_event_log
@@ -33,13 +33,11 @@ from .sessions.hook_publish import (
     HookPublication,
     publish_hook_event,
 )
-from .sessions.opencode_publish import (
-    PluginRequest,
-    parse_request,
-    publish_opencode,
-)
 from .sessions.processes import ProcessLookup, host_process_lookup
 from .sessions.work_store import ActiveWork
+
+if TYPE_CHECKING:
+    from .sessions.opencode_publish import PluginRequest
 
 # A failed publish is reported but never blocks the session: Claude Code reads
 # exit code 2 as "deny this action and feed stderr back to the model", which
@@ -282,6 +280,10 @@ def _run_opencode(*, event_log: EventLogDestination | None = None) -> int:
     The acknowledgment is the one line on standard output the plugin reads;
     a failure prints none, which the plugin reads as no acknowledgment.
     """
+    # Only an OpenCode hook applies publications, and every other harness's
+    # hook would pay to load this (ADR 0190).
+    from .sessions.opencode_publish import parse_request, publish_opencode
+
     request: PluginRequest | None
     failure: Exception | None
     try:

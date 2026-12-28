@@ -10,8 +10,9 @@ from typing import Annotated, Any, override
 from pydantic import Field
 
 from ..core.commands import CommandRunner, run_command
+from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
-from ..core.model import Diagnostic, PullRequest
+from ..core.model import PullRequest
 from ..core.observation_errors import QUERY_OBSERVATION_FAILURES
 from ..core.pydantic import WireModel
 from ..github.github import (

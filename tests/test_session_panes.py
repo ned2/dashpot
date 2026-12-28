@@ -16,7 +16,11 @@ from unittest.mock import Mock, patch
 import pytest
 
 from dashpot.core.commands import CommandError, CommandResult
-from dashpot.core.model import AgentRun, Harness, RecordedHostProcess
+from dashpot.core.harness_names import Harness
+from dashpot.core.model import (
+    AgentRun,
+    RecordedHostProcess,
+)
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,

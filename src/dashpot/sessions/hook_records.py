@@ -13,8 +13,8 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 
 from ..core.git import Git, GitError
+from ..core.harness_names import Harness
 from ..core.json_records import HookRecordError, require_string
-from ..core.model import Harness
 from ..core.pydantic import NonEmptyString, PersistedRecord, validate_degrading
 from ..core.record_store import LockedRecordStore
 from ..core.state_paths import machine_state_directory, project_state_directory

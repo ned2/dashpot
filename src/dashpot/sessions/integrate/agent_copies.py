@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from ...core.record_store import replace_atomically
 from .registry import BUNDLED_SKILL_VERSION, BundledAgent, HarnessIntegration
 from .writes import IntegrationError, PendingWrite, Planned

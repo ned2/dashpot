@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...core.git import GitError
-from ...core.model import Harness
+from ...core.harness_names import Harness
 from ...core.worktree_paths import main_worktree, worktree_records, worktree_root
 
 

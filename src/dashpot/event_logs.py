@@ -22,10 +22,10 @@ from .core.event_log import (
     EVENTS_DIRECTORY,
     EventLog,
     EventLogDestination,
+    EventLogError,
     new_run_id,
 )
-from .core.event_log_files import EventLogError
-from .core.model import Harness
+from .core.harness_names import Harness
 from .core.runtime_events import (
     EVENT_LEVELS,
     EventLevel,

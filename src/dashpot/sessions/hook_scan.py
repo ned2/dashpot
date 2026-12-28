@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import ValidationError
 
-from ..core.model import HARNESS_DISPLAY, Harness
+from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.pydantic import describe_validation_error, validate_degrading
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path

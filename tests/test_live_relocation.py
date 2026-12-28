@@ -12,7 +12,7 @@ from typing import Any, NoReturn, cast
 import pytest
 
 from dashpot.core.git import GitError
-from dashpot.core.model import Harness
+from dashpot.core.harness_names import Harness
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions import hook_records, work_reconciliation
 from dashpot.sessions.agent_runs import observe_agent_runs

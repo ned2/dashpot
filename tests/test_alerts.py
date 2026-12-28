@@ -3,8 +3,8 @@ from __future__ import annotations
 from datetime import UTC, datetime
 
 import factories
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.model import (
-    Diagnostic,
     ObservationTarget,
     ProjectObservation,
     SourceStatus,

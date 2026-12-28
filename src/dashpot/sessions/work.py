@@ -16,7 +16,9 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ..core.assigned_worker import WorkerState
 from ..core.command_outcomes import OutcomeNote
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.event_log_files import (
     EventSelection,
@@ -25,21 +27,10 @@ from ..core.event_log_files import (
     recent_events,
 )
 from ..core.git import Git
-from ..core.model import (
-    HARNESS_DISPLAY,
-    Diagnostic,
-    Harness,
-    WorkerState,
-)
+from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.text import counted
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
-from ..issues.issue_resolution import resolve_issue
-from .agent_runs import (
-    NO_WORKER_EVIDENCE,
-    WorkerEvidence,
-    assigned_workers,
-)
 from .hook_records import HookRecordStore
 from .hook_scan import (
     SessionLocation,
@@ -66,6 +57,11 @@ from .work_store import (
     RelocationIntent,
     WorkStore,
 )
+from .worker_evidence import (
+    NO_WORKER_EVIDENCE,
+    WorkerEvidence,
+    assigned_workers,
+)
 
 
 def start_issue_work(
@@ -88,6 +84,9 @@ def start_issue_work(
     session, stores = enclosing_session(
         root, worktrees, command="start", lookup=lookup, environ=environ, note=note
     )
+    # Loaded here because only a command that names an Issue asks its source.
+    from ..issues.issue_resolution import resolve_issue
+
     issue = resolve_issue(root, reference, timeout)
     note.identify(issue_id=issue.id)
     location = _session_location(session, stores, lookup)

@@ -13,11 +13,11 @@ from typing import Any, override
 from app_harness import NOW, PROJECT_ID, SnapshotQuerySource, workspace_snapshot
 from app_harness import issue as harness_issue
 from dashpot.core.commands import CommandResult
+from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.issue_profile import IssueProfile, conform_issue
 from dashpot.core.model import (
     AgentRun,
     Branch,
-    Diagnostic,
     IssueActivity,
     LinkedPullRequest,
     ObservationTarget,

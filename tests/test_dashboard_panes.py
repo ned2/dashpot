@@ -30,10 +30,10 @@ from app_harness import (
     with_first_project_snapshot,
     workspace_snapshot,
 )
+from dashpot.core.harness_names import Harness
 from dashpot.core.issue_profile import IssueProfile
 from dashpot.core.model import (
     AgentRun,
-    Harness,
     ObservationTarget,
     RunState,
     WorkspaceSnapshot,

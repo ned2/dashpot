@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from ..core.model import Harness
+from ..core.harness_names import Harness
 from ..core.runtime_events import HookRecordState, WorkStoreChange
 from ..core.state_paths import is_configured_checkout
 from ..core.worktree_paths import same_path

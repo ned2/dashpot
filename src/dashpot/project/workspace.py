@@ -11,9 +11,9 @@ from typing import Annotated, Any
 
 from pydantic import AfterValidator, ConfigDict, ValidationError
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.git import Git
-from ..core.model import Diagnostic
 from ..core.pydantic import (
     LaxSequence,
     NonBlankString,
@@ -25,23 +25,13 @@ from ..github.github_repository import (
     github_repo_from_remote,
     observe_github_repository_identity,
 )
+from .anchors import RepositoryAnchor, Workspace
 from .project_config import (
     GitHubIssueSourceConfig,
     ProjectConfig,
     load_project_config,
 )
 from .settings import machine_config_directory
-
-
-@dataclass(frozen=True, slots=True)
-class RepositoryAnchor:
-    path: str
-
-
-@dataclass(frozen=True, slots=True)
-class Workspace:
-    name: str
-    anchors: tuple[RepositoryAnchor, ...]
 
 
 @dataclass(frozen=True, slots=True)

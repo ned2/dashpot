@@ -17,16 +17,18 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePath
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from .errors import DashpotError
 from .event_log import Span, recorded_span
 from .runtime_events import CommandAttributes, span_attributes
+
+if TYPE_CHECKING:
+    from concurrent.futures import ThreadPoolExecutor
 
 # Why a command could not run, as its span records it.
 CommandFailure = Literal[
@@ -111,6 +113,10 @@ class RunningCommands:
 
     def pool(self, *, max_workers: int, thread_name_prefix: str) -> ThreadPoolExecutor:
         """A thread pool whose every thread adopts this registry."""
+        # A hook or ordinary command has no pool, and this import brings in
+        # ``logging``.
+        from concurrent.futures import ThreadPoolExecutor
+
         return ThreadPoolExecutor(
             max_workers=max_workers,
             thread_name_prefix=thread_name_prefix,
@@ -205,6 +211,8 @@ def start_pool(
 ) -> ThreadPoolExecutor:
     """A thread pool whose threads adopt ``running``, or adopt nothing without one."""
     if running is None:
+        from concurrent.futures import ThreadPoolExecutor
+
         return ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix=thread_name_prefix
         )

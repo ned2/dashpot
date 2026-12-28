@@ -24,7 +24,8 @@ import pytest
 
 from dashpot import hook
 from dashpot.core.event_log import EventLogDestination
-from dashpot.core.model import AgentRun, Harness
+from dashpot.core.harness_names import Harness
+from dashpot.core.model import AgentRun
 from dashpot.core.timestamps import utc_now
 from dashpot.event_logs import LEVEL_VARIABLE, route_event_log
 from dashpot.sessions import deferred_end as deferred_end_module

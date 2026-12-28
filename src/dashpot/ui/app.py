@@ -29,6 +29,7 @@ from textual.widgets import DataTable, Footer, Input, Select, Static
 from textual.worker import get_current_worker
 
 from ..core.commands import RunningCommands
+from ..core.diagnostics import Diagnostic
 from ..core.errors import failure_text
 from ..core.event_log import (
     DASHBOARD_RECENT_EVENTS,
@@ -39,7 +40,6 @@ from ..core.event_log import (
     use_event_log,
 )
 from ..core.event_log_files import event_log_large_diagnostic, event_log_size
-from ..core.model import Diagnostic
 from ..core.runtime_events import EventLevel, UnattendedPauseChanged
 from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler

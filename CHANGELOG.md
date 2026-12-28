@@ -254,6 +254,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   show` lists that session's recent events, and `work start`, `relocate`,
   `stop`, `assign` and `unassign` refuse it as `delegated-session`, naming
   the sub-agent and its session, instead of finding no session at all.
+- Start faster: `dashpot work show` and `dashpot work start` take a little
+  over half the time they took, and a Claude Code hook about two thirds. A
+  command no longer loads the other commands' modules. Nothing else about any
+  command or hook changes.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

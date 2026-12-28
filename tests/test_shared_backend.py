@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import dashpot.issues.issue_resolution as issue_resolution
 import dashpot.sessions.session_identity as identity_module
 import dashpot.sessions.work as work_module
 from dashpot.sessions.agent_runs import observe_agent_runs
@@ -99,7 +100,7 @@ def test_start_preserves_other_sessions_issue_binding(tmp_path, monkeypatch):
     monkeypatch.setattr(work_module, "repository_worktrees", lambda root: [a, b])
     monkeypatch.setattr(identity_module, "reachable_hook_stores", lambda roots: stores)
     monkeypatch.setattr(
-        work_module,
+        issue_resolution,
         "resolve_issue",
         lambda root, reference, timeout: SimpleNamespace(
             id=reference, reference=reference
@@ -152,7 +153,7 @@ def roots(tmp_path, monkeypatch):
     monkeypatch.setattr(work_module, "repository_worktrees", lambda root: [a, b])
     monkeypatch.setattr(identity_module, "reachable_hook_stores", lambda roots: stores)
     monkeypatch.setattr(
-        work_module,
+        issue_resolution,
         "resolve_issue",
         lambda root, reference, timeout: SimpleNamespace(
             id=reference, reference=reference
@@ -227,7 +228,7 @@ def test_same_worktree_starts_have_independent_bindings(
             barrier.wait(timeout=5)
             return SimpleNamespace(id=reference, reference=reference)
 
-        monkeypatch.setattr(work_module, "resolve_issue", resolve)
+        monkeypatch.setattr(issue_resolution, "resolve_issue", resolve)
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [
                 pool.submit(start, a, sid, issue)

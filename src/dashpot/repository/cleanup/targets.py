@@ -11,7 +11,11 @@ from typing import Any, Literal
 from pydantic import computed_field
 
 from ...core.errors import DashpotError
-from ...core.model import Harness, IntegrationState, integration_state
+from ...core.harness_names import Harness
+from ...core.model import (
+    IntegrationState,
+    integration_state,
+)
 from ...core.pydantic import LaxSequence, PublishedModel
 from ...sessions.hook_scan import HookRecordOutcome
 

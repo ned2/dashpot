@@ -11,19 +11,22 @@ pins each command's key set independently of the models' defaults.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel
 
-from .core.event_log_files import EventLogRemoval, published_event_fields
-from .core.issue_profile import IssueProfile
-from .core.model import WorkspaceSnapshot
-from .core.runtime_events import RuntimeEvent
-from .preflight import CodexPreflight
-from .queries.pages import PageObservation
-from .repository.cleanup import CleanupPreview, CleanupReport
-from .repository.worktrees.create import WorktreePlan
-from .repository.worktrees.removability import WorktreeRemovability
+# Every command that prints JSON loads this module, and one command's document
+# must not bring in the modules behind the others' (ADR 0190).
+if TYPE_CHECKING:
+    from .core.event_log_files import EventLogRemoval
+    from .core.issue_profile import IssueProfile
+    from .core.model import WorkspaceSnapshot
+    from .core.runtime_events import RuntimeEvent
+    from .preflight import CodexPreflight
+    from .queries.pages import PageObservation
+    from .repository.cleanup import CleanupPreview, CleanupReport
+    from .repository.worktrees.create import WorktreePlan
+    from .repository.worktrees.removability import WorktreeRemovability
 
 
 def _document(value: BaseModel) -> dict[str, Any]:
@@ -72,6 +75,8 @@ def runtime_event_document(event: RuntimeEvent) -> dict[str, Any]:
     camelCase, with every field its kind of event has and ``null`` for one
     not known (ADR 0064).
     """
+    from .core.event_log_files import published_event_fields
+
     return published_event_fields(event)
 
 

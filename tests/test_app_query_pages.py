@@ -26,7 +26,8 @@ from app_harness import (
     workspace_snapshot,
 )
 from dashpot.composition import create_query_sources
-from dashpot.core.model import Diagnostic, RepositoryStateInventory, WorkspaceSnapshot
+from dashpot.core.diagnostics import Diagnostic
+from dashpot.core.model import RepositoryStateInventory, WorkspaceSnapshot
 from dashpot.observation.collect import ObservationCoordinator
 from dashpot.observation.observation_store import WorkspaceObservationStore
 from dashpot.project.workspace import ResolvedProject

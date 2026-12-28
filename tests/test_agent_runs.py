@@ -9,7 +9,8 @@ from pathlib import Path
 from typing import NoReturn, override
 from unittest import mock
 
-from dashpot.core.model import Harness, ObservationTarget
+from dashpot.core.harness_names import Harness
+from dashpot.core.model import ObservationTarget
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_records import HookRecord, HookRecordStore
 from dashpot.sessions.processes import (

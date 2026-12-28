@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeIs
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
+from .assigned_worker import AssignedWorker
+from .diagnostics import Diagnostic
+from .harness_names import Harness
 from .issue_profile import IssueProfile
 from .pydantic import (
     FrozenMapping,
     LaxSequence,
     NonEmptyString,
-    PublishedModel,
+    ObservationModel,
     Rfc3339Timestamp,
 )
 
@@ -21,32 +24,6 @@ RunState = Literal["running", "waiting", "unknown"]
 # gone while its Agent Run is still held (an Orphaned Agent Run). The two are
 # different facts, so the published ``RunState`` stays turn activity alone.
 SessionActivity = Literal["running", "waiting", "unknown", "orphaned"]
-# The supported harnesses and how each is named to a person; every harness
-# value in the code, the persisted records, and the published model is one of
-# these, and observation reads the labels here without importing ``sessions``.
-Harness = Literal["codex", "claude-code", "opencode"]
-HARNESS_DISPLAY: dict[Harness, str] = {
-    "codex": "Codex",
-    "claude-code": "Claude Code",
-    "opencode": "OpenCode",
-}
-
-
-def is_harness(value: object) -> TypeIs[Harness]:
-    """Tell whether a value names a supported harness.
-
-    Total over every value: a persisted harness that is no string at all,
-    such as a list a hand edit left, is simply not one.
-    """
-    return isinstance(value, str) and value in HARNESS_DISPLAY
-
-
-def harness_alternatives() -> str:
-    """Every harness's name as one choice in prose: ``Codex, Claude Code, or OpenCode``."""
-    *names, last = HARNESS_DISPLAY.values()
-    return f"{', '.join(names)}, or {last}"
-
-
 TargetAvailability = Literal["available", "unavailable"]
 # Git topology, as `git worktree list` reports it: the main working tree is
 # listed first, followed by each linked working tree.
@@ -69,17 +46,6 @@ def integration_state(
     if content_integrated:
         return "content-integrated"
     return "unintegrated"
-
-
-class ObservationModel(PublishedModel):
-    """Freeze a published observation value on the shared model base."""
-
-
-class Diagnostic(ObservationModel):
-    source: str
-    severity: Literal["info", "warning", "error"]
-    message: str
-    code: str | None = None
 
 
 PullRequestState = Literal["open", "closed", "merged"]
@@ -200,31 +166,6 @@ class RepositoryStateInventory(ObservationModel):
     fetched_at: str | None = None
     integration_ref: str | None = None
     branch_anchor: str | None = None
-
-
-# What a Worker's harness reports of it: working while its Lead's live hook
-# record lists it, or unknown while only a record whose process cannot be
-# observed, or one its ended Lead kept (ADR 0095), lists it. No harness
-# reports a Worker waiting, so a Worker never is (ADR 0096).
-WorkerState = Literal["running", "unknown"]
-
-
-class AssignedWorker(ObservationModel):
-    """A Worker its Lead's Agent Run assigned to an Issue, as observed (ADR 0096).
-
-    The run that carries it is its Lead's, which keeps the relationship for
-    a person to read. ``worktree`` is where the Lead declared the Worker's
-    commands run, never evidence that it is there; ``state`` is ``None``
-    while no hook record of the Lead lists the Worker as working, whether it
-    finished, failed, was stopped, or has not started.
-    """
-
-    worker_id: NonEmptyString
-    issue_id: NonEmptyString
-    issue_reference_hint: NonEmptyString
-    worktree: NonEmptyString
-    assigned_at: NonEmptyString
-    state: WorkerState | None = None
 
 
 class RecordedHostProcess(ObservationModel):

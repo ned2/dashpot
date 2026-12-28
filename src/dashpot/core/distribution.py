@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-import platform
 import re
 import sys
 from dataclasses import dataclass
@@ -219,7 +218,7 @@ def process_start(
         "revision": distribution.revision,
         "source_dirty": dirty,
         "pid": os.getpid(),
-        "python_version": platform.python_version(),
+        "python_version": sys.version.split()[0],
         "working_directory": None
         if working_directory is None
         else str(working_directory),

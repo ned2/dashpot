@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import override
 
 from ...core.errors import DashpotError
-from ...core.model import Harness
+from ...core.harness_names import Harness
 
 
 class IntegrationError(DashpotError):

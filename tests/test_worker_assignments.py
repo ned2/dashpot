@@ -28,8 +28,9 @@ from app_harness import (
 )
 from app_harness import issue as app_issue
 from app_harness import issue_rows as paged_issue_rows
+from dashpot.core.assigned_worker import AssignedWorker, WorkerState
 from dashpot.core.command_outcomes import OutcomeNote
-from dashpot.core.model import AgentRun, AssignedWorker, WorkerState, WorkspaceSnapshot
+from dashpot.core.model import AgentRun, WorkspaceSnapshot
 from dashpot.issues.issue_resolution import IssueResolutionError
 from dashpot.observation.issue_list import IssueListRow, row_key
 from dashpot.observation.paged_store import PagedObservationStore

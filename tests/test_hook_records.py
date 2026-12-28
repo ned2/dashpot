@@ -13,7 +13,8 @@ from unittest import mock
 
 import pytest
 
-from dashpot.core.model import Harness, ObservationTarget
+from dashpot.core.harness_names import Harness
+from dashpot.core.model import ObservationTarget
 from dashpot.core.timestamps import utc_now, utc_stamp
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_publish import publish_hook_event

@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.errors import DashpotError
-from ..core.model import HARNESS_DISPLAY, Harness
+from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.worktree_paths import repository_worktrees
 from .harnesses import SessionIdentityClaim
 from .hook_scan import (

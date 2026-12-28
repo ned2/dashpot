@@ -13,7 +13,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
-from ..core.model import Diagnostic
+from ..core.diagnostics import Diagnostic
 from ..observation.observation_store import ObservedDiagnostic
 from ..observation.paged_store import PagedObservationStore
 from .messages import FetchFinished, OffLoopHost

@@ -12,20 +12,15 @@ from typing import Annotated, Literal, Protocol
 
 from pydantic import ConfigDict, Field, model_validator
 
+from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.issue_profile import IssueProfile
-from ..core.model import (
-    Diagnostic,
-    IssueActivity,
-    ObservationModel,
-    OpenBlocker,
-    PullRequest,
-    SourceStatus,
-)
+from ..core.model import IssueActivity, OpenBlocker, PullRequest, SourceStatus
 from ..core.pydantic import (
     FrozenMapping,
     LaxSequence,
     NonEmptyString,
+    ObservationModel,
     Rfc3339Timestamp,
 )
 from ..issues.lifecycle import Lifecycle
