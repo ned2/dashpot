@@ -551,6 +551,12 @@ the daemon, it hosts its own thread, and its `/exit` runs `SessionEnd` at
 once (measured at 0.166.0, [#701](https://github.com/ned2/dashpot/issues/701),
 and at 0.180.0, [#738](https://github.com/ned2/dashpot/issues/738)).
 
+The daemon has no terminal and does not say which terminals show a thread, so
+Dashpot cannot tell which one does. A
+[spike](spikes/shared-server-session-terminal-spike.md#codex) at 0.180.0 found
+that the terminal title can name the thread, but also a thread that terminal no
+longer shows. Nothing uses it ([#776](https://github.com/ned2/dashpot/issues/776)).
+
 In the dashboard, a Codex session's state means:
 
 - **Running or waiting.** Its Host Process is live, and the state is that of
@@ -876,6 +882,13 @@ instances share one registry that publishes each event once:
 | --- | --- | --- |
 | The TUI or `opencode run`, against the shared service | `opencode serve --service`, one per user, which the first client starts; a client is never a Host Process | A client's exit ends nothing. `opencode service stop` stops the service, which publishes nothing about its sessions; they read gone. A TUI of another release, older or newer, replaces the service, and the new service serves the same sessions |
 | A `--standalone` TUI or `run` | The client's private `opencode serve --stdio` | Quitting the client stops its server; its sessions read gone |
+
+No server says which terminals show a session, and a `--standalone` client's
+private server has no terminal of its own. Its parent, the client, does, but
+may by then show another session. A
+[spike](spikes/shared-server-session-terminal-spike.md#opencode) at 2.6.7 found
+that a plugin inside each client can report the session on its screen. Dashpot
+does not install one yet ([#775](https://github.com/ned2/dashpot/issues/775)).
 
 In the dashboard, an OpenCode session's state means:
 

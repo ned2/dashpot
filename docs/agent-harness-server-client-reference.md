@@ -147,6 +147,12 @@ and keeping both sides' entries resolves it
   unloads them, in their own client and on the daemon, against Dashpot before
   and after its fix. [#753](https://github.com/ned2/dashpot/issues/753) reran it
   (2026-12-28) with what the resumed session's model is told once its run ended.
+- The [shared-server terminal spike](spikes/shared-server-session-terminal-spike.md)
+  on `0.180.0` (2026-12-28) for
+  [#770](https://github.com/ned2/dashpot/issues/770): what a daemon-attached
+  terminal's title, arguments, files and connection say about the thread it
+  displays, through `/new`, `/resume`, exit, a killed client and a second client
+  on the same terminal.
 
 ### Claude Code evidence
 
@@ -224,6 +230,11 @@ and keeping both sides' entries resolves it
 - The #407 acceptance run rerun on `2.6.7` with `2.6.6`, and the #423 run
   rerun on `2.6.7` with nested Sub-agents added, both on 2026-12-28 for
   [#759](https://github.com/ned2/dashpot/issues/759).
+- The [shared-server terminal spike](spikes/shared-server-session-terminal-spike.md)
+  on `2.6.7` (2026-12-28) for
+  [#770](https://github.com/ned2/dashpot/issues/770): a TUI plugin's view of
+  its client's session, the shared tab strip, titles, the service's API, and a
+  `--standalone` server's terminal and parent.
 
 ## Shared concepts
 
