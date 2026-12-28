@@ -39,6 +39,8 @@ from .protection import protected_checkouts as protected_checkouts
 from .selection import default_choices as default_choices
 from .selection import primary_target as primary_target
 from .selection import retained_choices as retained_choices
+from .sub_agents import SubagentExplanation as SubagentExplanation
+from .sub_agents import explain_sub_agents as explain_sub_agents
 from .targets import (
     BranchCleanupRequest as BranchCleanupRequest,
 )

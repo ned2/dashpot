@@ -122,7 +122,8 @@ def test_a_compacted_lead_keeps_its_working_worker_until_it_stops(
     (blocker,) = [
         one for one in blockers(first, live, main, first) if one.kind == "sub-agent"
     ]
-    assert f"({WORKER}; session live)" in blocker.detail
+    assert blocker.agents == (WORKER,)
+    assert "(live, " in blocker.detail
 
     # The worker stops, and its notification is the Lead's next turn.
     publish(main, "SubagentStop", WORKER)
@@ -212,7 +213,8 @@ def test_a_compaction_where_the_lead_came_back_lists_only_its_live_workers(
     (blocker,) = [
         one for one in blockers(first, live, main, first) if one.kind == "sub-agent"
     ]
-    assert f"({SECOND_WORKER}; session live)" in blocker.detail
+    assert blocker.agents == (SECOND_WORKER,)
+    assert "(live, " in blocker.detail
 
 
 def test_a_start_in_another_process_lists_none_of_the_old_ones_workers(

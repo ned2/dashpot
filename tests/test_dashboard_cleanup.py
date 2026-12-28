@@ -868,17 +868,17 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
         await settle_screen(app, pilot, "the Cleanup preview")
 
         shown = details(app)
-        assert "A sub-agent may be working here" in shown
         assert (
-            "Dashpot cannot tell where one works. Wait for it to finish, or end "
-            "its session." in shown
+            "One may be working here: Dashpot cannot tell where a sub-agent works. "
+            "Wait for it to finish, or end that session if none is still working."
+            in shown
         )
         assert f"Claude Code session {PARENT_SESSION}" in shown
         assert "a686b12" in shown
         sessions = screen.query_one("#cleanup-despite-sessions", Static)
         assert str(sessions.render()) == (
             "Sub-agents listed as working, which Dashpot cannot place:\n"
-            f"  Claude Code session {PARENT_SESSION}: 1 sub-agent (a686b12)"
+            f"  Claude Code session {PARENT_SESSION}: 1 sub-agent"
         )
         toggle = screen.query_one("#cleanup-despite-subagents", MarkedCheckbox)
         assert toggle.value is False

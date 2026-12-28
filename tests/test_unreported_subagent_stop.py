@@ -18,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
+from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.work import (
     forget_session_subagents,
@@ -99,10 +100,11 @@ def test_a_stopped_worker_is_named_as_one_that_may_never_report(
     (blocker,) = assess_worktree_occupancy(b, [a, b], present(CLAUDE))
     assert blocker.kind == "sub-agent"
     assert blocker.detail == (
-        f"Claude Code session {CLAUDE_SESSION} at {a} has 1 sub-agent listed as "
-        f"working ({WORKER}; session live). Dashpot cannot tell which Worktree "
-        f"a sub-agent works in, so one may be working here: wait for it to "
-        f"finish. {WAY_OUT}."
+        f"Claude Code session {CLAUDE_SESSION} at {a} (live, bound to "
+        f"build-observer) has 1 sub-agent listed as working: 1 sub-agent assigned "
+        f"to no Issue. Dashpot cannot tell which Worktree a sub-agent works in, "
+        f"so one may be working here: wait for it to finish. {WAY_OUT}. "
+        f"{OVERRIDE_POINTER}"
     )
 
     # The way out the sentence names: the session's end, after which its
@@ -137,9 +139,10 @@ def test_an_ended_session_names_its_stopped_worker_as_one_that_may_never_report(
     assert blocker.kind == "sub-agent"
     assert blocker.detail == (
         f"Claude Code session {CLAUDE_SESSION} at {a} ended with 1 sub-agent "
-        f"listed as working ({WORKER}). Dashpot cannot tell which Worktree a "
+        f"listed as working: 1 sub-agent assigned to no Issue: an assignment "
+        f"ends with its Lead's Agent Run. Dashpot cannot tell which Worktree a "
         f"sub-agent works in, so one may be working here: wait for it to "
-        f"finish. {ENDED_WAY_OUT}."
+        f"finish. {ENDED_WAY_OUT}. {OVERRIDE_POINTER}"
     )
     assert blocker.command == (
         f"cd {b} && dashpot work forget-subagents {CLAUDE_SESSION} "

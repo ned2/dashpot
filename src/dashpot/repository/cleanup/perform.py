@@ -42,7 +42,9 @@ from .override import (
     described,
     lifted,
     listed_by,
+    override_offer,
     override_refusal,
+    worktree_target,
 )
 from .preview import (
     describe_cleanup_preview,
@@ -51,6 +53,7 @@ from .preview import (
     sub_agent_scope,
     unchecked_processes_note,
 )
+from .sub_agents import explain_sub_agents
 from .targets import (
     CleanupPreview,
     CleanupRequest,
@@ -362,7 +365,12 @@ def _select(
             refusals.append(f"{identity} is not a target of this preview")
             continue
         if not target.available and identity not in acknowledged:
-            reasons = "; ".join(blocker.detail for blocker in target.blockers)
+            reasons = "; ".join(
+                blocker.detail
+                if (explanation := explain_sub_agents(blocker, target.path)) is None
+                else explanation.reason
+                for blocker in target.blockers
+            )
             refusals.append(f"{target.label} is unavailable: {reasons}")
             continue
         if target.requires is not None and target.requires not in confirmation.selected:
@@ -591,6 +599,7 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
         return lines
     lines.extend(f"{'Refused':<16}{refusal}" for refusal in report.refusals)
     if report.refusals:
+        lines.extend(_refused_sub_agents(report, " " * 16))
         lines.extend(override_lines(report.preview, " " * 16))
         return lines
     if report.dry_run:
@@ -624,6 +633,24 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
         ):
             lines.append(f"      {unchecked}")
     return lines
+
+
+def _refused_sub_agents(report: CleanupReport, indent: str) -> list[str]:
+    """Each session's listed sub-agents, explained beneath a refusal that names it."""
+    worktree = worktree_target(report.preview)
+    if worktree is None:
+        return []
+    offered = bool(override_offer(report.preview))
+    return [
+        line
+        for blocker in worktree.blockers
+        if (explanation := explain_sub_agents(blocker, worktree.path)) is not None
+        and any(explanation.reason in refusal for refusal in report.refusals)
+        for line in (
+            f"{indent}{explanation.opening}:",
+            *explanation.lines(f"{indent}  ", offered=offered),
+        )
+    ]
 
 
 def _where(target: CleanupTarget | None) -> str:

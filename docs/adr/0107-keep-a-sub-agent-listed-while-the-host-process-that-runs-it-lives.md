@@ -122,7 +122,10 @@ that process lives, whichever process the session's own events come from.
   sub-agents, reads `waiting`. A record whose own process is gone but which
   still lists a sub-agent of another, live process
   (`retains_other_host_subagents`) holds the `sub-agent` Cleanup blocker,
-  reported as `session gone`. Observation keeps that record, rather than
+  reported as `session gone` (since
+  [#478](https://github.com/ned2/dashpot/issues/478), as `its process gone`,
+  with the exit of the process that runs it as what ends the listing).
+  Observation keeps that record, rather than
   pruning it, until no such process lives. An ended record retains, as
   ADR 0095 has it, while any sub-agent it lists runs in a process that is
   not gone.

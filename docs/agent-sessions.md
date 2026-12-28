@@ -161,21 +161,23 @@ the Repository when a hook record places it at one of the Repository's
 Worktrees; a session that moved between Worktrees has a record in each, and
 its sub-agents are those any of them holds. The `sub-agent` blocker appears
 in `dashpot worktree check`, the Cleanup preview, and
-`dashpot worktree remove`, and again on confirmation. It names the session,
-its location, and the agent IDs it lists as working, says that Dashpot
-cannot tell where a sub-agent works, and says to wait for it to finish. It
-also says that a sub-agent stays listed until its harness reports that it
-stopped, which one that was stopped or interrupted may never do, so if none
+`dashpot worktree remove`, and again on confirmation. It
+[explains itself by its session](#what-a-sub-agent-blocker-says), says that
+Dashpot cannot tell where a sub-agent works, and says to wait for it to
+finish. It also says that a sub-agent stays listed until its harness reports
+that it stopped, which one that was stopped or interrupted may never do, so if none
 is still working, the way out is to end that session, in the
-[harness's words](#agent-sessions-and-worktree-cleanup). A Codex child
+[harness's words](#agent-sessions-and-worktree-cleanup). For a session whose
+own process is gone, it says instead that the listing ends when the other
+process that may run the sub-agent exits (below). A Codex child
 interrupted through its own thread reports no stop
 ([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
 SDK interrupt kills ([#419](https://github.com/ned2/dashpot/issues/419)).
 The blocker clears when the last sub-agent's `SubagentStop` arrives, or the
 `StopFailure` a Claude Code sub-agent publishes when an API error ends it
-([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)), when a
-live session starts again, or when the session's process is gone, save a
+([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)), or when
+the session's process is gone, save a
 sub-agent another, live Host Process runs (below). A sub-agent
 dispatched before its session entered another Worktree is listed both in
 the record left behind and in the record the session moved to, and holds
@@ -237,7 +239,7 @@ session reads waiting unless its own turn runs, and the blocker goes. A
 record whose own process is gone while it still lists such a sub-agent is
 kept, with no Agent Run or Sessions pane row of its own, until that
 sub-agent's process is gone too, and holds the blocker meanwhile, reading
-`session gone`. A Codex terminal does not take a daemon-hosted thread on
+`its process gone`. A Codex terminal does not take a daemon-hosted thread on
 this way: a plain `codex resume` attaches to the daemon, whose process
 publishes its hooks, and `codex --no-daemon resume` of a thread the daemon
 holds publishes nothing while it is open
@@ -278,12 +280,66 @@ between two harnesses' ended sessions that share the id.
 `dashpot integrate <harness> --status` reports such a record as stale,
 naming the sub-agents that keep it and the process it waits for.
 
+#### What a `sub-agent` blocker says
+
+There is one blocker for each session, and it tells the person refused whose
+sub-agents hold the Worktree
+([#478](https://github.com/ned2/dashpot/issues/478)). On a terminal:
+
+```text
+sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#470) has 2 sub-agents listed as working:
+  - a Worker assigned to example/project#472, declared Worktree: /repo.worktrees/472
+  - 1 sub-agent assigned to no Issue
+```
+
+- **The session** is named by harness, ID and location, with its Issue
+  Binding and whether it is live, of unknown liveness, or gone while another
+  Host Process still runs its sub-agent. An ended session is said to have
+  *ended with* its sub-agents.
+- **Each listed Worker its Lead assigned** has a line with its assigned
+  Issue and its declared Worktree, which is what the
+  [Worker Assignment](#worker-assignments) states and never where Dashpot
+  saw the Worker. One declared in the Worktree being removed comes first and
+  reads `this one`. An assigned Worker that is not listed as working blocks
+  nothing and is not shown.
+- **The other listed sub-agents** are counted. They are not grouped under the
+  Workers that may have started them
+  ([#477](https://github.com/ned2/dashpot/issues/477)). An assignment ends
+  with its Lead's Agent Run, so once an ended session's run is settled its
+  sub-agents are all counted here.
+
+When some Agent Run may be the session's without Dashpot being able to tell,
+a binding it did not find reads as unknown, and a sub-agent without an
+assignment as one whose assignment Dashpot could not confirm. That is so
+when a Work Store record of the Repository cannot be read, when a run that
+names no session was recorded under no Host Process or the session's own,
+and when the session's runs at two Worktrees name different Issues.
+
+After the groups come the caveat, the way out, and a pointer to the
+Sub-agent Override (below) where the preview does not itself offer it.
+
+The agent IDs are left to the JSON and to the Cleanup dialog's Details. In
+the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
+`listing` that is `null` on every other blocker:
+
+| Key of `listing` | Value |
+| --- | --- |
+| `worktree` | The session's own location |
+| `liveness` | `live`, `unknown`, `gone` or `ended` |
+| `issueId`, `issueReferenceHint` | The session's Issue Binding, or `null` |
+| `workers` | Each assigned Worker's `workerId`, `issueId`, `issueReferenceHint` and `declaredWorktree` |
+| `runKnown` | `false` when some Agent Run may be the session's without Dashpot being able to tell |
+
+The listing explains and does not gate: what blocks is the listed
+sub-agents alone, assigned or not, so a new or changed assignment does not
+make a preview stale.
+
+#### The Sub-agent Override
+
 A person who knows that none of the listed sub-agents works in a Worktree
 may remove it despite them, with a Sub-agent Override
 ([ADR 0112](adr/0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md)).
-Each `sub-agent` blocker carries its session's ID, harness and listed
-agent IDs (`sessionId`, `harness`, `agents` in the JSON), and when those
-blockers are all that hold the Worktree and the
+When `sub-agent` blockers are all that hold the Worktree and the
 [processes inside it](#processes-inside-a-worktree) were all checked, the
 text preview prints the exact
 `--despite-subagents SESSION_ID:AGENT_ID,AGENT_ID` value for
@@ -303,8 +359,8 @@ A Codex session's sub-agents block the same way: the 0.159.3 trace of
 [#373](https://github.com/ned2/dashpot/pull/373) (`d0a0a52`) and its 0.160.0
 rerun show the blocker naming live Codex children. A Codex child whose own
 turn is interrupted publishes no hook, so it keeps the block up until the
-session starts again in another process, until the session's process
-exits, or until `dashpot work forget-subagents` after the session has ended.
+Host Process that runs it exits, or until `dashpot work forget-subagents`
+after the session has ended.
 That was measured on 0.160.0 for a controller's interrupt of the child's
 turn and for the parent model's `interrupt_agent` tool
 ([#420](spikes/codex-worker-mechanics-spike.md#7-interruption)), which upstream
@@ -506,10 +562,10 @@ In the dashboard, a Codex session's state means:
   publishes no hook when a sub-agent's own turn is interrupted, by a
   controller, by the parent model's `interrupt_agent`, or by Esc with the
   sub-agent chosen in the terminal's agent picker. A sub-agent interrupted
-  that way holds the session running until the thread unloads, resumes, or
+  that way holds the session running until the thread unloads or
   its Host Process is gone. It blocks Cleanup across the Repository for
-  longer: until the session starts again in another process, until its
-  Host Process is gone, or until `dashpot work forget-subagents` after the
+  longer: until its Host Process is gone, or until
+  `dashpot work forget-subagents` after the
   session has ended, so a daemon-hosted thread's unload ends the run but
   leaves the block. `dashpot work show` and the `sub-agent` blocker say so
   ([#374](https://github.com/ned2/dashpot/issues/374),
@@ -674,10 +730,15 @@ In the dashboard, a Claude Code session's state means:
   and can read running.
   Claude Code publishes no `SubagentStop` for a sub-agent
   its session stops with `TaskStop`, or for one a headless SDK interrupt
-  kills, so a sub-agent stopped either way holds the session running, and
-  blocks Cleanup across the Repository, until the session ends or starts
-  again or its Host Process is gone; `dashpot work show` and the
-  `sub-agent` blocker say so
+  kills, so a sub-agent stopped either way holds the session running until
+  the session ends or its Host Process is gone. It blocks
+  Cleanup across the Repository for longer: a session that ends keeps it
+  listed while its Host Process lives, so its end alone does not clear the
+  block. That goes when the Host Process is gone, or with
+  `dashpot work forget-subagents` after the session that lists it has ended,
+  which after `/clear`, `/resume` or `/branch` is the session switched to
+  ([ADR 0095](adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)).
+  `dashpot work show` and the `sub-agent` blocker say so
   ([#419](https://github.com/ned2/dashpot/issues/419)). Esc in an
   interactive terminal strands no sub-agent: it works on to its own
   `SubagentStop`. A compaction keeps the state: `/compact` publishes no

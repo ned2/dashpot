@@ -144,19 +144,35 @@ def unreported_subagent_stop(harness: Harness) -> str:
     """Why a sub-agent listed as working may not be, and the way out if none is.
 
     A session keeps a sub-agent in its live set until the harness's
-    stop, or until the session ends, starts again or its Host
-    Process is gone. Some harnesses end a sub-agent without one: a Codex
-    child interrupted through its own thread (#374), and a Claude Code
-    sub-agent its session stops with ``TaskStop``, or one a headless SDK
-    interrupt kills (#419). So the sentence names neither mechanism, covers a stopped
-    sub-agent as well as an interrupted one, and names the harness's way to
-    end the session rather than guessing which sub-agent is still working.
+    stop, or until the Host Process that runs it is gone (ADR 0107); an end
+    of the session alone keeps it listed (ADR 0095). Some harnesses end a
+    sub-agent without one: a Codex child interrupted through its own thread
+    (#374), and a Claude Code sub-agent its session stops with ``TaskStop``,
+    or one a headless SDK interrupt kills (#419). So the sentence names
+    neither mechanism, covers a stopped sub-agent as well as an interrupted
+    one, and names the harness's way to end the session rather than guessing
+    which sub-agent is still working.
     """
     return (
         f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
         f"that it stopped, which one that was stopped or interrupted may "
         f"never do, so if none is still working, "
         f"{session_exit(harness).end.replace('{session_id}', '<session id>')}"
+    )
+
+
+def other_host_subagent_stop(harness: Harness) -> str:
+    """Why a sub-agent outlasts its session's own Host Process, and what ends its listing.
+
+    Another Host Process, not proved gone, runs it (ADR 0107). That process
+    may serve other sessions, so the sentence says its exit clears the
+    listing and does not say to end it.
+    """
+    return (
+        f"The session's own process is gone, but another process may still "
+        f"run what it lists: Dashpot lists a sub-agent there until "
+        f"{HARNESS_DISPLAY[harness]} reports that it stopped, which one that "
+        f"was stopped or interrupted may never do, or until that process exits"
     )
 
 

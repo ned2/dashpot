@@ -30,6 +30,7 @@ from .obstacles import (
     locate_worktree,
 )
 from .override import DESPITE_SUBAGENTS_FLAG, override_offer, worktree_target
+from .sub_agents import blocker_lines
 from .targets import (
     BranchCleanupRequest,
     CleanupBlocker,
@@ -565,7 +566,15 @@ def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
                 f"      repository fetch timestamp: {target.observed_at} (not per-remote verification)"
             )
         for blocker in target.blockers:
-            lines.append(f"      blocked: {blocker.kind}: {blocker.detail}")
+            lines.extend(
+                blocker_lines(
+                    blocker,
+                    target.path,
+                    head="      blocked: ",
+                    indent=" " * 10,
+                    offered=bool(override_offer(preview)),
+                )
+            )
             if blocker.command:
                 lines.append(f"          run: {blocker.command}")
         if target.kind == "worktree":

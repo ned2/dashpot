@@ -1018,8 +1018,12 @@ relocation is pending is named as moving, with the resume that carries it),
 a `sub-agent` that an Agent
 Session elsewhere in the Repository still lists as working, which may be
 working here because Dashpot cannot tell which Worktree a sub-agent works in
-(it names how to end that session if none is still working, or for a session
-that has already ended, its `dashpot work forget-subagents` command:
+(it names the session with its Issue Binding, each assigned Worker's Issue
+and declared Worktree, and how many sub-agents are unassigned:
+[what a `sub-agent` blocker says](docs/agent-sessions.md#what-a-sub-agent-blocker-says);
+it also names how to end that session if none is still working, for a session
+that has already ended, its `dashpot work forget-subagents` command, or for one
+whose process is gone, the exit of the other process that may run them:
 [ADR 0066](docs/adr/0066-block-worktree-removal-while-a-sub-agent-is-working.md),
 [ADR 0095](docs/adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)),
 a `process` whose working directory is inside the Worktree, named by pid,
@@ -1100,7 +1104,8 @@ outcome the remaining targets are not attempted. `--dry-run` validates the
 selection and lists what would be attempted, in order; `--json` prints the
 report (`kind`, `subject`, `anchor`, `dryRun`, `performed`, `changed`,
 `refusals`, `planned`, `results`, `succeeded`, and the `preview`, whose
-`sub-agent` blockers carry `sessionId`, `harness` and `agents`). The exit
+`sub-agent` blockers carry `sessionId`, `harness`, `agents` and a
+[`listing`](docs/agent-sessions.md#what-a-sub-agent-blocker-says)). The exit
 code is 0 only when every selected target was deleted or already absent.
 
 The created Worktree carries no harness. The installed Issue-work skill moves

@@ -37,7 +37,11 @@ acknowledgement.
   carries its session's ID, its harness, and the IDs of its listed
   sub-agents, as `sessionId`, `harness` and `agents` in the Cleanup JSON.
   Every other blocker carries `null`, `null` and `[]`. Its existing
-  explanation is unchanged.
+  explanation is unchanged. (Since
+  [#478](https://github.com/ned2/dashpot/issues/478) the explanation names
+  the session's Issue Binding and each assigned Worker's Issue and declared
+  Worktree, from a `listing` beside those keys, and points to this override.
+  The acknowledgement still compares the agent IDs alone.)
 - **Offered only where nothing else stands.** A Worktree preview offers the
   acknowledgement when `sub-agent` blockers are all that hold the Worktree,
   the preview has no refusal, and the processes inside the Worktree were all

@@ -19,6 +19,7 @@ import pytest
 from dashpot.core.command_outcomes import OutcomeNote
 from dashpot.core.model import AgentRun
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
+from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import (
@@ -111,17 +112,24 @@ def forget_command(at: Path) -> str:
     return f"cd {at} && dashpot work forget-subagents {CODEX_SESSION} --harness codex"
 
 
-def ended_blocker_detail(a: Path, agents: str, count: str) -> str:
-    """The `sub-agent` blocker's detail for the lead that ended at ``a``."""
+def ended_blocker_detail(a: Path, count: str, *, settled: bool = False) -> str:
+    """The `sub-agent` blocker's detail for the lead that ended at ``a``.
+
+    Until the settler has decided the deferred end, the lead's run stands.
+    """
+    them = "it" if count == "1 sub-agent" else "them"
+    run = "" if settled else " (bound to build-observer)"
+    unassigned = ": an assignment ends with its Lead's Agent Run" if settled else ""
     return (
-        f"Codex session {CODEX_SESSION} at {a} ended with {count} listed as "
-        f"working ({agents}). Dashpot cannot tell which Worktree a sub-agent "
-        f"works in, so one may be working here: wait for it to finish. Dashpot "
+        f"Codex session {CODEX_SESSION} at {a}{run} ended with {count} listed as "
+        f"working: {count} assigned to no Issue{unassigned}. "
+        f"Dashpot cannot tell which Worktree a sub-agent "
+        f"works in, so one may be working here: wait for {them} to finish. Dashpot "
         f"lists a sub-agent of an ended session until Codex reports that it "
         f"stopped or the session's process exits, which one that was stopped, "
         f"was interrupted or ended with its session may never do, so if none "
         f"is still working, run dashpot work forget-subagents {CODEX_SESSION} "
-        f"--harness codex."
+        f"--harness codex. {OVERRIDE_POINTER}"
     )
 
 
@@ -139,7 +147,8 @@ def test_an_unloaded_lead_keeps_its_working_worker_blocking_until_it_stops(
     # lead-unload-bound-fourth: while the lead is loaded, its worker blocks.
     (bound,) = blockers(b, live, a, b)
     assert (bound.kind, bound.command) == ("sub-agent", None)
-    assert f"has 1 sub-agent listed as working ({WORKER}; session live)" in bound.detail
+    assert bound.agents == (WORKER,)
+    assert "(live, bound to build-observer) has 1 sub-agent listed" in bound.detail
 
     # The daemon unloads the lead, and the settler finds the daemon live.
     settlers = Settlers()
@@ -151,7 +160,8 @@ def test_an_unloaded_lead_keeps_its_working_worker_blocking_until_it_stops(
     # lead-unload-settled-fourth: no run, but the worker still blocks.
     (kept,) = blockers(b, live, a, b)
     assert kept.kind == "sub-agent"
-    assert kept.detail == ended_blocker_detail(a, WORKER, "1 sub-agent")
+    assert kept.agents == (WORKER,)
+    assert kept.detail == ended_blocker_detail(a, "1 sub-agent", settled=True)
     assert kept.command == forget_command(b)
     # The ended session is not observed, and observation keeps its record.
     assert sessions(live, a, b) == []
@@ -185,13 +195,13 @@ def test_each_worker_stops_on_its_own(tmp_path: Path) -> None:
     session_end(a, CODEX_SESSION, DAEMON, Settlers())
 
     (kept,) = blockers(b, live, a, b)
-    assert kept.detail == ended_blocker_detail(
-        a, f"{WORKER}, {SECOND_WORKER}", "2 sub-agents"
-    )
+    assert kept.agents == (WORKER, SECOND_WORKER)
+    assert kept.detail == ended_blocker_detail(a, "2 sub-agents")
 
     publish(a, "SubagentStop", SECOND_WORKER)
     (kept,) = blockers(b, live, a, b)
-    assert kept.detail == ended_blocker_detail(a, WORKER, "1 sub-agent")
+    assert kept.agents == (WORKER,)
+    assert kept.detail == ended_blocker_detail(a, "1 sub-agent")
     # A repeated stop changes nothing.
     publish(a, "SubagentStop", SECOND_WORKER)
     assert stored(a) is not None
@@ -466,7 +476,8 @@ def test_a_later_end_elsewhere_leaves_the_kept_record_in_place(
     assert record is not None
     assert (record["state"], record["liveSubagents"]) == ("ended", [WORKER])
     (kept,) = blockers(b, live, a, b)
-    assert kept.detail == ended_blocker_detail(a, WORKER, "1 sub-agent")
+    assert kept.agents == (WORKER,)
+    assert kept.detail == ended_blocker_detail(a, "1 sub-agent")
 
 
 def test_a_stop_reaches_the_kept_record_after_the_lead_resumed_elsewhere(
