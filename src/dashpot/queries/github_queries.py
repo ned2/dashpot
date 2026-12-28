@@ -15,7 +15,9 @@ from ..core.issue_profile import IssueProfile
 from ..core.model import PullRequest
 from ..core.observation_errors import QUERY_OBSERVATION_FAILURES
 from ..core.pydantic import WireModel
+from ..github.authentication import explain_authentication_failure
 from ..github.github import (
+    AUTHENTICATION,
     DEFAULT_REFRESH_BUDGET,
     RATE_LIMIT_SELECTION,
     GitHubGateway,
@@ -270,6 +272,16 @@ class GitHubQuerySource(CachedQuerySource):
         return (
             *rate_limit_diagnostics(latest.reading, self.context.source),
             *pause_diagnostics(latest.pause, self.context.source),
+        )
+
+    @override
+    def diagnostic(self, exc: Exception) -> Diagnostic:
+        """Report a failure, naming the cause when GitHub authentication failed."""
+        reported = super().diagnostic(exc)
+        if reported.code != AUTHENTICATION:
+            return reported
+        return reported.model_copy(
+            update={"message": explain_authentication_failure(exc, environ=os.environ)}
         )
 
     @override

@@ -3,9 +3,24 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from .git import Git
+from .git import Git, GitError
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedWorktree:
+    """A linked Worktree, and the main working tree of its Repository."""
+
+    worktree: Path
+    # None when the Repository is bare: every checkout is then a linked
+    # Worktree and there is no main working tree.
+    main_worktree: Path | None
+    # Whether Git lists it after the first record, as it does every linked
+    # Worktree. False in a submodule, whose first record is its Git directory
+    # rather than its checkout, so the checkout only looks linked.
+    listed: bool
 
 
 def worktree_root(path: Path, git: Git | None = None) -> Path:
@@ -61,6 +76,30 @@ def main_worktree(records: Sequence[Mapping[str, str]]) -> Path:
     # bare repository when there is none — and the listing checkout itself is
     # listed, so the first record exists.
     return Path(records[0]["worktree"]).resolve()
+
+
+def linked_worktree(path: Path) -> LinkedWorktree | None:
+    """The linked Worktree containing a path, or ``None`` when none is known to.
+
+    A path in the main working tree, or outside any Git working tree, is in
+    none. When Git cannot answer, ``None`` too: a caller says something more
+    about a linked Worktree, and never waits on Git to prove a negative.
+    A submodule's checkout is returned too, with ``listed`` false; a caller
+    that must not take it for a linked Worktree reads that.
+    """
+    try:
+        root = worktree_root(path)
+        records = worktree_records(root)
+    except GitError:
+        return None
+    main = main_worktree(records)
+    if root == main:
+        return None
+    return LinkedWorktree(
+        worktree=root,
+        main_worktree=None if "bare" in records[0] else main,
+        listed=root in worktree_paths(records[1:]),
+    )
 
 
 def is_within(path: Path, parent: Path) -> bool:

@@ -8,6 +8,7 @@ exit 2.
 
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Sequence
 
@@ -158,6 +159,22 @@ def _dispatch(tokens: list[str]) -> int:
     except DashpotError as exc:
         # The stated error contract: every command failure is one
         # ``dashpot: <message>`` line on stderr and exit 2.
-        print(f"dashpot: {failure_text(exc)}", file=sys.stderr)
+        print(f"dashpot: {_failure_line(exc)}", file=sys.stderr)
         return USAGE_EXIT_CODE
     return int(result)
+
+
+def _failure_line(exc: DashpotError) -> str:
+    """The text of a command failure, with the cause of a GitHub authentication one."""
+    if getattr(exc, "code", None) != "github-authentication":
+        return failure_text(exc)
+    # Loaded here because only this failure needs it (ADR 0190).
+    from ..core.worktree_paths import linked_worktree
+    from ..github.authentication import explain_authentication_failure
+
+    current = working_directory()
+    return explain_authentication_failure(
+        exc,
+        environ=os.environ,
+        linked=None if current is None else linked_worktree(current),
+    )

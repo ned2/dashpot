@@ -585,6 +585,32 @@ def test_expected_query_failures_publish_unavailable(tmp_path, operation, failur
     assert "cannot observe" in result.diagnostics[0].message
 
 
+@pytest.mark.parametrize("operation", ["page", "totals", "identities"])
+def test_an_authentication_failure_names_its_cause_on_one_line(
+    tmp_path, monkeypatch, operation
+):
+    monkeypatch.delenv("GH_HOST", raising=False)
+    monkeypatch.delenv("GH_TOKEN", raising=False)
+    monkeypatch.setenv("GITHUB_TOKEN", "ghp_fake-token")
+    source, runner = github(tmp_path)
+    runner.results = iter(
+        [completed(stderr="gh: Bad credentials\n(HTTP 401)\n", returncode=1)]
+    )
+    if operation == "page":
+        result = source.query_page(QueryRequest()).page
+    elif operation == "totals":
+        result = source.query_page(QueryRequest()).totals
+    else:
+        (result,) = source.resolve_identities(["I_1"])
+    (reported,) = result.diagnostics
+    assert reported.code == "github-authentication"
+    assert reported.message.startswith(
+        "gh: Bad credentials (HTTP 401); GitHub rejected the token in GITHUB_TOKEN, "
+    )
+    assert "\n" not in reported.message
+    assert "ghp_fake-token" not in reported.message
+
+
 @pytest.mark.parametrize("operation", ["page", "identities"])
 def test_query_programmer_faults_escape_instead_of_becoming_stale(tmp_path, operation):
     source, runner = github(tmp_path)

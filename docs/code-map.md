@@ -76,6 +76,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Pull Request | [`issues/pull_request_sources.py`](../src/dashpot/issues/pull_request_sources.py) | The seam for observing a complete Pull Request collection. |
 | | [`issues/github_pull_requests.py`](../src/dashpot/issues/github_pull_requests.py) | Observes a Project's GitHub Pull Requests as one bounded complete collection. |
 | GitHub gateway, Refresh Budget, Rate Limit Pause | [`github/github.py`](../src/dashpot/github/github.py) | Asks GitHub through `gh`: classifies failures as Diagnostics, bounds a refresh by its Refresh Budget, and holds requests through a Rate Limit Pause. |
+| | [`github/authentication.py`](../src/dashpot/github/authentication.py) | Names the cause of a GitHub authentication failure: the credential source `gh` used, and whether the credential was missing or rejected. |
 | | [`github/github_wire.py`](../src/dashpot/github/github_wire.py) | The selected GitHub response shapes and GraphQL field selections. |
 | Repository Identity on GitHub | [`github/github_repository.py`](../src/dashpot/github/github_repository.py) | Identifies a GitHub repository: the reference a remote names, and its durable id. |
 

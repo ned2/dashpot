@@ -7,25 +7,13 @@ and every hook event fails from then on.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
 from pathlib import Path
 
-from ...core.git import GitError
 from ...core.harness_names import Harness
-from ...core.worktree_paths import main_worktree, worktree_records, worktree_root
+from ...core.worktree_paths import LinkedWorktree, linked_worktree
 
 
-@dataclass(frozen=True, slots=True)
-class LinkedWorktreeBinding:
-    """A hook publisher that a linked Worktree's lifetime would take away."""
-
-    worktree: Path
-    # None when the Repository is bare: every checkout is then a linked
-    # Worktree and there is no main working tree to run the command from.
-    main_worktree: Path | None
-
-
-def linked_worktree_binding(command: Path) -> LinkedWorktreeBinding | None:
+def linked_worktree_binding(command: Path) -> LinkedWorktree | None:
     """Name the linked Worktree holding a hook publisher, if one does.
 
     A publisher inside a linked Worktree — its ``.venv`` — is removed with
@@ -37,22 +25,12 @@ def linked_worktree_binding(command: Path) -> LinkedWorktreeBinding | None:
     # itself is unavailable — the binding is not refused: the refusal names
     # the one lifetime it can see, and ordinary installation does not wait
     # on Git to prove a negative.
-    try:
-        root = worktree_root(command.parent)
-        records = worktree_records(root)
-    except GitError:
-        return None
-    main = main_worktree(records)
-    if root == main:
-        return None
-    return LinkedWorktreeBinding(
-        worktree=root, main_worktree=None if "bare" in records[0] else main
-    )
+    return linked_worktree(command.parent)
 
 
 def linked_worktree_consequence(
     arguments: str,
-    binding: LinkedWorktreeBinding,
+    binding: LinkedWorktree,
     *,
     publisher: str = "that publisher lives",
 ) -> str:
