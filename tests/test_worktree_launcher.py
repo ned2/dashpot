@@ -20,11 +20,21 @@ from dashpot.repository.worktree_launcher import (
     "command",
     [[], [""], ["  "], ["{path}"], ["run", "\0"], ["./run"], ["~/run"], "run", [3]],
 )
-def test_invalid_launcher_settings_name_the_field(tmp_path, command):
+@pytest.mark.parametrize("field", ["worktree_open_command", "review_command"])
+def test_invalid_launcher_settings_name_the_field(tmp_path, field, command):
     from pydantic import ValidationError
 
-    with pytest.raises(ValidationError, match="worktree_open_command"):
-        SettingsFile.model_validate({"worktree_open_command": command})
+    with pytest.raises(ValidationError, match=field):
+        SettingsFile.model_validate({field: command})
+
+
+def test_only_a_review_command_has_a_base_to_replace(tmp_path):
+    from pydantic import ValidationError
+
+    with pytest.raises(ValidationError, match=r"cannot use \{base\} as the executable"):
+        SettingsFile.model_validate({"review_command": ["{base}"]})
+    file = SettingsFile.model_validate({"worktree_open_command": ["{base}"]})
+    assert file.worktree_open_command == ("{base}",)
 
 
 @pytest.mark.parametrize(

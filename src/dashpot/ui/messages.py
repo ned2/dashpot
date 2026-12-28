@@ -157,6 +157,17 @@ class SessionPaneShown(Message):
 
 
 @dataclass(eq=False)
+class ReviewOpened(Message):
+    """A request to review a Worktree's changes completed, or was refused.
+
+    ``title`` says what the review compares.
+    """
+
+    title: str | None = None
+    error: str | None = None
+
+
+@dataclass(eq=False)
 class BodyResized(Message):
     """The dashboard body was laid out at a new size."""
 

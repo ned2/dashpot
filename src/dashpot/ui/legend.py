@@ -53,8 +53,8 @@ RELATED_ROWS_LABEL = "RELATED ROWS"
 STATUS_BAR_LABEL = "STATUS BAR"
 # The sections that are not one column: a pane's keys, the Issue table's
 # choice of columns, and the emphasis the panes share.
-SESSION_ACTIONS_SECTION = "Enter · y"
-WORKTREE_ACTIONS_SECTION = "x · Enter · y"
+SESSION_ACTIONS_SECTION = "Enter · d · y"
+WORKTREE_ACTIONS_SECTION = "x · Enter · d · y"
 ISSUE_COLUMNS_SECTION = "column headers"
 RELATED_ROWS_SECTION = "emphasis"
 RELATED_ROWS_NOTE = (
@@ -74,8 +74,13 @@ RELATED_ROWS_NOTE = (
     "Other cursors, filters, scroll positions, activity Glyphs, and counts stay "
     "unchanged; selection performs no observation or mutation"
 )
+REVIEW_NOTE = (
+    "d reviews everything changed there since it left the Integration Branch, "
+    "committed or not, in hunk in a new tmux window or through review_command"
+)
 SESSION_ACTIONS_NOTE = (
     "Enter shows the tmux pane running the session, or says why it cannot; "
+    f"for the session's Worktree, {REVIEW_NOTE}; "
     "on an Orphaned Agent Run's row, y sends the command that resumes its "
     "session to the terminal clipboard; resuming a Claude Code session there "
     "continues the run, and dashpot worktree check at that Worktree names the "
@@ -88,8 +93,8 @@ WORKTREE_ACTIONS_NOTE = (
     "works; it retains its Branch unless that is selected too; the primary "
     "Worktree needs no checkbox, and f fetches and "
     "rebuilds the preview before confirmation; Enter opens the selected "
-    "Worktree in tmux or a custom launcher, and y sends its full path to the "
-    "terminal clipboard"
+    "Worktree in tmux or a custom launcher, "
+    f"{REVIEW_NOTE}, and y sends its full path to the terminal clipboard"
 )
 
 

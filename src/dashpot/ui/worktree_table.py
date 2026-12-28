@@ -10,13 +10,14 @@ from textual.binding import BindingType
 from textual.message import Message
 from textual.reactive import reactive
 
-from .focus_table import FocusCursorTable
 from .keyed_table import capture_selection
+from .review_table import REVIEW_BINDING, ReviewTable
 
 
-class WorktreeTable(FocusCursorTable[str | Text]):
+class WorktreeTable(ReviewTable[str | Text]):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("enter", "open_worktree", "Open Worktree"),
+        REVIEW_BINDING,
         ("y", "copy_path", "Copy path"),
     ]
     opening = reactive(False, bindings=True)
@@ -41,7 +42,7 @@ class WorktreeTable(FocusCursorTable[str | Text]):
             if action == "open_worktree":
                 available = available and self.launch_available and not self.opening
             return True if available else None
-        return True
+        return super().check_action(action, parameters)
 
     def action_open_worktree(self) -> None:
         """Request Open Worktree for the row selected by this key press."""

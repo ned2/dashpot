@@ -12,6 +12,7 @@ import pytest
 
 from dashpot.sessions.working_directories import WorkingDirectories
 from factories import init_repository
+from private_tmux import PrivateTmux, private_tmux_server
 
 SUITE_CHECKOUT = Path(__file__).resolve().parents[1]
 
@@ -154,6 +155,13 @@ def no_real_codex(codex_stub: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 def git_repository(tmp_path: Path) -> Path:
     """An empty Git repository at ``tmp_path / "repo"``."""
     return init_repository(tmp_path / "repo")
+
+
+@pytest.fixture
+def private_tmux() -> Iterator[PrivateTmux]:
+    """A tmux server of the test's own, holding one tmux session, ``dash``."""
+    with private_tmux_server() as server:
+        yield server
 
 
 @pytest.fixture(autouse=True)

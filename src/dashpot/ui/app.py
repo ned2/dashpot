@@ -48,8 +48,10 @@ from ..observation.paged_store import PagedObservationStore
 from ..observation.related_rows import FocusedSource, query_related_rows
 from ..observation.session_list import SessionListRow, resume_command
 from ..observation.worktree_list import WorktreeListRow
+from ..project.settings import default_settings_path
 from ..queries.page_navigation import totals_text
 from ..queries.pages import QuerySource, ResourceKind
+from ..repository.change_review import ChangeReviewer, ReviewLauncher
 from ..repository.cleanup import CleanupAdapter
 from ..repository.fetch import RemoteFetcher
 from ..repository.worktree_launcher import LauncherConfiguration, WorktreeOpener
@@ -86,6 +88,7 @@ from .messages import (
     ObservationFinished,
     ObservationTrigger,
     PageFinished,
+    ReviewOpened,
     SessionPaneShown,
     WorktreeLaunched,
 )
@@ -106,6 +109,7 @@ from .panes import (
     PaneSpec,
 )
 from .refresh_spans import Refresh, refresh_trigger
+from .review_table import ReviewTable
 from .runtime_events_view import EventFilter, EventTable
 from .runtime_view import RuntimeScreen, RuntimeTab
 from .session_table import SessionTable
@@ -418,6 +422,12 @@ class DashboardScreen(Screen[None]):
     ) -> None:
         """Show the tmux pane of the session captured by keyboard activation."""
         self.dashpot.request_session_pane(event.key)
+
+    def on_review_table_review_requested(
+        self, event: ReviewTable.ReviewRequested
+    ) -> None:
+        """Review the Worktree that the Sessions or Worktrees row named."""
+        self.dashpot.request_review(event.worktree)
 
     def on_session_table_resume_copy_requested(
         self, event: SessionTable.ResumeCopyRequested
@@ -873,6 +883,7 @@ class DashpotApp(App[None]):
         cleaner: CleanupAdapter | None = None,
         launcher_configuration: LauncherConfiguration | None = None,
         pane_shower: PaneShower | None = None,
+        reviewer: ChangeReviewer | None = None,
         event_log: EventLog | None = None,
         rate_limit: LatestRateLimit | None = None,
         attendance: Attendance | None = None,
@@ -885,6 +896,7 @@ class DashpotApp(App[None]):
         self.install_screen(self._query_screen, "issues-pull-requests")
         self.launcher_configuration = launcher_configuration or LauncherConfiguration()
         self.pane_shower = pane_shower or SessionPaneSwitcher(None)
+        self.reviewer = reviewer or ReviewLauncher(None, None, default_settings_path())
         # This run's Event Log, given by whoever started the process; without
         # one the dashboard keeps its recent events in memory only.
         self.event_log = event_log or unrecorded_event_log(
@@ -1408,6 +1420,52 @@ class DashpotApp(App[None]):
                 severity="warning",
                 markup=False,
             )
+
+    def request_review(self, worktree: Path | None) -> None:
+        """Ask once for a review of the changes at ``worktree``."""
+        tables = self.review_tables()
+        if any(table.reviewing for table in tables):
+            return
+        if worktree is None:
+            self.notify(
+                "This session is outside the Project, which has no Worktree of it "
+                "to review",
+                title="Review changes",
+                severity="warning",
+            )
+            return
+        for table in tables:
+            table.reviewing = True
+        self.run_off_loop(
+            "review changes",
+            "change-review",
+            partial(self.reviewer, worktree),
+            ReviewOpened,
+        )
+
+    def review_tables(self) -> tuple[SessionTable, WorktreeTable]:
+        """The tables that offer a review; one request at a time serves both."""
+        return (
+            self.dashboard.query_one(SessionTable),
+            self.dashboard.query_one(WorktreeTable),
+        )
+
+    def on_review_opened(self, message: ReviewOpened) -> None:
+        self.finish_review(message)
+
+    def finish_review(self, message: ReviewOpened) -> None:
+        """Offer the key again, then say what the review compares or why none opened."""
+        if self.dashboard.is_mounted:
+            for table in self.review_tables():
+                table.reviewing = False
+        # Both can quote a Branch or a path, and an error a command's stderr:
+        # text, never markup.
+        if message.error is not None:
+            self.notify(
+                message.error, title="Review changes", severity="error", markup=False
+            )
+        else:
+            self.notify(f"Review opened: {message.title}", markup=False)
 
     def request_worktree_open(self, key: str) -> None:
         """Capture one Worktree launch and exclude duplicate dispatch."""

@@ -9,19 +9,13 @@ Binding (ADR 0198).
 
 from __future__ import annotations
 
-import re
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
-from ..core.commands import (
-    CommandError,
-    CommandRunner,
-    nonzero_exit_fails,
-    run_command,
-)
+from ..core.commands import CommandRunner, run_command
 from ..core.errors import DashpotError
 from ..core.model import AgentRun
+from ..core.tmux import DashboardClient, Tmux, enclosing_pane
 from .harnesses import adapter
 from .processes import (
     ProcessLookup,
@@ -35,7 +29,6 @@ from .processes import (
 
 PaneShower = Callable[[AgentRun], None]
 
-PANE_ID = re.compile(r"%\d+")
 # The session name is last because it alone may hold a space. A pane without
 # a terminal would leave an empty field, so it is written as ``-``.
 PANE_FORMAT = (
@@ -43,7 +36,6 @@ PANE_FORMAT = (
     "#{session_id} #{window_active} #{session_attached} #{window_index} "
     "#{session_name}"
 )
-CLIENT_FORMAT = "#{pane_id} #{client_activity} #{session_id} #{client_name}"
 
 
 class SessionPaneError(DashpotError):
@@ -74,14 +66,6 @@ class PanePlace:
 
 
 @dataclass(frozen=True, slots=True)
-class DashboardClient:
-    """The tmux client showing the dashboard, and the tmux session it is attached to."""
-
-    name: str
-    session: str
-
-
-@dataclass(frozen=True, slots=True)
 class SessionPaneSwitcher:
     """Switch the dashboard's tmux client to the pane running an Agent Session."""
 
@@ -99,11 +83,12 @@ class SessionPaneSwitcher:
                 "Dashpot is not running inside tmux, so it cannot show a tmux pane"
             )
         terminal = self.session_terminal(run)
-        client = self.dashboard_client(self.pane)
-        place = choose_place(self.places(terminal), client)
+        tmux = Tmux(self.timeout, self.runner)
+        client = tmux.dashboard_client(self.pane)
+        place = choose_place(places_of(tmux, terminal), client)
         # The pane may have closed since it was listed. tmux never gives its
         # id to another, so the switch then fails rather than going astray.
-        self.tmux("switch-client", "-c", client.name, "-t", place.target)
+        tmux.lines("switch-client", "-c", client.name, "-t", place.target)
 
     def session_terminal(self, run: AgentRun) -> str:
         """The terminal of the session's recorded Host Process, proved still that process."""
@@ -138,65 +123,25 @@ class SessionPaneSwitcher:
             )
         return terminal.path
 
-    def dashboard_client(self, pane: str) -> DashboardClient:
-        """The client that shows the dashboard's pane and was used last.
 
-        tmux would choose a client itself, and in a grouped session it can
-        choose another person's, so the one to move is always named.
-        """
-        showing: list[tuple[int, DashboardClient]] = []
-        for line in self.tmux("list-clients", "-F", CLIENT_FORMAT):
-            fields = line.split(" ", 3)
-            if len(fields) == 4 and fields[0] == pane and fields[1].isdigit():
-                showing.append((int(fields[1]), DashboardClient(fields[3], fields[2])))
-        latest = max((activity for activity, _ in showing), default=None)
-        candidates = [client for activity, client in showing if activity == latest]
-        if not candidates:
-            raise SessionPaneError("No tmux client is showing this dashboard")
-        if len(candidates) > 1:
-            raise SessionPaneError(
-                "Several tmux clients show this dashboard and Dashpot cannot tell "
-                "which one to switch"
-            )
-        return candidates[0]
-
-    def places(self, terminal: str) -> tuple[PanePlace, ...]:
-        """Every place of the one live pane on ``terminal``."""
-        listed = (
-            pane_place(line)
-            for line in self.tmux("list-panes", "-a", "-F", PANE_FORMAT)
+def places_of(tmux: Tmux, terminal: str) -> tuple[PanePlace, ...]:
+    """Every place of the one live pane on ``terminal``."""
+    listed = (
+        pane_place(line) for line in tmux.lines("list-panes", "-a", "-F", PANE_FORMAT)
+    )
+    places = tuple(
+        place for place in listed if place is not None and place.terminal == terminal
+    )
+    panes = {place.pane for place in places}
+    if not panes:
+        raise SessionPaneError(
+            f"No pane on this tmux server runs the session (terminal {terminal})"
         )
-        places = tuple(
-            place
-            for place in listed
-            if place is not None and place.terminal == terminal
+    if len(panes) > 1:
+        raise SessionPaneError(
+            f"More than one tmux pane reports the session's terminal {terminal}"
         )
-        panes = {place.pane for place in places}
-        if not panes:
-            raise SessionPaneError(
-                f"No pane on this tmux server runs the session (terminal {terminal})"
-            )
-        if len(panes) > 1:
-            raise SessionPaneError(
-                f"More than one tmux pane reports the session's terminal {terminal}"
-            )
-        return places
-
-    def tmux(self, *args: str) -> Sequence[str]:
-        """The output lines of one tmux command, or why it failed."""
-        try:
-            # tmux answers the same from any directory, and the root always
-            # exists, while a removed Worktree takes the working one away.
-            with nonzero_exit_fails(SessionPaneError):
-                result = self.runner(("tmux", *args), Path("/"), self.timeout)
-        except (CommandError, OSError) as exc:
-            raise SessionPaneError(f"tmux {args[0]} could not run: {exc}") from exc
-        if result.returncode:
-            detail = " ".join((result.stderr or result.stdout).split())[:500]
-            raise SessionPaneError(
-                f"tmux {args[0]} exited {result.returncode}: {detail}"
-            )
-        return result.stdout.splitlines()
+    return places
 
 
 def unobservable(pid: int, reason: str) -> SessionPaneError:
@@ -273,6 +218,4 @@ def tmux_pane_switcher(
     environ: Mapping[str, str], timeout: float
 ) -> SessionPaneSwitcher:
     """The switcher for a dashboard started with ``environ``."""
-    pane = environ.get("TMUX_PANE", "")
-    inside = bool(environ.get("TMUX")) and PANE_ID.fullmatch(pane) is not None
-    return SessionPaneSwitcher(pane if inside else None, timeout)
+    return SessionPaneSwitcher(enclosing_pane(environ), timeout)

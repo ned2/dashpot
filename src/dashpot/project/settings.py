@@ -12,7 +12,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated
 
-from pydantic import ConfigDict, PlainValidator, ValidationError, field_validator
+from pydantic import (
+    ConfigDict,
+    PlainValidator,
+    ValidationError,
+    ValidationInfo,
+    field_validator,
+)
 
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
@@ -27,6 +33,12 @@ from ..core.runtime_events import EventLevel
 SETTINGS_FILE_NAME = "config.toml"
 WORKTREE_ROOT_VARIABLE = "DASHPOT_WORKTREE_ROOT"
 WORKTREE_PATH_ARGUMENT = "{path}"
+REVIEW_BASE_ARGUMENT = "{base}"
+# The whole arguments each launcher command replaces.
+COMMAND_PLACEHOLDERS = {
+    "worktree_open_command": (WORKTREE_PATH_ARGUMENT,),
+    "review_command": (WORKTREE_PATH_ARGUMENT, REVIEW_BASE_ARGUMENT),
+}
 
 
 def _refresh_seconds(value: object) -> float:
@@ -61,15 +73,16 @@ class SettingsFile(PublishedModel):
 
     worktree_root: NonBlankString | None = None
     worktree_open_command: LaxSequence[str] | None = None
+    review_command: LaxSequence[str] | None = None
     refresh_seconds: RefreshSeconds | None = None
     github_refresh_seconds: RefreshSeconds | None = None
     unattended_seconds: RefreshSeconds | None = None
     event_level: EventLevel | None = None
 
-    @field_validator("worktree_open_command")
+    @field_validator("worktree_open_command", "review_command")
     @classmethod
-    def validate_open_command(
-        cls, value: LaxSequence[str] | None
+    def validate_launcher_command(
+        cls, value: LaxSequence[str] | None, info: ValidationInfo
     ) -> LaxSequence[str] | None:
         """Validate a literal launcher argument list with an executable first."""
         if value is None:
@@ -78,8 +91,8 @@ class SettingsFile(PublishedModel):
             raise ValueError(
                 "must be a nonempty argument array with a nonblank executable"
             )
-        if value[0] == WORKTREE_PATH_ARGUMENT:
-            raise ValueError("cannot use {path} as the executable")
+        if value[0] in COMMAND_PLACEHOLDERS[str(info.field_name)]:
+            raise ValueError(f"cannot use {value[0]} as the executable")
         if any("\0" in arg for arg in value):
             raise ValueError("must not contain NUL characters")
         if ("/" in value[0] or "\\" in value[0]) and not Path(value[0]).is_absolute():
@@ -94,6 +107,7 @@ class Settings:
     worktree_root: Path | None = None
     diagnostics: tuple[Diagnostic, ...] = ()
     worktree_open_command: tuple[str, ...] | None = None
+    review_command: tuple[str, ...] | None = None
     refresh_seconds: float | None = None
     github_refresh_seconds: float | None = None
     unattended_seconds: float | None = None
@@ -121,6 +135,10 @@ def default_settings_path() -> Path:
 
 def _unreadable(settings_path: Path, exc: Exception) -> SettingsError:
     return SettingsError(f"cannot read Dashpot settings {settings_path}: {exc}")
+
+
+def _command(arguments: LaxSequence[str] | None) -> tuple[str, ...] | None:
+    return None if arguments is None else tuple(arguments)
 
 
 def load_settings(path: Path | None = None) -> Settings:
@@ -159,11 +177,6 @@ def load_settings(path: Path | None = None) -> Settings:
         if unexpected
         else ()
     )
-    command = (
-        tuple(file.worktree_open_command)
-        if file.worktree_open_command is not None
-        else None
-    )
     root = None
     if file.worktree_root is not None:
         # Path resolution is policy, not validation: ``~`` expands, and a
@@ -174,7 +187,8 @@ def load_settings(path: Path | None = None) -> Settings:
     return Settings(
         worktree_root=root,
         diagnostics=diagnostics,
-        worktree_open_command=command,
+        worktree_open_command=_command(file.worktree_open_command),
+        review_command=_command(file.review_command),
         refresh_seconds=file.refresh_seconds,
         github_refresh_seconds=file.github_refresh_seconds,
         unattended_seconds=file.unattended_seconds,

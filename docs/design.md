@@ -489,6 +489,7 @@ key:
 | `/`, `o`, `n`, `p`, `g` | Unavailable | Search, lifecycle and page action of the pane that owns focus, including its controls |
 | `c` | Unavailable | Issue columns, only while the Issues pane owns focus |
 | `y` | Copies the Worktree path from the Worktrees table, and on an Orphaned Agent Run's Sessions row the command that resumes its session | Unavailable |
+| `d` | Reviews the changes of the Worktree a Sessions or Worktrees row names | Unavailable |
 | `Enter` | Opens the Worktree from the Worktrees table, and shows the selected session's tmux pane from the Sessions table; has no Session-to-Issue action | Opens Issue Detail from an Issue row; unbound for Pull Requests |
 
 The Footer exposes the active peer's available actions. The Legend groups
@@ -580,7 +581,9 @@ borders in the Issue's state colour). A refresh updates the open Issue view in
 place, changing only what it renders differently, so each pane keeps the place
 a person scrolled it to. `Enter` on a session shows its tmux pane
 ([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)) and
-is unbound on Pull Requests. Each list pane is declared once as a spec in
+is unbound on Pull Requests. `d` on a session or a Worktree reviews what
+changed there since it left the Integration Branch
+([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)). Each list pane is declared once as a spec in
 [`panes.py`](../src/dashpot/ui/panes.py) — its columns, empty state, the read
 model it lists, its filtering controls, and how its rows take part in
 relationship emphasis — so each peer composes, refreshes and cycles its own
@@ -697,7 +700,8 @@ Issues `◉` Issue state column (`■` in the state colour: open, completed, not
 planned or duplicate) sit under their columns the same way, and the `✖`
 error, `⚠` warning and `↻` observation severities the alert line and
 Diagnostics share close the list. What is not a column has a section of
-its own: the Worktrees pane's `x · Enter · y` actions, the Issues
+its own: the Sessions pane's `Enter · d · y` and the Worktrees pane's
+`x · Enter · d · y` actions, the Issues
 `column headers` note that carries the `↕ ↑ ↓` sort markers and lists the
 columns `c` can add, and the relationship emphasis under `RELATED ROWS`. The Legend is generated from the same column
 definitions the panes build their tables from and the `Glyph` values the

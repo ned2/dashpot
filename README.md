@@ -186,6 +186,7 @@ the management commands `init`, `integrate`, `work start` / `relocate` /
 | `y` in Worktrees | Send the full Worktree path to the terminal clipboard |
 | `Enter` in Sessions | Show the tmux pane running the selected session, or say why it cannot be shown ([what it needs](docs/installation.md#show-a-sessions-tmux-pane)) |
 | `y` in Sessions | On an Orphaned Agent Run, send the command that resumes its session to the terminal clipboard |
+| `d` in Sessions or Worktrees | Review everything changed on the row's Worktree since it left the Integration Branch, in [hunk](https://hunk.dev) in a new tmux window or through the configured command ([what it needs](docs/installation.md#review-a-worktrees-changes)) |
 | `f` on Dashboard | Fetch and prune the Git remotes of the Repository Anchor behind the Branches pane; also available inside both Cleanup dialogs |
 | `x` on Dashboard | Preview removing the highlighted Worktree or deleting the highlighted Branch, then confirm; `Escape` cancels. Optional additional targets start unchecked ([ADR 0036](docs/adr/0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md)) |
 | `Tab` / `Shift+Tab` | Cycle through only the active peer's tables: Sessions → Worktrees → Branches, or Pull Requests → Issues |
@@ -1032,8 +1033,9 @@ settings file written by a newer Dashpot never stops this one.
 
 Worktrees supports `Enter` to open a terminal and `y` to copy its full path.
 See [Open Worktrees and copy paths](docs/installation.md#open-worktrees-and-copy-paths)
-for custom launchers, tmux behavior, and clipboard requirements. Opening a
-Worktree does not create or relocate an Agent Session or establish Issue work.
+for custom launchers, tmux behavior, and clipboard requirements, and
+[Review a Worktree's changes](docs/installation.md#review-a-worktrees-changes)
+for `d`. Opening or reviewing a Worktree does not create or relocate an Agent Session or establish Issue work.
 
 Machine-local settings use flat snake_case TOML keys. See the
 [settings guide](docs/installation.md#machine-local-settings) for syntax and
