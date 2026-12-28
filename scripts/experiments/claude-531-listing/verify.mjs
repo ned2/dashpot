@@ -70,7 +70,7 @@ check("Signed out or with a valid login, where `.claude.json` existed, no traced
   }
 });
 
-check("With an expired login or one near its expiry, guarded runs tried to create the configuration directory, as every plain run did; signed out or with a valid login, where `.claude.json` existed, no traced run did, but a run that created that file did too", () => {
+check("With an expired login or one near its expiry, guarded runs tried to create the configuration directory, as every plain run did; signed out or with a valid login, where `.claude.json` existed, no traced run did, but one run in each set that began without that file did", () => {
   assert.equal(guarded("login-expired").refused[ENSURED("config-login-expired")], 100);
   assert.equal(guarded("login-near-expiry").refused[ENSURED("config-login-near-expiry")], 99);
   assert.equal(guarded("helpers").refused[ENSURED("config-helpers")], 49);

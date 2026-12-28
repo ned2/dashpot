@@ -108,9 +108,10 @@ def _has(imported: object, module: str, name: str) -> bool:
 def missing_sources(runner: str, directory: Path) -> list[str]:
     """Each source file a runner names that is in neither this checkout nor its directory.
 
-    A path is taken from the checkout's root, from ``src/dashpot``, or from a
-    bundled skill's directory, where a runner that hashes a skill's
-    reference names it. A bare module name is taken from ``src/dashpot``,
+    A path is taken from the checkout's root, from ``src/dashpot``, from
+    ``scripts/experiments``, where a runner names its own and its siblings'
+    helpers, or from a bundled skill's directory, where a runner that hashes
+    a skill's reference names it. A bare module name is taken from ``src/dashpot``,
     from ``src/dashpot/sessions``, where most runners map such names, or from
     the runner's own directory. A bare plugin or agent name is a fixture file
     the runner writes, so it is not a source.
@@ -122,6 +123,7 @@ def missing_sources(runner: str, directory: Path) -> list[str]:
             places = (
                 CHECKOUT / name,
                 SOURCE / name,
+                EXPERIMENTS / name,
                 *(skill / name for skill in skills),
             )
         elif name.endswith(".py"):
@@ -227,12 +229,14 @@ def test_a_python_experiment_import_that_moved_is_reported() -> None:
 def test_a_source_that_moved_is_reported(tmp_path: Path) -> None:
     (tmp_path / "helper_probe.py").touch()
     runner = """const sources = ["sessions/hook_publish.py", "sessions/integrate.py", "hook.py", "agents.py",
-  "helper_probe.py", "plugins/opencode.js", "dashpot.js", "references/harnesses.md", "references/moved.md"];"""
+  "helper_probe.py", "plugins/opencode.js", "dashpot.js", "references/harnesses.md", "references/moved.md",
+  "claude-531-listing/cost.py", "claude-531-listing/moved.py"];"""
 
     assert missing_sources(runner, tmp_path) == [
         "sessions/integrate.py",
         "agents.py",
         "references/moved.md",
+        "claude-531-listing/moved.py",
     ]
 
 
