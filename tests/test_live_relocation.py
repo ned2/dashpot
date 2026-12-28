@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, NoReturn, cast
@@ -13,6 +15,7 @@ import pytest
 
 from dashpot.core.git import GitError
 from dashpot.core.harness_names import Harness
+from dashpot.core.state_paths import project_state_directory
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions import hook_records, work_reconciliation
 from dashpot.sessions.agent_runs import observe_agent_runs
@@ -38,7 +41,7 @@ from dashpot.sessions.work import (
     start_issue_work,
     stop_issue_work,
 )
-from dashpot.sessions.work_store import WorkStore
+from dashpot.sessions.work_store import SessionProcess, WorkStore
 from factories import CLAUDE, CODEX, EARLIER, LATER, hook_record
 from helpers import absent, present, table_lookup, unobservable
 from test_work import (
@@ -445,6 +448,216 @@ def test_a_relocation_intent_naming_another_worktree_blocks_the_carry(
     assert [item.code for item in diagnostics] == ["work-relocation-mismatched"]
     assert str(b) in diagnostics[0].message
     assert str(c) in diagnostics[0].message
+
+
+# --- The read before the carry's locks ----------------------------------------
+
+
+@pytest.fixture
+def locked_stores(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """Every hook store a session's record locks are taken in from here on."""
+    stores: list[Path] = []
+    locked = HookRecordStore.locked_identity
+
+    def watched(
+        store: HookRecordStore, session_id: str, harness: str, *, create: bool = True
+    ) -> AbstractContextManager[bool]:
+        stores.append(store.directory)
+        return locked(store, session_id, harness, create=create)
+
+    monkeypatch.setattr(HookRecordStore, "locked_identity", watched)
+    return stores
+
+
+def before_the_carry_locks(
+    monkeypatch: pytest.MonkeyPatch, change: Callable[[], object]
+) -> None:
+    """Let another writer ``change`` the state once the carry goes on to lock."""
+    locked = work_reconciliation.locked_session_stores
+
+    def changed(*args: Any, **options: Any) -> AbstractContextManager[None]:
+        change()
+        return locked(*args, **options)
+
+    monkeypatch.setattr(work_reconciliation, "locked_session_stores", changed)
+
+
+def state_files(*directories: Path) -> list[Path]:
+    return sorted(path for directory in directories for path in directory.rglob("*"))
+
+
+@pytest.mark.parametrize("session", [CODEX_SESSION, SECOND_THREAD])
+def test_an_event_of_a_session_with_no_run_elsewhere_locks_only_its_own_store(
+    tmp_path: Path, locked_stores: list[Path], session: str
+) -> None:
+    # ``work stop`` leaves A's Work Store directory behind.
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    stop_issue_work(a, lookup=codex_lookup, environ=CODEX_ENVIRON)
+    assert WorkStore(a).directory.is_dir()
+    state_directory().mkdir(parents=True)
+    elsewhere = (project_state_directory(a), state_directory())
+    before = state_files(*elsewhere)
+    locked_stores.clear()
+
+    assert publish(b, "UserPromptSubmit", session=session).work == "unchanged"
+
+    assert set(locked_stores) == {session_directory(b)}
+    assert state_files(*elsewhere) == before
+    assert not WorkStore(b).directory.exists()
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        pytest.param({"session_id": SECOND_THREAD}, id="another session's"),
+        pytest.param({"session_id": None}, id="a legacy run naming no session"),
+        pytest.param({"session_process": None}, id="one naming no Host Process"),
+        pytest.param(
+            {"session_process": SessionProcess.of(OTHER_CODEX)},
+            id="another Host Process's",
+        ),
+    ],
+)
+def test_a_run_elsewhere_the_event_could_not_move_takes_no_lock(
+    tmp_path: Path, locked_stores: list[Path], changes: dict[str, Any]
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    (run,) = WorkStore(a).active()[0]
+    WorkStore(a).stop_current(run)
+    kept = replace(run, **changes)
+    WorkStore(a).start(kept)
+    locked_stores.clear()
+
+    assert publish(b, "UserPromptSubmit").work == "unchanged"
+
+    assert set(locked_stores) == {session_directory(b)}
+    assert WorkStore(a).active()[0] == [kept]
+
+
+def test_a_run_whose_record_was_malformed_before_the_locks_is_still_carried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The first read cannot tell whose the malformed record is, so the carry
+    # locks and reads again, and by then the record is whole.
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    (run,) = WorkStore(a).active()[0]
+    path = WorkStore(a).record_path(run.session_key)
+    whole = path.read_text()
+    path.write_text("not json")
+    before_the_carry_locks(monkeypatch, lambda: path.write_text(whole))
+
+    assert publish(b, "UserPromptSubmit").work == "relocated"
+
+    assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0,
+    reason="root lists a directory whatever its mode",
+)
+def test_a_run_whose_work_store_was_unlistable_before_the_locks_is_still_carried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    (run,) = WorkStore(a).active()[0]
+    directory = WorkStore(a).directory
+    mode = directory.stat().st_mode
+    before_the_carry_locks(monkeypatch, lambda: directory.chmod(mode))
+    directory.chmod(0)
+    try:
+        publication = publish(b, "UserPromptSubmit")
+    finally:
+        directory.chmod(mode)
+
+    assert publication.work == "relocated"
+    assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]
+
+
+def test_a_run_listed_but_not_read_before_the_locks_is_still_carried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A's Work Store is listed, then reads as empty, as one whose directory
+    # fails in between does.
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    (run,) = WorkStore(a).active()[0]
+    active = WorkStore.active
+    with monkeypatch.context() as patched:
+        patched.setattr(WorkStore, "active", lambda _store: ([], []))
+        before_the_carry_locks(
+            patched, lambda: patched.setattr(WorkStore, "active", active)
+        )
+        publication = publish(b, "UserPromptSubmit")
+
+    assert publication.work == "relocated"
+    assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]
+
+
+def test_a_malformed_record_elsewhere_makes_no_other_event_lock(
+    tmp_path: Path, locked_stores: list[Path]
+) -> None:
+    # A Stop carries nothing, and relocation completion never moves a run
+    # while a record is unreadable, so neither has a reason to lock A.
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    WorkStore(a).record_path("codex-unreadable").write_text("not json")
+    locked_stores.clear()
+
+    assert publish(b, "Stop").work == "unchanged"
+
+    assert set(locked_stores) == {session_directory(b)}
+
+
+def test_a_run_stopped_before_the_carry_locks_is_not_carried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    codex_run(a)
+    (run,) = WorkStore(a).active()[0]
+    before_the_carry_locks(monkeypatch, lambda: WorkStore(a).stop_current(run))
+
+    assert publish(b, "UserPromptSubmit").work == "unchanged"
+
+    assert WorkStore(a).active()[0] == []
+    assert WorkStore(b).active()[0] == []
+
+
+def test_a_run_moving_between_two_other_worktrees_during_the_read_is_carried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The session went from C to A to B, and A's hook moves the run there
+    # while B's reads the Work Stores: after A's was read, before C's is.
+    a, b = two_worktrees(tmp_path)
+    c = third_worktree(a, tmp_path)
+    codex_run(a, session=SECOND_THREAD)
+    (other,) = WorkStore(a).active()[0]
+    codex_run(c)
+    hook_record(a, CODEX_SESSION, "codex", CODEX, at=LATER)
+    (run,) = WorkStore(c).active()[0]
+    active = WorkStore.active
+    reads: list[Path] = []
+
+    def moving(store: WorkStore) -> Any:
+        found = active(store)
+        reads.append(store.directory)
+        # A's first read is the completion route's, for a declared relocation.
+        if reads.count(WorkStore(a).directory) == 2 and run in active(WorkStore(c))[0]:
+            arrived = replace(run, working_directory=str(a), branch="main")
+            assert WorkStore(c).complete_relocation(run, WorkStore(a), arrived)
+        return found
+
+    with monkeypatch.context() as patched:
+        patched.setattr(WorkStore, "active", moving)
+        publication = publish(b, "UserPromptSubmit")
+
+    assert publication.work == "relocated"
+    assert WorkStore(a).active()[0] == [other]
+    assert WorkStore(c).active()[0] == []
+    assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]
 
 
 def test_a_declared_cold_resume_still_completes_its_relocation(
