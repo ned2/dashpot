@@ -580,9 +580,9 @@ process lives, and its own events never change the Host Process a parent's
 record names
 ([ADR 0107](adr/0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md)).
 Its **parent** is what started it: another Sub-agent, or the session itself.
-Claude Code alone reports it, in a metadata file, so on another harness, and
-until that file is read, a Sub-agent is of **unknown parentage**, which never
-means the session started it. A Sub-agent's descendants are those it started
+Claude Code alone reports it where Dashpot reads, in a metadata file, so on
+another harness, and until that file is read, a Sub-agent is of **unknown
+parentage**, which never means the session started it. A Sub-agent's descendants are those it started
 and all that they started. Parentage attributes and explains, and never lifts
 a Cleanup blocker
 ([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)).

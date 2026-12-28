@@ -183,6 +183,8 @@ ASSIGNED_WORKER_KEYS = {
     "worktree",
     "assignedAt",
     "state",
+    "listed",
+    "descendants",
 }
 DIAGNOSTIC_KEYS = {"source", "severity", "message", "code"}
 ISSUE_ACTIVITY_KEYS = {"commentCount", "linkedPullRequests", "unlistedPullRequestCount"}
@@ -439,6 +441,7 @@ def test_the_snapshot_document_pins_every_nested_shape() -> None:
     (worker_document,) = run_document["workers"]
     assert set(worker_document) == ASSIGNED_WORKER_KEYS
     assert worker_document["state"] is None
+    assert (worker_document["listed"], worker_document["descendants"]) == (False, 0)
 
 
 def test_unknown_values_are_explicit_nulls_not_omitted_keys() -> None:

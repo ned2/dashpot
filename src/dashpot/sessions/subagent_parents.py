@@ -7,7 +7,7 @@ a Sub-agent works, so it lifts no Cleanup blocker (ADR 0209).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Self
 
@@ -77,6 +77,19 @@ def ancestors(agent: str, parents: SubagentParents) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _reaches_session(chain: Sequence[str], parents: SubagentParents) -> bool:
+    """Whether ``chain``, a Sub-agent then its ancestors, ends at the session's own.
+
+    The last one's entry can be missing. The one below it, at depth 2, then
+    still says that the session started it.
+    """
+    top = parents.get(chain[-1])
+    if top is not None:
+        return top.parent_agent_id is None
+    below = parents.get(chain[-2]) if len(chain) > 1 else None
+    return below is not None and below.spawn_depth == 2
+
+
 def parents_of_listed(
     agents: Iterable[str], parents: SubagentParents
 ) -> dict[str, SubagentParent]:
@@ -130,8 +143,7 @@ class SubagentLineage:
             if nearest is not None:
                 under.setdefault(nearest, []).append(agent)
                 continue
-            top = self.parents.get(above[-1] if above else agent)
-            traced = top is not None and top.parent_agent_id is None
+            traced = _reaches_session((agent, *above), self.parents)
             (sessions_own if traced else unknown).append(agent)
         return WorkerGroups(
             {worker: tuple(agents) for worker, agents in under.items()},

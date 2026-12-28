@@ -13,6 +13,7 @@ import io
 import json
 import os
 from collections.abc import Callable
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -33,11 +34,14 @@ from dashpot.repository.cleanup import (
     override_offer,
 )
 from dashpot.serialization import cleanup_preview_document
+from dashpot.sessions import hook_publish
 from dashpot.sessions.claude_subagent_metadata import METADATA_LIMIT_BYTES
+from dashpot.sessions.harnesses import adapter
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.hook_records import session_directory
 from dashpot.sessions.processes import ProcessLookup
 from dashpot.sessions.session_identity import IssueWorkError
+from dashpot.sessions.subagent_parents import SubagentParent
 from dashpot.sessions.work import (
     forget_named_subagents,
     show_issue_work,
@@ -243,6 +247,26 @@ def test_a_working_worker_reports_the_sub_agents_that_work_under_it(
     ]
 
 
+def test_another_sessions_sub_agents_are_not_counted_beside_a_runs_workers(
+    tmp_path: Path, transcripts: Path
+) -> None:
+    main, first, _second = reviewed(tmp_path, transcripts)
+    describe(transcripts, REVIEWER, LEAD_WORKER)
+    publish(main, transcripts, "Stop")
+    publish_hook_event(
+        event(main, transcripts, "SubagentStart", HELPER, session=CODEX_SESSION),
+        process=CLAUDE,
+        harness="codex",
+        lookup=LIVE,
+    )
+
+    # Its unknown parentage is no matter of this run's.
+    assert show_issue_work(main, lookup=LIVE)[-1] == (
+        f"  assigned Worker {LEAD_WORKER} to first (I_first) at {first}; listed as "
+        "working, with 1 of its sub-agents"
+    )
+
+
 def test_parentage_survives_every_parent_that_stops_before_its_child(
     tmp_path: Path, transcripts: Path
 ) -> None:
@@ -259,7 +283,7 @@ def test_parentage_survives_every_parent_that_stops_before_its_child(
     assert issue_activity(main) == ("running",)
 
 
-def test_a_parent_is_read_after_its_child_stopped_being_its_only_trace(
+def test_an_unlisted_parents_own_parent_is_read_through_its_listed_child(
     tmp_path: Path, transcripts: Path
 ) -> None:
     # The reviewer's own metadata is found only once it is no longer listed:
@@ -291,6 +315,80 @@ def test_the_first_start_hook_finds_no_file_and_the_next_event_does(
     metadata_path(transcripts, REVIEWER).unlink()
     publish(main, transcripts, "SubagentStop", LEAD_WORKER)
     assert issue_activity(main) == ("running",)
+
+
+def test_a_parent_a_record_keeps_is_never_asked_for_again(
+    tmp_path: Path, transcripts: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    main, _first, _second = reviewed(tmp_path, transcripts)
+    asked: list[str] = []
+    claude = adapter("claude-code")
+
+    def ask(payload: dict[str, Any], agent: str) -> SubagentParent | None:
+        asked.append(agent)
+        return claude.subagent_parent(payload, agent)
+
+    monkeypatch.setattr(
+        hook_publish, "adapter", lambda _harness: replace(claude, subagent_parent=ask)
+    )
+
+    publish(main, transcripts, "Stop")
+    describe(transcripts, REVIEWER, LEAD_WORKER)
+    publish(main, transcripts, "Stop")
+    publish(main, transcripts, "Stop")
+
+    # Once in vain and once with its file there; never the Worker, whose
+    # parent the record already kept.
+    assert asked == [REVIEWER, REVIEWER]
+
+
+def test_an_event_that_knew_no_parent_leaves_those_the_record_has_learned(
+    tmp_path: Path, transcripts: Path
+) -> None:
+    main, _first, _second = reviewed(tmp_path, transcripts)
+    describe(transcripts, REVIEWER, LEAD_WORKER)
+    publish(main, transcripts, "Stop")
+
+    # As a concurrent hook does that read the records before that event.
+    hook_record(main, CLAUDE_SESSION, "claude-code", CLAUDE)
+
+    assert parents(main) == {LEAD_WORKER: None, REVIEWER: LEAD_WORKER}
+
+
+def test_parents_an_older_record_alone_knows_still_explain_the_listing(
+    tmp_path: Path, transcripts: Path
+) -> None:
+    main, first, second = reviewed(tmp_path, transcripts)
+    describe(transcripts, REVIEWER, LEAD_WORKER)
+    publish(main, transcripts, "Stop")
+    publish(second, transcripts, "PostToolUse", tool_name="EnterWorktree")
+    # As an older Dashpot rewrites the record it moved to.
+    document = stored(second)
+    del document["subagentParents"]
+    (session_directory(second) / f"{CLAUDE_SESSION}.json").write_text(
+        json.dumps(document)
+    )
+
+    assert groups_of(main, first) == (
+        "a Worker assigned to first and 1 of its sub-agents, declared Worktree: "
+        "this one",
+    )
+
+
+def test_a_run_without_workers_says_nothing_of_parentage(
+    tmp_path: Path, transcripts: Path
+) -> None:
+    main, _first, _second = lead(tmp_path)
+    publish(main, transcripts, "SubagentStart", OWN)
+    publish(main, transcripts, "SubagentStart", REVIEWER)
+    describe(transcripts, OWN)
+    publish(main, transcripts, "Stop")
+
+    shown = "\n".join(show_issue_work(main, lookup=LIVE))
+
+    assert OWN in shown
+    assert "assigned to no Issue" not in shown
+    assert "unknown parentage" not in shown
 
 
 def test_a_waiting_worker_of_an_unobservable_lead_is_unknown(
@@ -755,7 +853,8 @@ def test_a_blocker_groups_each_sub_agent_under_the_nearest_worker(
         (HELPER, REVIEWER, 3),
         ("a-fourth", REVIEWER, 3),
         (OWN, None, 1),
-        ("a-stray", "a-gone", 2),
+        ("a-stray", "a-gone", 3),
+        ("a-traced", "a-gone-too", 2),
     ):
         publish(main, transcripts, "SubagentStart", agent)
         describe(transcripts, agent, parent, depth=depth)
@@ -767,7 +866,7 @@ def test_a_blocker_groups_each_sub_agent_under_the_nearest_worker(
         "a Worker assigned to first, declared Worktree: this one",
         "2 sub-agents of a Worker assigned to second that is not itself listed, "
         f"declared Worktree: {second}",
-        "1 sub-agent assigned to no Issue",
+        "2 sub-agents assigned to no Issue",
         "1 sub-agent of unknown parentage, which a Worker may have started",
     )
     assert blocker.listing is not None
@@ -779,6 +878,7 @@ def test_a_blocker_groups_each_sub_agent_under_the_nearest_worker(
     assert agent_lines(blocker) == [
         "a-fourth (under the Worker assigned to second)",
         "a-stray (unknown parentage)",
+        "a-traced",
         f"{LEAD_WORKER} (Worker assigned to first)",
         f"{HELPER} (under the Worker assigned to second)",
         OWN,
@@ -789,3 +889,11 @@ def test_a_blocker_groups_each_sub_agent_under_the_nearest_worker(
         LEAD_WORKER: 2,
         REVIEWER: 2,
     }
+    assert show_issue_work(main, lookup=LIVE)[-4:] == [
+        f"  assigned Worker {LEAD_WORKER} to first (I_first) at {first}; listed as "
+        "working, with 2 of its sub-agents",
+        f"  assigned Worker {REVIEWER} to second (I_second) at {second}; not itself "
+        f"listed as working, but 2 of its sub-agents are{WAITS}",
+        "  2 sub-agents assigned to no Issue",
+        "  1 sub-agent of unknown parentage, which a Worker may have started",
+    ]

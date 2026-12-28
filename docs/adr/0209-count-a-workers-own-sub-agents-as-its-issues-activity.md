@@ -92,7 +92,9 @@ from Cleanup.
 ### Unknown is not none
 
 A missing, unreadable, oversized or misshapen file is an **unknown parent**. So
-is a `spawnDepth` that disagrees with `parentAgentId`. An unknown parent is
+is a `spawnDepth` that disagrees with `parentAgentId`. A `spawnDepth` of 2 is
+enough to say that the session started the parent it names, though the
+parent's own file was never read. An unknown parent is
 never read as "the session started it", and Dashpot says how many such
 Sub-agents there are wherever it groups them. The publisher asks again at the
 session's next event.
@@ -131,9 +133,8 @@ of agents, nor what a Sub-agent Override must name, nor whether a preview is
 stale. A Sub-agent's parent says nothing of where it works, so a parent never
 makes a Worktree easier to remove.
 
-What a parent changes is the text. The `sub-agent` blocker and `dashpot work
-show` group each listed Sub-agent under the nearest assigned Worker above it,
-so each is counted once:
+What a parent changes is the text. The `sub-agent` blocker puts each listed
+Sub-agent under the nearest assigned Worker above it, so each is counted once:
 
 - "a Worker assigned to example/project#436 and 2 of its sub-agents";
 - "2 sub-agents of a Worker assigned to example/project#436 that is not itself
@@ -144,7 +145,9 @@ so each is counted once:
 
 An Issue's activity does not divide them. Where a Worker's descendant is
 itself an assigned Worker, whatever descends from the second keeps both Issues
-active.
+active. `dashpot work show` explains that activity, so its line for each
+Worker counts every descendant, those of a nested Worker for both. The
+Sub-agents under no Worker follow, worded as above.
 
 ### What is published
 

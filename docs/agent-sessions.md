@@ -350,8 +350,9 @@ sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#
   itself listed, as while it waits on its reviewer, the line reads
   `1 sub-agent of a Worker assigned to example/project#472 that is not itself
   listed`. An assigned Worker with neither itself nor a descendant listed
-  blocks nothing and is not shown; an offered removal
-  [warns of that one](#an-assigned-worker-that-is-not-listed) instead.
+  blocks nothing and is not shown. An offered removal
+  [warns of any Worker not itself listed](#an-assigned-worker-that-is-not-listed),
+  with or without such a line.
 - **The other listed sub-agents** are counted as assigned to no Issue. An
   assignment ends with its Lead's Agent Run, so once an ended session's run is
   settled its sub-agents are all counted here.
@@ -1444,7 +1445,8 @@ and the run's end at `SessionEnd` end it, and `stop` and `start` name the
 assignments they ended. `work show` lists each assignment under its run, and
 whether the Lead's records list the Worker as working, list it with unknown
 liveness, or do not list it, as the Issues pane would report it, with how many
-of the Worker's own sub-agents they list. A Claude
+listed sub-agents descend from it. One below two nested Workers is counted for
+both, as both their Issues count it. A Claude
 Code Worker that is not listed may be waiting on background work of its own,
 and the line says so. The session's other sub-agents are counted after the
 Workers, those of unknown parentage apart. In
