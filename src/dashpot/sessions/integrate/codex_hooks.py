@@ -307,12 +307,13 @@ class RegisteredHook:
         """Whether Codex loaded this handler as ``listed``.
 
         Codex may resolve a link in the configuration directory's path, but
-        reports a hooks file that is itself a link by the link's own name.
+        reports a hooks file that is itself a link by the link's own name. It
+        lists no matcher for an event that takes none, whatever the file says.
         """
         source = Path(listed.source_path)
         return (
             listed.event_name == self.event[:1].lower() + self.event[1:]
-            and listed.matcher == self.matcher
+            and (listed.matcher or None) == (self.matcher or None)
             and listed.command == self.command
             and source.name == hooks_file.name
             and same_path(source.parent, hooks_file.parent)

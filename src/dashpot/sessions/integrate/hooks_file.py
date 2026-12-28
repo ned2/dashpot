@@ -1,10 +1,11 @@
 """Install, remove and report Dashpot's handlers in a harness's own hooks file.
 
 Codex reads them from ``hooks.json`` and Claude Code from ``settings.json``.
-The file is the user's: only Dashpot's handlers are changed, and a file
-reached through a link is written where the link leads (ADR 0130). Beside it
-Dashpot keeps a record of the subscriptions it registered there, which tells
-one a later release adds from one the person removed (ADR 0197).
+The file is the user's: only Dashpot's handlers are changed, each where it
+stands, and a file reached through a link is written where the link leads
+(ADR 0130). Beside it Dashpot keeps a record of the subscriptions it
+registered there, which tells one a later release adds from one the person
+removed (ADR 0197).
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ from pydantic import Field, ValidationError
 
 from ...core.pydantic import PersistedRecord
 from ...core.record_store import replace_atomically
-from .codex_hooks import RegisteredHook, approval_report
+from .codex_hooks import REVIEW, RegisteredHook, approval_report
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
 from .publisher import publisher_status
@@ -67,16 +68,16 @@ class HooksFile(HookInstaller):
 
     @override
     def remove(self, spec: HarnessIntegration, home: Path) -> str:
-        message = _remove_hooks(spec, home)
+        message, moved = _remove_hooks(spec, home)
         record = home / HOOKS_RECORD
         try:
             record.unlink(missing_ok=True)
         except OSError as exc:
             raise IntegrationError(
                 f"{message}, but could not remove Dashpot's record of them, "
-                f"{record}: {exc}"
+                f"{record}: {exc}{moved}"
             ) from exc
-        return message
+        return f"{message}{moved}"
 
     @override
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
@@ -250,6 +251,7 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         raise IntegrationError(
             f'{path} has a non-object top-level "hooks" value; fix the file and retry'
         )
+    others = _other_hooks(document)
     handler: dict[str, Any] = {
         "type": "command",
         "command": shlex.quote(str(command)),
@@ -258,8 +260,7 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
     if spec.hook_title is not None:
         handler["statusMessage"] = spec.hook_title
     # One event may carry several subscriptions (a matcher per relocation
-    # tool), so its existing Dashpot handlers are cleared once and every
-    # group re-added, rather than each subscription clearing the last.
+    # tool), so all of them are placed in one pass over its groups.
     matchers_by_event: dict[str, list[str | None]] = {}
     for event in spec.events:
         matchers_by_event.setdefault(event, []).append(None)
@@ -269,13 +270,8 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         groups = hooks.get(event)
         if not isinstance(groups, list):
             groups = []
-        kept, _ours = _split_dashpot_handlers(groups)
-        for matcher in matchers:
-            group: dict[str, Any] = {"hooks": [dict(handler)]}
-            if matcher is not None:
-                group = {"matcher": matcher, **group}
-            kept.append(group)
-        hooks[event] = kept
+        hooks[event] = _place_handlers(groups, matchers, handler)
+    moved = _moved_hooks(spec, others, document)
     current = json.dumps(document, sort_keys=True) == original
     message = (
         f"{spec.display} lifecycle hooks already installed in {path}"
@@ -307,9 +303,9 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
             return (
                 f"{message}, but could not record their events in {record}, so a "
                 "later '--installed' cannot tell a new hook event from a removed "
-                f"one: {exc}"
+                f"one: {exc}{moved}"
             )
-        return message
+        return f"{message}{moved}"
 
     # The hooks are written to the file a link names, so the check is of
     # the directory that file is replaced in.
@@ -321,8 +317,83 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
     return PendingWrite(subject=subject, directories=directories, perform=write)
 
 
-def _remove_hooks(spec: HarnessIntegration, home: Path) -> str:
+def _place_handlers(
+    groups: list[Any], matchers: Sequence[str | None], handler: dict[str, Any]
+) -> list[Any]:
+    """One event's matcher groups, with ``handler`` once for each of ``matchers``.
+
+    A subscription already there gets the handler where its first one stands,
+    since Codex keeps the approval of every hook in the file by its position
+    (ADR 0175). One that is missing is appended, and any other Dashpot handler dropped.
+    """
+    unplaced = list(matchers)
+
+    def place(group: dict[str, Any], _: dict[str, Any]) -> dict[str, Any] | None:
+        matcher = group.get("matcher")
+        # An empty matcher subscribes the whole event, as none does.
+        if matcher == "":
+            matcher = None
+        if matcher not in unplaced:
+            return None
+        unplaced.remove(matcher)
+        return dict(handler)
+
+    placed = _rewrite_dashpot_handlers(groups, place)
+    for matcher in unplaced:
+        group: dict[str, Any] = {"hooks": [dict(handler)]}
+        if matcher is not None:
+            group = {"matcher": matcher, **group}
+        placed.append(group)
+    return placed
+
+
+def _other_hooks(document: dict[str, Any]) -> list[tuple[str, int, int]]:
+    """Every hook in the file that is not Dashpot's, in file order.
+
+    Each is its subscription's label, then its group's position in the event
+    and its own in the group, which are what Codex keeps an approval by.
+    """
+    return [
+        (hook_label(event, _matcher(group)), group_index, index)
+        for event, groups in document["hooks"].items()
+        if isinstance(groups, list)
+        for group_index, group in enumerate(groups)
+        if isinstance(group, dict) and isinstance(group.get("hooks"), list)
+        for index, handler in enumerate(group["hooks"])
+        if not _is_dashpot_handler(handler)
+    ]
+
+
+def _moved_hooks(
+    spec: HarnessIntegration,
+    before: list[tuple[str, int, int]],
+    document: dict[str, Any],
+) -> str:
+    """What to add to a report of a change that moved another tool's hooks.
+
+    Empty when it moved none, or when the harness approves no hooks.
+    """
+    if not spec.approves_hooks:
+        return ""
+    # The change neither adds, drops nor reorders another tool's hook, so the
+    # two lists pair up.
+    moved = {
+        now[0]
+        for then, now in zip(before, _other_hooks(document), strict=True)
+        if then != now
+    }
+    if not moved:
+        return ""
+    return (
+        f"; this moved other hooks in that file, which {spec.display} may skip until "
+        f"they are approved again: {', '.join(sorted(moved))}; {REVIEW}"
+    )
+
+
+def _remove_hooks(spec: HarnessIntegration, home: Path) -> tuple[str, str]:
     """Remove Dashpot's handlers from the hooks file, and the file if nothing else is left.
+
+    Returns what was done, and what ``_moved_hooks`` adds to the report.
 
     A hooks file reached through a link is never unlinked: the link is the
     user's, so the file it names is rewritten without the hooks instead.
@@ -330,11 +401,12 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> str:
     """
     path = home / spec.hooks_file
     if not path.is_file():
-        return f"{spec.display} integration is not installed: no {path}"
+        return f"{spec.display} integration is not installed: no {path}", ""
     document = _load_hooks_document(spec, path)
     hooks = document.get("hooks")
     if not isinstance(hooks, dict):
-        return f"{spec.display} integration is not installed: no hooks in {path}"
+        return f"{spec.display} integration is not installed: no hooks in {path}", ""
+    others = _other_hooks(document)
     removed = False
     for event in list(hooks):
         groups = hooks[event]
@@ -349,8 +421,10 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> str:
             del hooks[event]
     if not removed:
         return (
-            f"{spec.display} integration is not installed: no Dashpot hooks in {path}"
+            f"{spec.display} integration is not installed: no Dashpot hooks in {path}",
+            "",
         )
+    moved = _moved_hooks(spec, others, document)
     keep_file = bool(hooks or set(document) - {"description", "hooks"})
     try:
         # A link is the user's, so its file is rewritten rather than unlinked.
@@ -358,13 +432,13 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> str:
             if not hooks:
                 del document["hooks"]
             _write_json(path, document)
-            return f"removed the Dashpot hooks from {path}"
+            return f"removed the Dashpot hooks from {path}", moved
         path.unlink()
     except OSError as exc:
         raise IntegrationError(
             f"could not remove the Dashpot hooks from {path}: {exc}"
         ) from exc
-    return f"removed {path}; it contained only the Dashpot hooks"
+    return f"removed {path}; it contained only the Dashpot hooks", ""
 
 
 def _load_hooks_document(spec: HarnessIntegration, path: Path) -> dict[str, Any]:
@@ -389,25 +463,40 @@ def _split_dashpot_handlers(
     groups: list[Any],
 ) -> tuple[list[Any], list[dict[str, Any]]]:
     """Split one event's matcher groups from the Dashpot handlers inside them."""
-    kept: list[Any] = []
     ours: list[dict[str, Any]] = []
+
+    def take(_: dict[str, Any], handler: dict[str, Any]) -> None:
+        ours.append(handler)
+
+    return _rewrite_dashpot_handlers(groups, take), ours
+
+
+def _rewrite_dashpot_handlers(
+    groups: list[Any],
+    rewrite: Callable[[dict[str, Any], dict[str, Any]], dict[str, Any] | None],
+) -> list[Any]:
+    """One event's matcher groups, with each Dashpot handler as ``rewrite`` returns it.
+
+    ``rewrite`` is given the group and the handler, and drops the handler by
+    returning ``None``. Everything else stays as it is, in the order it was.
+    """
+    kept: list[Any] = []
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             kept.append(group)
             continue
-        remaining = []
+        handlers = []
         for handler in group["hooks"]:
-            if _is_dashpot_handler(handler):
-                ours.append(handler)
-            else:
-                remaining.append(handler)
+            if not _is_dashpot_handler(handler):
+                handlers.append(handler)
+            elif (rewritten := rewrite(group, handler)) is not None:
+                handlers.append(rewritten)
         # A group that held only Dashpot handlers matches nothing once they
         # are gone; its matcher is part of the subscription, not user state.
-        if remaining or set(group) - {"hooks", "matcher"}:
-            preserved = dict(group)
-            preserved["hooks"] = remaining
-            kept.append(preserved)
-    return kept, ours
+        # One that was already empty is the user's, and holds its place.
+        if handlers or not group["hooks"] or set(group) - {"hooks", "matcher"}:
+            kept.append({**group, "hooks": handlers})
+    return kept
 
 
 def _is_dashpot_handler(handler: object) -> bool:
@@ -428,6 +517,12 @@ def _is_dashpot_handler(handler: object) -> bool:
     if words:
         candidates.append(words[0])
     return any(Path(candidate).name in HOOK_COMMAND_NAMES for candidate in candidates)
+
+
+def _matcher(group: dict[str, Any]) -> str | None:
+    """A group's matcher; ``None`` without one that is text."""
+    matcher = group.get("matcher")
+    return matcher if isinstance(matcher, str) else None
 
 
 def _hook_executable(command: str) -> Path:
@@ -463,8 +558,7 @@ def _registered_hooks(document: dict[str, Any]) -> list[RegisteredHook]:
             _, ours = _split_dashpot_handlers([group])
             if not ours:
                 continue
-            matcher = group.get("matcher") if isinstance(group, dict) else None
-            matcher = matcher if isinstance(matcher, str) else None
+            matcher = _matcher(group)
             registered.extend(
                 RegisteredHook(
                     label=hook_label(event, matcher),

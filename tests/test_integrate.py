@@ -418,6 +418,292 @@ def test_install_replaces_a_stale_publisher_path(tmp_path: Path) -> None:
     assert stop_groups[0]["hooks"][0]["command"] == str(command)
 
 
+# Another tool's hooks, told apart by their commands.
+OTHER = {"type": "command", "command": "notify-send done", "timeout": 5}
+ANOTHER = {"type": "command", "command": "say done"}
+MOVED = (
+    "; this moved other hooks in that file, which Codex may skip until they are "
+    "approved again: {}; review them with /hooks in Codex"
+)
+
+
+def stale_handler(**keys: Any) -> dict[str, Any]:
+    """Dashpot's handler as an earlier release at another path left it."""
+    command = "/old/env/bin/dashpot-codex-hook"
+    return {"type": "command", "command": command, "timeout": 1, **keys}
+
+
+def write_groups(home: Path, groups: list[Any], event: str = "Stop") -> None:
+    """Integrate Codex, then replace the groups of one event."""
+    install_integration("codex", home, command_path=publisher(home.parent))
+    document = read_hooks(home)
+    document["hooks"][event] = groups
+    (home / "hooks.json").write_text(json.dumps(document))
+
+
+def current_handler(home: Path) -> dict[str, Any]:
+    return read_hooks(home)["hooks"]["SessionStart"][0]["hooks"][0]
+
+
+@pytest.mark.parametrize(
+    "arrange",
+    [
+        pytest.param(
+            lambda ours: [{"hooks": [ours]}, {"hooks": [OTHER]}], id="before others"
+        ),
+        pytest.param(
+            lambda ours: [{"hooks": [OTHER]}, {"hooks": [ours]}], id="after others"
+        ),
+        pytest.param(
+            lambda ours: [
+                {"matcher": "shell", "hooks": [OTHER]},
+                {"hooks": [ours]},
+                {"hooks": [ANOTHER]},
+            ],
+            id="between others",
+        ),
+        pytest.param(
+            lambda ours: [{"hooks": [OTHER, ours, ANOTHER]}], id="in a shared group"
+        ),
+        pytest.param(
+            lambda ours: [{"matcher": "", "hooks": [ours]}, {"hooks": [OTHER]}],
+            id="under an empty matcher",
+        ),
+        pytest.param(
+            lambda ours: [{"hooks": []}, {"hooks": [ours]}, {"hooks": [OTHER]}],
+            id="after an empty group",
+        ),
+        pytest.param(
+            lambda ours: ["not a group", {"hooks": ["not a hook", ours, OTHER]}],
+            id="beside what is no hook",
+        ),
+        pytest.param(
+            lambda ours: [{"note": "mine", "hooks": [ours, OTHER]}],
+            id="in a group with a key of its own",
+        ),
+    ],
+)
+def test_install_updates_a_dashpot_hook_where_it_stands(
+    tmp_path: Path, arrange: Callable[[dict[str, Any]], list[Any]]
+) -> None:
+    """Codex keeps an approval by position, so a move would cost both hooks theirs."""
+    home = codex_home(tmp_path)
+    write_groups(home, arrange(stale_handler(theirs="kept by hand")))
+
+    messages = install_integration("codex", home, command_path=publisher(tmp_path))
+
+    assert read_hooks(home)["hooks"]["Stop"] == arrange(current_handler(home))
+    assert messages[0] == f"installed Codex lifecycle hooks in {home / 'hooks.json'}"
+    before = (home / "hooks.json").read_bytes()
+
+    messages = install_integration("codex", home, command_path=publisher(tmp_path))
+
+    assert "already installed" in messages[0]
+    assert (home / "hooks.json").read_bytes() == before
+
+
+def test_a_current_hooks_file_is_left_as_the_person_formatted_it(
+    tmp_path: Path,
+) -> None:
+    home = codex_home(tmp_path)
+    write_groups(home, [])
+    ours = current_handler(home)
+    write_groups(home, [{"hooks": [ours, OTHER]}, {"hooks": [ANOTHER]}])
+    before = (home / "hooks.json").read_bytes()
+
+    install_integration("codex", home, command_path=publisher(tmp_path))
+
+    assert (home / "hooks.json").read_bytes() == before
+
+
+def test_a_new_publisher_path_changes_only_dashpots_commands(tmp_path: Path) -> None:
+    home = codex_home(tmp_path)
+    write_groups(home, [])
+    ours = current_handler(home)
+    write_groups(home, [{"hooks": [ANOTHER, ours, OTHER]}, {"hooks": [OTHER]}])
+    before = (home / "hooks.json").read_text()
+    moved = publisher(tmp_path / "tool")
+
+    install_integration("codex", home, command_path=moved)
+
+    assert json.loads((home / "hooks.json").read_text()) == json.loads(
+        before.replace(ours["command"], str(moved))
+    )
+
+
+def test_each_matcher_of_one_event_is_updated_where_it_stands(tmp_path: Path) -> None:
+    home = claude_home(tmp_path)
+    command = claude_publisher(tmp_path)
+    install_integration("claude-code", home, command_path=command)
+    settings = home / "settings.json"
+    document = json.loads(settings.read_text())
+    [ours] = document["hooks"]["Stop"][0]["hooks"]
+
+    def arranged(handler: dict[str, Any]) -> list[Any]:
+        return [
+            {"matcher": "ExitWorktree", "hooks": [handler, OTHER]},
+            {"matcher": "Bash", "hooks": [OTHER]},
+            {"matcher": "EnterWorktree", "hooks": [handler]},
+            {"matcher": "Edit", "hooks": [ANOTHER]},
+        ]
+
+    document["hooks"]["PostToolUse"] = arranged({**ours, "timeout": 1})
+    settings.write_text(json.dumps(document))
+
+    install_integration("claude-code", home, command_path=command)
+
+    assert json.loads(settings.read_text())["hooks"]["PostToolUse"] == arranged(ours)
+
+    # One that is missing goes last, past every hook already there.
+    document["hooks"]["PostToolUse"] = arranged(ours)[:2]
+    settings.write_text(json.dumps(document))
+
+    install_integration("claude-code", home, command_path=command)
+
+    assert json.loads(settings.read_text())["hooks"]["PostToolUse"] == [
+        *arranged(ours)[:2],
+        {"matcher": "EnterWorktree", "hooks": [ours]},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("groups", "expected", "moved"),
+    [
+        pytest.param(
+            [{"hooks": ["ours"]}, {"hooks": [OTHER]}, {"hooks": ["ours"]}],
+            [{"hooks": ["ours"]}, {"hooks": [OTHER]}],
+            None,
+            id="duplicate after another hook",
+        ),
+        pytest.param(
+            [
+                {"hooks": ["ours"]},
+                {"hooks": ["ours"]},
+                {"matcher": "shell", "hooks": [OTHER]},
+            ],
+            [{"hooks": ["ours"]}, {"matcher": "shell", "hooks": [OTHER]}],
+            "Stop(shell)",
+            id="duplicate before another hook",
+        ),
+        pytest.param(
+            [{"hooks": ["ours", "ours", OTHER]}],
+            [{"hooks": ["ours", OTHER]}],
+            "Stop",
+            id="duplicate in a shared group",
+        ),
+        pytest.param(
+            [{"matcher": "retired", "hooks": ["ours"]}, {"hooks": [OTHER, ANOTHER]}],
+            [{"hooks": [OTHER, ANOTHER]}, {"hooks": ["ours"]}],
+            "Stop",
+            id="retired matcher",
+        ),
+        pytest.param(
+            [{"matcher": [], "hooks": ["ours"]}, {"hooks": [OTHER]}],
+            [{"hooks": [OTHER]}, {"hooks": ["ours"]}],
+            "Stop",
+            id="matcher that is not text",
+        ),
+    ],
+)
+def test_install_drops_a_surplus_dashpot_hook_and_says_which_others_moved(
+    tmp_path: Path, groups: list[Any], expected: list[Any], moved: str | None
+) -> None:
+    home = codex_home(tmp_path)
+
+    def filled(groups: list[Any], ours: dict[str, Any]) -> list[Any]:
+        return [
+            {**group, "hooks": [ours if h == "ours" else h for h in group["hooks"]]}
+            for group in groups
+        ]
+
+    write_groups(home, filled(groups, stale_handler()))
+
+    messages = install_integration("codex", home, command_path=publisher(tmp_path))
+
+    assert read_hooks(home)["hooks"]["Stop"] == filled(expected, current_handler(home))
+    assert messages[0] == (
+        f"installed Codex lifecycle hooks in {home / 'hooks.json'}"
+        f"{MOVED.format(moved) if moved else ''}"
+    )
+
+
+@pytest.mark.parametrize(
+    ("groups", "kept", "moved"),
+    [
+        ([{"hooks": [OTHER]}, {"hooks": [stale_handler()]}], [{"hooks": [OTHER]}], ""),
+        (
+            [{"hooks": [stale_handler()]}, {"matcher": "shell", "hooks": [OTHER]}],
+            [{"matcher": "shell", "hooks": [OTHER]}],
+            MOVED.format("Stop(shell)"),
+        ),
+        (
+            [{"hooks": [OTHER, stale_handler(), ANOTHER]}],
+            [{"hooks": [OTHER, ANOTHER]}],
+            MOVED.format("Stop"),
+        ),
+        # The person's own empty group holds the place of the hook after it.
+        (
+            [{"hooks": []}, {"hooks": [OTHER]}, {"hooks": [stale_handler()]}],
+            [{"hooks": []}, {"hooks": [OTHER]}],
+            "",
+        ),
+    ],
+)
+def test_remove_says_which_other_hooks_it_moved(
+    tmp_path: Path, groups: list[Any], kept: list[Any], moved: str
+) -> None:
+    home = codex_home(tmp_path)
+    write_groups(home, groups)
+
+    messages = remove_integration("codex", home)
+
+    assert read_hooks(home) == {"hooks": {"Stop": kept}}
+    assert messages[0] == f"removed the Dashpot hooks from {home / 'hooks.json'}{moved}"
+
+
+def test_remove_says_which_hooks_it_moved_beside_a_record_it_cannot_remove(
+    tmp_path: Path,
+) -> None:
+    home = codex_home(tmp_path)
+    write_groups(home, [{"hooks": [stale_handler()]}, {"hooks": [OTHER]}])
+    (home / HOOKS_RECORD).unlink()
+    (home / HOOKS_RECORD).mkdir()
+
+    with pytest.raises(IncompleteRemovalError) as incomplete:
+        remove_integration("codex", home)
+
+    assert MOVED.format("Stop") in str(incomplete.value)
+
+
+def test_install_says_which_hooks_it_moved_beside_a_record_it_cannot_write(
+    tmp_path: Path,
+) -> None:
+    home = codex_home(tmp_path)
+    ours = stale_handler()
+    write_groups(home, [{"hooks": [ours]}, {"hooks": [ours]}, {"hooks": [OTHER]}])
+    (home / HOOKS_RECORD).unlink()
+    (home / HOOKS_RECORD).mkdir()
+
+    messages = install_integration("codex", home, command_path=publisher(tmp_path))
+
+    assert "but could not record their events" in messages[0]
+    assert messages[0].endswith(MOVED.format("Stop"))
+
+
+def test_removing_claude_code_hooks_asks_for_no_approval(tmp_path: Path) -> None:
+    """Claude Code approves no hook, so another tool's may move freely."""
+    home = claude_home(tmp_path)
+    install_integration("claude-code", home, command_path=claude_publisher(tmp_path))
+    settings = home / "settings.json"
+    document = json.loads(settings.read_text())
+    document["hooks"]["Stop"].append({"hooks": [OTHER]})
+    settings.write_text(json.dumps(document))
+
+    messages = remove_integration("claude-code", home)
+
+    assert messages[0] == f"removed the Dashpot hooks from {settings}"
+
+
 def test_install_requires_an_existing_codex_home(tmp_path: Path) -> None:
     with pytest.raises(IntegrationError, match="no Codex configuration directory"):
         install_integration(
