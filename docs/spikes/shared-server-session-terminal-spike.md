@@ -21,9 +21,8 @@ Nothing in `src/` changed. The first version of this document recommended the
 Codex title with an age check, and a `--standalone` server's parent terminal.
 An independent review found that both can name a wrong pane. They were measured
 again, and the recommendations below are the corrected ones.
-[Decisions](#decisions) records what the operator chose from the first version,
-before that; its Codex checks and its `--standalone` route are among what
-changed.
+[Decisions](#decisions) says which of the operator's choices, made from the
+first version, that reopened.
 
 Each answer is marked:
 
@@ -60,14 +59,17 @@ rule, the [agents overview](#what-the-hook-leaves) aside.
 
 ## Decisions
 
-The operator agreed these on 2026-12-28. Each implementation records its own
-ADR.
+The operator agreed these on 2026-12-28, from the first version. Each
+implementation records its own ADR.
 
-- **OpenCode comes first**, for the shared service and `--standalone` alike, as
-  recommended ([#775](https://github.com/ned2/dashpot/issues/775)).
-- **Codex is a separate opt-in**, with the title setting and every check
-  ([#776](https://github.com/ned2/dashpot/issues/776)). A terminal whose agents
-  overview covers the conversation is accepted.
+- **OpenCode comes first**, for the shared service and `--standalone` alike
+  ([#775](https://github.com/ned2/dashpot/issues/775)). This stands, with the
+  plugin's record for both.
+- **Codex is a separate opt-in**, with the title setting and the age check, and
+  a terminal whose agents overview covers the conversation is accepted. **This
+  is open again**, since those checks can name a wrong pane:
+  [#776](https://github.com/ned2/dashpot/issues/776) asks the operator whether
+  to leave Codex unsupported or to require the tmux hook too.
 - **When several terminals show one session**, `Enter` picks the one already in
   the dashboard's tmux session, and otherwise stays put and names them all. The
   prototype always stays put.
