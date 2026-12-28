@@ -154,9 +154,10 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-787-claude-trace.jsonl`](issue-787-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#787](https://github.com/ned2/dashpot/issues/787) | [`claude-787`](../../../scripts/experiments/claude-787/) | [Claude Code late hooks experiment](../claude-code-late-hooks-spike.md) |
 | [`issue-659-codex-trace.jsonl`](issue-659-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#659](https://github.com/ned2/dashpot/issues/659) | [`codex-659`](../../../scripts/experiments/codex-659/) | [Harness reference: shell snapshots at 0.180.0](../../agent-harness-server-client-reference.md#shell-snapshots-at-01800) |
 | [`issue-776-codex-trace.jsonl`](issue-776-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#776](https://github.com/ned2/dashpot/issues/776) | [`codex-776`](../../../scripts/experiments/codex-776/) | [Whether Codex's status line shows which terminal displays a session](../codex-status-line-terminal-spike.md) |
+| [`issue-531-claude-trace.jsonl`](issue-531-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#531](https://github.com/ned2/dashpot/issues/531) | [`claude-531`](../../../scripts/experiments/claude-531/) | [Harness reference: permission prompts at 2.1.358](../../agent-harness-server-client-reference.md#permission-prompts-at-21358) |
 
-The #279, #327, #472, #530, #659 and #717 traces and the #161, #162, #163 and #356 acceptance traces are
-the ones whose writeups are not spikes: their findings went straight into the
+The #279, #327, #472, #530, #531, #659 and #717 traces and the #161, #162, #163 and #356 acceptance
+traces are the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or
 the lifecycle code they exercise, changes. Since [#701](https://github.com/ned2/dashpot/issues/701), a
