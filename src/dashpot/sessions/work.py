@@ -5,13 +5,15 @@ Agent Session still lists, which hold Worktree Cleanup as its Issue work did.
 Every command that acts for the enclosing session finds it with
 :func:`~dashpot.sessions.session_identity.enclosing_session`, and one that
 changes its runs across the Repository finds them with :func:`session_runs`,
-then applies its own policy to what they find. A Lead's ``work assign`` and ``work unassign`` are in
+then applies its own policy to what they find and writes with
+:func:`change_run`. A Lead's ``work assign`` and ``work unassign`` are in
 :mod:`dashpot.sessions.worker_assignments`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -154,21 +156,33 @@ def start_issue_work(
         session_id=session.session_id,
     )
     if previous is None:
-        store.start(replacement)
-    elif not store.replace_current(previous, replacement):
-        raise IssueWorkError(
-            "this Agent Run changed before replacement; nothing was overwritten"
+        with _work_store_write(store, replacement.session_key):
+            store.start(replacement)
+    else:
+        change_run(
+            store,
+            previous,
+            replacement,
+            changed="this Agent Run changed before replacement; nothing was overwritten",
         )
     # The hooks place the session here, so a run recorded at another Worktree
     # of the Repository is where it used to be, and nobody is left behind
     # there.
     elsewhere: list[tuple[Path, ActiveWork]] = []
+    done = [
+        *(_ended_run(root, previous) if previous is not None else ()),
+        f"recorded the run on {issue.reference} at {root}",
+    ]
     for candidate, expected in selected_elsewhere:
-        if not WorkStore(candidate).stop_current(expected):
-            raise IssueWorkError(
-                f"this session's earlier Agent Run at {candidate} changed; "
-                "it was not removed. Inspect 'dashpot work show' at both Worktrees"
-            )
+        change_run(
+            WorkStore(candidate),
+            expected,
+            None,
+            changed=f"this session's earlier Agent Run at {candidate} changed; "
+            "it was not removed. Inspect 'dashpot work show' at both Worktrees",
+            done=done,
+        )
+        done += _ended_run(candidate, expected)
         elsewhere.append((candidate, expected))
     if previous is None and elsewhere:
         (former_worktree, former), *rest = elsewhere
@@ -205,6 +219,12 @@ def start_issue_work(
         if work.workers
     )
     return messages
+
+
+RELOCATING_RUN_CHANGED = (
+    "this Agent Run changed while relocation was being prepared; "
+    "nothing was overwritten, so inspect it with 'dashpot work show'"
+)
 
 
 def relocate_issue_work(
@@ -274,7 +294,7 @@ def relocate_issue_work(
             raise IssueWorkError(
                 "the relocation target is this session's current Worktree"
             )
-        _replace_current_run(
+        change_run(
             store,
             work,
             replace(
@@ -286,10 +306,11 @@ def relocate_issue_work(
                 session_id=session.session_id,
                 relocation=None,
             ),
+            changed=RELOCATING_RUN_CHANGED,
         )
         note.action = "relocation-cancelled"
         return ["cancelled the pending relocation; this Agent Run remains here"]
-    _replace_current_run(
+    change_run(
         store,
         work,
         replace(
@@ -303,29 +324,13 @@ def relocate_issue_work(
                 target_worktree=str(target_root), requested_at=utc_now()
             ),
         ),
+        changed=RELOCATING_RUN_CHANGED,
     )
     note.action = "relocation-prepared"
     return [
         f"prepared this Agent Run to resume at {target_root}; exit this Codex "
         f"client before resuming session {session.session_id} there"
     ]
-
-
-def _replace_current_run(
-    store: WorkStore, expected: ActiveWork, replacement: ActiveWork
-) -> None:
-    """Replace a run unless another management command changed it first."""
-    try:
-        replaced = store.replace_current(expected, replacement)
-    except (OSError, ValueError) as exc:
-        raise IssueWorkError(
-            f"cannot safely update this Agent Run for relocation: {exc}"
-        ) from exc
-    if not replaced:
-        raise IssueWorkError(
-            "this Agent Run changed while relocation was being prepared; "
-            "nothing was overwritten, so inspect it with 'dashpot work show'"
-        )
 
 
 def stop_issue_work(
@@ -392,7 +397,7 @@ def stop_issue_work(
         raise IssueWorkError(
             f"session {session_key} is still running; run 'dashpot work stop' inside it"
         )
-    if not store.stop_current(previous):
+    if not _write_run(store, previous, None):
         note.action = "no-work"
         return [f"no active Issue work recorded for session {session_key}"]
     note.action = "stopped"
@@ -447,7 +452,7 @@ def _recorded_session_is_live(
             f"the lifecycle hook record for {work.session_label} cannot be "
             f"read: {exc}; run 'dashpot integrate {work.harness} --status'"
         ) from exc
-    return location is not None and location.record.outcome not in {"ended", "gone"}
+    return location is not None and not location.record.over
 
 
 def forget_session_subagents(
@@ -679,7 +684,7 @@ def _session_location(
             f"the lifecycle hook record for {session.session_label} cannot be "
             f"read: {exc}; run 'dashpot integrate {session.harness} --status'"
         ) from exc
-    if location is None or location.record.outcome in {"ended", "gone"}:
+    if location is None or location.record.over:
         return None
     return location
 
@@ -702,11 +707,16 @@ def _stop_session_runs(
             "unreadable Work Store records prevent safe ownership selection; nothing was removed"
         )
     stopped: list[tuple[Path, ActiveWork]] = []
+    done: list[str] = []
     for worktree, store, work in selected:
-        if not store.stop_current(work):
-            raise IssueWorkError(
-                "this Agent Run changed before stopping; the changed run was not removed"
-            )
+        change_run(
+            store,
+            work,
+            None,
+            changed="this Agent Run changed before stopping; the changed run was not removed",
+            done=done,
+        )
+        done += _ended_run(worktree, work)
         stopped.append((worktree, work))
     return stopped, diagnostics
 
@@ -727,6 +737,66 @@ def refuse_other_host_process(
             "this Agent Session has an Agent Run owned by another live or "
             "unobservable runtime; nothing was changed"
         )
+
+
+def change_run(
+    store: WorkStore,
+    expected: ActiveWork,
+    replacement: ActiveWork | None,
+    *,
+    changed: str,
+    done: Sequence[str] = (),
+) -> None:
+    """Replace an Agent Run, or end it when ``replacement`` is ``None``, if unchanged.
+
+    ``changed`` is the command's own refusal of a run that is no longer the
+    ``expected`` one, which is left as it is. ``done`` is what the command
+    has already changed, which the refusal of a failed write states.
+    """
+    if not _write_run(store, expected, replacement, done=done):
+        raise IssueWorkError(changed)
+
+
+def _write_run(
+    store: WorkStore,
+    expected: ActiveWork,
+    replacement: ActiveWork | None,
+    *,
+    done: Sequence[str] = (),
+) -> bool:
+    """Replace or end a run, returning whether it was still the ``expected`` one."""
+    with _work_store_write(store, expected.session_key, done=done):
+        if replacement is None:
+            return store.stop_current(expected)
+        return store.replace_current(expected, replacement)
+
+
+@contextmanager
+def _work_store_write(
+    store: WorkStore, session_key: str, *, done: Sequence[str] = ()
+) -> Generator[None]:
+    """Refuse, naming the Work Store record, when a write to it fails.
+
+    A ``ValueError`` is a record that became unreadable since the command
+    read it. The refusal states what the command had already ``done``, which
+    running it again completes.
+    """
+    try:
+        yield
+    except (OSError, ValueError) as exc:
+        raise IssueWorkError(
+            f"cannot change Work Store record {store.record_path(session_key)}: {exc}"
+            + (f"; this command already {', '.join(done)}" if done else "")
+            + "; fix the cause, then run this command again"
+        ) from exc
+
+
+def _ended_run(worktree: Path, work: ActiveWork) -> list[str]:
+    """State a run's end, and that of its Worker Assignments, as changes made."""
+    return [
+        f"ended the run on {work.issue_reference} at {worktree}",
+        *([ended_assignments(work)] if work.workers else []),
+    ]
 
 
 def session_runs(

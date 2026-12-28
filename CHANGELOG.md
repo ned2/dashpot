@@ -264,6 +264,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   show` lists that session's recent events, and `work start`, `relocate`,
   `stop`, `assign` and `unassign` refuse it as `delegated-session`, naming
   the sub-agent and its session, instead of finding no session at all.
+- State a failed Work Store write, such as a permission denied or a full
+  disk, as one `dashpot:` line that names the record, with exit 2, from `work
+  start`, `relocate`, `stop`, `assign` and `unassign`. All but `relocate`
+  printed a traceback and exited 1, which the Event Log read as a crash.
 - Start faster: `dashpot work show` and `dashpot work start` take a little
   over half the time they took, and a Claude Code hook about two thirds. A
   command no longer loads the other commands' modules. Nothing else about any
