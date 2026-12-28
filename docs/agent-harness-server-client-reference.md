@@ -2583,7 +2583,7 @@ claim marked measured against the retained
 [trace](spikes/measurements/issue-531-claude-listing-trace.jsonl), which is the
 run that decided the question. It followed a few trials by hand that were not
 kept, and has not been repeated. It ran the runner's parts `configurations` and
-`cost`:
+`cost`. To check the trace:
 
 ```bash
 node scripts/experiments/claude-531-listing/verify.mjs docs/spikes/measurements/issue-531-claude-listing-trace.jsonl
@@ -2608,8 +2608,9 @@ file (measured), but could not show a lock taken and then removed.
   its expiry, a run also tried to create the configuration directory, which
   already existed. Every traced plain run did, and so did 100 of 100, 99 of 100
   and 49 of 50 guarded ones. No traced run did when signed out or with a valid
-  login, where `.claude.json` existed. Two signed-out runs that created that
-  file did too, so the call is not peculiar to a refresh.
+  login, where `.claude.json` existed. In each of two signed-out sets that
+  began without that file, one run did, so the call is not peculiar to a
+  refresh.
 - **What that suggests.** The variable did not rule the lock out (measured).
   That it only makes the lock rarer, because the command starts towards a
   refresh and usually exits first, is a reading. The trace counts calls and
@@ -2619,9 +2620,10 @@ file (measured), but could not show a lock taken and then removed.
   changed a login file. Whether a refresh cut short could cost a person their
   sign-in is unknown.
 - **What plain runs left.** With an expired login or one near its expiry, each
-  set of plain runs left a `.oauth_refresh.lock.owner` file. Some also took and
-  released a second lock beside the configuration directory, named after it with
-  `.lock` added. No traced guarded run did (measured).
+  set of plain runs left a `.oauth_refresh.lock.owner` file (measured). Some
+  also took a second lock beside the configuration directory, named after it
+  with `.lock` added (measured). No traced guarded run with such a login did
+  (measured).
 
 **What the documentation says.** The
 [environment variables page](https://code.claude.com/docs/en/env-vars#variables),
