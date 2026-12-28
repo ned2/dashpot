@@ -322,6 +322,18 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   checked that the sub-agent no longer works; the bundled skills forbid an
   agent from running it. The command's Event Log outcome names the sub-agents
   it forgot, as `dashpot.sub_agent.ids`, with or without `--agent`.
+- Say in the `sub-agent` blocker and `work show`, for a live Codex session the
+  managed daemon hosts, that ending the session does not by itself clear a
+  sub-agent that never reported its stop, and name the `dashpot work
+  forget-subagents` command to run once the session has ended. The blocker's
+  `listing` in the Cleanup preview JSON gains `managedDaemon`.
+- Suggest `codex --no-daemon`, in the `dashpot-issue-work` skill, for a session
+  that should run in its own terminal, and warn against it on the resume of a
+  thread the daemon still holds, where it publishes no hooks.
+- Tell a lead running the `dashpot-execute-issues` skill how a goal keeps an
+  arc going on Codex and Claude Code, how to recover from a Codex worker that
+  was interrupted, and that Codex's own `create_worktree` never stands in for
+  `dashpot worktree create`.
 - Read GitHub's refusal of a request that `gh` sent without a token, as when
   its stored login's keyring is locked, as an authentication failure. GitHub
   words it as a rate limit, so Dashpot told the person to wait for a reset

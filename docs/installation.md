@@ -635,7 +635,8 @@ hosts them:
 | --- | --- |
 | Codex, plain launch, on the managed daemon (0.160.0, 0.166.0) | The environment of the terminal that started the daemon, for every session on it. A later client's environment never reaches them, nor does `codex resume -C` from another terminal (0.160.0). `codex app-server daemon restart` replaces it with that of the terminal that runs it (0.180.0). |
 | Codex launched with `--profile`, or with most `-c` options (0.166.0, 0.180.0) | The launching terminal's environment: the session runs in its own client. |
-| Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. |
+| Codex launched with `--no-daemon` (0.166.0) | Presumably the launching terminal's environment, which was not measured: the terminal [hosts its own session](agent-sessions.md#codex-hosting-modes), and the commands are its children. Resuming a thread the daemon still holds this way publishes no hooks (0.160.0). |
+| Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. While a daemon runs, Codex 0.166.0 and 0.180.0 stop first to ask how to run. |
 | OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A service restart drops what clients sent, so until a client continues the session, prompts through the HTTP API get the service's own environment, as does a session used only through that API. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
 | OpenCode, `--standalone` (2.0.22) | The client's environment. |
 | Claude Code, `--bg` (2.1.287, 2.1.289) | The environment of the shell that first started the supervisor, for every later `--bg` session too, whichever session dispatches it. |

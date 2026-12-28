@@ -836,6 +836,8 @@ def test_each_known_dashpot_gap_is_named_for_removal() -> None:
         "A Codex worker followed up by path is not shown as working.",
         "A Claude Code worker waiting on its own background work is not shown as "
         "working.",
+        # Drop with #720, which shows a goal turn as running.
+        "A lead a goal keeps going is shown as waiting.",
     ]
 
 
@@ -881,7 +883,68 @@ def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
     resume = codex.split("**Resume (v2).**", 1)[1].split("**", 1)[0]
     assert "Address the follow-up by the worker's thread ID, not its path" in resume
     stopping = codex.split("**Stopping a worker.**", 1)[1].split("**", 1)[0]
-    assert "`followup_task` it, by its thread ID" in stopping
+    assert stopping.startswith(" `followup_task` it, by its thread ID")
+
+
+def test_a_codex_lead_knows_what_strands_a_worker_and_how_to_recover() -> None:
+    # Measured on 0.166.0 (#399): both paths publish no stop, and on the daemon
+    # the blocker outlasts the lead's session (#729).
+    text = shipped("references/harnesses.md")
+    codex = section(text, "Codex")
+    stopping = codex.split("**Stopping a worker.**", 1)[1].split("**", 1)[0]
+    assert "Your `interrupt_agent`, which is only for a worker that has gone quiet" in (
+        stopping
+    )
+    # Measured on 0.162.0: neither of these publishes a stop either.
+    assert "An ask the user declines and a Guardian stop publish none either" in (
+        stopping
+    )
+    assert "the user's Esc on a worker chosen in the `/subagents` picker" in stopping
+    assert (
+        "the `sub-agent` blocker stays up until the session's Host Process exits or "
+        "the user forgets the worker"
+    ) in stopping
+    assert "your session's end does not clear the blocker" in stopping
+    recovery = stopping.split("To recover,", 1)[1]
+    assert recovery.index("`<dashpot> work unassign <worker-id>`") < recovery.index(
+        "ask the user to check that the worker no longer works"
+    )
+    assert "can read `interrupted` while its last command still runs" in recovery
+    # A live session needs `--agent` (ADR 0207).
+    assert (
+        "`<dashpot> work forget-subagents <session-id> --agent <worker-id>` while "
+        "your session is live, or without `--agent` once it has ended"
+    ) in recovery
+
+
+def test_a_codex_worktree_tool_never_replaces_an_issue_worktree() -> None:
+    # Measured on 0.166.0 (#668, #719).
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    tool = codex.split("**Codex's own worktree tool.**", 1)[1].split("**", 1)[0]
+    assert "`create_worktree` never stands in for `<dashpot> worktree create`" in tool
+    assert "a detached checkout with no Branch" in tool
+    assert "never to a `codex exec` or a thread an app-server client starts" in tool
+
+
+def test_a_goal_backs_up_a_lead_without_replacing_its_wait_loop() -> None:
+    # Measured for #649; the wording is that experiment's, adjusted (#723).
+    text = shipped("references/harnesses.md")
+    codex = section(text, "Codex")
+    goal = codex.split("**Stay in your turn, and set a goal.**", 1)[1].split("**", 1)[0]
+    assert "Before you launch the first worker, call `create_goal`" in goal
+    assert "keep waiting with that loop while any worker runs" in goal
+    assert "never with `blocked` while a worker runs" in goal
+    # An answer with text and no wait is never stopped by Codex (measured).
+    assert "Never end a goal turn with text alone while something is pending" in goal
+    claude = section(text, "Claude Code")
+    optional = claude.split("**A goal (optional).**", 1)[1].split("**", 1)[0]
+    assert "Only the user can set one." in optional
+    # Its evaluator reads the conversation alone.
+    assert "so end each turn with that list" in optional
+    for one in (goal, optional):
+        assert "or that nothing needs changing" in one
+        assert 'say "a merged pull request"' in one
+        assert "[Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)" in one
 
 
 def test_a_codex_worker_is_launched_without_the_leads_history() -> None:

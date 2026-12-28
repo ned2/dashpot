@@ -80,6 +80,14 @@ there, or someone ends it with `dashpot work stop --session`.
   gone, the session runs `work start` where it resumed. The acceptance run
   checks that this restores the binding on the new process with a new
   `startedAt`.
+- Measured for [#701](https://github.com/ned2/dashpot/issues/701) at
+  `codex-cli` 0.166.0 (2026-11-03): a terminal launched with
+  `--disable daemon_auto_start` while a daemon runs no longer attaches to it.
+  It stops before its first turn on a chooser and, told to run without the
+  daemon, hosts its own thread
+  ([measurement](../agent-harness-server-client-reference.md#hosting-modes-and-daemon-autostart-at-01593)).
+  So the measurement above, and the rejected option that rests on it, describe
+  0.159.3 and 0.160.0. The decision stands.
 - A later Codex release that changes autostart, or makes a terminal's
   hosting stable and observable, needs a new measurement and a new ADR
   before Codex continues any run.

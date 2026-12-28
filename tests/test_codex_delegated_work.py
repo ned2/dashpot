@@ -264,8 +264,9 @@ def test_a_childs_own_end_neither_ends_nor_stops_its_parent(
     assert run_of(a).state == "waiting"
 
 
-# What ``work show`` adds under a run whose session lists a sub-agent: the
-# harness's way to end a daemon-hosted Codex session (#374).
+# What ``work show`` adds under a run whose session lists a sub-agent (#374),
+# for a Host Process whose record does not say which kind of host it is. One
+# known to be the managed daemon's reads otherwise (#716).
 CODEX_WAY_OUT = (
     "Dashpot lists a sub-agent until Codex reports that it stopped, which one "
     "that was stopped or interrupted may never do, so if none is still "

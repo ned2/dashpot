@@ -11,6 +11,7 @@ settler and the Cleanup and observation seams (ADR 0095).
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ import pytest
 from dashpot.core.command_outcomes import OutcomeNote
 from dashpot.core.model import AgentRun
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
-from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER
+from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER, explain_sub_agents
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import (
@@ -37,6 +38,7 @@ from dashpot.sessions.work import forget_session_subagents, show_issue_work
 from dashpot.sessions.work_store import WorkStore
 from helpers import absent, present, unobservable
 from test_deferred_session_end import (
+    CLIENT,
     DAEMON,
     REPLACEMENT,
     Settlers,
@@ -254,6 +256,124 @@ def test_work_show_names_the_ended_sessions_workers_before_the_settler_decides(
         f"if none is still working, run dashpot work forget-subagents "
         f"{CODEX_SESSION} --harness codex"
     ]
+
+
+# --- An interrupted child of a live lead ------------------------------------------
+
+# The way out for a live lead the managed daemon hosts: its end is only the
+# first step, since the daemon goes on running (#716).
+DAEMON_WAY_OUT = (
+    "Dashpot lists a sub-agent until Codex reports that it stopped, which one that "
+    "was stopped or interrupted may never do. Ending that session does not clear "
+    "the listing by itself, because the daemon that hosts it goes on running. A "
+    "person who has checked that none is still working can end that session's "
+    "client, wait about 60 s for the daemon to end the session, then run dashpot "
+    f"work forget-subagents {CODEX_SESSION} --harness codex"
+)
+# The way out where the client's exit ends the Host Process too, or where the
+# record does not show which kind of host it is.
+CLIENT_WAY_OUT = (
+    "Dashpot lists a sub-agent until Codex reports that it stopped, which one that "
+    "was stopped or interrupted may never do, so if none is still working, end that "
+    "session's client (a daemon-hosted thread ends about 60 s after its last client "
+    "leaves)"
+)
+
+
+def interrupted_child(a: Path, host: ProcessIdentity) -> None:
+    """Bind the lead ``host`` runs at ``a``, and interrupt its one child.
+
+    Measured on 0.166.0 (#399): the child publishes nothing when it is
+    interrupted, then or later, and the lead's turn ends with ``Stop``.
+    """
+    bind(a, CODEX_SESSION, host, "build-observer")
+    publish(a, "SubagentStart", WORKER, host=host)
+    publish(a, "Stop", host=host)
+
+
+def test_a_daemon_hosted_leads_interrupted_child_takes_both_steps_its_blocker_names(
+    tmp_path: Path,
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    live = present(DAEMON)
+    interrupted_child(a, DAEMON)
+
+    (blocker,) = blockers(b, live, a, b)
+    assert blocker.detail == (
+        f"Codex session {CODEX_SESSION} at {a} (live, bound to build-observer) has "
+        "1 sub-agent listed as working: 1 sub-agent assigned to no Issue. Dashpot "
+        "cannot tell which Worktree a sub-agent works in, so one may be working "
+        f"here: wait for it to finish. {DAEMON_WAY_OUT}. {OVERRIDE_POINTER}"
+    )
+    # The command does nothing until the session has ended, so none is offered yet.
+    assert blocker.command is None
+    assert blocker.listing.managed_daemon is True
+    brief = explain_sub_agents(blocker, b, brief=True)
+    assert brief is not None
+    assert brief.way_out == (
+        "Wait for it to finish, or once none is still working, end that session, "
+        "then run the command under Details."
+    )
+    assert show_issue_work(a, lookup=live)[1:] == [
+        f"  codex pid 4242 has 1 sub-agent listed as working ({WORKER}). "
+        f"{DAEMON_WAY_OUT}"
+    ]
+
+    # First step: the client leaves, and the daemon unloads the lead.
+    settlers = Settlers()
+    session_end(a, CODEX_SESSION, DAEMON, settlers)
+    (deferred,) = settlers.started
+    settle(deferred, live)
+    (kept,) = blockers(b, live, a, b)
+    assert kept.detail == ended_blocker_detail(a, "1 sub-agent", settled=True)
+
+    # Second step: the command the live blocker already named.
+    forget_session_subagents(a, CODEX_SESSION, harness="codex")
+    assert blockers(b, live, a, b) == []
+
+
+@pytest.mark.parametrize(
+    "host",
+    [CLIENT, replace(DAEMON, arguments="")],
+    ids=["a-client-of-its-own", "a-host-of-unknown-kind"],
+)
+def test_a_lead_not_known_to_be_on_the_daemon_keeps_its_clients_exit_as_the_way_out(
+    tmp_path: Path, host: ProcessIdentity
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    interrupted_child(a, host)
+
+    (blocker,) = blockers(b, present(host), a, b)
+
+    assert f"wait for it to finish. {CLIENT_WAY_OUT}. " in blocker.detail
+    assert blocker.listing.managed_daemon is False
+    brief = explain_sub_agents(blocker, b, brief=True)
+    assert brief is not None
+    assert brief.way_out == (
+        "Wait for it to finish, or end that session if none is still working."
+    )
+    (line,) = show_issue_work(a, lookup=present(host))[1:]
+    assert line.endswith(CLIENT_WAY_OUT)
+    # The exit takes the Host Process, and the listing with it.
+    assert blockers(b, absent(), a, b) == []
+
+
+def test_a_lead_whose_daemon_is_gone_is_not_told_that_it_goes_on_running(
+    tmp_path: Path,
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    bind(a, CODEX_SESSION, DAEMON, "build-observer")
+    publish(a, "SubagentStart", WORKER, host=CLIENT)
+    without_daemon = present(CLIENT)
+
+    (blocker,) = blockers(b, without_daemon, a, b)
+    (line,) = show_issue_work(a, lookup=without_daemon)[1:]
+
+    assert blocker.listing.liveness == "gone"
+    assert "or until that process exits" in blocker.detail
+    assert line.endswith(CLIENT_WAY_OUT)
+    for text in (blocker.detail, line):
+        assert "goes on running" not in text
 
 
 # --- The Host Process bounds the listing ------------------------------------------

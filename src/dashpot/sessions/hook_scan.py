@@ -15,6 +15,7 @@ from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.pydantic import describe_validation_error, validate_degrading
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
+from .harnesses import is_codex_managed_daemon
 from .hook_records import (
     HOOK_RECORD_FATAL,
     HOOK_RECORD_VERSION,
@@ -110,6 +111,17 @@ class HookRecordClassification:
     @property
     def process_key(self) -> ProcessKey | None:
         return self.published.process_key
+
+    @property
+    def on_managed_daemon(self) -> bool:
+        """Whether the session's Host Process is known to be the managed Codex daemon.
+
+        The daemon goes on running after it unloads the session, so the
+        session's end does not end the listing of its sub-agents (ADR 0095).
+        False too when the record does not show which kind of host it is.
+        """
+        process = self.process
+        return process is not None and is_codex_managed_daemon(process)
 
     @property
     def over(self) -> bool:

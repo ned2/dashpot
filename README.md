@@ -1058,9 +1058,11 @@ working here because Dashpot cannot tell which Worktree a sub-agent works in
 (it names the session with its Issue Binding, each assigned Worker's Issue
 and declared Worktree, and how many sub-agents are unassigned:
 [what a `sub-agent` blocker says](docs/agent-sessions.md#what-a-sub-agent-blocker-says);
-it also names how to end that session if none is still working, for a session
-that has already ended, its `dashpot work forget-subagents` command, or for one
-whose process is gone, the exit of the other process that may run them:
+it also names how to end that session if none is still working, with the
+`dashpot work forget-subagents` command to run after that end where Codex's
+managed daemon hosts the session, for a session that has already ended,
+that same command, or for one whose process is gone, the exit of the other
+process that may run them:
 [ADR 0066](docs/adr/0066-block-worktree-removal-while-a-sub-agent-is-working.md),
 [ADR 0095](docs/adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)),
 a `process` whose working directory is inside the Worktree, named by pid,

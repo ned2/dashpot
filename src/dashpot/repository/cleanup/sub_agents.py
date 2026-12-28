@@ -20,6 +20,7 @@ from ...core.text import counted
 from ...core.worktree_paths import same_path
 from ...sessions.hook_scan import HookRecordClassification, HookRecordOutcome
 from ...sessions.session_exits import (
+    daemon_hosted_subagent_stop,
     ended_session_subagent_stop,
     forget_subagents_command,
     listed_subagents,
@@ -123,6 +124,7 @@ def sub_agent_blocker(
             if (assignment := assignments.get(agent)) is not None
         ),
         run_known=known,
+        managed_daemon=record.on_managed_daemon,
     )
     explanation = _explain(
         listing, record.harness, record.session_id, len(record.live_subagents), path
@@ -255,6 +257,9 @@ def _explain(
             if ended
             else f"for the other process that may run {them} to exit."
             if outlived
+            else "once none is still working, end that session, then run the "
+            "command under Details."
+            if listing.managed_daemon
             else "end that session if none is still working."
         )
     else:
@@ -273,6 +278,8 @@ def _explain(
             if ended
             else other_host_subagent_stop(harness)
             if outlived
+            else daemon_hosted_subagent_stop(harness, session_id)
+            if listing.managed_daemon
             else unreported_subagent_stop(harness)
         ) + "."
     return SubagentExplanation(

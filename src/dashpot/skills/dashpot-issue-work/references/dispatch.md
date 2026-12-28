@@ -173,9 +173,12 @@ daemon, the default, keeps running, that is the environment it started
 with: `-C` and the terminal that runs the command leave it unchanged, so
 `gh` works in the Worktree if it works in this session now. When no daemon
 runs, the terminal that runs the command starts one with its own
-environment, and a terminal launched with `--disable daemon_auto_start`
-hosts its session itself with that environment: then suggest running the
-command from a terminal where `gh` works, such as one in the main checkout.
+environment, and a terminal launched with `--no-daemon` hosts its session
+itself (measured on Codex 0.166.0), so its commands should get that
+terminal's environment (inference): then suggest running the command from a
+terminal where `gh` works, such as one in the main checkout. Never add
+`--no-daemon` to a resume while the daemon still holds the thread: that
+client publishes no lifecycle hooks (measured on 0.160.0).
 
 On Codex 0.166.0 and 0.180.0 on Linux, a launch with `--profile` or the
 sandbox/cache `-c` options below runs in its own client instead (measured).
