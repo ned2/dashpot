@@ -424,7 +424,8 @@ class DashboardScreen(Screen[None]):
         if command is None:
             return
         self.app.copy_to_clipboard(command)
-        self.app.notify(f"Resume command sent to clipboard: {command}")
+        # The command names a path, which is text, never markup.
+        self.app.notify(f"Resume command sent to clipboard: {command}", markup=False)
 
     def redraw(self, *, lists: bool) -> None:
         """Reconcile every Dashboard surface with the shared facts.
@@ -1412,7 +1413,8 @@ class DashpotApp(App[None]):
         if table.opening or opener is None or path is None:
             return
         table.opening = True
-        self.notify(f"Opening Worktree: {path}")
+        # A path is text, never markup.
+        self.notify(f"Opening Worktree: {path}", markup=False)
         self.run_off_loop(
             "open Worktree",
             "worktree-launch",
@@ -1428,7 +1430,10 @@ class DashpotApp(App[None]):
         if self.dashboard.is_mounted:
             self.dashboard.query_one(WorktreeTable).opening = False
         if message.error is not None:
-            self.notify(message.error, title="Open Worktree", severity="error")
+            # The error can quote a path or the command's stderr, never markup.
+            self.notify(
+                message.error, title="Open Worktree", severity="error", markup=False
+            )
         else:
             self.notify("Worktree launch request completed")
 
@@ -1667,7 +1672,13 @@ class DashpotApp(App[None]):
         if isinstance(landed, FailedObservation):
             self.update_diagnostics()
             if landed.announced:
-                self.notify(landed.error, severity="error", title="Dashpot refresh")
+                # The error can quote Git's or GitHub's own words, never markup.
+                self.notify(
+                    landed.error,
+                    severity="error",
+                    title="Dashpot refresh",
+                    markup=False,
+                )
             return
         if landed.announced:
             self.notify(

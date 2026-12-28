@@ -13,6 +13,7 @@ from rich.text import Text
 from textual import events
 from textual.geometry import Region
 from textual.widgets import DataTable, Footer, Static
+from textual.widgets._toast import Toast
 
 import factories
 from app_harness import (
@@ -987,6 +988,25 @@ async def test_a_timer_tick_failure_never_toasts() -> None:
         )
         assert len(toasts(app)) == 1
         assert any("forbidden" in error for error in app.observations.errors.values())
+
+
+@pytest.mark.asyncio
+async def test_a_refresh_failure_toast_shows_bracketed_error_text_as_written() -> None:
+    # Read as markup, the bracketed part vanishes.
+    error = "Issue Source exploded [type=value_error]"
+    collector = SequenceCollector(
+        workspace_snapshot(issue("test/repo#1", "First")), RuntimeError(error)
+    )
+    app = dashboard_app(collector)
+
+    async with app.run_test(size=(80, 24), notifications=True):
+        await wait_until(lambda: first_load_landed(app))
+        await wait_until(lambda: not app.observations.in_flight)
+        await app.run_action("refresh")
+        await wait_until(lambda: bool(app.screen.query(Toast)))
+        assert str(app.screen.query_one(Toast).render()) == (
+            f"Dashpot refresh\nRefresh failed: {error}"
+        )
 
 
 def coordinated_workspace(tmp_path: Path):

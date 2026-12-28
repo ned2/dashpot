@@ -760,6 +760,27 @@ async def test_a_refusal_quoting_a_tmux_name_is_shown_as_it_is_not_read_as_marku
 
 
 @pytest.mark.asyncio
+async def test_a_copied_resume_command_shows_a_bracketed_path_as_written():
+    # Read as markup, the path would lose `[bold]`.
+    path = "/work/fix[bold]x"
+    run = agent_run(
+        "work:orphaned", harness="claude-code", state="unknown", target_path=path
+    ).model_copy(update={"session_id": "gone-conversation", "orphaned": True})
+    app = dashboard_app(SequenceCollector(workspace_snapshot(runs=[run])))
+    app.copy_to_clipboard = Mock()
+    async with app.run_test(size=(150, 55), notifications=True) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.query_one(SessionTable).focus()
+        await footer_showing(app, {"y"})
+        await pilot.press("y")
+        await wait_until(lambda: bool(app.screen.query(Toast)))
+        assert str(app.screen.query_one(Toast).render()) == (
+            "Resume command sent to clipboard: "
+            f"cd '{path}' && claude --resume gone-conversation"
+        )
+
+
+@pytest.mark.asyncio
 async def test_y_copies_the_resume_command_of_an_orphaned_session_only():
     live = agent_run("work:live", harness="claude-code", state="waiting").model_copy(
         update={"session_id": "live-conversation"}
