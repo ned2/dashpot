@@ -126,9 +126,9 @@ def _has_priority(row: IssueListRow) -> bool:
 AGENT_STATE_DESCRIPTION = (
     "the liveliest Agent Run explicitly bound to this Issue by an accepted "
     "Issue Binding, or Worker its Lead assigned here with work assign and "
-    "reports working, running before waiting before orphaned before unknown, "
-    "or blank when none is; an Agent Session located on a Worktree or Branch "
-    "named for the Issue does not count until it opts in with work start, "
+    "reports working, asking before running before waiting before orphaned "
+    "before unknown, or blank when none is; an Agent Session located on a "
+    "Worktree or Branch named for the Issue does not count until it opts in with work start, "
     "and a Sub-agent no Lead assigned counts only toward its session's Issue"
 )
 ISSUE_STATE_DESCRIPTION = (

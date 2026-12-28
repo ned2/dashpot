@@ -158,6 +158,7 @@ def test_sessions_sort_by_state_then_most_recent_activity_then_identity() -> Non
         session("running-b", state="running", last_activity_at="2026-08-27T02:00Z"),
         session("running-a", state="running", last_activity_at="2026-08-27T02:00Z"),
         session("running-new", state="running", last_activity_at="2026-08-27T02:30Z"),
+        session("asking-old", state="asking", last_activity_at="2026-08-27T00:30Z"),
         session("waiting-quiet", state="waiting", last_activity_at=None),
         session("waiting-new", state="waiting", last_activity_at="2026-08-27T02:59Z"),
     ]
@@ -167,6 +168,7 @@ def test_sessions_sort_by_state_then_most_recent_activity_then_identity() -> Non
     ).query_sessions()
 
     assert [row.session.id for row in result.rows] == [
+        "asking-old",
         "running-new",
         "running-a",
         "running-b",
@@ -361,11 +363,11 @@ def test_state_glyphs_are_distinct_and_themed() -> None:
             ).query_sessions(),
             dark=dark,
         )[0].cells[0]
-        for state in ("running", "waiting", "unknown")
+        for state in ("asking", "running", "waiting", "unknown")
         for dark in (True, False)
     }
     glyphs = {str(cell)[0] for cell in rows.values()}
-    assert len(glyphs) == 3
+    assert len(glyphs) == 4
     assert all(isinstance(cell, Text) and cell.style for cell in rows.values())
 
 
@@ -447,6 +449,13 @@ def test_activity_says_which_age_it_is_showing() -> None:
         "work:running", state="running", last_activity_at=activity
     ).model_copy(update={"turn_started_at": turn})
     assert cell(running) == "running 35m"
+
+    # An ask's age is its own, not its turn's or its session's.
+    asking = session(
+        "work:asking", state="asking", last_activity_at=activity
+    ).model_copy(update={"turn_started_at": turn, "asked_at": "2026-08-27T02:53:00Z"})
+    assert cell(asking) == "asking 12m"
+    assert cell(asking.model_copy(update={"asked_at": None})) == "asking"
 
     waiting = session("work:waiting", state="waiting", last_activity_at=activity)
     assert cell(waiting) == "idle 5m"

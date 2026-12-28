@@ -394,9 +394,23 @@ the old Codex client while the declared conversation continuation remains
 pending. A Claude Code `--bg` session's `SessionEnd` ends its run only once the
 session has not started again for 30 s
 ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)). A session is never permanently bound to an Issue; its lifecycle state
-(running, waiting, or unknown) and activity age (how long the current turn has
-run, or how long it has been idle) are observations of the session itself,
-taken at turn boundaries.
+(asking, running, waiting, or unknown) and activity age (how long its oldest
+open Permission Ask has waited, how long the current turn has run, or how long
+it has been idle) are observations of the session itself, taken at turn
+boundaries and, for OpenCode, as a Permission Ask opens and ends.
+
+**Permission Ask**:
+A tool call waiting for a person to grant or refuse it. While one is open its
+session's lifecycle state is **asking**, whether the tool is the session's own
+or a Sub-agent's; several open at once read as one. An ask ends when it is
+answered, and otherwise at the next boundary of the execution that made it:
+the session's own for its own ask, the Sub-agent's for a Sub-agent's. It never
+outlives its Host Process. Only OpenCode's are observed; a Claude Code or
+Codex session at a permission prompt reads running, since no reliable signal of
+the answer is in use for either yet
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
+_Avoid_: waiting for a session that asks, which means idle between turns;
+calling OpenCode's `question` tool a Permission Ask
 
 **Agent Run**:
 A time-bounded period during one Agent Session when it is explicitly working
@@ -828,9 +842,9 @@ block, whose colours distinguish its states, and the `↑` that the Branches
 `INTEGRATED` cell and the Issues header sort marker share, each read on its
 own surface
 ([ADR 0040](adr/0040-summarize-integration-across-a-branch-rows-refs.md)).
-The shared agent-activity column (`◈`) uses `●` running, `◐` waiting, and
-`○` unknown. Sessions shows one Agent Session; Worktrees and Branches summarize
-located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
+The shared agent-activity column (`◈`) uses `▲` asking, `●` running, `◐`
+waiting, and `○` unknown. Sessions shows one Agent Session; Worktrees and
+Branches summarize located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
 Workers assigned to each Issue that their Lead's hooks report working, through
 their own Sub-agents too, never a Lead's own state on its Workers' Issues. The
 liveliest state wins and an absent aggregate is blank. While Sessions,

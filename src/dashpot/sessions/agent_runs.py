@@ -65,6 +65,7 @@ class ObservedActivity:
     state: RunState
     last_activity_at: str | None
     turn_started_at: str | None
+    asked_at: str | None = None
 
 
 BootTime = Callable[[], datetime | None]
@@ -236,6 +237,7 @@ class ObservedActivityIndex:
             session.run.state,
             session.run.last_activity_at,
             session.run.turn_started_at,
+            session.run.asked_at,
         )
 
     def consumed(self, session: HookSessionObservation) -> bool:
@@ -557,6 +559,7 @@ def work_to_run(
         working_directory=work.working_directory,
         last_activity_at=observed.last_activity_at,
         turn_started_at=observed.turn_started_at,
+        asked_at=observed.asked_at,
         started_at=work.started_at,
         workers=tuple(workers),
     )
@@ -704,7 +707,7 @@ def record_to_session(
     if located is None:
         return None, diagnostics
     observation_project_id, target = located
-    # A live record's state is running or waiting; ``ended`` is what a graceful
+    # A live record is asking, running or waiting; ``ended`` is what a graceful
     # SessionEnd leaves and is only ever seen with the ``ended`` outcome.
     recorded = record.state
     state: RunState = (
@@ -727,6 +730,7 @@ def record_to_session(
                 working_directory=record.cwd,
                 last_activity_at=record.last_activity_at,
                 turn_started_at=record.turn_started_at,
+                asked_at=record.asked_at if state == "asking" else None,
             ),
             record.process_key,
             LivenessObservation(

@@ -255,8 +255,9 @@ OutcomeResult = Literal["succeeded", "refused", "failed"]
 WorkStoreChange = Literal["unchanged", "ended", "continued", "relocated", "deferred"]
 # What a hook record says its session is doing: the state the store keeps and
 # ``hook.outcome`` reports. ``ended`` is the state a graceful SessionEnd
-# leaves, which the published ``RunState`` never shows.
-HookRecordState = Literal["running", "waiting", "ended"]
+# leaves, which the published ``RunState`` never shows; ``asking`` is a live
+# session one of whose permission asks is open (ADR 0219).
+HookRecordState = Literal["asking", "running", "waiting", "ended"]
 # The commands that mutate on explicit invocation (ADR 0008), whose outcome
 # each run records.
 ManagementCommand = Literal[

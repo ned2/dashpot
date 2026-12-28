@@ -51,14 +51,15 @@ ISSUE_LIMIT = 36
 # Runs bound to one.
 STATE_DESCRIPTION = (
     "this Agent Session's own lifecycle state, observed at turn boundaries: "
-    "running while a turn is in progress, waiting while idle between turns, "
+    "asking while a tool call waits for a person to grant it permission, which "
+    "only OpenCode sessions report, running while a turn is in progress, "
+    "waiting while idle between turns, "
     "unknown when no lifecycle hook has reported it or its liveness "
     "cannot be confirmed, and orphaned when its process is gone without a "
     "graceful end while its Agent Run is still held, which resuming a Claude "
     "Code session continues and work stop --session ends; the pane lists "
-    "running sessions "
-    "first, then waiting, then orphaned, then unknown, each by most recent "
-    "activity"
+    "asking sessions first, then running, then waiting, then orphaned, then "
+    "unknown, each by most recent activity"
 )
 HARNESS_DESCRIPTION = (
     f"the harness whose conversation this Agent Session is: {harness_alternatives()}"
@@ -157,8 +158,9 @@ def session_cells(
 def activity_text(session: AgentRun, now: datetime) -> str:
     """How long the run has been doing what it is doing, and which that is.
 
-    A running turn's age and an idle session's age are different facts that
-    read alike as a bare age, so the cell says which one it is. A run nothing
+    A permission ask's age, a running turn's age and an idle session's age are
+    different facts that read alike as a bare age, so the cell says which one
+    it is. A run nothing
     has observed reports when its work began rather than borrowing that
     timestamp as an activity it never saw. An Orphaned Agent Run is not idle:
     nothing is running it, so the cell says when it was last seen.
@@ -167,6 +169,9 @@ def activity_text(session: AgentRun, now: datetime) -> str:
         seen = relative_age(session.last_activity_at, now)
         text = f"last seen {seen}" if seen else "ended unobserved"
         return f"{text}, host restarted" if session.host_restarted else text
+    if session.state == "asking":
+        elapsed = _elapsed(session.asked_at, now)
+        return f"asking {elapsed}" if elapsed else "asking"
     if session.state == "running":
         elapsed = _elapsed(session.turn_started_at or session.last_activity_at, now)
         return f"running {elapsed}" if elapsed else "running"

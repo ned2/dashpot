@@ -3,13 +3,13 @@
 // opencode` and removed by `dashpot integrate opencode --remove`; an edit here
 // is overwritten by the next integration.
 //
-// It is deliberately thin. It reports OpenCode's own session events, in
-// OpenCode's own order, and the turns already running when it loads, to the
-// installed Dashpot helper, one bounded subprocess per publication, and
-// prepares every shell so that only OpenCode's own step for a model's shell
-// can give it a session identity. Every decision about what a publication
-// means is the helper's. A failed publication never
-// fails an OpenCode tool or prompt.
+// It is deliberately thin. It reports OpenCode's own session events and
+// permission asks, in OpenCode's own order, and the turns already running when
+// it loads, to the installed Dashpot helper, one bounded subprocess per
+// publication, and prepares every shell so that only OpenCode's own step for a
+// model's shell can give it a session identity. Every decision about what a
+// publication means is the helper's. A failed publication never fails an
+// OpenCode tool or prompt.
 //
 // One server sets up one instance of this plugin per OpenCode location, and
 // every instance receives every event of the whole server. The instances of
@@ -40,6 +40,7 @@ const CATCH_UP_LIMIT = 200;
 const SEEN_LIMIT = 4096;
 const SESSION_LIMIT = 4096;
 const ROUTED_LIMIT = 256;
+const ASK_LIMIT = 1024;
 const REGISTRY = Symbol.for("dashpot.opencode.registry.v2");
 // The claims of a harness that launched OpenCode, which a command inside
 // OpenCode must never inherit.
@@ -53,9 +54,12 @@ const PUBLISHED = new Set([
   "session.execution.interrupted",
   "session.moved",
   "session.deleted",
+  "permission.asked",
+  "permission.replied",
 ]);
 const REASON = /^[a-z][a-z0-9_-]{0,63}$/;
 const SESSION = /^[A-Za-z0-9._:-]+$/;
+const ASK = /^[A-Za-z0-9._:-]{1,128}$/;
 // How `ctx.session.get` names a session OpenCode does not have: since 2.6.0 by
 // the first, the public error, and before that by the second, its internal tag.
 const NOT_FOUND = new Set(["SessionNotFoundError", "Session.NotFoundError"]);
@@ -84,6 +88,9 @@ const registry = () => {
   // event was created, and whether catch-up found it rather than an event.
   // Set apart, because a reload after an upgrade keeps the older registry.
   shared.turns ??= new Map();
+  // Each permission ask published and not known to be over, by its id: the
+  // session that asks and the location whose asks it is one of.
+  shared.asks ??= new Map();
   return shared;
 };
 
@@ -267,12 +274,47 @@ const learn = (shared, sessionID, at, caughtUp) => {
   bounded(shared.turns, SESSION_LIMIT);
 };
 
+// Publish that a session's ask opened or is over. OpenCode numbers neither
+// event, so the queue's order alone places them among the session's others.
+const publishAsk = (shared, generation, sessionID, type, request, id) => {
+  const admitted = routeKnown(shared, sessionID);
+  return enqueue(shared, admitted?.root ?? sessionID, async () => {
+    const found = admitted ?? (await route(shared, sessionID));
+    if (!found) return null;
+    routed(shared, found.location);
+    return invoke(shared, generation, {
+      kind: "event",
+      session: { id: sessionID, root: found.root, location: found.location },
+      event: { id, type, request },
+    });
+  });
+};
+
+// Admit a permission ask or its answer. An ask with no `source` was made by
+// no tool call, so no turn waits on it and no turn's end would end it: it is
+// left out, and so is the answer to any ask that was.
+const admitAsk = (shared, generation, event) => {
+  const { sessionID, id, requestID, source } = event.data ?? {};
+  const asked = event.type === "permission.asked";
+  const request = asked ? id : requestID;
+  if (typeof sessionID !== "string" || !SESSION.test(sessionID)) return;
+  if (typeof request !== "string" || !ASK.test(request)) return;
+  if (asked) {
+    if (!source) return;
+    const location = directoryOf(event.location) ?? shared.sessions.get(sessionID)?.location ?? null;
+    shared.asks.set(request, { sessionID, location });
+    bounded(shared.asks, ASK_LIMIT);
+  } else if (!shared.asks.delete(request)) return;
+  publishAsk(shared, generation, sessionID, event.type, request, event.id);
+};
+
 // Admit one event: place its session from what the event says, and queue its
 // publication with the route the registry knows at admission, so a later
 // move never redirects an earlier event. A session the registry cannot yet
 // route is read from OpenCode when its turn comes, and routed to where its
 // root is then.
 const admit = (shared, generation, event) => {
+  if (event.type.startsWith("permission.")) return admitAsk(shared, generation, event);
   const data = event.data ?? {};
   const sessionID = data.sessionID;
   const sequence = event.durable?.seq;
@@ -282,6 +324,11 @@ const admit = (shared, generation, event) => {
     // The start catch-up has published already.
     if (event.type === "session.execution.started" && turn?.caughtUp && turn.at === event.created) return;
     learn(shared, sessionID, event.created, false);
+  }
+  if (event.type.startsWith("session.execution.") || event.type === "session.deleted") {
+    // An execution's boundary ends its session's asks, and an interruption
+    // publishes no answer to them (ADR 0219). The helper does the same.
+    for (const [request, ask] of shared.asks) if (ask.sessionID === sessionID) shared.asks.delete(request);
   }
   let from = null;
   let to = null;
@@ -401,6 +448,25 @@ const catchUp = async (shared, ctx, generation, location) => {
   await Promise.all(listed.map((info) => catchUpOne(info).catch(() => {})));
 };
 
+// Publish what became of the asks this instance's location had open when its
+// earlier instance went. A location that shuts down, as every one does on
+// `opencode reload`, cancels its asks, and may do so once no instance is left
+// to hear it; `ctx.permission.list` gives those still open here (ADR 0219).
+const settleAsks = async (shared, ctx, generation, location) => {
+  const settleOne = async ([request, { sessionID }]) => {
+    const answer = await ctx.permission.list({ sessionID });
+    const open = answer?.data ?? answer;
+    // Its own answer, or its session's boundary, may have arrived meanwhile.
+    if (!Array.isArray(open) || !shared.asks.has(request) || !shared.live.has(generation)) return;
+    const still = open.some((ask) => ask?.id === request);
+    if (!still) shared.asks.delete(request);
+    const type = still ? "permission.asked" : "permission.replied";
+    await publishAsk(shared, generation, sessionID, type, request, randomUUID());
+  };
+  const asked = [...shared.asks].filter(([, ask]) => ask.location === location);
+  await Promise.all(asked.map((ask) => settleOne(ask).catch(() => {})));
+};
+
 const majorVersion = (version) => Number.parseInt(String(version ?? "").split(".")[0], 10);
 
 // Why a shell OpenCode v1 prepared cannot opt in: Dashpot observes v2 only.
@@ -457,8 +523,13 @@ export default {
       // Asked after the subscription above began, so an end the times read
       // here do not show yet arrives as an event. A shell waits for this too,
       // so a resumed turn's first command finds its session running here.
-      const catching = Promise.race([catchUp(shared, ctx, generation, location), sleep(SHELL_WAIT_MS)])
+      // The asks come after the turns, since a turn's start ends the asks
+      // published before it.
+      const caughtUp = catchUp(shared, ctx, generation, location)
         .catch(() => {})
+        .then(() => settleAsks(shared, ctx, generation, location))
+        .catch(() => {});
+      const catching = Promise.race([caughtUp, sleep(SHELL_WAIT_MS)])
         .finally(() => shared.pending.delete(catching));
       shared.pending.add(catching);
     }

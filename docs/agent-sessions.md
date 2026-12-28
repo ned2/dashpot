@@ -745,9 +745,12 @@ client's id until the next one draws. Nothing uses either
 In the dashboard, a Codex session's state means:
 
 - **Running or waiting.** Its Host Process is live, and the state is that of
-  its current turn. Input typed during a turn joins that turn and its
-  `UserPromptSubmit` arrives when Codex takes it, so the session stays
-  running until the joined input's turn stops. A thread's `SessionStart`
+  its current turn. A session at an approval prompt reads running: no reliable
+  signal of the answer is in use yet
+  ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
+  Input typed during a turn joins that turn and its `UserPromptSubmit` arrives
+  when Codex takes it, so the session stays running until the joined input's
+  turn stops. A thread's `SessionStart`
   arrives with its first turn, just before that turn's prompt, so the
   thread reads waiting only until the prompt
   ([ADR 0106](adr/0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md)).
@@ -924,8 +927,11 @@ In the dashboard, a Claude Code session's state means:
 
 - **Running or waiting.** Its Host Process is live, and the state is that of
   its current turn; a sub-agent still working holds it running after the
-  main turn stops. A Claude Code turn that is interrupted, or that an API
-  error ends, stops as any other does, and so does such a sub-agent
+  main turn stops. A session at a permission prompt reads running: no reliable
+  signal of the answer is in use yet
+  ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md),
+  [#531](https://github.com/ned2/dashpot/issues/531)). A Claude Code turn that
+  is interrupted, or that an API error ends, stops as any other does, and so does such a sub-agent
   ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
   Claude Code leaves two cases reading wrong until a later turn ends
   ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A
@@ -1084,11 +1090,22 @@ does not install one yet ([#775](https://github.com/ned2/dashpot/issues/775)).
 
 In the dashboard, an OpenCode session's state means:
 
+- **Asking.** A tool of the session's, or of one of its Sub-agents', waits for
+  a person to answer a permission ask, and has since the time `ACTIVITY`
+  shows. Several asks read as one, until none is open. An ask ends when it is
+  answered. One that gets no answer ends when the execution that made it does,
+  as when the session is interrupted: the root's own turn for the root's ask,
+  and the Sub-agent's for a Sub-agent's, which can outlast the root's turn. A
+  service restart or `opencode reload` cancels every ask, and the state follows
+  the turn that goes on without it. Two things that wait for a person are not
+  shown: the `question` tool, whose session reads running, and an ask that a
+  client opened over HTTP rather than a tool
+  ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md),
+  [measured at 2.6.7](agent-harness-server-client-reference.md#permission-asks-at-267)).
 - **Running or waiting.** Its server is live, and the state is that of its
   current execution: started reads running, and succeeded, failed or
   interrupted reads waiting. An execution stays running while OpenCode
-  retries a provider error, and while a tool waits for a person to answer
-  a permission ask. A child session, one with a `parentID`, is a
+  retries a provider error. A child session, one with a `parentID`, is a
   Sub-agent of its root and holds it running, a background child past its
   root's execution included; a fork is a root of its own, and inherits no
   run. A root that is created or forked reads waiting until its first
@@ -1228,7 +1245,7 @@ approves each ask no rule denies. So a Lead turn that a Worker's
 `opencode run --session <lead>` report starts has its asks rejected, as
 measured without a TUI attached to the Lead, and while the report runs, by
 the source, so do the Lead's Workers. An ask no client answers keeps the
-session running until it is answered; a TUI shows it to the person.
+session asking until it is answered; a TUI shows it to the person.
 
 Not supported, each for its reason:
 

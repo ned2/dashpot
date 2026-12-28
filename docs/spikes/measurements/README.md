@@ -157,8 +157,9 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-531-claude-trace.jsonl`](issue-531-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#531](https://github.com/ned2/dashpot/issues/531) | [`claude-531`](../../../scripts/experiments/claude-531/) | [Harness reference: permission prompts at 2.1.358](../../agent-harness-server-client-reference.md#permission-prompts-at-21358) |
 | [`issue-531-claude-listing-trace.jsonl`](issue-531-claude-listing-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#531](https://github.com/ned2/dashpot/issues/531) | [`claude-531-listing`](../../../scripts/experiments/claude-531-listing/) | [Harness reference: what `claude agents --json` changes at 2.1.358](../../agent-harness-server-client-reference.md#what-claude-agents---json-changes-at-21358) |
 | [`issue-526-opencode-trace.jsonl`](issue-526-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#526](https://github.com/ned2/dashpot/issues/526) | [`opencode-526`](../../../scripts/experiments/opencode-526/) | [Harness reference: a service restart with turns running at 2.6.7](../../agent-harness-server-client-reference.md#a-service-restart-with-turns-running-at-267) |
+| [`issue-527-opencode-trace.jsonl`](issue-527-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#527](https://github.com/ned2/dashpot/issues/527) | [`opencode-527`](../../../scripts/experiments/opencode-527/) | [Harness reference: permission asks at 2.6.7](../../agent-harness-server-client-reference.md#permission-asks-at-267) |
 
-The #279, #327, #472, #526, #530, #531, #659 and #717 traces and the #161, #162, #163 and #356 acceptance
+The #279, #327, #472, #526, #527, #530, #531, #659 and #717 traces and the #161, #162, #163 and #356 acceptance
 traces are the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or

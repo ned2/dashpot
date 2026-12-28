@@ -21,10 +21,13 @@ from .issue_list import row_key
 from .list_result import ListResult
 
 SESSION_STATE_ORDER: dict[SessionActivity, int] = {
-    "running": 0,
-    "waiting": 1,
-    "orphaned": 2,
-    "unknown": 3,
+    # An asking session is as much at work as a running one, and it alone needs
+    # a person before it can go on (ADR 0219).
+    "asking": 0,
+    "running": 1,
+    "waiting": 2,
+    "orphaned": 3,
+    "unknown": 4,
 }
 OUTSIDE_PROJECT_TEXT = "outside Project"
 UNBOUND_ISSUE_TEXT = "no active Issue work"

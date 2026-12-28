@@ -266,6 +266,10 @@ sequence, into these events, a child session's as its root's Sub-agent
 A plugin instance that finds a root session's turn running when it loads, its
 start not known, publishes it as a start too
 ([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)).
+A permission ask and its answer are published as well. The record keeps the
+open asks beside the state it stores, and the session reads `asking` while
+there is one
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
 
 The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose
@@ -612,8 +616,8 @@ and the body's layout — are the dataclass messages of
 ([`session_list.py`](../src/dashpot/observation/session_list.py), queried through
 `PagedObservationStore.query_sessions` and rendered by
 [`session_cells.py`](../src/dashpot/ui/session_cells.py)): every active Agent Session of the
-observed Project exactly once, sorted running → waiting → unknown and then by
-most recent activity, with any bound Issue joined from the Work Store's
+observed Project exactly once, sorted asking → running → waiting → orphaned →
+unknown and then by most recent activity, with any bound Issue joined from the Work Store's
 accepted bindings, an `outside Project` marker in place of a target the
 observed Project does not own, an intentional `no active Issue work` value
 when unbound, its working directory relative to its Observation Target, and
@@ -626,12 +630,13 @@ session sits in another Worktree or outside the Project. Exactly one column
 names the Target, so while `TARGET` is dropped the working directory is shown
 in full (`~`-abbreviated) rather than relative to a Target the pane no longer
 displays. `ACTIVITY` names the age it is showing rather than leaving one
-number to mean two things: `running 14m` is how long the current turn has
-been going, `idle 14m` is how long the session has been quiet since its last
+number to mean several things: `asking 14m` is how long the oldest open
+permission ask has waited, `running 14m` is how long the current turn has been
+going, `idle 14m` is how long the session has been quiet since its last
 observed event, and `started 3d ago` is a run nothing has observed yet, whose
 Work Store start time is reported as the different fact it is. Activity is
-observed at turn boundaries and not within a turn, which is a measured
-decision rather than an omission
+observed at turn boundaries and, OpenCode's permission asks aside, not within
+a turn, which is a measured decision rather than an omission
 ([ADR 0006](adr/0006-observe-agent-activity-at-turn-boundaries.md)). The Worktrees pane
 is likewise its own read model
 ([`worktree_list.py`](../src/dashpot/observation/worktree_list.py),
@@ -706,8 +711,8 @@ its optional columns included whether or not they are chosen — each headed by
 the surface and the column and holding the
 column's Column Description: the Glyphs its cells render, one line each in
 the colour the cell shows, followed by what the column reports. So the
-Sessions family `●` running, `◐` waiting and `○` unknown appears under the
-Sessions `◈` column, which describes the session's own state, and again
+Sessions family `▲` asking, `●` running, `◐` waiting and `○` unknown appears
+under the Sessions `◈` column, which describes the session's own state, and again
 under the Worktrees, Branches, and Issues `◈` columns, which describe the
 liveliest located Agent Session or, for Issues, the liveliest explicitly
 bound Agent Run — one Glyph vocabulary, four facts, each named where it is
