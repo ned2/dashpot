@@ -535,7 +535,8 @@ Worktree, and direnv's shell hook unloads it at the first prompt after you
 `cd` into one.
 
 Dashpot uses the credential `gh` uses. It supplies none itself and loads no
-ignored Worktree configuration.
+ignored Worktree configuration. The steps below are yours to take: an agent
+that meets a credentials failure stops and tells you what failed.
 
 #### Choose an arrangement
 
