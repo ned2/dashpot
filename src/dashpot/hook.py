@@ -7,7 +7,7 @@ import re
 import signal
 import sys
 import time
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Generator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -188,7 +188,7 @@ class HookOutcomeNote:
 @contextmanager
 def hook_process(
     log: EventLog, *, label: str | None = None
-) -> Iterator[HookOutcomeNote]:
+) -> Generator[HookOutcomeNote]:
     """Run one hook process's work against its Event Log, which the block's spans go to.
 
     The process starts, and when the block ends its outcome is recorded from

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal, Self, cast, override
+from typing import TYPE_CHECKING, Literal, Self, override
 
 from rich.text import Text
 from textual.app import ComposeResult
@@ -142,8 +142,8 @@ class ListPane(Vertical):
 
     @property
     def table(self) -> FocusCursorTable[ListCell]:
-        """The pane's table; `query_one` cannot name the cell type itself."""
-        return cast("FocusCursorTable[ListCell]", self.query_one(FocusCursorTable))
+        """The pane's table."""
+        return self.query_one(FocusCursorTable)
 
     @property
     def count(self) -> int:

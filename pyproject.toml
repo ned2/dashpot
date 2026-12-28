@@ -94,6 +94,9 @@ preview = true
 [tool.ruff.lint.per-file-ignores]
 # Test signatures stay lightweight; ty still checks their bodies.
 "tests/**/*.py" = ["ANN"]
+# The issue-663 trace records this script's hash, so Ruff must not rewrite the
+# rule name in its ignore comment, which it still honours under the old name.
+"scripts/experiments/codex-663/lock.py" = ["renamed-rule-in-suppression-comment"]
 
 [tool.ruff.lint.flake8-bugbear]
 # Frozen dataclasses are immutable, so calling them in argument and dataclass
@@ -122,7 +125,7 @@ possibly-missing-attribute = "warn"
 possibly-missing-import = "warn"
 possibly-unresolved-reference = "warn"
 unsound-assignment = "error"
-unsound-return-statement = "error"
+unsound-return = "error"
 unsound-yield = "error"
 unsupported-dynamic-base = "warn"
 

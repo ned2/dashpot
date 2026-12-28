@@ -16,7 +16,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
@@ -120,7 +120,7 @@ class RunningCommands:
     @contextmanager
     def holding(
         self, process: subprocess.Popen[bytes], *, group: bool
-    ) -> Iterator[None]:
+    ) -> Generator[None]:
         """Hold ``process`` as running for the block, whatever ends it.
 
         ``group`` says the command runs in its own session, so it leads a
@@ -226,7 +226,7 @@ _nonzero_exit_failure: ContextVar[tuple[str, frozenset[int]] | None] = ContextVa
 @contextmanager
 def nonzero_exit_fails(
     error: type[Exception], *, answers: Iterable[int] = ()
-) -> Iterator[None]:
+) -> Generator[None]:
     """Fail the span of a command run in the block that exits non-zero, by ``error``.
 
     For a caller that treats a non-zero exit as a failure rather than an
@@ -323,7 +323,7 @@ class CommandRecord:
 
 
 @contextmanager
-def recording_command(args: Sequence[str]) -> Iterator[CommandRecord]:
+def recording_command(args: Sequence[str]) -> Generator[CommandRecord]:
     """Time one command as a ``command`` span, written at ``full``.
 
     An exception leaving the block fails the span by its code, errno or

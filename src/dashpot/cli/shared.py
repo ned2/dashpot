@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Annotated
@@ -60,7 +60,7 @@ def print_lines(messages: Iterable[str]) -> None:
 @contextmanager
 def command_outcome(
     command: ManagementCommand, *, dry_run: bool | None = None
-) -> Iterator[OutcomeNote]:
+) -> Generator[OutcomeNote]:
     """Record what the management command this process runs did, when it ends.
 
     The outcome names the Project of the configured checkout whose Event Log

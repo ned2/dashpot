@@ -150,7 +150,7 @@ def test_published_snapshot_rejects_mutation_of_its_collections() -> None:
     # Each ty ignore below silences the static rejection of exactly the
     # runtime mutation this test proves is refused.
     with pytest.raises(AttributeError):
-        checkpoint.projects.append(observation)  # ty: ignore[unresolved-attribute]
+        checkpoint.projects.append(observation)  # ty: ignore[missing-attribute]
     with pytest.raises(TypeError):
         checkpoint.issue_runs["I_rogue"] = ("codex:rogue",)  # ty: ignore[invalid-assignment]
     with pytest.raises(ValidationError):
@@ -161,11 +161,11 @@ def test_published_snapshot_rejects_mutation_of_its_collections() -> None:
     with pytest.raises(ValidationError):
         published.display_label = "Mutated"  # ty: ignore[invalid-assignment]
     with pytest.raises(AttributeError):
-        snapshot.issues.append(issue("I_rogue", "Rogue"))  # ty: ignore[unresolved-attribute]
+        snapshot.issues.append(issue("I_rogue", "Rogue"))  # ty: ignore[missing-attribute]
     with pytest.raises(TypeError):
         snapshot.label_colors["bug"] = "00ff00"  # ty: ignore[invalid-assignment]
     with pytest.raises(AttributeError):
-        snapshot.observation_targets[0].diagnostics.append(  # ty: ignore[unresolved-attribute]
+        snapshot.observation_targets[0].diagnostics.append(  # ty: ignore[missing-attribute]
             None
         )
 
@@ -181,7 +181,7 @@ def test_source_observation_rejects_mutation_of_its_collections() -> None:
     # Each ty ignore below silences the static rejection of exactly the
     # runtime mutation this test proves is refused.
     with pytest.raises(AttributeError):
-        observation.issues.append(issue("I_rogue", "Rogue"))  # ty: ignore[unresolved-attribute]
+        observation.issues.append(issue("I_rogue", "Rogue"))  # ty: ignore[missing-attribute]
     with pytest.raises(TypeError):
         observation.label_colors["bug"] = "00ff00"  # ty: ignore[invalid-assignment]
     with pytest.raises(TypeError):

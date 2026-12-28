@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import fcntl
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
 
 @contextmanager
-def locked_path(lock_path: Path) -> Iterator[None]:
+def locked_path(lock_path: Path) -> Generator[None]:
     """Hold an exclusive ``flock`` on ``lock_path``, creating it when absent.
 
     The lock file may be unlinked by ``prune_lock_file`` while another

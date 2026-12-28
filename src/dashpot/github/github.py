@@ -12,7 +12,7 @@ import json
 import re
 import threading
 import time
-from collections.abc import Callable, Container, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -501,7 +501,7 @@ class GitHubGateway:
             return GraphQLResponse(data, errors, reading)
 
     @contextmanager
-    def _unless_paused(self) -> Iterator[None]:
+    def _unless_paused(self) -> Generator[None]:
         """Send one GraphQL request only outside a pause, and report how it went.
 
         A held request raises before it is sent, so it is no request span
