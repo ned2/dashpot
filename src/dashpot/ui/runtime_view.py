@@ -7,6 +7,7 @@ the Event Level, the window and how many events it holds; ``l`` changes the
 level for the rest of the run from either tab. The screen sends no request
 and keeps no figure of its own: it redraws the shown tab from what the
 dashboard already holds, on a short interval while it is open (ADR 0098).
+A figure selected on Stats opens Events on the events it counts (ADR 0215).
 """
 
 from __future__ import annotations
@@ -17,22 +18,25 @@ from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
+from textual.geometry import Size
 from textual.screen import Screen
 from textual.timer import Timer
 from textual.widget import Widget
 from textual.widgets import Footer, Static, TabbedContent, TabPane
 
-from ..core.event_log import DASHBOARD_RECENT_WINDOW, EventLog
-from ..core.runtime_stats import covered_since
+from ..core.event_log import EventLog
 from .runtime_events_view import STACK_BELOW_WIDTH, EventsPane, EventsSubject
 from .runtime_stats_view import (
     RuntimeStatsPane,
     RuntimeStatsSubject,
+    buffer_since,
     covered_text,
     next_level,
 )
 
 RuntimeTab = Literal["events", "stats"]
+# Below this height the space above the filter bar goes to the event table.
+SHORT_BELOW_HEIGHT = 20
 
 
 class RuntimeSubject(RuntimeStatsSubject, EventsSubject, Protocol):
@@ -43,9 +47,7 @@ def header_text(log: EventLog) -> str:
     """The Event Level, whose events these are, the window, and how many it holds."""
     now = log.clock()
     buffered = log.recent_events()
-    since = covered_since(
-        buffered, now=now, window=DASHBOARD_RECENT_WINDOW, limit=log.recent_limit
-    )
+    since = buffer_since(log, buffered, now=now)
     count = len(buffered)
     noun = "event" if count == 1 else "events"
     return (
@@ -86,7 +88,7 @@ class RuntimeScreen(Screen[None]):
 
     def on_mount(self) -> None:
         self.subject.measure_event_log()
-        self.apply_layout(self.size.width)
+        self.apply_layout(self.size)
         self.show_tab_content()
         self.update_timer = self.set_interval(self.update_seconds, self.update_shown)
 
@@ -120,10 +122,18 @@ class RuntimeScreen(Screen[None]):
         self.tab_focus(self.tab).focus()
 
     def tab_focus(self, tab: RuntimeTab) -> Widget:
-        """The widget a tab focuses when it is shown: the event table, or the stats."""
+        """What a tab focuses when shown: the event table, or the last section used."""
         if tab == "events":
             return self.query_one(EventsPane).table
-        return self.query_one(RuntimeStatsPane)
+        return self.query_one(RuntimeStatsPane).section
+
+    @on(RuntimeStatsPane.FigureSelected)
+    def show_figure_events(self, message: RuntimeStatsPane.FigureSelected) -> None:
+        """Show the events a figure counts, from the newest, as the tab opens."""
+        pane = self.query_one(EventsPane)
+        pane.show_filter(message.opens)
+        pane.table.action_follow()
+        self.action_show_tab("events")
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -148,7 +158,10 @@ class RuntimeScreen(Screen[None]):
         self.dismiss(None)
 
     def on_resize(self, event: events.Resize) -> None:
-        self.apply_layout(event.size.width)
+        self.apply_layout(event.size)
 
-    def apply_layout(self, width: int) -> None:
-        self.query_one("#runtime-view").set_class(width < STACK_BELOW_WIDTH, "-stacked")
+    def apply_layout(self, size: Size) -> None:
+        """Stack the panes on a narrow terminal, and save a line on a short one."""
+        view = self.query_one("#runtime-view")
+        view.set_class(size.width < STACK_BELOW_WIDTH, "-stacked")
+        view.set_class(size.height < SHORT_BELOW_HEIGHT, "-short")

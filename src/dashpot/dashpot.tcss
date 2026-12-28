@@ -577,8 +577,12 @@ LegendScreen {
 }
 
 #runtime-event-filters {
-    height: 1;
+    height: 2;
     margin: 1 1 0 1;
+}
+
+#runtime-event-filters > Horizontal {
+    height: 1;
 }
 
 #runtime-show {
@@ -591,9 +595,19 @@ LegendScreen {
     margin-right: 1;
 }
 
+#runtime-program {
+    width: 15;
+    margin-right: 1;
+}
+
+#runtime-period {
+    width: 23;
+    margin-right: 1;
+}
+
 #runtime-errors {
     width: auto;
-    margin-right: 2;
+    margin-right: 1;
 }
 
 /* The marked toggle draws the X only when on, so every button state shares
@@ -603,12 +617,21 @@ LegendScreen {
     color: $text;
 }
 
-#runtime-follow {
+#runtime-follow, #runtime-match-count {
     width: 1fr;
     height: 1;
     color: $text-muted;
-    text-style: italic;
     text-align: right;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#runtime-follow {
+    text-style: italic;
+}
+
+#runtime-view.-short #runtime-event-filters {
+    margin: 0 1 0 1;
 }
 
 #runtime-event-panes {
@@ -673,6 +696,28 @@ LegendScreen {
 #runtime-stats {
     height: 1fr;
     padding: 0 2;
+}
+
+/* Each section is a list as tall as its rows, so the tab scrolls as one. */
+StatsSection {
+    height: auto;
+    overflow: hidden;
+    color: $text;
+}
+
+/* A table's column names, which the cursor passes over. */
+StatsSection > .option-list--option-disabled {
+    color: $text;
+}
+
+StatsSection > .option-list--option-hover {
+    background: $block-hover-background;
+}
+
+/* Only the focused section shows a cursor. */
+StatsSection:focus > .option-list--option-highlighted {
+    color: $block-cursor-foreground;
+    background: $block-cursor-background;
 }
 
 /* The Cleanup modals: a preview to select from, then the outcomes. */

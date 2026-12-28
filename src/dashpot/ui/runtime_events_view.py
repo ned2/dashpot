@@ -1,7 +1,9 @@
 """The Runtime screen's Events tab: this dashboard's recent Runtime Events, one per row.
 
 It reads the dashboard's in-memory buffer, every level whatever the level in
-force, and shows it newest last, filtered by level, by kind and to failures.
+force, and shows it newest last, filtered by level, by kind, by program, by
+period and to failures. A Runtime Stats figure opens it on the filters that
+keep the events the figure counts.
 The table follows the newest event until a person moves its cursor or
 scrolls up, and ``End`` follows again. The selected event's every field is
 shown beside it, its stored UTC time among them, so a row can be matched to
@@ -11,8 +13,8 @@ its line in the Event Log.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
-from dataclasses import dataclass, replace
-from typing import ClassVar, Literal, Protocol, cast, get_args, override
+from dataclasses import replace
+from typing import ClassVar, Protocol, cast, get_args, override
 
 from rich.text import Text
 from textual import events, on
@@ -23,6 +25,14 @@ from textual.message import Message
 from textual.scrollbar import ScrollTo, ScrollUp
 from textual.widgets import Checkbox, DataTable, Select, Static
 
+from ..core.event_filter import (
+    ALL_KINDS,
+    EventFilter,
+    EventPeriod,
+    EventShow,
+    event_kind,
+    settle_filter,
+)
 from ..core.event_log import EventLog
 from ..core.event_log_files import event_fields, event_instant
 from ..core.runtime_events import (
@@ -45,24 +55,20 @@ from ..core.runtime_events import (
     SpanName,
     SubagentsAcknowledged,
     UnattendedPauseChanged,
-    is_recorded,
 )
+from ..core.runtime_stats import command_program
 from ..core.text import counted
 from ..core.timestamps import local_clock_text, observed_instant
 from .detail_fields import DetailFields, DetailItem
 from .focus_table import literal_cell
 from .marked_widgets import MarkedCheckbox
-from .runtime_stats_view import duration_text
+from .runtime_stats_view import buffer_since, duration_text
 
-# Which buffered events to show: all of them, what the level in force
-# writes to the Event Log, or only what ``standard`` writes.
-EventShow = Literal["all", "recorded", "standard"]
 SHOW_OPTIONS: tuple[tuple[str, EventShow], ...] = (
     ("All buffered", "all"),
     ("Recorded at current level", "recorded"),
     ("Standard only", "standard"),
 )
-ALL_KINDS = "all"
 # A fixed list rather than the kinds in the buffer, so the options do not
 # shift while the list is open. A span is its own kind by its span name.
 EVENT_KINDS: tuple[str, ...] = tuple(
@@ -74,6 +80,11 @@ KIND_OPTIONS: tuple[tuple[str, str], ...] = (
     ("All kinds", ALL_KINDS),
     *((kind, kind) for kind in EVENT_KINDS),
 )
+PERIOD_OPTIONS: tuple[tuple[str, EventPeriod], ...] = (
+    ("Any time", "all"),
+    ("Stats window", "window"),
+    ("Last GitHub refresh", "refresh"),
+)
 # The summary's length varies most, so it comes last and the fixed columns
 # stay in view.
 COLUMNS = ("time", "level", "kind", "project", "outcome", "duration", "summary")
@@ -84,38 +95,13 @@ FOLLOWING = "following"
 PAUSED = "paused · End follows"
 
 
-@dataclass(frozen=True, slots=True)
-class EventFilter:
-    """Which buffered Runtime Events the Events tab shows."""
-
-    show: EventShow = "all"
-    kind: str = ALL_KINDS
-    errors_only: bool = False
-
-
-def event_kind(event: RuntimeEvent) -> str:
-    """The event's name, or its span name for a span."""
-    body = event.body
-    return body.span_name if isinstance(body, SpanEnded) else body.name
-
-
-def is_failure(event: RuntimeEvent) -> bool:
-    """Whether the event says work failed: a failed span or a dropped write."""
-    body = event.body
-    if isinstance(body, SpanEnded):
-        return body.status == "ERROR"
-    return isinstance(body, EventLogWriteFailed)
-
-
-def accepts(event_filter: EventFilter, event: RuntimeEvent, level: EventLevel) -> bool:
-    """Whether ``event_filter`` shows ``event`` while ``level`` is in force."""
-    if event_filter.show == "recorded" and not is_recorded(event.level, level):
-        return False
-    if event_filter.show == "standard" and event.level != "standard":
-        return False
-    if event_filter.kind != ALL_KINDS and event_kind(event) != event_filter.kind:
-        return False
-    return not event_filter.errors_only or is_failure(event)
+def program_options(programs: frozenset[str]) -> list[tuple[Text, str | None]]:
+    """The Program filter's choices: every program, then each by name."""
+    # Unlike a kind, a program is a name read from an event: never markup.
+    return [
+        (Text("All programs"), None),
+        *((Text(program), program) for program in sorted(programs)),
+    ]
 
 
 def event_project_id(event: RuntimeEvent) -> str | None:
@@ -291,8 +277,13 @@ class EventTable(DataTable[str | Text]):
         accept: Callable[[RuntimeEvent], bool],
         project_label: Callable[[str], str],
         rebuild: bool,
+        recheck: bool = False,
     ) -> None:
-        """Show the buffer as it stands: ``buffered`` from event number ``first``."""
+        """Show the buffer as it stands: ``buffered`` from event number ``first``.
+
+        ``recheck`` asks ``accept`` again about the events already shown, for
+        a filter whose answer changes as time passes.
+        """
         kept = None if self.following else self.cursor_key()
         top = self.scroll_y
         if rebuild or self.next_number is None:
@@ -300,13 +291,16 @@ class EventTable(DataTable[str | Text]):
             self.events.clear()
             self.next_number = first
         # Rows are added in number order, so the buffer's losses lead.
-        removed = 0
-        for key in list(self.events):
+        removed_above = 0
+        for index, (key, event) in enumerate(list(self.events.items())):
             if int(key) >= first:
-                break
+                if not recheck:
+                    break
+                if accept(event):
+                    continue
             self.remove_row(key)
             del self.events[key]
-            removed += 1
+            removed_above += index < top
         for number in range(max(self.next_number, first), first + len(buffered)):
             event = buffered[number - first]
             if accept(event):
@@ -320,7 +314,7 @@ class EventTable(DataTable[str | Text]):
         self.next_number = first + len(buffered)
         if self.following:
             self.move_to_newest()
-        elif kept is not None and kept in self.events:
+        elif kept is not None and (kept := self.nearest_key(kept, rebuild)):
             # Removing older rows moved every row up; the cursor stays on
             # the event it was on, not on the row number.
             self.move_cursor(
@@ -331,7 +325,7 @@ class EventTable(DataTable[str | Text]):
                 # table scrolls back into view once it has moved, after the
                 # next refresh; the view moves up with its rows instead.
                 self.call_after_refresh(
-                    self.scroll_to, y=max(0, top - removed), animate=False
+                    self.scroll_to, y=max(0, top - removed_above), animate=False
                 )
 
     def cursor_key(self) -> str | None:
@@ -339,6 +333,16 @@ class EventTable(DataTable[str | Text]):
         if not self.row_count:
             return None
         return self.coordinate_to_cell_key(self.cursor_coordinate).row_key.value
+
+    def nearest_key(self, key: str, rebuild: bool) -> str | None:
+        """The row ``key``, or the next one still shown once its event has gone.
+
+        A rebuild shows other events, among which none is nearest.
+        """
+        if key in self.events or rebuild:
+            return key if key in self.events else None
+        later = (other for other in self.events if int(other) > int(key))
+        return next(later, None)
 
     def move_to_newest(self) -> None:
         if self.row_count:
@@ -430,36 +434,64 @@ class EventsSubject(Protocol):
 class EventsPane(Vertical):
     """The filter bar over the event table and the selected event's detail."""
 
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("c", "clear_filters", "Clear Filters", id="runtime.clear-filters"),
+    ]
+
     def __init__(self, subject: EventsSubject, *, id: str | None = None) -> None:
         super().__init__(id=id)
         self.subject = subject
-        # The filter and the level it was applied at that the rows show.
-        self.shown: tuple[EventFilter, EventLevel | None] | None = None
+        # What the rows show: the filter, the level it was applied at, and
+        # the spans of the refresh it was settled on.
+        self.shown: (
+            tuple[EventFilter, EventLevel | None, frozenset[str] | None] | None
+        ) = None
+        # The programs the Program filter offers; the chosen one stays
+        # offered once its events have left the buffer.
+        chosen = subject.runtime_event_filter.program
+        self.programs = frozenset(() if chosen is None else (chosen,))
         # The row whose event the detail pane shows.
         self.detail_key: str | None = None
 
     @override
     def compose(self) -> ComposeResult:
         chosen = self.subject.runtime_event_filter
-        with Horizontal(id="runtime-event-filters"):
-            yield Select(
-                SHOW_OPTIONS,
-                value=chosen.show,
-                allow_blank=False,
-                compact=True,
-                id="runtime-show",
-            )
-            yield Select(
-                KIND_OPTIONS,
-                value=chosen.kind,
-                allow_blank=False,
-                compact=True,
-                id="runtime-kind",
-            )
-            yield MarkedCheckbox(
-                "Errors only", chosen.errors_only, compact=True, id="runtime-errors"
-            )
-            yield Static(FOLLOWING, id="runtime-follow")
+        with Vertical(id="runtime-event-filters"):
+            with Horizontal():
+                yield Select(
+                    SHOW_OPTIONS,
+                    value=chosen.show,
+                    allow_blank=False,
+                    compact=True,
+                    id="runtime-show",
+                )
+                yield Select(
+                    KIND_OPTIONS,
+                    value=chosen.kind,
+                    allow_blank=False,
+                    compact=True,
+                    id="runtime-kind",
+                )
+                yield Static("", id="runtime-match-count")
+            with Horizontal():
+                yield Select(
+                    program_options(self.programs),
+                    value=chosen.program,
+                    allow_blank=False,
+                    compact=True,
+                    id="runtime-program",
+                )
+                yield Select(
+                    PERIOD_OPTIONS,
+                    value=chosen.period,
+                    allow_blank=False,
+                    compact=True,
+                    id="runtime-period",
+                )
+                yield MarkedCheckbox(
+                    "Errors only", chosen.errors_only, compact=True, id="runtime-errors"
+                )
+                yield Static(FOLLOWING, id="runtime-follow")
         with Horizontal(id="runtime-event-panes"):
             yield EventTable(id="runtime-event-table")
             yield DetailFields(id="runtime-event-detail")
@@ -476,19 +508,32 @@ class EventsPane(Vertical):
         log = self.subject.event_log
         chosen = self.subject.runtime_event_filter
         level = log.level
+        first, buffered = log.numbered_recent_events()
+        self.offer_programs(buffered)
+        settled = settle_filter(
+            chosen, buffered, level=level, since=buffer_since(log, buffered)
+        )
         # Only the recorded filter depends on the level, so only it is
-        # applied again when the level changes.
-        shown = (chosen, level if chosen.show == "recorded" else None)
+        # applied again when the level changes. A new last refresh, or a
+        # span of it that arrived late, changes rows already passed over.
+        shown = (
+            chosen,
+            level if chosen.show == "recorded" else None,
+            settled.span_ids,
+        )
         rebuild = shown != self.shown
         self.shown = shown
-        first, buffered = log.numbered_recent_events()
         table = self.table
         table.sync(
             first,
             buffered,
-            accept=lambda event: accepts(chosen, event, level),
+            accept=settled.accepts,
             project_label=self.subject.project_label,
             rebuild=rebuild,
+            recheck=settled.cutoff is not None,
+        )
+        self.query_one("#runtime-match-count", Static).update(
+            f"{table.row_count:,} of {len(buffered):,}"
         )
         if not table.row_count:
             message = "no events match these filters" if buffered else "no events yet"
@@ -507,6 +552,55 @@ class EventsPane(Vertical):
             return
         self.subject.runtime_event_filter = chosen
         self.update_events()
+        # Clearing is offered only while something is filtered.
+        self.refresh_bindings()
+
+    def show_filter(self, chosen: EventFilter) -> None:
+        """Show ``chosen`` in the filter bar, and the events it keeps in the table."""
+        if chosen.program is not None:
+            self.set_programs(self.programs | {chosen.program})
+        # The bar takes the whole filter at once; a message from each control
+        # would apply it one part at a time.
+        with self.prevent(Select.Changed, Checkbox.Changed):
+            self.query_one("#runtime-show", Select).value = chosen.show
+            self.query_one("#runtime-kind", Select).value = chosen.kind
+            self.query_one("#runtime-program", Select).value = chosen.program
+            self.query_one("#runtime-period", Select).value = chosen.period
+            self.query_one("#runtime-errors", Checkbox).value = chosen.errors_only
+        self.choose(chosen)
+
+    def offer_programs(self, buffered: tuple[RuntimeEvent, ...]) -> None:
+        """Offer every program the buffer holds a command of, and the chosen one."""
+        # The choices never shift while a person has the list open.
+        if self.query_one("#runtime-program", Select).expanded:
+            return
+        programs = {command_program(event) for event in buffered}
+        programs.add(self.subject.runtime_event_filter.program)
+        self.set_programs(
+            frozenset(program for program in programs if program is not None)
+        )
+
+    def set_programs(self, programs: frozenset[str]) -> None:
+        """Offer ``programs``, keeping the choice the control shows."""
+        if programs == self.programs:
+            return
+        self.programs = programs
+        select = self.query_one("#runtime-program", Select)
+        # Setting the options drops the choice, which was not a person's doing.
+        with self.prevent(Select.Changed):
+            select.set_options(program_options(programs))
+            select.value = self.subject.runtime_event_filter.program
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Offer to clear the filters only while one is set."""
+        if action == "clear_filters":
+            return self.subject.runtime_event_filter != EventFilter()
+        return True
+
+    def action_clear_filters(self) -> None:
+        """Show every buffered event again."""
+        self.show_filter(EventFilter())
 
     @on(Select.Changed, "#runtime-show")
     def choose_show(self, event: Select.Changed) -> None:
@@ -516,6 +610,16 @@ class EventsPane(Vertical):
     @on(Select.Changed, "#runtime-kind")
     def choose_kind(self, event: Select.Changed) -> None:
         self.choose(replace(self.subject.runtime_event_filter, kind=str(event.value)))
+
+    @on(Select.Changed, "#runtime-program")
+    def choose_program(self, event: Select.Changed) -> None:
+        program = cast("str | None", event.value)
+        self.choose(replace(self.subject.runtime_event_filter, program=program))
+
+    @on(Select.Changed, "#runtime-period")
+    def choose_period(self, event: Select.Changed) -> None:
+        period = cast("EventPeriod", event.value)
+        self.choose(replace(self.subject.runtime_event_filter, period=period))
 
     @on(Checkbox.Changed, "#runtime-errors")
     def choose_errors_only(self, event: Checkbox.Changed) -> None:

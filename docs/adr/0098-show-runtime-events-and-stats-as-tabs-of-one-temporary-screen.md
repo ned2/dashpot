@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-06
+amended-by: 0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md
 ---
 
 # Show Runtime Events and Stats as tabs of one temporary screen
@@ -121,7 +122,10 @@ they are on before pressing it.
   other dashboards and past days, is
   [#452](https://github.com/ned2/dashpot/issues/452). Moving from a Stats
   figure to the events behind it is
-  [#453](https://github.com/ned2/dashpot/issues/453).
+  [#453](https://github.com/ned2/dashpot/issues/453), which
+  [ADR 0215](0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md)
+  decides: it adds the Program and Period filters and makes each Stats section
+  a list of rows.
 - The buffer numbers every event it keeps, so the table appends only what
   arrived since its last update and drops only the rows the buffer let go of,
   keeping its cursor on the event it was on.

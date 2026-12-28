@@ -11,7 +11,12 @@ from typing import override
 import pytest
 from textual.message import Message
 
-from app_harness import SnapshotQuerySource, issue, workspace_snapshot
+from app_harness import (
+    SnapshotQuerySource,
+    issue,
+    with_first_project,
+    workspace_snapshot,
+)
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import EventLog
 from dashpot.core.runtime_events import ProcessIdentity, QueryAttributes, SpanEnded
@@ -489,6 +494,35 @@ def test_a_refresh_tick_skips_a_busy_key_and_ends_with_its_last_query() -> None:
         first.span.span_id: [("issues", "landed"), ("pull-requests", "landed")],
         tick.span.span_id: [("issues", "skipped"), ("pull-requests", "skipped")],
     }
+
+
+def test_an_unavailable_answer_leaves_its_refresh_successful() -> None:
+    pages, host, log = spanned_runner()
+    # What a paused or refused query gives: a page that says so, not a raise.
+    # The request GitHub refused fails its own span, below the key's.
+    unobserved = with_first_project(
+        workspace_snapshot(issue("test/repo#1", "First")), snapshot=None
+    )
+    for source in pages.sources.values():
+        assert isinstance(source, SnapshotQuerySource)
+        source.serve(unobserved)
+    refresh = Refresh(log, "github")
+    pages.refresh(restart=False, refresh=refresh)
+    refresh.seal()
+
+    for key in ("issues", "pull-requests"):
+        landed = _landed(host.pop_call(key))
+        assert isinstance(landed.observation, PageObservation)
+        assert landed.observation.page.status == "unavailable"
+        pages.finish_page(landed)
+
+    assert refresh.ended
+    (ended,) = [
+        event.body
+        for event in log.recent_events()
+        if isinstance(event.body, SpanEnded) and event.body.span_name == "refresh"
+    ]
+    assert ended.status == "OK"
 
 
 def test_the_identities_a_refresh_asks_for_end_under_it() -> None:

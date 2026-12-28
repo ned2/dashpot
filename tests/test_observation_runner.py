@@ -6,7 +6,7 @@ from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import override
+from typing import get_args, override
 
 import pytest
 from textual.message import Message
@@ -15,6 +15,7 @@ from app_harness import issue, workspace_snapshot
 from dashpot.core.event_log import EventLog, Span, current_span
 from dashpot.core.git import GitError
 from dashpot.core.runtime_events import (
+    KeyOutcome,
     ObservationAttributes,
     ProcessIdentity,
     RefreshAttributes,
@@ -39,7 +40,7 @@ from dashpot.ui.observation_runner import (
     observation_attributes,
     refresh_pool_size,
 )
-from dashpot.ui.refresh_spans import Refresh
+from dashpot.ui.refresh_spans import KeySpan, Refresh
 
 ALPHA = ObservationKey("issues", "alpha")
 BETA = ObservationKey("issues", "beta")
@@ -624,7 +625,84 @@ def test_an_observation_that_raises_fails_its_span_by_class_on_its_thread() -> N
         span for span in ended_spans(log) if span.parent_span_id == refresh.span_id
     ]
     assert (key.status, key.error_type) == ("ERROR", "GitError")
+    # The refresh that asked for it failed too, naming no more than its key.
+    assert (refresh.status, refresh.error_type) == ("ERROR", "GitError")
     assert b"secret" not in b"".join(event.line() for event in log.recent_events())
+
+
+def failing(key: KeySpan, exc: Exception) -> None:
+    """Run the key's work, which raises ``exc``, as its thread does."""
+
+    def work() -> None:
+        raise exc
+
+    with pytest.raises(type(exc)):
+        key.carrying(work)()
+
+
+@pytest.mark.parametrize("outcome", get_args(KeyOutcome))
+def test_a_key_whose_work_did_not_fail_never_fails_its_refresh(
+    outcome: KeyOutcome,
+) -> None:
+    log = span_log()
+    refresh = Refresh(log, "local")
+    key = refresh.key("observation", observation_attributes(ALPHA))
+    refresh.seal()
+
+    key.end(outcome)
+
+    assert refresh_of(log, "local").status == "OK"
+
+
+@pytest.mark.parametrize("outcome", get_args(KeyOutcome))
+def test_a_key_whose_work_failed_fails_its_refresh_whatever_became_of_it(
+    outcome: KeyOutcome,
+) -> None:
+    log = span_log()
+    refresh = Refresh(log, "local")
+    key = refresh.key("observation", observation_attributes(ALPHA))
+    refresh.seal()
+    failing(key, GitError(["rev-parse"], Path("/repo"), stderr="fatal: secret"))
+
+    key.end(outcome)
+
+    ended = refresh_of(log, "local")
+    assert (ended.status, ended.error_type) == ("ERROR", "GitError")
+    assert b"secret" not in b"".join(event.line() for event in log.recent_events())
+
+
+@pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0)])
+def test_a_refresh_names_the_first_code_whichever_key_lands_last(
+    order: tuple[int, ...],
+) -> None:
+    log = span_log()
+    refresh = Refresh(log, "manual")
+    keys = [
+        refresh.key("observation", observation_attributes(key))
+        for key in (ALPHA, BETA, TARGETS)
+    ]
+    refresh.seal()
+    failing(keys[0], ValueError("late in the alphabet"))
+    failing(keys[1], KeyError("early in the alphabet"))
+
+    for index in order:
+        keys[index].end("landed")
+
+    assert refresh_of(log, "manual").error_type == "KeyError"
+
+
+def test_a_key_that_reruns_and_succeeds_leaves_its_refresh_failed() -> None:
+    log = span_log()
+    refresh = Refresh(log, "manual")
+    first = refresh.key("observation", observation_attributes(ALPHA))
+    failing(first, ValueError("once"))
+    rerun = refresh.key("observation", observation_attributes(ALPHA))
+    refresh.seal()
+
+    first.end("landed")
+    rerun.end("landed")
+
+    assert refresh_of(log, "manual").error_type == "ValueError"
 
 
 def test_the_work_of_a_key_runs_inside_its_span() -> None:

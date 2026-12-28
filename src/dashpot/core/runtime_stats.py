@@ -82,14 +82,25 @@ class CommandStats:
     failures: int
 
 
+def command_program(event: RuntimeEvent) -> str | None:
+    """The program a command span ran, or ``None`` for any other event."""
+    body = event.body
+    if (
+        isinstance(body, SpanEnded)
+        and body.span_name == "command"
+        and isinstance(body.attributes, CommandAttributes)
+    ):
+        return body.attributes.program
+    return None
+
+
 def command_stats(events: Iterable[RuntimeEvent]) -> tuple[CommandStats, ...]:
     """Every program's command spans, the most run first."""
     commands: dict[str, list[SpanEnded]] = {}
-    for span in _spans(events):
-        if span.span_name == "command" and isinstance(
-            span.attributes, CommandAttributes
-        ):
-            commands.setdefault(span.attributes.program, []).append(span)
+    for event in events:
+        program = command_program(event)
+        if program is not None and isinstance(event.body, SpanEnded):
+            commands.setdefault(program, []).append(event.body)
     stats = (
         CommandStats(
             program,
@@ -168,11 +179,15 @@ def github_spend(events: Iterable[RuntimeEvent]) -> tuple[OperationSpend, ...]:
 
 @dataclass(frozen=True, slots=True)
 class RefreshSpend:
-    """The GitHub requests of the latest refresh that made any, and what fired it."""
+    """The latest refresh that made GitHub requests: what fired it, and its spans.
+
+    ``span_ids`` names the refresh's own span and every span that ran inside
+    it, its GitHub requests among them.
+    """
 
     trigger: RefreshTrigger
     started: str
-    requests: tuple[RuntimeEvent, ...]
+    span_ids: frozenset[str]
 
 
 def _root(span: SpanEnded, spans: dict[str, SpanEnded]) -> SpanEnded | None:
@@ -189,7 +204,7 @@ def _root(span: SpanEnded, spans: dict[str, SpanEnded]) -> SpanEnded | None:
 
 
 def last_github_refresh(events: Sequence[RuntimeEvent]) -> RefreshSpend | None:
-    """The latest ended refresh that sent GitHub requests, with those requests.
+    """The latest ended refresh that sent GitHub requests, with all its spans.
 
     A refresh span is recorded when its last key lands, so one still running
     has not yet been counted and the one before it is the latest.
@@ -200,20 +215,25 @@ def last_github_refresh(events: Sequence[RuntimeEvent]) -> RefreshSpend | None:
         for event in events
         if isinstance(event.body, SpanEnded)
     }
-    by_refresh: dict[str, list[RuntimeEvent]] = {}
-    for event in events:
-        body = event.body
-        if not isinstance(body, SpanEnded) or body.span_name != "github.request":
+    refreshes: dict[str, RefreshTrigger] = {}
+    for span in spans.values():
+        if span.span_name != "github.request":
             continue
-        root = _root(body, spans)
+        root = _root(span, spans)
         if root is not None and isinstance(root.attributes, RefreshAttributes):
-            by_refresh.setdefault(root.span_id, []).append(event)
-    if not by_refresh:
+            refreshes[root.span_id] = root.attributes.trigger
+    if not refreshes:
         return None
-    latest = max(by_refresh, key=lambda span_id: started[span_id])
-    attributes = spans[latest].attributes
-    assert isinstance(attributes, RefreshAttributes)
-    return RefreshSpend(attributes.trigger, started[latest], tuple(by_refresh[latest]))
+    latest = max(refreshes, key=lambda span_id: started[span_id])
+    return RefreshSpend(
+        refreshes[latest],
+        started[latest],
+        frozenset(
+            span.span_id
+            for span in spans.values()
+            if (root := _root(span, spans)) is not None and root.span_id == latest
+        ),
+    )
 
 
 def account_spend(events: Iterable[RuntimeEvent]) -> int | None:

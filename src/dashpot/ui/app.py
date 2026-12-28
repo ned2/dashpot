@@ -31,6 +31,7 @@ from textual.worker import get_current_worker
 from ..core.commands import RunningCommands
 from ..core.diagnostics import Diagnostic
 from ..core.errors import failure_text
+from ..core.event_filter import EventFilter
 from ..core.event_log import (
     DASHBOARD_RECENT_EVENTS,
     DASHBOARD_RECENT_WINDOW,
@@ -110,7 +111,8 @@ from .panes import (
 )
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
-from .runtime_events_view import EventFilter, EventTable
+from .runtime_events_view import EventsPane, EventTable
+from .runtime_stats_view import StatsSection
 from .runtime_view import RuntimeScreen, RuntimeTab
 from .session_table import SessionTable
 from .status_bar import PEER_ORDER, PeerName, PeerSelected, PeerStatusBar
@@ -1785,5 +1787,13 @@ def legend_keys() -> tuple[KeyGroup, ...]:
         KeyGroup("Cleanup preview", tuple(CleanupScreen.BINDINGS)),
         KeyGroup("Cleanup report", tuple(CleanupReportScreen.BINDINGS)),
         KeyGroup("Legend", tuple(LegendScreen.BINDINGS)),
-        KeyGroup("Runtime", (*RuntimeScreen.BINDINGS, *EventTable.BINDINGS)),
+        KeyGroup(
+            "Runtime",
+            (
+                *RuntimeScreen.BINDINGS,
+                *EventTable.BINDINGS,
+                *EventsPane.BINDINGS,
+                *StatsSection.BINDINGS,
+            ),
+        ),
     )

@@ -29,6 +29,7 @@ from app_harness import (
     with_first_project,
     workspace_snapshot,
 )
+from dashpot.core.event_filter import EventFilter, SettledFilter
 from dashpot.core.event_log import EventLog
 from dashpot.core.runtime_events import (
     AgentSessionChanged,
@@ -53,9 +54,7 @@ from dashpot.ui.detail_fields import DetailFields
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.marked_widgets import MarkedCheckbox
 from dashpot.ui.runtime_events_view import (
-    EventFilter,
     EventTable,
-    accepts,
     event_outcome,
     event_summary,
 )
@@ -873,7 +872,9 @@ def test_errors_only_keeps_failed_spans_and_dropped_writes() -> None:
     errors = EventFilter(errors_only=True)
     failed = span(span_name="refresh", status="ERROR", error_type="Timeout")
     ok = span(span_name="refresh", status="OK")
-    assert accepts(errors, event(failed), "standard")
-    assert accepts(errors, event(EventLogWriteFailed(error_type="EIO")), "standard")
-    assert not accepts(errors, event(ok), "standard")
-    assert not accepts(EventFilter(show="recorded"), event(ok, level="full"), "off")
+    kept = SettledFilter(errors, "standard").accepts
+    assert kept(event(failed))
+    assert kept(event(EventLogWriteFailed(error_type="EIO")))
+    assert not kept(event(ok))
+    recorded = SettledFilter(EventFilter(show="recorded"), "off")
+    assert not recorded.accepts(event(ok, level="full"))
