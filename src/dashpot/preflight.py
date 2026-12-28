@@ -130,7 +130,7 @@ def check_codex_profile(
     checkout = worktree_root(current, adapter)
     records = adapter.worktree_records()
     root, _source = resolve_worktree_root(
-        main_worktree(records),
+        main_worktree(records, adapter),
         worktree_root_option,
         os.environ if environ is None else environ,
         load_settings() if settings is None else settings,

@@ -116,8 +116,11 @@ def create_issue_worktree(
     refusals: list[str] = []
     hints: list[str] = []
     records = git.worktree_records()
-    worktrees = worktree_paths(records)
-    main = main_worktree(records)
+    main = main_worktree(records, git)
+    # Git does not list the checkout of a submodule, or one whose Git directory
+    # is kept apart, though a Worktree inside it is no more wanted there.
+    unlisted = [anchor] if "bare" in records[0] else [anchor, main]
+    worktrees = list(dict.fromkeys([*worktree_paths(records), *unlisted]))
 
     root, root_source = resolve_worktree_root(
         main, worktree_root_option, environment, machine

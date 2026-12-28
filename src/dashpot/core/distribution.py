@@ -150,7 +150,9 @@ def source_revision(checkout: Path) -> str:
                 value = loose.read_text().strip()
                 return value if _OBJECT_ID.match(value) else UNKNOWN
         return _packed_ref(common / "packed-refs", ref)
-    except (OSError, UnicodeDecodeError):
+    # A ``ValueError`` is a file that is not text, or a ``.git`` pointer or
+    # ``commondir`` naming a path that holds a NUL, which ``resolve`` refuses.
+    except (OSError, ValueError):
         return UNKNOWN
 
 

@@ -42,7 +42,13 @@ from dashpot.sessions.hook_records import (
 )
 from dashpot.sessions.processes import ProcessIdentity
 from dashpot.sessions.work_store import ActiveWork, SessionProcess, WorkStore
-from factories import WORKTREE_PROTOCOL_ISSUES, git, write_issues
+from factories import (
+    WORKTREE_PROTOCOL_ISSUES,
+    add_submodule,
+    git,
+    init_repository,
+    write_issues,
+)
 from helpers import absent, make_issue, table_lookup
 from test_cleanup import PARENT, PARENT_SESSION, publish_subagent
 
@@ -382,6 +388,75 @@ def test_explicit_roots_keep_precedence_from_a_linked_worktree(
         str(tmp_path / "p" / "sim.worktrees"),
         "default-sibling",
     )
+
+
+def test_the_default_root_of_a_submodule_is_beside_its_checkout(
+    tmp_path: Path,
+) -> None:
+    """Git lists a submodule's Git directory first, where no Worktree belongs."""
+    outer = init_repository(tmp_path / "outer")
+    nested = add_submodule(outer, sim(tmp_path), "nested")
+    git(nested, "remote", "set-head", "origin", "-a")
+    first = linked(nested, tmp_path / "first", "first")
+
+    from_nested = create(nested, "36", dry_run=True)
+    from_linked = create(first, "36", dry_run=True)
+
+    assert from_nested.refusals == from_linked.refusals == ()
+    for plan in (from_nested, from_linked):
+        assert plan.main_worktree == str(nested)
+        assert plan.worktree_root == str(outer / "nested.worktrees")
+        assert plan.worktree_root_source == "default-sibling"
+
+
+@pytest.mark.parametrize("run_in", ["the submodule", "a linked Worktree of it"])
+def test_a_root_inside_a_submodules_checkout_is_refused(
+    tmp_path: Path, run_in: str
+) -> None:
+    nested = add_submodule(init_repository(tmp_path / "outer"), sim(tmp_path), "nested")
+    git(nested, "remote", "set-head", "origin", "-a")
+    first = linked(nested, tmp_path / "first", "first")
+
+    plan = create(
+        nested if run_in == "the submodule" else first,
+        "36",
+        worktree_root_option=nested / "pool",
+        dry_run=True,
+    )
+
+    (refusal,) = plan.refusals
+    assert refusal.startswith(
+        f"Worktree root {nested / 'pool'} is inside the Worktree {nested}; "
+    )
+
+
+def test_a_root_inside_a_checkout_with_a_separate_git_directory_is_refused(
+    tmp_path: Path,
+) -> None:
+    root = sim(tmp_path)
+    git(root, "init", "-q", "--separate-git-dir", str(tmp_path / "apart.git"))
+
+    plan = create(root, "36", worktree_root_option=root / "pool", dry_run=True)
+
+    (refusal,) = plan.refusals
+    assert f"is inside the Worktree {root}; " in refusal
+
+
+def test_a_root_inside_a_bare_repositorys_directory_is_allowed(
+    tmp_path: Path,
+) -> None:
+    """A bare Repository's directory is no Worktree, so nothing is inside one."""
+    bare = tmp_path / "bare.git"
+    git(tmp_path, "clone", "-q", "--bare", str(sim(tmp_path)), str(bare))
+    first = linked(bare, tmp_path / "first", "first")
+
+    def refusals(root: Path) -> tuple[str, ...]:
+        plan = create(first, "36", base="main", worktree_root_option=root, dry_run=True)
+        return tuple(plan.refusals)
+
+    assert refusals(bare / "pool") == ()
+    (refusal,) = refusals(first / "pool")
+    assert f"is inside the Worktree {first}; " in refusal
 
 
 def test_default_root_follows_the_main_tree_git_reports(tmp_path: Path) -> None:

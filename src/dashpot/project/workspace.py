@@ -125,7 +125,9 @@ def load_workspaces(path: Path) -> WorkspaceInventory:
         raw: Any = json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:
         raise WorkspaceConfigError(f"workspace config not found: {path}") from exc
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+    # JSON nested too deeply to decode raises ``RecursionError``: as
+    # unreadable as malformed JSON, and refused as such.
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise WorkspaceConfigError(
             f"cannot read workspace config {path}: {exc}"
         ) from exc

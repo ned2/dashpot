@@ -13,7 +13,7 @@ from dashpot.cli import root as cli_root
 from dashpot.core.event_log import EventLogDestination
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions import work
-from factories import git, init_repository, write_project_config
+from factories import add_submodule, git, init_repository, write_project_config
 from helpers import written_text
 from test_github import SENT_WITHOUT_TOKEN
 from test_runtime_spans import executable
@@ -205,17 +205,7 @@ def test_a_submodule_is_not_named_as_a_linked_worktree(
     tmp_path, monkeypatch, capsys, project
 ):
     outer = init_repository(tmp_path / "outer")
-    git(
-        outer,
-        "-c",
-        "protocol.file.allow=always",
-        "submodule",
-        "add",
-        "-q",
-        str(project),
-        "nested",
-    )
-    nested = outer / "nested"
+    nested = add_submodule(outer, project, "nested")
     git(nested, "remote", "set-url", "origin", "git@github.com:ned2/dashpot.git")
     monkeypatch.chdir(nested)
     stub_gh(tmp_path, monkeypatch, MISSING)

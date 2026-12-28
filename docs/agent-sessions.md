@@ -290,7 +290,10 @@ session and may never report: once none is still working, run
 Repository. That management command removes only the named session's ended
 records that list sub-agents, through the store's compare-and-delete, and
 touches no live session, Agent Run or Work Store record; `--harness` chooses
-between two harnesses' ended sessions that share the id.
+between two harnesses' ended sessions that share the id. When it cannot
+remove a record, it refuses on one line that names the record, the
+sub-agents it had already forgotten and those it had not; run it again once
+the cause is fixed.
 `dashpot integrate <harness> --status` reports such a record as stale,
 naming the sub-agents that keep it and the process it waits for.
 

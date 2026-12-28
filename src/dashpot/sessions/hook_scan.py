@@ -489,17 +489,18 @@ class StoredSessionRecord:
 
 
 def stored_session_records(
-    stores: Iterable[Path], harness: Harness, session_id: str
+    stores: Iterable[Path], harness: Harness | None, session_id: str
 ) -> tuple[list[StoredSessionRecord], int]:
     """Every readable record of one native identity across ``stores``, and how many were not.
 
     Only the identity's own filenames are read. A record that cannot be read
-    or validated, or that names another identity, is counted rather than
-    returned, so a caller that must not act on missing evidence can refuse.
+    or validated is counted rather than returned, so a caller that must not
+    act on missing evidence can refuse. Without a ``harness``, the records
+    are any harness's of that session ID, and each file is read, and counted,
+    once.
     """
     found: list[StoredSessionRecord] = []
     unreadable = 0
-    expected = (harness, session_id)
     for store in stores:
         for name in session_record_stems(session_id, harness):
             path = store / f"{name}.json"
@@ -513,8 +514,13 @@ def stored_session_records(
             except (OSError, ValueError):
                 unreadable += 1
                 continue
-            # A legacy filename may hold another harness's session.
-            if (record.harness, record.session_id) != expected:
+            # A legacy filename may hold another harness's session, and a
+            # record under another harness's own filename is no session's.
+            if (
+                record.session_id != session_id
+                or harness not in (None, record.harness)
+                or not session_record_named(path, session_id, record.harness)
+            ):
                 continue
             found.append(StoredSessionRecord(store, path, raw, record))
     return found, unreadable

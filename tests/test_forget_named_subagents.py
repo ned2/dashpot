@@ -33,10 +33,14 @@ from dashpot.sessions.hook_records import (
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.session_identity import IssueWorkError
 from dashpot.sessions.session_matching import session_storage_key
-from dashpot.sessions.work import forget_named_subagents, start_issue_work
+from dashpot.sessions.work import (
+    forget_named_subagents,
+    forget_session_subagents,
+    start_issue_work,
+)
 from dashpot.sessions.work_store import WorkStore
 from dashpot.sessions.worker_assignments import assign_worker, unassign_worker
-from factories import CLAUDE, hook_record_document
+from factories import CLAUDE, git, hook_record_document
 from helpers import present, unobservable, written_events
 from test_codex_follow_up_turns import follow_up
 from test_deferred_session_end import DAEMON
@@ -699,3 +703,175 @@ def test_the_command_line_states_a_failed_write_in_one_line_and_ends_its_process
     (recorded,) = written_events(events, "command.outcome")
     assert recorded["dashpot.outcome.result"] == "refused"
     assert "dashpot.sub_agent.ids" not in recorded
+
+
+# --- Without a name: a record of an ended session that cannot be removed -----------
+
+
+def kept_ended(at: Path, *agents: str) -> None:
+    """An ended record at ``at`` that keeps ``agents`` listed."""
+    session_directory(at).mkdir(parents=True, exist_ok=True)
+    HookRecordStore(session_directory(at)).replace(
+        CLAUDE_SESSION,
+        {
+            **hook_record_document(at, CLAUDE_SESSION, "claude-code", CLAUDE),
+            "state": "ended",
+            "event": "SessionEnd",
+            "liveSubagents": list(agents),
+        },
+    )
+
+
+def refusing_lock(monkeypatch: pytest.MonkeyPatch, at: Path) -> None:
+    """Refuse the locks of the hook records in ``at``'s store."""
+    locked = HookRecordStore.locked_identity
+
+    def refuse(
+        store: HookRecordStore, session_id: str, harness: str, *, create: bool = True
+    ) -> object:
+        if store.directory == session_directory(at):
+            raise PermissionError(errno.EACCES, "Permission denied")
+        return locked(store, session_id, harness, create=create)
+
+    monkeypatch.setattr(HookRecordStore, "locked_identity", refuse)
+
+
+def three_worktrees(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Three Worktrees of one Repository, in the order Git lists them."""
+    a, b = two_worktrees(tmp_path)
+    third = tmp_path / "third"
+    git(a, "worktree", "add", "-q", "-b", "third", str(third))
+    return a, b, third.resolve()
+
+
+def test_a_failed_removal_says_what_was_forgotten_and_what_was_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b, c = three_worktrees(tmp_path)
+    kept_ended(a, STOPPED)
+    kept_ended(b, STOPPED, WORKING)
+    kept_ended(c, WORKING)
+    note = OutcomeNote()
+
+    with monkeypatch.context() as patched:
+        refusing_lock(patched, b)
+        with pytest.raises(IssueWorkError) as refused:
+            forget_session_subagents(a, CLAUDE_SESSION, outcome=note)
+
+    assert str(refused.value) == (
+        f"cannot change hook record {record_path(b)}: [Errno {errno.EACCES}] "
+        f"Permission denied; this command already {forgot(a, STOPPED, ended=True)}; "
+        f"it did not forget 2 sub-agents listed as working ({STOPPED}, {WORKING}) "
+        f"at {b}, 1 sub-agent listed as working ({WORKING}) at {c}; fix the cause, "
+        f"then run this command again"
+    )
+    assert (note.action, note.agents) == (None, (STOPPED,))
+    assert not record_path(a).exists()
+    # Run again, it forgets the rest.
+    assert forget_session_subagents(a, CLAUDE_SESSION) == [
+        forgot(b, STOPPED, WORKING, ended=True),
+        forgot(c, WORKING, ended=True),
+    ]
+
+
+def test_a_refusal_counts_a_record_that_changed_as_not_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    a, b = two_worktrees(tmp_path)
+    kept_ended(a, STOPPED)
+    kept_ended(b, WORKING)
+    prune = HookRecordStore.prune
+
+    def raced(store: HookRecordStore, key: str, observed: dict[str, Any]) -> bool:
+        if store.directory == session_directory(a):
+            rewrite(a, liveSubagents=[STOPPED, "a-third"])
+        return prune(store, key, observed)
+
+    monkeypatch.setattr(HookRecordStore, "prune", raced)
+    refusing_lock(monkeypatch, b)
+
+    with pytest.raises(IssueWorkError) as refused:
+        forget_session_subagents(a, CLAUDE_SESSION)
+
+    message = str(refused.value)
+    assert "this command already" not in message
+    assert (
+        f"it did not forget 1 sub-agent listed as working ({STOPPED}) at {a}, "
+        f"1 sub-agent listed as working ({WORKING}) at {b}; " in message
+    )
+
+
+def test_the_command_line_without_a_name_states_a_failed_removal_in_one_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    a, _b = two_worktrees(tmp_path)
+    kept_ended(a, STOPPED)
+    monkeypatch.setenv(LEVEL_VARIABLE, "standard")
+    monkeypatch.chdir(a)
+    refusing_lock(monkeypatch, a)
+    events = tmp_path / "events"
+
+    code = cli.main(
+        ["work", "forget-subagents", CLAUDE_SESSION],
+        event_log=EventLogDestination(events),
+    )
+
+    printed = capsys.readouterr()
+    assert (code, printed.out) == (2, "")
+    assert printed.err == (
+        f"dashpot: cannot change hook record {record_path(a)}: [Errno "
+        f"{errno.EACCES}] Permission denied; it did not forget 1 sub-agent listed "
+        f"as working ({STOPPED}) at {a}; fix the cause, then run this command again\n"
+    )
+    assert ended_with(events) == [2]
+    (recorded,) = written_events(events, "command.outcome")
+    assert recorded["dashpot.outcome.result"] == "refused"
+    assert "dashpot.sub_agent.ids" not in recorded
+    assert stored(a)["liveSubagents"] == [STOPPED]
+
+
+# --- Records that cannot be read, of no harness in particular ----------------------
+
+
+@pytest.mark.parametrize("named", [True, False], ids=["with --agent", "without"])
+def test_an_unreadable_record_is_counted_once_without_a_harness(
+    tmp_path: Path, named: bool
+) -> None:
+    # A legacy filename is every harness's, and today's is one harness's.
+    a, _b = two_worktrees(tmp_path)
+    session_directory(a).mkdir(parents=True)
+    scoped = session_directory(a) / (
+        f"{session_storage_key('codex', CLAUDE_SESSION)}.json"
+    )
+
+    def warning() -> str:
+        messages = (
+            forget_named_subagents(a, CLAUDE_SESSION, [STOPPED])
+            if named
+            else forget_session_subagents(a, CLAUDE_SESSION)
+        )
+        return messages[-1]
+
+    record_path(a).write_text("{")
+    assert warning() == (
+        f"1 hook record(s) named {CLAUDE_SESSION} cannot be read and were left "
+        f"as they are"
+    )
+    scoped.write_text("{")
+    assert warning().startswith("2 hook record(s) ")
+
+
+def test_a_record_under_another_harness_filename_is_not_the_sessions(
+    tmp_path: Path,
+) -> None:
+    a, _b = two_worktrees(tmp_path)
+    kept_ended(a, STOPPED)
+    misnamed = session_directory(a) / (
+        f"{session_storage_key('codex', CLAUDE_SESSION)}.json"
+    )
+    record_path(a).rename(misnamed)
+
+    assert forget_session_subagents(a, CLAUDE_SESSION) == [
+        f"no ended session {CLAUDE_SESSION} lists sub-agents in this Repository"
+    ]
+    assert misnamed.exists()

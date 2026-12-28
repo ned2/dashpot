@@ -129,6 +129,20 @@ def test_a_workspace_config_that_is_not_utf8_is_refused(tmp_path: Path) -> None:
         load_workspaces(config)
 
 
+def test_a_workspace_config_nested_too_deeply_is_refused(tmp_path: Path) -> None:
+    config = tmp_path / "workspaces.json"
+    config.write_text("[" * 200_000)
+
+    with pytest.raises(WorkspaceConfigError) as refusal:
+        load_workspaces(config)
+
+    # ``json`` raises ``RecursionError``, whose text differs between 3.13
+    # and 3.14 but names what it was decoding in both.
+    message = str(refusal.value)
+    assert message.startswith(f"cannot read workspace config {config}: ")
+    assert "while decoding a JSON array" in message
+
+
 def test_unknown_workspace_config_fields_are_ignored_with_a_diagnostic(
     tmp_path: Path,
 ) -> None:

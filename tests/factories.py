@@ -114,6 +114,14 @@ def init_repository(root: Path, *, origin: str | None = None) -> Path:
     return root
 
 
+def add_submodule(outer: Path, source: Path, name: str) -> Path:
+    """Add the Repository at ``source`` to ``outer`` as the submodule ``name``."""
+    # Git refuses to clone a submodule from a local path unless told otherwise.
+    allowed = ("-c", "protocol.file.allow=always")
+    git(outer, *allowed, "submodule", "add", "-q", str(source), name)
+    return (outer / name).resolve()
+
+
 # --- Project configuration ---------------------------------------------------
 
 
