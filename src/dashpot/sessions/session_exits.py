@@ -2,7 +2,8 @@
 
 Every session-derived Cleanup blocker and ``dashpot work show`` read it, so a
 person is told one way to move or end a session, whichever surface asks,
-including when a sub-agent the session lists may only have been interrupted.
+including when a sub-agent the session lists may only have been interrupted:
+``subagent_way_out`` decides that from the Host Process that runs each one.
 Each harness's resume command lives here too, which the Sessions pane copies
 for an Orphaned Agent Run.
 """
@@ -10,11 +11,15 @@ for an Orphaned Agent Run.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Literal
 
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.shell import in_directory, shell_command
 from ..core.text import counted
+from .harnesses import is_codex_managed_daemon
+from .hook_records import SubagentHost, subagent_hosts
+from .hook_scan import HookRecordClassification, HookRecordOutcome, SessionLocation
 
 # The words of a resume template that stand for the session's identity and
 # the directory it resumes at.
@@ -54,12 +59,15 @@ class SessionExit:
     session"; ``{session_id}`` in either is replaced by its identity, or by
     ``<session id>`` where no one session is meant. ``resume``, where the
     harness has one, is the command that resumes a session whose process is
-    gone.
+    gone. ``recorded_end`` is the end after which the session's own Host
+    Process is known to publish it, so that an ended record is left for a
+    person to clear; None for a harness without one.
     """
 
     move: str
     end: str
     resume: ResumeTemplate | None = None
+    recorded_end: str | None = None
 
 
 # Each harness's way out, which every session-derived Cleanup blocker and
@@ -80,6 +88,7 @@ SESSION_EXITS: Mapping[Harness, SessionExit] = {
         resume=ResumeTemplate(
             ("claude", "--resume", RESUME_SESSION_ID), from_directory=True
         ),
+        recorded_end="end that session",
     ),
     # The declared resume of ADR 0029 carries an Agent Run; a session without
     # one just resumes elsewhere. A daemon-hosted thread outlives its
@@ -95,6 +104,7 @@ SESSION_EXITS: Mapping[Harness, SessionExit] = {
         resume=ResumeTemplate(
             ("codex", "resume", RESUME_SESSION_ID, "-C", RESUME_DIRECTORY)
         ),
+        recorded_end="end that session's client",
     ),
     # Quitting an OpenCode client ends and moves nothing: the session lives in
     # its server. It leaves by a move, ends by its deletion, which its server
@@ -110,6 +120,9 @@ SESSION_EXITS: Mapping[Harness, SessionExit] = {
         resume=ResumeTemplate(
             ("opencode", RESUME_DIRECTORY, "--session", RESUME_SESSION_ID)
         ),
+        # It has no ``recorded_end``: a stopped server leaves the session gone
+        # rather than ended, and a deletion is published by the shared service,
+        # whose word a session in another server's process refuses.
     ),
 }
 
@@ -165,95 +178,305 @@ def _unlisted_first(harness: Harness) -> str:
     return "" if sentence is None else f"{sentence}. "
 
 
-def unreported_subagent_stop(harness: Harness) -> str:
-    """Why a sub-agent listed as working may not be, and the way out if none is.
-
-    A session keeps a sub-agent in its live set until the harness's
-    stop, or until the Host Process that runs it is gone (ADR 0107); an end
-    of the session alone keeps it listed (ADR 0095). Some harnesses end a
-    sub-agent without one: a Codex child interrupted through its own thread
-    (#374), and a Claude Code sub-agent its session stops with ``TaskStop``,
-    or one a headless SDK interrupt kills (#419). So the sentence names
-    neither mechanism, covers a stopped sub-agent as well as an interrupted
-    one, and names the harness's way to end the session rather than guessing
-    which sub-agent is still working. A harness whose sub-agents can go
-    unlisted while they wait says so first.
-    """
-    return (
-        f"{_unlisted_first(harness)}"
-        f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
-        f"that it stopped, which one that was stopped or interrupted may "
-        f"never do, so if none is still working, "
-        f"{session_exit(harness).end.replace('{session_id}', '<session id>')}"
-    )
-
-
-def other_host_subagent_stop(harness: Harness) -> str:
-    """Why a sub-agent outlasts its session's own Host Process, and what ends its listing.
-
-    Another Host Process, not proved gone, runs it (ADR 0107). That process
-    may serve other sessions, so the sentence says its exit clears the
-    listing and does not say to end it. A sub-agent there can wait on work of
-    its own too, so a harness that stops listing one says so first.
-    """
-    return (
-        f"{_unlisted_first(harness)}"
-        f"The session's own process is gone, but another process may still "
-        f"run what it lists: Dashpot lists a sub-agent there until "
-        f"{HARNESS_DISPLAY[harness]} reports that it stopped, which one that "
-        f"was stopped or interrupted may never do, or until that process exits"
-    )
-
-
-def forget_subagents_command(harness: Harness, session_id: str) -> str:
+def forget_subagents_command(
+    harness: Harness, session_id: str, agents: Sequence[str] = ()
+) -> str:
     """The command that forgets the sub-agents an ended session still lists.
 
-    It names the harness, so a session id two harnesses share is not refused.
+    With ``agents`` it forgets those alone, whether or not the session has
+    ended (ADR 0207). It names the harness, so a session id two harnesses
+    share is not refused.
     """
+    named = [word for agent in agents for word in ("--agent", agent)]
     return shell_command(
-        "dashpot", "work", "forget-subagents", session_id, "--harness", harness
+        "dashpot",
+        "work",
+        "forget-subagents",
+        session_id,
+        "--harness",
+        harness,
+        *named,
     )
 
 
-def daemon_hosted_subagent_stop(harness: Harness, session_id: str) -> str:
-    """Why a sub-agent of a session on the managed daemon may not be working, and the way out.
+# What runs a listed sub-agent, as far as its way out goes: the session's own
+# Host Process, or one no record names; the managed Codex daemon, where that is
+# another process than the session's; another process; or one recorded
+# unreadably, which no process's exit clears (ADR 0225).
+SubagentHostKind = Literal["session", "managed-daemon", "other-process", "unreadable"]
+# The kinds from the easiest listing to clear to the hardest: a sub-agent two
+# records list under two processes goes only once both listings do.
+_HOST_KINDS: tuple[SubagentHostKind, ...] = (
+    "session",
+    "other-process",
+    "managed-daemon",
+    "unreadable",
+)
 
-    The managed Codex daemon goes on running after it unloads the session,
-    whose ended record then keeps the listing (ADR 0095). So the session's
-    end, the whole way out in ``unreported_subagent_stop``, is here only the
-    first step, and the sentence names the command a person runs after it
-    (#716).
+
+@dataclass(frozen=True, slots=True)
+class SubagentStanding:
+    """What decides the way out of one session's listed sub-agents (ADR 0229).
+
+    ``hosts`` is every kind of process that runs one of ``agents``.
+    ``managed_daemon`` says the managed Codex daemon is known to host the
+    session itself. ``forget_by_name`` says that some record that lists one
+    is not known to be an ended record once the session is over, so that only
+    ``forget-subagents --agent`` is sure to reach it (ADR 0207).
     """
+
+    harness: Harness
+    session_id: str
+    agents: tuple[str, ...]
+    liveness: HookRecordOutcome
+    managed_daemon: bool
+    hosts: tuple[SubagentHostKind, ...]
+    forget_by_name: bool
+
+    @property
+    def outlasting(self) -> bool:
+        """Whether the session's end leaves some of them listed."""
+        return self.managed_daemon or self.hosts != ("session",)
+
+    @property
+    def forget_command(self) -> str:
+        """The command that forgets them once the session is over."""
+        return forget_subagents_command(
+            self.harness, self.session_id, self.agents if self.forget_by_name else ()
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class SubagentWayOut:
+    """How one session's listed sub-agents stop being listed.
+
+    ``sentence`` has no closing full stop. ``brief`` completes "Wait for them
+    to finish, or", full stop included. ``command`` is what a person can run
+    now, once they have checked that none is still working; None where they
+    must first end the session, or where only an exit is named.
+    """
+
+    sentence: str
+    brief: str
+    command: str | None = None
+
+
+def subagent_standing(location: SessionLocation) -> SubagentStanding:
+    """What the records behind ``location`` say of the sub-agents it lists.
+
+    ``location`` is one of ``sessions_with_live_subagents``. Each record that
+    lists a sub-agent is asked which process runs it, not only the freshest:
+    the record a session left behind may be the only one to list it (ADR 0102).
+    """
+    session = location.record
+    kinds: dict[str, SubagentHostKind] = {}
+    for scanned in location.listings:
+        hosts = subagent_hosts(scanned.record.published)
+        for agent in scanned.record.live_subagents:
+            kind = _host_kind(hosts[agent], session)
+            kinds[agent] = max(kinds.get(agent, kind), kind, key=_HOST_KINDS.index)
+    return SubagentStanding(
+        harness=session.harness,
+        session_id=session.session_id,
+        agents=session.live_subagents,
+        liveness=session.outcome,
+        managed_daemon=session.on_managed_daemon,
+        hosts=tuple(kind for kind in _HOST_KINDS if kind in kinds.values()),
+        forget_by_name=session.outcome == "gone"
+        or any(
+            _outlives_as_unended(scanned.record, session)
+            for scanned in location.listings[1:]
+            if scanned.record.live_subagents
+        )
+        or (not session.over and session_exit(session.harness).recorded_end is None),
+    )
+
+
+def _host_kind(
+    host: SubagentHost, session: HookRecordClassification
+) -> SubagentHostKind:
+    """Which kind of process ``host`` is to the ``session`` that lists its sub-agent."""
+    if host == "unreadable":
+        return "unreadable"
+    if host is None or host.identity.key == session.process_key:
+        return "session"
+    return (
+        "managed-daemon" if is_codex_managed_daemon(host.identity) else "other-process"
+    )
+
+
+def _outlives_as_unended(
+    record: HookRecordClassification, session: HookRecordClassification
+) -> bool:
+    """Whether an older ``record`` is not ended, nor will be by its ``session``'s end.
+
+    A gone record never is. A ``SessionEnd`` takes with it the older records
+    that name its own Host Process or none (ADR 0205), and none at all where it
+    names no process itself.
+    """
+    if record.outcome == "ended":
+        return False
+    taken = session.process_key is not None and record.process_key in (
+        None,
+        session.process_key,
+    )
+    return record.outcome == "gone" or not taken
+
+
+def subagent_way_out(standing: SubagentStanding) -> SubagentWayOut:
+    """Why sub-agents listed as working may not be, and the way out if none is.
+
+    A session keeps a sub-agent in its live set until the harness's stop, or
+    until the Host Process that runs it is gone (ADR 0107); an end of the
+    session alone keeps it listed (ADR 0095). Some harnesses end a sub-agent
+    without a stop: a Codex worker that ends with its deleted lead, a Codex
+    child interrupted through its own thread (#374), and a Claude Code
+    sub-agent its session stops with ``TaskStop``, or one a headless SDK
+    interrupt kills (#419). So the sentence names none of those mechanisms,
+    covers a stopped sub-agent as well as an interrupted one, and never
+    guesses which one is still working. A harness whose sub-agents can go
+    unlisted while they wait says so first.
+    """
+    if standing.liveness == "ended":
+        way_out = _ended_session_way_out(standing)
+    elif standing.liveness == "gone":
+        way_out = _gone_session_way_out(standing)
+    elif standing.outlasting:
+        way_out = _outlasting_way_out(standing)
+    else:
+        end = session_exit(standing.harness).end
+        way_out = SubagentWayOut(
+            f"{_listed_until(standing.harness)}, so if none is still working, "
+            f"{end.replace('{session_id}', '<session id>')}",
+            "end that session if none is still working.",
+        )
+    return replace(
+        way_out, sentence=f"{_unlisted_first(standing.harness)}{way_out.sentence}"
+    )
+
+
+def _listed_until(harness: Harness) -> str:
+    """That a sub-agent stays listed until a stop that may never be reported."""
     return (
         f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
-        f"that it stopped, which one that was stopped or interrupted may "
-        f"never do. Ending that session does not clear the listing by itself, "
-        f"because the daemon that hosts it goes on running. A person who has "
-        f"checked that none is still working can end that session's client, "
-        f"wait about 60 s for the daemon to end the session, then run "
-        f"{forget_subagents_command(harness, session_id)}"
+        f"that it stopped, which one that was stopped or interrupted may never do"
     )
 
 
-def ended_session_subagent_stop(harness: Harness, session_id: str) -> str:
-    """Why a sub-agent an ended session lists may not be working, and the way out.
+# The dialog's words where the command can be run now.
+_RUN_THE_COMMAND = "run the command under Details once none is still working."
+# Why a listing outlasts its session, whichever way the session is over.
+_DAEMON_HOST = (
+    "Codex's managed daemon, which runs a sub-agent that session lists, goes on running"
+)
+_UNREADABLE_HOST = (
+    "Dashpot cannot read which process runs a sub-agent that session lists, so "
+    "no process's exit clears that one"
+)
 
-    An ended record keeps the sub-agents its session left working until each
-    stop or until the Host Process is gone (ADR 0095). Some
-    sub-agents never publish one: a Codex worker that ends with its deleted
-    lead, a Codex child interrupted through its own thread (#374), and a
-    Claude Code sub-agent its session stops with ``TaskStop``, or one a
-    headless SDK interrupt kills (#419). So the sentence names none of those
-    mechanisms, covers a stopped sub-agent as well as an interrupted one or
-    one that ended with its session, and names the command that forgets them
-    once a person has checked. A harness whose sub-agents can go unlisted
-    while they wait says so first.
+
+def _outlasting_way_out(standing: SubagentStanding) -> SubagentWayOut:
+    """The way out for a session whose end leaves some of its sub-agents listed.
+
+    The process that runs one goes on running after the session's end, whose
+    ended record then keeps the listing (ADR 0095). So the end is only the
+    first step, and the command a person runs after it is named here (#716,
+    #829). For a harness whose end may leave no ended record, the command
+    alone is the way out, by name.
     """
-    return (
-        f"{_unlisted_first(harness)}"
+    reasons: list[str] = []
+    if standing.managed_daemon and "session" in standing.hosts:
+        reasons.append("the daemon that hosts it goes on running")
+    if "managed-daemon" in standing.hosts:
+        reasons.append(_DAEMON_HOST)
+    if "other-process" in standing.hosts:
+        reasons.append(
+            "another process, which may outlive it, may still run a sub-agent "
+            "that session lists"
+        )
+    if "unreadable" in standing.hosts:
+        reasons.append(_UNREADABLE_HOST)
+    because = (
+        f"{_listed_until(standing.harness)}. Ending that session does not clear "
+        f"the listing by itself, because {', and '.join(reasons)}. A person who "
+        f"has checked that none is still working can"
+    )
+    end = session_exit(standing.harness).recorded_end
+    if end is None:
+        return SubagentWayOut(
+            f"{because} run {standing.forget_command}",
+            _RUN_THE_COMMAND,
+            standing.forget_command,
+        )
+    if standing.managed_daemon:
+        steps = (
+            "end that session's client, wait about 60 s for the daemon to end "
+            "the session, then run"
+        )
+    else:
+        steps = f"{end} and, once the session has ended, run"
+    return SubagentWayOut(
+        f"{because} {steps} {standing.forget_command}",
+        "once none is still working, end that session, then run the command "
+        "under Details.",
+    )
+
+
+def _gone_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
+    """No session is left to end, and the record that lists them is no ended one.
+
+    Another process that runs one may serve other sessions, so the sentence
+    says its exit clears the listing and does not say to end it. The managed
+    daemon goes on running, and no exit clears one whose process is
+    unreadable, so for those it names the command as well.
+    """
+    if standing.hosts == ("unreadable",):
+        sentence = (
+            f"The session's own process is gone. {_listed_until(standing.harness)}"
+        )
+    else:
+        sentence = (
+            f"The session's own process is gone, but another process may still "
+            f"run what it lists: Dashpot lists a sub-agent there until "
+            f"{HARNESS_DISPLAY[standing.harness]} reports that it stopped, which "
+            f"one that was stopped or interrupted may never do, or until that "
+            f"process exits"
+        )
+    reasons: list[str] = []
+    if "managed-daemon" in standing.hosts:
+        reasons.append(_DAEMON_HOST)
+    if "unreadable" in standing.hosts:
+        reasons.append(_UNREADABLE_HOST)
+    if not reasons:
+        them = "it" if len(standing.agents) == 1 else "them"
+        return SubagentWayOut(
+            sentence, f"for the other process that may run {them} to exit."
+        )
+    return SubagentWayOut(
+        f"{'. '.join([sentence, *reasons])}. A person who has checked that none "
+        f"is still working can run {standing.forget_command}",
+        _RUN_THE_COMMAND,
+        standing.forget_command,
+    )
+
+
+def _ended_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
+    """An ended record keeps what its session left working, and a command forgets it."""
+    if standing.hosts == ("session",):
+        exits = " or the session's process exits"
+    elif standing.hosts == ("unreadable",):
+        exits = ""
+    else:
+        exits = " or the process that runs it exits"
+    condition = ", so if"
+    if "unreadable" in standing.hosts:
+        condition = f". {_UNREADABLE_HOST}. If"
+    return SubagentWayOut(
         f"Dashpot lists a sub-agent of an ended session until "
-        f"{HARNESS_DISPLAY[harness]} reports that it stopped or the "
-        f"session's process exits, which one that was stopped, was "
-        f"interrupted or ended with its session may never do, so if none is "
-        f"still working, run {forget_subagents_command(harness, session_id)}"
+        f"{HARNESS_DISPLAY[standing.harness]} reports that it stopped{exits}, "
+        f"which one that was stopped, was interrupted or ended with its session "
+        f"may never do{condition} none is still working, run "
+        f"{standing.forget_command}",
+        _RUN_THE_COMMAND,
+        standing.forget_command,
     )

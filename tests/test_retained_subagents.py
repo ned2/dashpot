@@ -370,8 +370,8 @@ def test_a_lead_whose_daemon_is_gone_is_not_told_that_it_goes_on_running(
     (line,) = show_issue_work(a, lookup=without_daemon)[1:]
 
     assert blocker.listing.liveness == "gone"
-    assert "or until that process exits" in blocker.detail
-    assert line.endswith(CLIENT_WAY_OUT)
+    for text in (blocker.detail, line):
+        assert "or until that process exits" in text
     for text in (blocker.detail, line):
         assert "goes on running" not in text
 

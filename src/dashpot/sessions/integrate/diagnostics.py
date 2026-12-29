@@ -37,7 +37,7 @@ from ..processes import (
     ProcessUnobservable,
     observe_agent_ancestry,
 )
-from ..session_exits import named_subagents
+from ..session_exits import forget_subagents_command, named_subagents
 from .registry import HarnessIntegration
 
 
@@ -211,10 +211,21 @@ def _describe_stale(record: StaleSessionRecord) -> str:
             else f"{agent} on an unknown Host Process"
             for agent, host in record.retained_subagents
         ]
-        return text + (
-            f"{ending}, kept for its {named_subagents(agents)} "
-            "until each stops or its Host Process exits"
-        )
+        kept = f"{ending}, kept for its {named_subagents(agents)} until each stops"
+        # Those whose Host Process is recorded unreadably (ADR 0225).
+        unread = [agent for agent, host in record.retained_subagents if host is None]
+        if len(unread) < len(agents):
+            kept += " or its Host Process exits"
+        if unread:
+            command = forget_subagents_command(
+                record.harness, record.session_id, unread
+            )
+            kept += (
+                "; no process's exit clears one on an unknown Host Process, so a "
+                "person who has checked that none of those is still working can "
+                f"run {command}"
+            )
+        return text + kept
     if record.outcome == "ended":
         return text + "ended by SessionEnd (legacy record; pruned on next observation)"
     return text + ending

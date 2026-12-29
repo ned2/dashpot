@@ -247,3 +247,32 @@ def test_a_superseded_record_lists_no_worker_beside_a_fresher_live_one(
     assert [scanned.record.worktree for scanned in found.superseded] == [a]
     assert [scanned.record.worktree for scanned in found.subagent_listings] == [b]
     assert sessions_with_live_subagents([a, b], stores, lookup) == []
+
+
+def test_delegating_sessions_carry_every_record_that_lists_a_sub_agent(
+    tmp_path: Path,
+) -> None:
+    # What clears a sub-agent depends on the process its own record names, so
+    # the ended record at A comes with the live one at B (#829).
+    a, b = two_worktrees(tmp_path)
+    put(
+        session_directory(a),
+        a,
+        CODEX,
+        state="ended",
+        event="SessionEnd",
+        liveSubagents=[WORKER],
+    )
+    put(session_directory(b), b, OTHER_CODEX, stamp=LATER)
+    stores = reachable_hook_stores([a, b])
+    lookup = table_lookup({one.pid: one for one in (CODEX, OTHER_CODEX)})
+
+    (found,) = sessions_with_live_subagents([a, b], stores, lookup)
+
+    assert (found.worktree, found.record.live_subagents) == (b, (WORKER,))
+    assert [
+        (listing.record.worktree, listing.record.live_subagents)
+        for listing in found.listings
+    ] == [(b, ()), (a, (WORKER,))]
+    # Only that query fills them: a record's own location has none.
+    assert found.listings[0].location.listings == ()

@@ -11,7 +11,7 @@ Worktree is quoted as the Lead's statement, never as where the Worker is (ADR
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -19,15 +19,17 @@ from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.shell import shell_command, then
 from ...core.text import counted
 from ...core.worktree_paths import same_path
-from ...sessions.hook_scan import HookRecordClassification, HookRecordOutcome
+from ...sessions.hook_scan import (
+    HookRecordClassification,
+    HookRecordOutcome,
+    SessionLocation,
+)
 from ...sessions.session_exits import (
-    daemon_hosted_subagent_stop,
-    ended_session_subagent_stop,
-    forget_subagents_command,
+    SubagentStanding,
     listed_subagents,
-    other_host_subagent_stop,
+    subagent_standing,
+    subagent_way_out,
     unknown_parentage,
-    unreported_subagent_stop,
 )
 from ...sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
 from .targets import CleanupBlocker, ListedWorker, SubagentListing, SubagentWarning
@@ -94,13 +96,15 @@ class RecordedRuns:
 
 
 def sub_agent_blocker(
-    record: HookRecordClassification, path: Path, recorded: RecordedRuns
+    location: SessionLocation, path: Path, recorded: RecordedRuns
 ) -> CleanupBlocker:
     """The ``sub-agent`` blocker of one session, on the Worktree at ``path``.
 
-    An ended session left its sub-agents working and has no client left to
-    end, so its command forgets them instead (ADR 0095).
+    A session that is over has no client left to end, so its command, where
+    its way out names one, forgets its sub-agents instead (ADR 0095, ADR 0229).
     """
+    record = location.record
+    standing = subagent_standing(location)
     runs, known = recorded.of(record)
     # Runs of one session bound to two Issues conflict, which observation
     # reports, and neither binding can be called the session's.
@@ -130,20 +134,18 @@ def sub_agent_blocker(
         ),
         unknown_parentage=groups.unknown,
         run_known=known,
-        managed_daemon=record.on_managed_daemon,
+        managed_daemon=standing.managed_daemon,
+        hosts=standing.hosts,
+        forget_by_name=standing.forget_by_name,
     )
     explanation = _explain(
-        listing, record.harness, record.session_id, len(record.live_subagents), path
+        listing, record.harness, record.session_id, record.live_subagents, path
     )
+    command = subagent_way_out(standing).command
     return CleanupBlocker(
         kind="sub-agent",
         detail=explanation.paragraph,
-        command=then(
-            shell_command("cd", path),
-            forget_subagents_command(record.harness, record.session_id),
-        )
-        if record.outcome == "ended"
-        else None,
+        command=None if command is None else then(shell_command("cd", path), command),
         session_id=record.session_id,
         harness=record.harness,
         agents=record.live_subagents,
@@ -166,7 +168,7 @@ def sub_agent_warning(blocker: CleanupBlocker, path: Path) -> SubagentWarning:
         blocker.listing,
         blocker.harness,
         blocker.session_id,
-        len(blocker.agents),
+        blocker.agents,
         path,
     )
     return SubagentWarning(
@@ -187,7 +189,7 @@ def explain_warning(
         warning.listing,
         warning.harness,
         warning.session_id,
-        len(warning.agents),
+        warning.agents,
         path,
         brief=brief,
     )
@@ -281,7 +283,7 @@ def explain_sub_agents(
         blocker.listing,
         blocker.harness,
         blocker.session_id,
-        len(blocker.agents),
+        blocker.agents,
         path,
         brief=brief,
     )
@@ -291,19 +293,28 @@ def _explain(
     listing: SubagentListing,
     harness: Harness,
     session_id: str,
-    count: int,
+    agents: Sequence[str],
     path: str | Path | None,
     *,
     brief: bool = False,
 ) -> SubagentExplanation:
-    """Word one session's listing of ``count`` sub-agents for the Worktree at ``path``."""
-    ended = listing.liveness == "ended"
+    """Word one session's listing of ``agents`` for the Worktree at ``path``."""
+    count = len(agents)
     subject = f"{HARNESS_DISPLAY[harness]} session {session_id}"
     place = Path(listing.worktree).name if brief else listing.worktree
     listed = listed_subagents(count)
     them = "it" if count == 1 else "them"
-    # A session whose own process is gone still lists what another one runs.
-    outlived = listing.liveness == "gone"
+    exits = subagent_way_out(
+        SubagentStanding(
+            harness=harness,
+            session_id=session_id,
+            agents=tuple(agents),
+            liveness=listing.liveness,
+            managed_daemon=listing.managed_daemon,
+            hosts=tuple(listing.hosts),
+            forget_by_name=listing.forget_by_name,
+        )
+    )
     if brief:
         stated = (
             ", and a declared Worktree is only what its Lead stated"
@@ -314,16 +325,7 @@ def _explain(
             "One may be working here: Dashpot cannot tell where a sub-agent "
             f"works{stated}."
         )
-        way_out = f"Wait for {them} to finish, or " + (
-            "run the command under Details once none is still working."
-            if ended
-            else f"for the other process that may run {them} to exit."
-            if outlived
-            else "once none is still working, end that session, then run the "
-            "command under Details."
-            if listing.managed_daemon
-            else "end that session if none is still working."
-        )
+        way_out = f"Wait for {them} to finish, or {exits.brief}"
     else:
         stated = (
             "A declared Worktree is what the Lead stated, not where Dashpot "
@@ -335,15 +337,7 @@ def _explain(
             f"{stated}Dashpot cannot tell which Worktree a sub-agent works in, "
             f"so one may be working here: wait for {them} to finish."
         )
-        way_out = (
-            ended_session_subagent_stop(harness, session_id)
-            if ended
-            else other_host_subagent_stop(harness)
-            if outlived
-            else daemon_hosted_subagent_stop(harness, session_id)
-            if listing.managed_daemon
-            else unreported_subagent_stop(harness)
-        ) + "."
+        way_out = f"{exits.sentence}."
     return SubagentExplanation(
         reason=f"{subject} has {listed}",
         opening=f"{subject} at {place}{_standing(listing)} {listed}",

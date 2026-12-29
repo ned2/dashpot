@@ -19,6 +19,7 @@ from ...core.model import (
 from ...core.pydantic import LaxSequence, PublishedModel
 from ...issues.merged_pull_requests import MergedPullRequest
 from ...sessions.hook_scan import HookRecordOutcome
+from ...sessions.session_exits import SubagentHostKind
 
 
 # The RuntimeError base predates the DashpotError contract and stays for
@@ -85,7 +86,9 @@ class SubagentListing(PublishedModel):
     Dashpot being able to tell, so a missing binding or assignment proves
     nothing. ``managed_daemon`` says the managed Codex daemon is known to
     host the session, so that the session's end alone does not end the
-    listing.
+    listing. ``hosts`` is each kind of process that runs a listed sub-agent,
+    and ``forget_by_name`` whether only ``work forget-subagents --agent``
+    is sure to reach every record that lists one (ADR 0229).
     """
 
     worktree: str
@@ -96,6 +99,8 @@ class SubagentListing(PublishedModel):
     unknown_parentage: LaxSequence[str] = ()
     run_known: bool = True
     managed_daemon: bool = False
+    hosts: LaxSequence[SubagentHostKind] = ("session",)
+    forget_by_name: bool = False
 
 
 class UnlistedWorker(PublishedModel):
