@@ -1,5 +1,5 @@
 {
   "name": "dashpot-mod",
-  "description": "Tells Dashpot when this Claude Code session waits on a permission prompt, and when a goal keeps it going",
+  "description": "Tells Dashpot when this Claude Code session waits on a permission prompt, and when it works on a turn that no prompt announced",
   "author": { "name": "Dashpot" }
 }

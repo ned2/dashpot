@@ -33,8 +33,8 @@ from test_integrate import claude_home, claude_publisher
 NODE = shutil.which("node")
 QUIET = IntegrationEnvironment(skills=(), agents=(), environ={})
 OFF_EFFECT = (
-    "so a permission prompt reads as running and a turn a goal continues as waiting; "
-    "run"
+    "so a permission prompt reads as running, and a turn a goal continues or a "
+    "queued prompt starts as waiting; run"
 )
 not_as_root = pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
 
@@ -352,9 +352,12 @@ const $ = {
 const slept = [];
 const passed = [];
 let later;
+const running = [];
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 async function* model(e) {
   order.push(`request ${e.index}`);
   yield "chunk";
+  if (e.takes) await wait(e.takes);
   if (e.fails) throw new Error("interrupted");
   return { index: e.index, toolUses: e.tools };
 }
@@ -373,8 +376,26 @@ for (const step of steps) {
     order.push(`step ${e.index} over`);
     continue;
   }
+  if (step.hook) {
+    // The settings' own hooks, which run beneath the mod's.
+    const { event, takes, ...e } = step.hook;
+    const next = async () => {
+      if (takes) await wait(takes);
+      order.push(`${event} over`);
+      if (e.fails) throw new Error("refused");
+      return event;
+    };
+    next.event = `classic.${event}`;
+    const ran = byEvent["classic.*"]($, e, next).catch((error) => error.message);
+    // Claude Code goes on beside the hooks of a turn cut short.
+    if (takes) running.push(ran);
+    else passed.push(await ran);
+    continue;
+  }
   if (step.complete) {
-    passed.push(await byEvent["turn.complete"]($, step.complete, async (e) => e.reason));
+    const over = byEvent["turn.complete"]($, step.complete, async (e) => e.reason);
+    if (step.beside) running.push(over);
+    else passed.push(await over);
     continue;
   }
   now = step.state;
@@ -382,6 +403,7 @@ for (const step of steps) {
   result = step.result ?? "written";
   passed.push(await hook($, step.state, async (e) => ({ status: e.status })));
 }
+await Promise.all(running);
 console.log(JSON.stringify({ events: hooks.map(([name]) => name), told, slept, passed, order }));
 """
 
@@ -418,7 +440,12 @@ def run_driver(driver: tuple[str, ...], *steps: dict[str, Any]) -> dict[str, Any
     )
     assert (completed.returncode, completed.stderr) == (0, "")
     observed: dict[str, Any] = json.loads(completed.stdout)
-    assert observed["events"] == ["session.state", "turn.step", "turn.complete"]
+    assert observed["events"] == [
+        "session.state",
+        "classic.*",
+        "turn.step",
+        "turn.complete",
+    ]
     return observed
 
 
@@ -501,17 +528,31 @@ def complete(reason: str, turn: str = "t1", **e: Any) -> dict[str, Any]:
     return {"complete": {"turnId": turn, "reason": reason, **e}}
 
 
+def hook(event: str, **e: Any) -> dict[str, Any]:
+    """The settings' hooks for one event, which take ``takes`` ms if it is given."""
+    return {"hook": {"event": event, **e}}
+
+
+PROMPTED, STOPPED = hook("UserPromptSubmit"), hook("Stop")
+# A prompt's turn, over as the next step begins.
+A_TURN = (PROMPTED, request(0), STOPPED, complete("answer"))
+
+
 def test_the_mod_tells_the_helper_that_a_turn_goes_on_past_its_stop(
     driver: tuple[str, ...], tmp_path: Path
 ) -> None:
     observed = run_driver(
         driver,
+        PROMPTED,
         request(0, tools=1),
         request(1),
+        STOPPED,
         # The goal is not met: the same turn asks the model again.
         request(2, tools=1),
         request(3),
+        STOPPED,
         request(4),
+        STOPPED,
         complete("answer"),
     )
 
@@ -531,30 +572,161 @@ def test_the_mod_tells_the_helper_that_a_turn_goes_on_past_its_stop(
     assert order.index("TurnContinued ends") < order.index("step 2 over")
 
 
-def test_a_turn_that_does_not_go_on_costs_no_helper_run(
+def test_a_queued_prompts_own_turn_is_told_once(driver: tuple[str, ...]) -> None:
+    observed = run_driver(
+        driver,
+        PROMPTED,
+        request(0),
+        # Queued while the first turn works, which announces the first again.
+        PROMPTED,
+        STOPPED,
+        complete("answer"),
+        request(0, "t2", tools=1),
+        request(1, "t2"),
+        STOPPED,
+        complete("answer", "t2"),
+    )
+
+    assert [(one["hook_event_name"], one["turn_id"]) for one in observed["told"]] == [
+        ("TurnContinued", "t2")
+    ]
+
+
+def test_a_prompt_the_working_turn_takes_in_costs_no_helper_run(
     driver: tuple[str, ...],
 ) -> None:
     observed = run_driver(
         driver,
-        request(0, tools=2),
+        PROMPTED,
+        request(0, tools=1),
+        PROMPTED,
         request(1),
+        STOPPED,
         complete("answer"),
-        # The next turn, and a subagent's own steps and end.
-        request(0, "t2"),
-        request(0, "t3", agentId="a1"),
-        request(1, "t3", agentId="a1"),
-        complete("aborted", "t3", agentId="a1"),
-        complete("aborted", "t2"),
     )
 
     assert told(observed) == []
 
 
+def test_a_turn_a_prompt_announced_costs_no_helper_run(
+    driver: tuple[str, ...],
+) -> None:
+    observed = run_driver(
+        driver,
+        # Loaded in the middle of a turn, the mod does not know what was said.
+        request(3, "t0"),
+        STOPPED,
+        complete("answer", "t0"),
+        *A_TURN,
+        PROMPTED,
+        request(0, "t2"),
+        # A subagent's own steps, failure and end.
+        request(0, "t3", agentId="a1"),
+        hook("StopFailure", agent_id="a1"),
+        complete("error", "t3", agentId="a1"),
+        request(1, "t2"),
+        hook("Interrupt"),
+        complete("aborted", "t2"),
+        # Nor does a subagent that works on once the turn is over.
+        request(0, "t4", agentId="a1"),
+        hook("PostToolUse"),
+    )
+
+    assert told(observed) == []
+
+
+@pytest.mark.parametrize("cut", ["Interrupt", "StopFailure"])
+def test_a_turn_queued_behind_one_cut_short_is_told_after_its_hooks(
+    driver: tuple[str, ...], cut: str
+) -> None:
+    observed = run_driver(
+        driver,
+        PROMPTED,
+        request(0, tools=1),
+        PROMPTED,
+        hook(cut, takes=100),
+        complete("aborted"),
+        request(1, "t2", takes=300),
+        STOPPED,
+        complete("answer", "t2"),
+    )
+
+    assert told(observed) == ["TurnContinued"]
+    order = observed["order"]
+    assert order.index("request 1") < order.index(f"{cut} over")
+    assert order.index(f"{cut} over") < order.index("TurnContinued starts")
+    assert order.index("TurnContinued ends") < order.index("Stop over")
+
+
+def test_a_turn_queued_behind_a_reported_one_is_told_after_the_report_of_its_end(
+    driver: tuple[str, ...],
+) -> None:
+    observed = run_driver(
+        driver,
+        *A_TURN,
+        request(0, "t2", fails=True),
+        hook("Interrupt", takes=1),
+        # The next turn may begin while the end of this one is told.
+        {**complete("aborted", "t2"), "beside": True},
+        request(1, "t3", takes=300),
+        STOPPED,
+        complete("answer", "t3"),
+    )
+
+    assert told(observed) == ["TurnContinued", "TurnCutShort", "TurnContinued"]
+    order = observed["order"]
+    assert order.index("request 1") < order.index("TurnCutShort ends")
+    assert order.index("TurnCutShort ends") < (
+        len(order) - 1 - order[::-1].index("TurnContinued starts")
+    )
+
+
+def test_a_step_is_not_held_up_by_the_hooks_of_the_turn_before(
+    driver: tuple[str, ...],
+) -> None:
+    # The first step ends while they run, so the next one tells of the turn.
+    observed = run_driver(
+        driver,
+        PROMPTED,
+        request(0),
+        PROMPTED,
+        hook("Interrupt", takes=200),
+        complete("aborted"),
+        request(1, "t2", tools=1),
+        request(2, "t2", takes=600),
+        STOPPED,
+        complete("answer", "t2"),
+    )
+
+    assert told(observed) == ["TurnContinued"]
+    order = observed["order"]
+    assert order.index("step 1 over") < order.index("Interrupt over")
+    assert order.index("Interrupt over") < order.index("TurnContinued starts")
+
+    # Where there is no further step, nothing is told that nothing would end.
+    observed = run_driver(
+        driver,
+        PROMPTED,
+        request(0),
+        hook("Interrupt", takes=200),
+        complete("aborted"),
+        request(1, "t2"),
+        STOPPED,
+        complete("answer", "t2"),
+    )
+    assert told(observed) == []
+
+
 @pytest.mark.parametrize("reason", ["aborted", "error", "refusal"])
-def test_a_continuation_cut_short_is_told_after_its_report(
+def test_a_reported_turn_cut_short_is_told_after_its_report(
     driver: tuple[str, ...], reason: str
 ) -> None:
-    observed = run_driver(driver, request(0), request(1, fails=True), complete(reason))
+    observed = run_driver(
+        driver,
+        *A_TURN,
+        request(0, "t2", fails=True),
+        complete(reason, "t2"),
+    )
 
     assert told(observed) == ["TurnContinued", "TurnCutShort"]
     order = observed["order"]
@@ -562,12 +734,31 @@ def test_a_continuation_cut_short_is_told_after_its_report(
     assert observed["passed"][-2:] == ["interrupted", reason]
 
 
+def test_a_reported_turn_over_with_no_stop_is_told(driver: tuple[str, ...]) -> None:
+    observed = run_driver(
+        driver,
+        *A_TURN,
+        request(0, "t2"),
+        complete("answer", "t2"),
+        # It was the end of that turn, so the next is told of too.
+        request(0, "t3"),
+        STOPPED,
+        complete("answer", "t3"),
+    )
+
+    assert told(observed) == ["TurnContinued", "TurnCutShort", "TurnContinued"]
+
+
 @pytest.mark.parametrize("result", ["refused", "rejects"])
 def test_a_turn_goes_on_when_its_report_fails(
     driver: tuple[str, ...], result: str
 ) -> None:
     observed = run_driver(
-        driver, request(0), request(1, result=result), complete("answer")
+        driver,
+        *A_TURN,
+        request(0, "t2", result=result),
+        hook("Stop", fails=True),
+        complete("answer", "t2"),
     )
 
-    assert observed["passed"] == ["chunk", 0, "chunk", 1, "answer"]
+    assert observed["passed"][-4:] == ["chunk", 0, "refused", "answer"]

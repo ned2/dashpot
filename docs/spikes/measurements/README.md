@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Measurements
@@ -168,6 +168,7 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-720-codex-0.180.0-trace.jsonl`](issue-720-codex-0.180.0-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#720](https://github.com/ned2/dashpot/issues/720) | [`codex-720`](../../../scripts/experiments/codex-720/) | [Harness reference: goal turns at 0.180.0](../../agent-harness-server-client-reference.md#goal-turns-at-01800) |
 | [`issue-720-claude-2.1.358-trace.jsonl`](issue-720-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#720](https://github.com/ned2/dashpot/issues/720) | [`claude-720`](../../../scripts/experiments/claude-720/) | [Harness reference: goal continuations at 2.1.358](../../agent-harness-server-client-reference.md#goal-continuations-at-21358) |
 | [`issue-517-claude-trace.jsonl`](issue-517-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#517](https://github.com/ned2/dashpot/issues/517) | [`claude-517`](../../../scripts/experiments/claude-517/) | [Harness reference: waiting on a background command at 2.1.358](../../agent-harness-server-client-reference.md#waiting-on-a-background-command-at-21358) |
+| [`issue-879-claude-2.1.358-trace.jsonl`](issue-879-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#879](https://github.com/ned2/dashpot/issues/879) | [`claude-879`](../../../scripts/experiments/claude-879/) | [Harness reference: queued prompts at 2.1.358](../../agent-harness-server-client-reference.md#queued-prompts-at-21358) |
 
 Where a row's `Recorded in` cell names the harness reference or agent sessions,
 the trace's writeup is not a spike: its findings went straight into that living

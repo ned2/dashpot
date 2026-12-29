@@ -1231,18 +1231,21 @@ For Claude Code, the integration also installs a
 [mod](https://code.claude.com/docs/en/plugins/mods/overview), a small module
 that runs inside Claude Code, in `skills/dashpot-mod/` under the configuration
 directory. It tells Dashpot when a session waits for you at a permission
-prompt, and when it no longer does, and when a turn goes on after it stopped, as
-one does while its `/goal` is not met. It changes nothing in the session. It
-runs Dashpot's hook publisher once for each, and once more when a turn that
-went on is cut short.
+prompt, and when it no longer does. It also tells Dashpot when a turn is at work
+that no prompt's hook announced: one that goes on after it stopped, as while its
+`/goal` is not met, or one that a prompt you queued starts. It changes nothing in
+the session. It runs Dashpot's hook publisher once for each, and once more when
+such a turn is cut short.
 It needs Claude Code 2.1.287 or later, and a session loads it when it starts,
 or when you run `/reload-plugins`. Claude Code lists it as
 `dashpot-mod@skills-dir`; `claude plugin disable dashpot-mod@skills-dir` turns
 it off, which `--status` reports and no later `dashpot integrate` undoes.
-Without it a session at a prompt reads running, a turn a goal continues reads
-waiting, and everything else works as it did
+Without it a session at a permission prompt reads running, a turn that a goal
+continues or a queued prompt starts reads waiting, and everything else works as
+it did
 ([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md),
-[ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)).
+[ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
+[ADR 0231](adr/0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md)).
 
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
@@ -1379,7 +1382,7 @@ integrated harnesses have an update available, its last line names
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
 | Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
-| A Claude Code session at a permission prompt reads running, or one a goal keeps going reads waiting | Run `dashpot integrate claude-code --status`: the mod must be installed, current, turned on and bound to a publisher that exists. It needs Claude Code 2.1.287 or later. A session started before the mod was installed loads it on `/reload-plugins`. `--safe-mode`, a directory you have not trusted, and an organization's settings that refuse mods or hooks all keep it from loading. |
+| A Claude Code session at a permission prompt reads running, or one that a goal keeps going or that works on a prompt you queued reads waiting | Run `dashpot integrate claude-code --status`: the mod must be installed, current, turned on and bound to a publisher that exists. It needs Claude Code 2.1.287 or later. A session started before the mod was installed loads it on `/reload-plugins`. `--safe-mode`, a directory you have not trusted, and an organization's settings that refuse mods or hooks all keep it from loading. |
 | A Codex session a goal keeps going reads waiting | Run `dashpot integrate codex --status`: `PostModelRequest` must be registered and approved. Run `dashpot integrate codex` if it is missing, then approve it in `/hooks`. A goal turn also reads waiting until its first model response arrives. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |
 | `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.6.7, check that `opencode --version` prints `opencode v2.6.7`, and run `dashpot integrate opencode` again. |

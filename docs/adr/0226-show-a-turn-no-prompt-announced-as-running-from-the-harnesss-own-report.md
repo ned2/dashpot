@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md
 ---
 
 # Show a turn no prompt announced as running, from the harness's own report

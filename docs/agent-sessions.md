@@ -1021,18 +1021,23 @@ In the dashboard, a Claude Code session's state means:
   is interrupted, or that an API error ends, stops as any other does, and so does such a sub-agent
   ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
   A turn that goes on after its `Stop`, as one does while its `/goal` is not
-  met, reads running again until it next stops. The managed mod reports it, so
-  it reads waiting wherever a prompt would read running for want of the mod
+  met, reads running again until it next stops. So does a turn that a prompt
+  queued in the terminal starts once the one before it is over. The managed mod
+  reports both, so they read waiting wherever a permission prompt would read
+  running for want of the mod
   ([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
-  [measured at 2.1.358](agent-harness-server-client-reference.md#goal-continuations-at-21358)).
+  [ADR 0231](adr/0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md),
+  measured at 2.1.358 for
+  [a goal](agent-harness-server-client-reference.md#goal-continuations-at-21358)
+  and [a queued prompt](agent-harness-server-client-reference.md#queued-prompts-at-21358)).
   A session waiting on a command it left running says so in `ACTIVITY`
   ([Background commands](#background-commands)).
-  Claude Code leaves two cases reading wrong until a later turn ends
-  ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A
-  prompt queued in the terminal, unless the working turn takes it in, runs
-  without announcing itself and reads waiting. An interrupt that comes while
-  a `UserPromptSubmit` hook of the person's own still runs publishes nothing
-  and can read running.
+  A session can still read wrong in Claude Code. An interrupt that comes while a
+  `UserPromptSubmit` hook of the person's own still runs publishes nothing, and
+  can read running until a later turn ends
+  ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A prompt
+  queued behind a turn cut short reads waiting until that turn's hooks are
+  done, or throughout if one short answer is over before they are.
   Claude Code publishes no `SubagentStop` for a sub-agent
   its session stops with `TaskStop`, or for one a headless SDK interrupt
   kills, so a sub-agent stopped either way holds the session running until
