@@ -77,7 +77,9 @@ def delegating(at: Path, *agents: str) -> None:
     damage(at)
 
 
-def publish_unnamed(at: Path, event: str, agent: str | None = None) -> None:
+def publish_unnamed(
+    at: Path, event: str, agent: str | None = None, **fields: str
+) -> None:
     """Publish an event whose hook could not name its Host Process."""
     publish_hook_event(
         {
@@ -85,6 +87,7 @@ def publish_unnamed(at: Path, event: str, agent: str | None = None) -> None:
             "cwd": str(at),
             "hook_event_name": event,
             **({} if agent is None else {"agent_id": agent}),
+            **fields,
         },
         harness="claude-code",
         lookup=unobservable("isolated-namespace"),
@@ -218,17 +221,18 @@ def test_an_end_naming_no_process_leaves_a_live_processs_record_current(
     publish(linked, "UserPromptSubmit", lookup=BOTH)
     publish_unnamed(linked, "Stop")
     publish_unnamed(linked, "SessionEnd")
+    # The end keeps the other worker as well: the Lead's process runs it.
     assert record(linked, CLAUDE_SESSION)["state"] == "ended"
-    assert_unknown(linked, host=None)
+    assert_unknown(linked, SECOND, host=None)
 
-    # The end names no process, so it says nothing of the Lead's, which still
-    # runs the other worker: observation keeps the record that lists it.
+    # The end names no process, so it says nothing of the Lead's, and
+    # observation keeps the record that names it.
     observed(BOTH, *worktrees)
     assert_unknown(main, SECOND, host=LEAD)
     # Its Sub-agents' events go on reaching that record too.
     publish(main, "SubagentStart", THIRD, lookup=BOTH)
     assert_unknown(main, SECOND, THIRD, host=LEAD)
-    assert_unknown(linked, host=None)
+    assert_unknown(linked, SECOND, host=None)
     publish(main, "SubagentStop", WORKER, lookup=BOTH)
 
     (blocker,) = sub_agent_blockers(linked, worktrees, BOTH)

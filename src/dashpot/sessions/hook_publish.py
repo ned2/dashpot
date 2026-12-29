@@ -163,7 +163,11 @@ def publish_hook_event(
     follows = follows_session_record(record)
     worktrees = event_worktrees(record)
     session_records = _session_records(record, worktrees, directory, moved_from)
-    freshest = _freshest_elsewhere(session_records, follows=follows)
+    freshest = _freshest_elsewhere(
+        session_records,
+        follows=follows,
+        listing=_listed_by(record),
+    )
     if directory is not None:
         store = HookRecordStore(directory)
     elif follows and freshest is not None:
@@ -456,7 +460,10 @@ def _stop_kept_elsewhere(
     session that names another Host Process lists the sub-agent under its
     own process's tag, and lets it go too (ADR 0107), as does one that
     records the sub-agent's process unreadably, whichever process the stop
-    comes from, if any is known (ADR 0225). The record the stop
+    comes from, if any is known (ADR 0225). A stop whose hook could name no
+    process clears it from each of its session's records that names none
+    either, whichever process runs it: nothing says the stop is another's,
+    and no other will come (ADR 0230). The record the stop
     was written to is skipped: a start of the same agent may already have
     listed it there again. Each store re-reads its record under its lock.
     """
@@ -472,7 +479,8 @@ def _stop_kept_elsewhere(
         }
     )
     for item in session_records:
-        if may_host_subagent(item.record, agent, record.session_process):
+        unnamed = record.session_process is None and item.process_key is None
+        if unnamed or may_host_subagent(item.record, agent, record.session_process):
             candidates.setdefault(item.path, item)
     for item in candidates.values():
         if agent not in item.record.live_subagents or same_path(item.path, written_to):
@@ -598,8 +606,20 @@ def _release_moved_from(
             )
 
 
+def _listed_by(record: HookRecord) -> str | None:
+    """The Sub-agent an event shows to be at work, which its record then lists.
+
+    A Sub-agent's start does, as do its own permission ask (ADR 0219) and the
+    follow-up call that gives it a new turn (ADR 0161).
+    """
+    if record.follow_up is not None:
+        return record.follow_up
+    lists = record.event in {"SubagentStart", "PermissionAsked"}
+    return record.delegate if lists else None
+
+
 def _freshest_elsewhere(
-    records: Sequence[StoredSessionRecord], *, follows: bool
+    records: Sequence[StoredSessionRecord], *, follows: bool, listing: str | None
 ) -> StoredSessionRecord | None:
     """The session's freshest record of ``records``, the session's across its stores.
 
@@ -610,22 +630,41 @@ def _freshest_elsewhere(
     Process does so only where no record that is not ended names one, since it
     supersedes none of those (ADR 0225).
 
+    Such a record also supersedes older ones that name none, and an event
+    written to one of those would make it the fresher, and so current again.
+    So the event goes to the ended record, though it lists none any more, or
+    past both to a record that names a process (ADR 0230). The one exception
+    is an event ``listing`` a Sub-agent that no record lists: it is at work,
+    and an ended record that lists none is as good as removed to it.
+
     This differs on purpose from ``SessionHistory.freshest_current``: a hook
     probes no Host Process, so it cannot tell a gone record from a live one,
     and a record an end superseded may still seed. The tie-break is the same
     (``freshest_first``), and a seed counts only when it names the event's
     own process (ADR 0134).
     """
-    held = any(
-        not item.record.ended and item.process_key is not None for item in records
+    begins = listing is not None and not any(
+        listing in item.record.live_subagents for item in records
     )
-    return freshest_stored_record(
+
+    def names_no_process_at_its_end(item: StoredSessionRecord) -> bool:
+        return item.record.ended and item.process_key is None
+
+    routing = [
         item
         for item in records
         if not item.record.ended
-        or (
-            follows
-            and item.record.live_subagents
-            and (item.process_key is not None or not held)
+        or (follows and item.record.live_subagents)
+        or (follows and not begins and names_no_process_at_its_end(item))
+    ]
+    freshest = freshest_stored_record(routing)
+    if freshest is None or not names_no_process_at_its_end(freshest):
+        return freshest
+    named = [item for item in routing if item.process_key is not None]
+    if all(item.record.ended for item in named):
+        return freshest
+    if begins:
+        return freshest_stored_record(
+            item for item in routing if not names_no_process_at_its_end(item)
         )
-    )
+    return freshest_stored_record(named)

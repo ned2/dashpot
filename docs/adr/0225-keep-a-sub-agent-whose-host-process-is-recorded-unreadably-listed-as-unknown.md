@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
 ---
 
 # Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown
@@ -120,3 +121,7 @@ next named process takes the Sub-agent, and a `SessionStart` drops it.
 - Amends [ADR 0095](0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md):
   an end that names no Host Process, beside a record that names none, keeps the
   Sub-agents whose process is recorded unreadably.
+- Amended by [ADR 0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)
+  ([#866](https://github.com/ned2/dashpot/issues/866)): the limit above no
+  longer holds. An end that names no process keeps the readably tagged
+  Sub-agents too, and a move carries them from the record it replaces.

@@ -667,6 +667,9 @@ Process taking its session on does not end: it stays listed while that
 process lives, and its own events never change the Host Process a parent's
 record names
 ([ADR 0107](adr/0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md)).
+Nor does its session's move or end, or a fresher record that supersedes the
+one listing it, end its listing
+([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)).
 One whose Host Process is recorded unreadably is of an **unknown Host
 Process**, which is never taken for its session's: no process's exit is
 evidence that it ended, while its own stop, or a person, ends its listing
@@ -810,6 +813,8 @@ different Host Processes, or it names none and the other names one
 The freshest current record places the session and gives its
 state; a session with no current record is over
 ([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md)).
+A superseded record still lists the Sub-agents another Host Process runs
+([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)).
 _Avoid_: placing a session by its freshest record whatever its outcome, or by
 any live record however old
 

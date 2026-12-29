@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0207-let-a-person-forget-named-sub-agents-of-any-session.md
+amended-by: 0207-let-a-person-forget-named-sub-agents-of-any-session.md, 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
 ---
 
 # Keep a Sub-agent listed while the Host Process that runs it lives
@@ -214,3 +214,8 @@ that process lives, whichever process the session's own events come from.
 - Amended by [ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md):
   `dashpot work forget-subagents` with `--agent` reaches a kept gone record
   too. Without it the command still reads only ended ones.
+- Amended by [ADR 0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)
+  ([#866](https://github.com/ned2/dashpot/issues/866)): a move also carries
+  another process's sub-agents from the record it replaces, not only from the
+  fresher record that seeds it, and a superseded record still lists those
+  tagged with another process.

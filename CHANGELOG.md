@@ -546,6 +546,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Name the checkout, not the Git directory, in a Branch's `checkedOutAt` in
   `dashpot --json`, for a Git submodule and for a Repository made with
   `git init --separate-git-dir`.
+- Keep a sub-agent listed, and its Worktree out of Cleanup, while the process
+  that runs it is still running, in three more cases where a session has run in
+  two processes: the second process moves the session onto the record that lists
+  the sub-agent, the session ends without its hook finding a process, or that
+  record names no process and the second process exits. Dashpot forgot the
+  sub-agent in each.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

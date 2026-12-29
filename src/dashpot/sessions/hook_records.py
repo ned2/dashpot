@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Generator, Iterable, Mapping
+from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextlib import ExitStack, contextmanager
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any, Literal, get_args
@@ -675,12 +676,24 @@ def _carried_by_host(
     return carried
 
 
-def _unreadably_hosted(record: HookRecord) -> SubagentHosts:
-    """The sub-agents ``record`` lists whose Host Process is recorded unreadably."""
+def _carried_from_replaced(
+    current: HookRecord, replaced: HookRecord, gone_hosts: Collection[ProcessKey]
+) -> SubagentHosts:
+    """The sub-agents another Host Process runs that the record ``current`` replaces lists.
+
+    The fresher seed is of the event's own process, so it says which of the
+    sub-agents that process runs still work. Of another process's it says
+    nothing: it may never have listed them (ADR 0225, ADR 0230). One that no
+    record names a process for is left to the seed too: nothing says another
+    process runs it, and its stop may have reached the seed alone.
+    """
+    own = current.session_process
     return {
         agent: host
-        for agent, host in subagent_hosts(record).items()
-        if host == "unreadable"
+        for agent, host in _carried_by_host(
+            current, subagent_hosts(replaced), gone_hosts
+        ).items()
+        if host is not None and (host == "unreadable" or not _same_process(host, own))
     }
 
 
@@ -690,14 +703,15 @@ def _joined(
     """``hosts`` with the sub-agents only ``others`` lists, each with its Host Process.
 
     One both list has the process ``hosts`` gives it, except that a process
-    nothing names does not stand for one recorded unreadably. Nor does the
-    process of an event whose call newly listed the ``followed_up`` sub-agent:
-    one already listed keeps its entry through that (ADR 0161, ADR 0225).
+    nothing names does not stand for one ``others`` names, readably or not
+    (ADR 0225, ADR 0230). Nor does the process of an event whose call newly
+    listed the ``followed_up`` sub-agent: one already listed keeps its entry
+    through that (ADR 0161).
     """
     kept = {
         agent
         for agent, host in hosts.items()
-        if others.get(agent) == "unreadable" and (host is None or agent == followed_up)
+        if agent in others and (host is None or agent == followed_up)
     }
     return others | {agent: hosts[agent] for agent in hosts if agent not in kept}
 
@@ -975,10 +989,10 @@ def _retained_subagents(
     A session's end does not end the sub-agents it delegated to: a Codex
     thread the daemon unloads leaves its worker running. They stay listed
     until their ``SubagentStop``, or until the Host Process running them is
-    gone, so an end that names no process keeps only those whose process is
-    recorded unreadably, which waits on none (ADR 0225). They are those the
-    session's records of that process list, with the process each runs in
-    (ADR 0107). The previous record that the end was accepted beside is the
+    gone, so an end given to no process keeps only those tagged with one,
+    readably or not: nothing would ever clear the others (ADR 0225, ADR
+    0230). They are those the session's records of that process list, with
+    the process each runs in (ADR 0107). The previous record that the end was accepted beside is the
     ending process's even when it names no Host Process, since nothing says
     another runs the session (ADR 0132). So are those of the ``left_behind``
     records in other stores that the end speaks for, which the publisher then
@@ -991,12 +1005,10 @@ def _retained_subagents(
         sources.append(seed)
     kept: SubagentHosts = {}
     for record in sources:
-        listed = (
-            _unreadably_hosted(record)
-            if ending.session_process is None
-            else _carried_by_host(ending, subagent_hosts(record), gone_hosts)
-        )
+        listed = _carried_by_host(ending, subagent_hosts(record), gone_hosts)
         kept = _joined(listed, kept)
+    if ending.session_process is None:
+        return {agent: host for agent, host in kept.items() if host is not None}
     return kept
 
 
@@ -1433,7 +1445,9 @@ class HookRecordStore(LockedRecordStore):
         publisher found one: a session-scoped event of the same Host Process
         that moves the session's freshest record here derives its live
         sub-agents and turn clock from it rather than from an older record of
-        this store, so a move never forgets a live Sub-agent (ADR 0067). A
+        this store, so a move never forgets a live Sub-agent (ADR 0067). Of
+        that older record it keeps the sub-agents another process runs, of
+        which the seed says nothing (ADR 0230). A
         child-scoped event instead keeps this store's previous record's
         location, never ends it, and writes nothing but a sub-agent's start
         where there is no record. A ``SessionEnd`` keeps nothing when the
@@ -1517,6 +1531,15 @@ class HookRecordStore(LockedRecordStore):
                         agent for item in spoken_for for agent in item.live_subagents
                     ),
                 )
+            if (
+                child
+                and previous is not None
+                and previous.ended
+                and not previous.live_subagents
+            ):
+                # A retired record is as good as removed to a Sub-agent's
+                # event: it is left for observation alone (ADR 0230).
+                previous = None
             ended_elsewhere: HookRecord | None = None
             if (
                 previous is not None
@@ -1549,7 +1572,7 @@ class HookRecordStore(LockedRecordStore):
                     previous, hosts, prompts, _known_parents(learned, previous)
                 )
                 if not hosts:
-                    destination.unlink(missing_ok=True)
+                    self._retire_emptied(key, stored_document(remaining))
                 elif remaining != previous:
                     self._replace(key, remaining)
                 else:
@@ -1626,11 +1649,11 @@ class HookRecordStore(LockedRecordStore):
             starts = dict(adopted or {})
             if origin is seed and previous is not None:
                 # The fresher record that seeds this one may never have listed
-                # a sub-agent that only the record replaced here does (ADR 0225).
-                unknown = _unreadably_hosted(previous)
-                hosts = _joined(hosts, unknown, followed_up=called)
+                # a sub-agent that only the record replaced here does.
+                others = _carried_from_replaced(current, previous, gone_hosts)
+                hosts = _joined(hosts, others, followed_up=called)
                 kept = previous.subagent_prompts
-                starts = {agent: kept.get(agent, []) for agent in unknown} | starts
+                starts = {agent: kept.get(agent, []) for agent in others} | starts
             if not child:
                 hosts.update(dict.fromkeys(adopted or (), current.session_process))
             elif (
@@ -1697,8 +1720,8 @@ class HookRecordStore(LockedRecordStore):
         Conversation Switch has listed it on the session that now runs it
         (ADR 0101). The record is re-read under its lock: a live record, one
         of another harness or Host Process, or one already rid of them, is
-        left as it is, and an ended record left listing none goes. Returns
-        whether the record changed. ``session_id`` is the session whose
+        left as it is, and an ended record left listing none goes, unless it
+        names no Host Process (ADR 0230). Returns whether the record changed. ``session_id`` is the session whose
         record ``key`` names, which may be another session of ``by``'s Host
         Process.
         """
@@ -1730,13 +1753,15 @@ class HookRecordStore(LockedRecordStore):
     ) -> bool:
         """Remove ``agents`` from record ``key`` under its identity's locks, if it is ``kind``.
 
-        An ``ended`` record may be any session's, and goes once it lists
-        none; a ``left-behind`` record is a live one of ``by``'s own session,
+        An ``ended`` record may be any session's, and is retired once it
+        lists none (``_retire_emptied``); a ``left-behind`` record is a live one of ``by``'s own session,
         and stays. Either names ``by``'s harness, and only the agents it
         lists as run by ``by``'s Host Process leave it: those of a record
         naming that process, and those tagged with it (ADR 0107). One whose
         process is recorded unreadably leaves it only at its own stop, from
-        whichever process that comes (ADR 0225). ``key``
+        whichever process that comes (ADR 0225). A sub-agent's own stop that
+        names no process takes it from a record of its session that names
+        none either, whichever process runs it (ADR 0230). ``key``
         must be one of the names of ``session_id``'s record of that harness,
         so the locks taken are those every other writer of it takes. A
         record this store cannot read is left as it is.
@@ -1762,12 +1787,19 @@ class HookRecordStore(LockedRecordStore):
                 return False
             hosts = subagent_hosts(previous)
             stopped = by.delegate if ends_subagent(by) else None
+            unnamed_stop = (
+                stopped is not None
+                and by.session_process is None
+                and previous.session_process is None
+                and previous.session_id == by.session_id
+            )
             remaining = {
                 agent: host
                 for agent, host in hosts.items()
                 if agent not in released
                 or not (
-                    may_host_subagent(previous, agent, by.session_process)
+                    unnamed_stop
+                    or may_host_subagent(previous, agent, by.session_process)
                     if agent == stopped
                     else hosts_subagent(previous, agent, by.session_process)
                 )
@@ -1775,7 +1807,8 @@ class HookRecordStore(LockedRecordStore):
             if remaining.keys() == hosts.keys():
                 return False
             if not remaining and kind == "ended":
-                destination.unlink(missing_ok=True)
+                left = _with_listing(previous, {}, {}, {})
+                self._retire_emptied(key, stored_document(left))
             elif previous.subagent_processes:
                 prompts = _prompts_left(previous, remaining)
                 parents = previous.subagent_parents
@@ -1810,8 +1843,8 @@ class HookRecordStore(LockedRecordStore):
         record is re-read under its identity's locks, so a hook's concurrent
         update is kept, and is changed as the JSON object it is, so every
         other field stays as it was written, one this Dashpot cannot read
-        included. An ended record left listing none goes, as its last
-        ``SubagentStop`` would take it. A record that read running only for
+        included. An ended record left listing none is retired as its last
+        ``SubagentStop`` would retire it. A record that read running only for
         these sub-agents waits, since no stop will say so. Their start
         prompts stay: the ends of those starts have not come, and one that
         does must not end a later start (ADR 0192). Returns the sub-agents it
@@ -1839,7 +1872,7 @@ class HookRecordStore(LockedRecordStore):
             unlist_subagents(stored, forgotten)
             remaining = stored["liveSubagents"]
             if record.ended and not remaining:
-                destination.unlink(missing_ok=True)
+                self._retire_emptied(key, stored)
                 return forgotten
             if record.permission_asks and not _asks_left(record, remaining):
                 stored.pop("permissionAsks", None)
@@ -1865,6 +1898,42 @@ class HookRecordStore(LockedRecordStore):
         (ADR 0013). The lock files are left for ``prune_lock`` to reclaim on
         a later pass. Returns whether the record was removed.
         """
+        return self._change_unchanged(key, observed, self._remove)
+
+    def forget_ended(self, key: str, observed: Mapping[str, Any]) -> bool:
+        """Forget every sub-agent the ended record ``key`` lists, as a person asked.
+
+        The record is retired as its last ``SubagentStop`` would retire it,
+        and only if it still equals ``observed``, as ``prune`` compares it.
+        Returns whether it was.
+        """
+        emptied = deepcopy(dict(observed))
+        unlist_subagents(emptied, tuple(emptied["liveSubagents"]))
+        return self._change_unchanged(
+            key, observed, lambda name: self._retire_emptied(name, emptied)
+        )
+
+    def _retire_emptied(self, key: str, emptied: dict[str, Any]) -> None:
+        """Retire the ended record ``key``, which lists no sub-agent any more.
+
+        One that names a Host Process is deleted. One that names none is left
+        as ``emptied`` for observation to prune: it may supersede an older
+        record that names none either, which its end left in place and which
+        would be current again without it (ADR 0230).
+        """
+        if read_stored_record(emptied).session_process is None:
+            self.replace(key, emptied)
+        else:
+            self._remove(key)
+
+    def _remove(self, key: str) -> None:
+        """Delete the record ``key``, if it is there."""
+        self.record_path(key).unlink(missing_ok=True)
+
+    def _change_unchanged(
+        self, key: str, observed: Mapping[str, Any], change: Callable[[str], None]
+    ) -> bool:
+        """``change`` the record ``key`` under its locks, if it still equals ``observed``."""
         destination = self.record_path(key)
         # A record without a harness is a Codex one, as ``HookRecord`` reads it.
         session_id = observed.get("sessionId")
@@ -1884,7 +1953,7 @@ class HookRecordStore(LockedRecordStore):
                 return False
             if current is None or current != dict(observed):
                 return False
-            destination.unlink(missing_ok=True)
+            change(key)
             return True
 
     def _replace(self, key: str, record: HookRecord) -> None:

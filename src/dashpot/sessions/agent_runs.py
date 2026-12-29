@@ -80,6 +80,9 @@ class GoneHookRecord:
     name: str
     raw: Mapping[str, Any]
     record: HookRecordClassification
+    # Whether it supersedes a record still kept for the sub-agent it lists,
+    # which would be current again without it (ADR 0230).
+    supersedes_kept: bool = False
 
 
 @dataclass(slots=True)
@@ -115,19 +118,21 @@ class LastSeenIndex:
         """Remove every gone record no Orphaned Agent Run still needs.
 
         A gone record that still lists a sub-agent another, live Host Process
-        runs is kept too (ADR 0107). A record at a Worktree this pass did not
-        observe is kept only while that Worktree's Work Store holds an active
-        run of the same session,
-        which an observation of it would claim; the records of unconfigured
-        checkouts and removed Worktrees have no such run and are pruned.
+        runs is kept too (ADR 0107), and so is one that supersedes a record
+        kept for such a sub-agent (ADR 0230). A record at a Worktree this pass
+        did not observe is kept only while that Worktree's Work Store holds an
+        active run of the same session, which an observation of it would
+        claim; the records of unconfigured checkouts and removed Worktrees
+        have no such run and are pruned.
         """
         pruned: dict[Path, HookRecordStore] = {}
         for index, gone in enumerate(self.records):
             if index in self._claimed:
                 continue
-            if gone.record.retains_other_host_subagents:
-                # Another Host Process still runs a sub-agent it lists, which
-                # keeps Cleanup's sub-agent blocker (ADR 0107).
+            if gone.record.retains_other_host_subagents or gone.supersedes_kept:
+                # Another Host Process still runs a sub-agent that it, or a
+                # record it supersedes, lists, which keeps Cleanup's
+                # sub-agent blocker (ADR 0107, ADR 0230).
                 continue
             root = gone.raw.get("repositoryRoot")
             if (
@@ -588,8 +593,11 @@ def observe_hook_sessions(
     prunes the rest. A live or unknown record that a fresher ended or gone
     record superseded, one naming no other Host Process, is pruned too (ADR
     0134): it no longer places its session, and would be current again once
-    the ended record that superseded it is pruned. Pruning is the only write observation performs, and it
-    is conditional so a concurrently updated record survives.
+    the record that superseded it is pruned. One that still lists a sub-agent
+    another Host Process runs is kept, and so is what superseded it, until
+    that sub-agent stops, is forgotten, or its process is gone (ADR 0230).
+    Pruning is the only write observation performs, and it is conditional so
+    a concurrently updated record survives.
     """
     stores = reachable_hook_stores(
         [
@@ -616,19 +624,32 @@ def observe_hook_sessions(
     scanned_records = list(
         scan_hook_stores(roots, probe, on_unreadable=report_unreadable)
     )
+    histories = group_histories(scanned_records)
+    kept_for_superseded = frozenset[Path]().union(
+        *(history.kept_for_superseded for history in histories)
+    )
     # Each live or unknown record placed at an Observation Target, by its scan.
     placed: dict[Path, HookSessionObservation] = {}
     for scanned in scanned_records:
         record = scanned.record
         store = handles[scanned.store]
         if record.outcome == "gone":
-            gone.append(GoneHookRecord(store, scanned.path.stem, scanned.raw, record))
+            gone.append(
+                GoneHookRecord(
+                    store,
+                    scanned.path.stem,
+                    scanned.raw,
+                    record,
+                    supersedes_kept=scanned.path in kept_for_superseded,
+                )
+            )
             continue
         if record.outcome == "ended":
             # An ended session is never observed; its record is kept only
             # while it holds sub-agents the session left working (ADR
-            # 0095), and Cleanup failures are not observations.
-            if not record.retains_subagents:
+            # 0095), or supersedes a record kept for one (ADR 0230), and
+            # Cleanup failures are not observations.
+            if not record.retains_subagents and scanned.path not in kept_for_superseded:
                 with contextlib.suppress(OSError):
                     store.prune(scanned.path.stem, scanned.raw)
             continue
@@ -653,13 +674,15 @@ def observe_hook_sessions(
     # observed here, wherever an older record of it was left.
     sessions: list[HookSessionObservation] = []
     kept: dict[SessionIdentityKey, SubagentLineage] = {}
-    for history in group_histories(scanned_records):
+    for history in histories:
         current = history.freshest_current
         if current is not None and current.path in placed:
             sessions.append(placed[current.path])
         if history.retained_subagents:
             kept[history.identity] = history.retained_lineage
         for superseded in history.superseded:
+            if superseded.path in kept_for_superseded:
+                continue
             with contextlib.suppress(OSError):
                 handles[superseded.store].prune(superseded.path.stem, superseded.raw)
     # Records pruned above, or ended gracefully, leave their lock files

@@ -529,7 +529,7 @@ def test_forget_keeps_a_record_a_hook_changed_meanwhile(
 ) -> None:
     a, _b = two_worktrees(tmp_path)
     delegated_and_ended(a, Settlers())
-    monkeypatch.setattr(HookRecordStore, "prune", lambda *_args: False)
+    monkeypatch.setattr(HookRecordStore, "forget_ended", lambda *_args: False)
     note = OutcomeNote()
 
     messages = forget_session_subagents(a, CODEX_SESSION, outcome=note)
