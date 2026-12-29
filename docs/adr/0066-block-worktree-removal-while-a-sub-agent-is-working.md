@@ -214,6 +214,7 @@ might be working in it.
   session is not the whole way out for one that Codex's managed daemon hosts.
   The daemon goes on running, so the ended session's sub-agents stay listed
   (ADR 0095). The blocker says that a person who has checked that none still
-  works ends the session, then runs `dashpot work forget-subagents`. Nor is it the only way out for a live
-  session: a person can forget the sub-agents they name
+  works ends the session, then runs `dashpot work forget-subagents`. Nor
+  is it the only way out for a live session: a person can forget the sub-agents
+  they name
   ([ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md)).

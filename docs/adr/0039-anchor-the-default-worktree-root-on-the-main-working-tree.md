@@ -72,6 +72,6 @@ is not beside them.
   record of `git worktree list` is not the main working tree of a submodule
   whose Git directory lies in the outer Repository's `.git/modules/`, and
   neither is the parent of `git rev-parse --git-common-dir`. Both lead into
-  that directory. Dashpot asks Git which checkout that
-  Git directory belongs to, so a submodule's default Worktree Root lies beside
-  its checkout. The decision stands.
+  that directory. Dashpot asks Git which checkout that Git directory belongs to,
+  so a submodule's default Worktree Root lies beside its checkout. The decision
+  stands.
