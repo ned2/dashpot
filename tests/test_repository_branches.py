@@ -1,17 +1,24 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from dashpot.core.commands import CommandResult, run_command
+from dashpot.core.commands import CommandResult, CommandRunner, run_command
 from dashpot.core.git import Git
 from dashpot.observation.collect import create_project_collector
 from dashpot.project.workspace import ResolvedProject
 from dashpot.repository.observe import IntegrationCache, observe_branches
 from dashpot.repository.refs import RefIndex
-from factories import SequenceRunner, completed, git, ref_stream, write_project_config
+from factories import (
+    SequenceRunner,
+    completed,
+    git,
+    ref_stream,
+    replays_from_a_named_base,
+    write_project_config,
+)
 
 
 def over(runner: SequenceRunner) -> Git:
@@ -67,6 +74,11 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         completed("base\n"),
         completed("tree-main\n"),
         completed("src/feature.py\0"),
+        # Its squash commit is on main: merging it onto that commit's parent
+        # gives that commit's own tree.
+        completed("/" + "d" * 40 + "\0\nsrc/feature.py\0"),
+        completed("tree-squash\n"),
+        completed("tree-squash\n"),
         # orphan: one retained commit, a conflicting merge, and no squash
         # commit on main touching what it changed.
         completed("1\n"),
@@ -74,7 +86,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         completed("base\n"),
         completed("tree-conflict\n", returncode=1),
         completed("src/orphan.py\0"),
-        completed("c" * 40 + "\n\nsrc/other.py\n"),
+        completed("/" + "c" * 40 + "\0\nsrc/other.py\0"),
         completed(".git\n"),
     )
 
@@ -93,6 +105,9 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         "merge-base",
         "merge-tree",
         "diff",
+        "log",
+        "merge-tree",
+        "rev-parse",
         "rev-list",
         "rev-parse",
         "merge-base",
@@ -106,10 +121,10 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     assert "--merged=aaa" in runner.calls[2][0]
     assert "aaa..bbb" in runner.calls[3][0]
     assert runner.calls[5][0][-2:] == ["aaa", "bbb"]
-    assert "aaa..ddd" in runner.calls[8][0]
-    assert runner.calls[13][0][1:3] == ["log", "--first-parent"]
-    assert "base..aaa" in runner.calls[13][0]
-    assert "--git-common-dir" in runner.calls[14][0]
+    assert "aaa..ddd" in runner.calls[11][0]
+    assert runner.calls[16][0][1:3] == ["log", "--first-parent"]
+    assert "base..aaa" in runner.calls[16][0]
+    assert "--git-common-dir" in runner.calls[17][0]
     # Every git call that is made is a listing: nothing fetches.
     assert not any("fetch" in call[0] for call in runner.calls)
     by_ref = {branch.refname: branch for branch in observation.branches}
@@ -449,7 +464,7 @@ def test_squash_merged_branches_are_integrated_by_content(tmp_path: Path) -> Non
     by_name = {branch.name: branch for branch in observation.branches}
     assert by_name["main"].unintegrated_commits == 0
     assert by_name["main"].content_integrated is None
-    # Merging the tip changes nothing: recognised at the first step.
+    # Merging the tip changes nothing, and its squash commit is main's tip.
     assert by_name["pending"].unintegrated_commits == 1
     assert by_name["pending"].content_integrated is True
     # Merging the tip conflicts; the squash commit is found on main.
@@ -458,6 +473,275 @@ def test_squash_merged_branches_are_integrated_by_content(tmp_path: Path) -> Non
     # Work that never landed is retained work.
     assert by_name["kept"].unintegrated_commits == 1
     assert by_name["kept"].content_integrated is False
+
+
+# Far enough apart that Git merges a change to one without the other.
+LINES = [str(number) for number in range(1, 31)]
+
+
+def _lines(**changed: str) -> str:
+    """The seed file with the lines named ``_<number>`` replaced."""
+    lines = list(LINES)
+    for name, text in changed.items():
+        lines[int(name.removeprefix("_")) - 1] = text
+    return "\n".join(lines) + "\n"
+
+
+class LandingRepository:
+    """``main`` and a ``feat`` of two commits: one to ``a``, one to ``b``."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.root = tmp_path / "landing"
+        self.root.mkdir()
+        self.git("init", "-q", "-b", "main")
+        self.commit("a", _lines(), "seed a")
+        self.commit("b", _lines(), "seed b")
+        self.git("switch", "-q", "-c", "feat")
+        self.commit("a", _lines(_1="A"), "change a")
+        self.commit("b", _lines(_1="B", _25="C"), "change b twice")
+
+    def git(self, *args: str) -> str:
+        return git(self.root, *args)
+
+    def commit(self, name: str, content: str, message: str) -> None:
+        _commit(self.root, name, content, message)
+
+    def on(self, branch: str) -> None:
+        self.git("switch", "-q", branch)
+
+    def squash(self, branch: str = "feat") -> None:
+        """Land ``branch`` on ``main`` as one commit, and stay on ``main``."""
+        self.on("main")
+        self.git("merge", "-q", "--squash", branch)
+        self.git("commit", "-q", "-m", f"{branch} (#1)")
+
+    def rebase_merge(self) -> None:
+        """Land ``feat`` on a ``main`` that moved, commit by commit."""
+        self.on("main")
+        self.commit("other", "other\n", "move main")
+        self.git("cherry-pick", "feat~1", "feat")
+
+    def undo(self, content: str | None = None) -> None:
+        """Put ``b`` back on ``feat``, wholly or to ``content``."""
+        self.on("feat")
+        self.commit("b", _lines() if content is None else content, "undo b")
+
+    def content_integrated(self, runner: CommandRunner | None = None) -> bool | None:
+        adapter = Git(self.root) if runner is None else Git(self.root, runner=runner)
+        observation = observe_branches([self.root], git=adapter)
+        assert observation.diagnostics == []
+        by_name = {branch.name: branch for branch in observation.branches}
+        assert by_name["feat"].unintegrated_commits
+        return by_name["feat"].content_integrated
+
+
+def _plain_squash(repo: LandingRepository) -> None:
+    repo.squash()
+
+
+def _main_moved_on(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.commit("a", _lines(_1="A", _15="M"), "move a elsewhere")
+
+
+def _same_lines_changed_later(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.commit("a", _lines(_1="N"), "change a again")
+
+
+def _empty_commit_after(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.on("feat")
+    repo.git("commit", "-q", "--allow-empty", "-m", "nothing")
+
+
+def _undid_its_own_work_first(repo: LandingRepository) -> None:
+    # The dropped file reaches main by another commit, so replaying the drop
+    # would change main; the squash commit shows that the whole Branch landed.
+    repo.commit("dropped", "dropped\n", "add a file")
+    repo.git("rm", "-q", "dropped")
+    repo.git("commit", "-q", "-m", "drop it again")
+    repo.on("main")
+    repo.commit("dropped", "dropped\n", "add the file by itself")
+    repo.squash()
+
+
+def _rebase_merged(repo: LandingRepository) -> None:
+    repo.rebase_merge()
+
+
+def _landed_inside_another_branch(repo: LandingRepository) -> None:
+    repo.git("switch", "-q", "-c", "top")
+    repo.commit("a", _lines(_1="A", _20="T"), "build on feat")
+    repo.squash("top")
+
+
+def _unusual_path(repo: LandingRepository) -> None:
+    # Git quotes these names in its line output. Main then changes the lines
+    # again, so only the squash commit can show that the Branch landed.
+    repo.commit('caf\u00e9 "x".txt', "one\n", "name a file oddly")
+    repo.squash()
+    repo.commit('caf\u00e9 "x".txt', "two\n", "change it again")
+
+
+def _path_starting_with_a_space(repo: LandingRepository) -> None:
+    repo.commit(" spaced", "one\n", "name a file oddly")
+    repo.squash()
+    repo.commit(" spaced", "two\n", "change it again")
+
+
+def _signatures_shown(repo: LandingRepository) -> None:
+    # Git then prints a line about the signature before each signed commit.
+    # This one is not valid, which changes the line and not its place.
+    repo.squash()
+    signer = repo.root / ".git" / "signer"
+    signer.write_text(
+        "#!/bin/sh\ncat >/dev/null\n"
+        "echo '[GNUPG:] SIG_CREATED D 1 8 00 0 0' >&2\n"
+        "printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n"
+        "-----END PGP SIGNATURE-----\\n'\n"
+    )
+    signer.chmod(0o755)
+    repo.git("config", "gpg.program", str(signer))
+    repo.git("commit", "-q", "--amend", "--no-edit", "-S")
+    repo.git("config", "log.showSignature", "true")
+    repo.commit("a", _lines(_1="N"), "change a again")
+
+
+@pytest.mark.parametrize(
+    "land",
+    [
+        _plain_squash,
+        _main_moved_on,
+        _same_lines_changed_later,
+        _empty_commit_after,
+        _undid_its_own_work_first,
+        _rebase_merged,
+        _landed_inside_another_branch,
+        _unusual_path,
+        _path_starting_with_a_space,
+        _signatures_shown,
+    ],
+)
+def test_a_branch_whose_work_landed_is_integrated_by_content(
+    tmp_path: Path, land: Callable[[LandingRepository], None]
+) -> None:
+    repo = LandingRepository(tmp_path)
+    land(repo)
+    assert repo.content_integrated() is True
+
+
+def _undone_file(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.undo()
+
+
+def _undone_hunk(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.undo(_lines(_1="B"))
+
+
+def _undone_then_main_moved(repo: LandingRepository) -> None:
+    repo.squash()
+    repo.undo()
+    repo.on("main")
+    repo.commit("b", _lines(_1="N", _25="O"), "change b again")
+
+
+def _undone_after_landing_inside_another(repo: LandingRepository) -> None:
+    _landed_inside_another_branch(repo)
+    repo.undo()
+
+
+def _one_commit_undone(repo: LandingRepository) -> None:
+    # Only a replay from the Branch's oldest commit shows it.
+    repo.on("feat")
+    repo.git("reset", "-q", "--soft", "main")
+    repo.git("commit", "-q", "-m", "change a and b at once")
+    repo.squash()
+    repo.undo()
+
+
+def _undone_before_another_commit_landed(repo: LandingRepository) -> None:
+    # Only a replay from before the undo shows it: not one from the undo.
+    repo.squash()
+    repo.undo()
+    repo.commit("late", "late\n", "add another file")
+    repo.on("main")
+    repo.commit("late", "late\n", "add the other file too")
+
+
+def _undone_before_an_older_main_was_merged_in(repo: LandingRepository) -> None:
+    # As when a person has not fetched the landing yet. The merge moves the
+    # merge base past the undo.
+    repo.on("main")
+    repo.commit("other", "other\n", "move main")
+    repo.git("branch", "older")
+    repo.squash()
+    repo.undo()
+    repo.git("merge", "-q", "--no-edit", "older")
+
+
+UNDONE = [
+    _undone_file,
+    _undone_hunk,
+    _one_commit_undone,
+    _undone_then_main_moved,
+    _undone_after_landing_inside_another,
+    _undone_before_another_commit_landed,
+    _undone_before_an_older_main_was_merged_in,
+]
+
+
+@pytest.mark.parametrize("undo", UNDONE)
+def test_a_landed_branch_with_a_later_undo_is_not_integrated_by_content(
+    tmp_path: Path, undo: Callable[[LandingRepository], None]
+) -> None:
+    repo = LandingRepository(tmp_path)
+    undo(repo)
+    # Merging the tip would change nothing, yet the undo never landed. Git
+    # 2.39 cannot tell, and keeps the answer the tip merge gives.
+    assert repo.content_integrated() is (not replays_from_a_named_base(repo.root))
+
+
+@pytest.mark.parametrize("change", [_rebase_merged, *UNDONE])
+def test_without_a_named_merge_base_the_tip_merge_decides(
+    tmp_path: Path, change: Callable[[LandingRepository], None]
+) -> None:
+    repo = LandingRepository(tmp_path)
+    change(repo)
+
+    def git_2_39(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if any(arg.startswith("--merge-base") for arg in args):
+            return CommandResult(
+                list(args), 129, "", "error: unknown option `merge-base'"
+            )
+        return run_command(args, cwd, timeout)
+
+    assert repo.content_integrated(git_2_39) is True
+
+
+@pytest.mark.parametrize("failing", ["rev-list", "merge-tree"])
+def test_a_failed_replay_is_diagnosed_rather_than_read_as_landed(
+    tmp_path: Path, failing: str
+) -> None:
+    repo = LandingRepository(tmp_path)
+    _undone_file(repo)
+
+    def broken(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        listing = args[1] == "rev-list" and "--count" not in args
+        replaying = any(arg.startswith("--merge-base") for arg in args)
+        if args[1] == failing and (listing or replaying):
+            return CommandResult(list(args), 128, "", "fatal: broken")
+        return run_command(args, cwd, timeout)
+
+    observation = observe_branches([repo.root], git=Git(repo.root, runner=broken))
+
+    by_name = {branch.name: branch for branch in observation.branches}
+    assert by_name["feat"].content_integrated is None
+    assert [diagnostic.code for diagnostic in observation.diagnostics] == [
+        "branch-integration"
+    ]
 
 
 def test_remote_tracking_branches_are_assessed_for_integration(tmp_path: Path) -> None:
@@ -786,7 +1070,7 @@ def test_failed_squash_candidate_tree_is_diagnosed_and_retried() -> None:
         completed("base"),
         completed("", returncode=1),
         completed("app\0"),
-        completed(f"{candidate}\n\napp\n"),
+        completed(f"/{candidate}\0\napp\0"),
         completed("tree-squash"),
     ]
     runner = SequenceRunner(

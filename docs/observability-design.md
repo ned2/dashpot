@@ -373,7 +373,8 @@ same in a file and in the command's output.
   `sysctl` calls in `sessions/processes.py` that bypass it, and the
   Worktree opener's launch. A command exiting non-zero fails its span only
   when its caller raises an error for that exit: `Git.text`, `Git.records`
-  and `merge-tree` (for any exit but a conflict's 1) declare one as a
+  and `merge-tree` (for any exit but a conflict's 1, and a usage error's
+  129 when it names a merge base) declare one as a
   `GitError`, `worktree add` as a `WorktreeCreateError`, and the opener as
   a `WorktreeLaunchError`. A caller that reports the exit as an outcome
   instead — a Remote Fetch's failed remote, a Cleanup's refusal — leaves
