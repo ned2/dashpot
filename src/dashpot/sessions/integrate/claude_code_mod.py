@@ -131,8 +131,10 @@ def _installed_module(directory: Path) -> str | None:
         text = module.read_text(encoding="utf-8")
     except (FileNotFoundError, NotADirectoryError):
         # An installation that could not write its first file leaves only the
-        # directories it made.
-        if directory.is_dir() and all(path.is_dir() for path in directory.rglob("*")):
+        # directories it made. A link leads to files that are not its own.
+        if directory.is_dir() and all(
+            path.is_dir() and not path.is_symlink() for path in directory.rglob("*")
+        ):
             return None
         text = ""
     except (OSError, UnicodeDecodeError) as exc:

@@ -1136,13 +1136,14 @@ For Claude Code, the integration also installs a
 that runs inside Claude Code, in `skills/dashpot-mod/` under the configuration
 directory. It tells Dashpot when a session waits for you at a permission
 prompt, and when it no longer does, and changes nothing in the session. It runs
-Dashpot's hook publisher once for each, and never while no prompt is open. It
-needs Claude Code 2.1.287 or later, and a session loads it when it starts, or
-when you run `/reload-plugins`. Claude Code lists it as
+Dashpot's hook publisher once for each, and never in a turn without a prompt.
+It needs Claude Code 2.1.287 or later, and a session loads it when it starts,
+or when you run `/reload-plugins`. Claude Code lists it as
 `dashpot-mod@skills-dir`; `claude plugin disable dashpot-mod@skills-dir` turns
 it off, which `--status` reports and no later `dashpot integrate` undoes.
 Without it a session at a prompt reads running, and everything else works as it
-did ([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
+did
+([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
 
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
@@ -1220,9 +1221,9 @@ the hooks it moved, which Codex may skip until you approve them again in
   hook name or hook timeout is behind, and installs a skill, agent, mod or
   hook event a new release adds.
 - **Partial**, with some hooks missing, or a managed skill, agent, OpenCode
-  terminal plugin or Claude Code mod left without any hook, is left unchanged and reported, naming
-  `dashpot integrate <harness>` to complete it and `dashpot integrate <harness>
-  --remove` to clear it.
+  terminal plugin or Claude Code mod left without any hook, is left unchanged
+  and reported, naming `dashpot integrate <harness>` to complete it and
+  `dashpot integrate <harness> --remove` to clear it.
 - **Not integrated** gets one line. `--installed` never installs into a
   harness you have not integrated, even one on `PATH`.
 

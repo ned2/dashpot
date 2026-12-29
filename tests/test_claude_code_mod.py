@@ -185,7 +185,9 @@ def test_status_says_when_the_person_turned_the_mod_off(tmp_path: Path) -> None:
     assert kept == {"dashpot-mod@skills-dir": False}
 
 
-@pytest.mark.parametrize("held_by", ["skill", "module", "binary", "file", "link"])
+@pytest.mark.parametrize(
+    "held_by", ["skill", "module", "binary", "file", "link", "linked hooks"]
+)
 def test_whatever_else_has_the_mods_name_is_left_alone(
     tmp_path: Path, held_by: str
 ) -> None:
@@ -198,6 +200,9 @@ def test_whatever_else_has_the_mods_name_is_left_alone(
         (directory / "hooks").mkdir()
         text = b"mine\n" if held_by == "module" else b"\xff"
         (directory / "hooks" / "register.js").write_bytes(text)
+    elif held_by == "linked hooks":
+        (tmp_path / "elsewhere").mkdir()
+        (directory / "hooks").symlink_to(tmp_path / "elsewhere")
     elif held_by == "file":
         directory.write_text("mine\n")
     else:

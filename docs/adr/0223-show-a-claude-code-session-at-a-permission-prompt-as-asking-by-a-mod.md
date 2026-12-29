@@ -53,8 +53,7 @@ Several prompts open at once are that one ask, and it is over when none is
 left. Who asks matters to what else may end it:
 
 - **While the record lists a Sub-agent, the prompt may be the Sub-agent's.**
-  The session's own `Stop`, `UserPromptSubmit` and the like leave the ask open,
-  and the ask does not start the session's turn clock.
+  The session's own `Stop`, `UserPromptSubmit` and the like leave the ask open.
 - **While it lists none, only the session itself can be asking.** Its next
   boundary ends the ask, as ADR 0219 has it for OpenCode.
 - **Once nobody is left who could be asking**, with no turn running and no
@@ -65,16 +64,27 @@ The mod's own report ends an ask in all but a few cases. The other rules are
 for a mod that goes quiet with a prompt open: turned off, reloaded, or unable
 to run its publisher.
 
-### An ask does not say where the session is
+### A report changes the ask and nothing else
 
 The mod's report runs beside Claude Code's hooks, in no order with them. When
 a person allows `EnterWorktree`, the answer and the hook that says the session
-moved were recorded 19 ms apart in one run, and the answer still names the
+moved were recorded 42 ms apart in one run, and the answer still names the
 Worktree the session left. So a report from the mod goes to the
-session's freshest record, wherever that is, and takes that record's place, as
-a Sub-agent's event does
-([ADR 0067](0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)).
-It relocates and continues no Agent Run, and does not revive an ended session.
+session's freshest record, wherever that is, as a Sub-agent's event does
+([ADR 0067](0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)),
+and opens or ends the ask there. Everything else in the record stays as the
+hooks left it:
+
+- **The place.** A report relocates and continues no Agent Run.
+- **The turn.** An ask begins none. One stored after the `Interrupt` of its own
+  turn would otherwise leave an idle session `running`.
+- **The last event and its time.** A `SessionEnd` older than its record is
+  refused as stale, so an answer stored just before the end must not make the
+  record look newer
+  ([ADR 0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
+
+A report finds only a live session's record. It makes none, and does not revive
+an ended session.
 
 ### How it is installed
 
@@ -127,6 +137,10 @@ and no question asked.
   Sub-agent. It then shows until the next prompt is over, or until the last
   Sub-agent stops and the turn ends. The same holds where an answer is
   published in the instant the session enters another Worktree.
+- An ask can also go while its prompt is open. A prompt queued in the terminal
+  runs in a turn no hook announces, so if that turn asks, and the last listed
+  Sub-agent then stops, the record takes nobody to be left who could ask. The
+  session reads `waiting`, as such a turn did before.
 - An asking session keeps what a running one has: its record says `running`
   underneath, so Cleanup and its Agent Run treat it as at work.
 - A Codex session at an approval prompt still reads `running`.

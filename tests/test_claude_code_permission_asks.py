@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from dashpot.core.model import AgentRun
+from dashpot.core.timestamps import utc_now
 from dashpot.sessions.agent_runs import observe_agent_runs
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
 from dashpot.sessions.hook_records import read_stored_record, state_directory
@@ -119,6 +120,47 @@ def test_a_denied_prompt_reads_waiting(project: Path) -> None:
     publish(project, "PermissionReplied")
 
     assert seen(project).state == "waiting"
+
+
+def test_a_prompt_told_after_its_turn_was_cut_short_starts_no_turn(
+    project: Path,
+) -> None:
+    # Esc about a second after the prompt opened: the mod's report starts
+    # beside the hook that ends the turn, and may be stored after it.
+    publish_all(project, "UserPromptSubmit", "Interrupt")
+
+    publish(project, "PermissionAsked")
+    assert turn_clock(project) is None
+    publish(project, "PermissionReplied")
+
+    assert seen(project).state == "waiting"
+    assert turn_clock(project) is None
+
+
+def test_a_prompt_told_after_the_end_lists_no_session(project: Path) -> None:
+    publish_all(project, "UserPromptSubmit", "SessionEnd")
+
+    publish(project, "PermissionAsked")
+
+    assert runs(project, present(CLAUDE)) == []
+
+
+@pytest.mark.parametrize("cut_short", [False, True])
+def test_an_answer_that_overtakes_the_end_does_not_keep_the_session_listed(
+    project: Path, cut_short: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # SIGTERM, or Esc and `/clear`, with a prompt open: the answer can be
+    # stamped after the end and stored before it.
+    publish_all(project, "UserPromptSubmit", "PermissionAsked")
+    if cut_short:
+        publish(project, "Interrupt")
+    ended_at = utc_now()
+
+    publish(project, "PermissionReplied")
+    monkeypatch.setattr("dashpot.sessions.hook_records.utc_now", lambda: ended_at)
+    publish(project, "SessionEnd")
+
+    assert runs(project, present(CLAUDE)) == []
 
 
 @pytest.mark.parametrize("boundary", ["Stop", "UserPromptSubmit", "StopFailure"])

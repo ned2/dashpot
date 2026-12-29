@@ -421,17 +421,24 @@ def is_child_record(record: HookRecord) -> bool:
     return record.delegate is not None
 
 
+def tells_only_of_asks(record: HookRecord) -> bool:
+    """Whether an event says that an ask is open or over, and nothing else.
+
+    One whose harness names no asker does: it is told beside the session's
+    hooks and in no order with them, so it may be stored after the turn or
+    the session it speaks of has ended, and name the Worktree the session
+    has just left (ADR 0223).
+    """
+    return record.ask_id is not None and not adapter(record.harness).names_asker
+
+
 def follows_session_record(record: HookRecord) -> bool:
     """Whether an event belongs in its session's freshest record, wherever that is.
 
-    A Sub-agent's says where the Sub-agent works, not its session (ADR 0067).
-    An ask whose harness names no asker is told beside the session's hooks
-    and in no order with them, so it may still name the Worktree the session
-    has just left (ADR 0223).
+    A Sub-agent's says where the Sub-agent works, not its session (ADR 0067),
+    and one that ``tells_only_of_asks`` says nothing of a place.
     """
-    return is_child_record(record) or (
-        record.ask_id is not None and not adapter(record.harness).names_asker
-    )
+    return is_child_record(record) or tells_only_of_asks(record)
 
 
 def ends_subagent(record: HookRecord) -> bool:
@@ -463,11 +470,10 @@ def turn_started_at(current: HookRecord, previous: HookRecord | None) -> str | N
     if (
         current.event in SUBAGENT_EVENTS
         or current.event == "PermissionReplied"
-        or (current.event == "PermissionAsked" and _subagent_may_ask(current))
         or is_child_record(current)
     ):
-        # A sub-agent's event is not the main turn's, nor is an ask that may be
-        # one's, and an answer begins no turn: the clock carries.
+        # A sub-agent's event is not the main turn's, and an answer begins no
+        # turn: the clock carries.
         return None if previous is None else previous.turn_started_at
     if current.state != "running":
         return None
@@ -683,19 +689,46 @@ def _open_asks(
         or (current.event not in ASK_KEEPING_EVENTS and not _subagent_may_ask(current))
     ):
         asks = {key: ask for key, ask in asks.items() if ask.agent_id is not None}
-    if current.ask_id is None:
-        return asks
-    if current.event == "PermissionReplied":
-        asks.pop(current.ask_id, None)
-    elif current.event == "PermissionAsked":
+    return _with_ask(asks, current)
+
+
+def _with_ask_told(record: HookRecord, told: HookRecord) -> HookRecord:
+    """``record`` with the ask ``told`` says is open, or without the one it says is over.
+
+    The rest of the record is what the session's own events left: its last
+    event and activity, which judge an end, and its turn, which an ask neither
+    begins nor ends (ADR 0223).
+    """
+    asks = _with_ask(record.permission_asks, told)
+    if asks == record.permission_asks:
+        return record
+    at_work = asks or record.live_subagents or record.turn_started_at is not None
+    return record.model_copy(
+        update={
+            "permission_asks": asks,
+            "state": "running" if at_work else "waiting",
+        }
+    )
+
+
+def _with_ask(
+    asks: Mapping[str, PermissionAsk], told: HookRecord
+) -> dict[str, PermissionAsk]:
+    """``asks`` after the ask or the answer ``told`` reports, if it reports one."""
+    after = dict(asks)
+    if told.ask_id is None:
+        return after
+    if told.event == "PermissionReplied":
+        after.pop(told.ask_id, None)
+    elif told.event == "PermissionAsked":
         # One published again while it is kept, as after a reload, keeps its age.
-        asks.setdefault(
-            current.ask_id,
+        after.setdefault(
+            told.ask_id,
             PermissionAsk(
-                agent_id=agent, asked_at=current.last_activity_at or utc_now()
+                agent_id=told.delegate, asked_at=told.last_activity_at or utc_now()
             ),
         )
-    return asks
+    return after
 
 
 def _known_parents(
@@ -1248,7 +1281,18 @@ class HookRecordStore(LockedRecordStore):
             unreadable = stored is not None and previous is None
             destination = self.record_path(key)
             child = is_child_record(record)
-            follows = follows_session_record(record)
+            if tells_only_of_asks(record):
+                if (
+                    previous is None
+                    or previous.ended
+                    or names_another_process(record, previous)
+                ):
+                    # No session is live here for the ask to be of.
+                    return HookRecordWrite(destination, None)
+                told = _with_ask_told(previous, record)
+                if told != previous:
+                    self._replace(key, told)
+                return HookRecordWrite(destination, told.lifecycle_state)
             if record.ended and not child:
                 if previous is not None and refuses_end(record, previous):
                     return HookRecordWrite(destination, None)
@@ -1300,10 +1344,9 @@ class HookRecordStore(LockedRecordStore):
                 not unreadable and ends_turn_of_no_live_session(record, previous, seed)
             ):
                 return HookRecordWrite(destination, None, late=True)
-            if follows and previous is not None and previous.ended:
+            if child and previous is not None and previous.ended:
                 # Only the sub-agent boundaries change a retained record: none
-                # of its sub-agents' events revives the ended session, nor
-                # does an answer told after its end (ADR 0223).
+                # of its sub-agents' events revives the ended session.
                 hosts = _crossing_boundary(record, subagent_hosts(previous))
                 prompts = _start_prompts(record, hosts, previous)
                 remaining = _with_listing(
@@ -1331,8 +1374,8 @@ class HookRecordStore(LockedRecordStore):
                 return HookRecordWrite(destination, None)
             current = record
             origin = previous
-            if follows and previous is not None:
-                # Such an event never places or routes its session, nor
+            if child and previous is not None:
+                # A Sub-agent's event never places or routes its parent, nor
                 # makes its record older: one stamped before its parent moved
                 # here but written after would let the record left behind
                 # read as the freshest again.

@@ -192,7 +192,8 @@ class HarnessAdapter:
     # Whether a permission ask says who asks. One that does not is the
     # session's as a whole: a listed Sub-agent may be what asks, so the
     # session's own turn neither begins with it nor ends it, and it is told
-    # beside the hooks, so it does not say where the session is (ADR 0223).
+    # beside the hooks, so it says neither when a turn ended nor where the session
+    # is (ADR 0223).
     names_asker: bool = True
 
 

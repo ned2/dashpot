@@ -2881,7 +2881,7 @@ was measured, unless marked as seen:
 - **An answer.** Allowed, the session read `running` while the approved command
   still ran. Denied, or left with Esc, it read `waiting`. The ask was kept
   1.2 to 1.5 s after the prompt's hook ran, a second of which the mod waits on
-  purpose, and dropped 0.3 to 0.5 s after the key. In an earlier run, on a
+  purpose, and dropped 0.3 to 0.4 s after the key. In an earlier run, on a
   machine busy with other work, one took 2 s to drop (seen).
 - **Sub-agents.** A background sub-agent's prompt read `asking` with the main
   turn over, and past the `Stop` of a main turn that ended meanwhile. With the
@@ -2893,7 +2893,7 @@ was measured, unless marked as seen:
   prompt that asks to enter a linked Worktree read `asking`, as did one after
   it there, and the answer did not take the session back. The answer to the
   first and the `PostToolUse` that says the session moved were recorded
-  19 ms apart, so which comes first is not certain.
+  42 ms apart, so which comes first is not certain.
 - **An end with a prompt open.** Killed with SIGKILL, the session was no longer
   listed as live, and read `waiting` once resumed. SIGTERM ended it.
 - **A `--bg` session** answered through `claude attach` read as a terminal's
