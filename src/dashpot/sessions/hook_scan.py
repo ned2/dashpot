@@ -6,6 +6,7 @@ import json
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from itertools import takewhile
 from pathlib import Path
 from typing import Any, Literal
 
@@ -24,6 +25,7 @@ from .hook_records import (
     names_another_process,
     session_directory,
     state_directory,
+    subagent_host_processes,
     subagent_hosts,
 )
 from .liveness import (
@@ -165,6 +167,19 @@ class HookRecordClassification:
         return self.outcome == "gone" and bool(self.live_subagents)
 
     @property
+    def tagged_subagents(self) -> tuple[str, ...]:
+        """The listed sub-agents the record says another Host Process than its own runs.
+
+        That process is not proved gone, or is recorded unreadably (ADR 0225),
+        so nothing said of the record's own process speaks for them.
+        """
+        return tuple(
+            agent
+            for agent in self.live_subagents
+            if agent in self.published.subagent_processes
+        )
+
+    @property
     def evidence(self) -> SessionEvidence:
         """The session facts this record was published under, for matching."""
         return SessionEvidence(self.harness, self.session_id, self.process_key)
@@ -221,8 +236,9 @@ class SessionLocation:
     ``SessionHistory`` decides which record places a session. The record's
     ``repositoryRoot`` (else its ``cwd``) is the Worktree the harness itself
     published it from, which is where it places the session whatever
-    directory a command inside it runs in. ``listings`` is the session's
-    ``subagent_listings``, filled only by ``sessions_with_live_subagents``.
+    directory a command inside it runs in. ``listings``, filled only by
+    ``sessions_with_live_subagents``, is the session's ``location_listings``:
+    the first is ``record``'s own, and may list no sub-agent itself.
     """
 
     record: HookRecordClassification
@@ -561,6 +577,10 @@ def stored_process_records(
 ) -> list[StoredSessionRecord]:
     """Every readable record of ``harness`` that names the Host Process ``process``.
 
+    A record names it as its session's, or as the process of a sub-agent it
+    lists: an ended record of another process, or of none, may tag one with
+    it (ADR 0107, ADR 0230).
+
     The hook publisher reads these to move a Sub-agent listing between the
     sessions one Host Process holds, whose records share no filename: a
     Conversation Switch's new session takes over the sub-agents of the one
@@ -582,7 +602,10 @@ def stored_process_records(
             except (OSError, ValueError):
                 continue
             stored = StoredSessionRecord(store, path, raw, record)
-            if record.harness == harness and stored.process_key == process:
+            if record.harness == harness and (
+                stored.process_key == process
+                or process in subagent_host_processes(record)
+            ):
                 found.append(stored)
     return found
 
@@ -627,11 +650,11 @@ class SessionHistory:
     over (ended, or gone) ends it. An over record speaks for its own Host
     Process only, so it ends an older record of that process, or of none
     named, which is no evidence of another (ADR 0132). One that names no
-    process itself, as an end keeping a sub-agent recorded unreadably may
-    leave, ends only an older record that names none (ADR 0225). It never ends
-    an older record another named process still holds: a Codex client whose resumed
-    successor exited, or a Host Process still running after another one's
-    ``SessionEnd`` (ADR 0107). The session is placed by its freshest current
+    process itself, as an end keeping a sub-agent tagged with another process
+    may leave, ends only an older record that names none (ADR 0225). It never
+    ends an older record another named process still holds: a Codex client
+    whose resumed successor exited, or a Host Process still running after
+    another one's ``SessionEnd`` (ADR 0107). The session is placed by its freshest current
     record, and is over when it has none.
     """
 
@@ -663,27 +686,48 @@ class SessionHistory:
         Worktrees are live or unknown: a move leaves the record it left
         behind (ADR 0102), and two clients may hold one Codex session.
         """
-        over: list[HookRecordClassification] = []
-        found: list[ScannedRecord] = []
-        for scanned in self.records:
-            record = scanned.record
-            if record.over:
-                over.append(record)
-            elif not any(_supersedes(ended, record) for ended in over):
-                found.append(scanned)
-        return tuple(found)
+        return tuple(
+            scanned
+            for scanned in self.records
+            if not scanned.record.over and not self._superseding(scanned)
+        )
 
     @property
     def superseded(self) -> tuple[ScannedRecord, ...]:
         """The live or unknown records a fresher ended or gone record superseded, freshest first.
 
-        None of them places the session or lists its sub-agents any more.
+        None of them places the session. Of the sub-agents each lists, only
+        those it tags with another Host Process than its own still count,
+        since what superseded it says nothing of those (ADR 0230):
+        ``subagent_listings`` leaves out the others.
         """
-        current = {scanned.path for scanned in self.current}
         return tuple(
             scanned
             for scanned in self.records
-            if not scanned.record.over and scanned.path not in current
+            if not scanned.record.over and self._superseding(scanned)
+        )
+
+    def _superseding(self, older: ScannedRecord) -> tuple[ScannedRecord, ...]:
+        """The fresher records, each over, that end the live or unknown ``older`` one."""
+        return tuple(
+            scanned
+            for scanned in takewhile(lambda one: one is not older, self.records)
+            if scanned.record.over and _supersedes(scanned.record, older.record)
+        )
+
+    @property
+    def kept_for_superseded(self) -> frozenset[Path]:
+        """The records observation keeps for what a superseded one still lists (ADR 0230).
+
+        Those are each superseded record that lists a sub-agent tagged with
+        another Host Process than its own, and every record that supersedes
+        it: without those it would be current again.
+        """
+        return frozenset(
+            kept.path
+            for scanned in self.superseded
+            if scanned.record.tagged_subagents
+            for kept in (scanned, *self._superseding(scanned))
         )
 
     @property
@@ -735,18 +779,45 @@ class SessionHistory:
         Those are the current records, each ended record that keeps the
         sub-agents its session left working (ADR 0095), and each gone record
         that lists a sub-agent another Host Process runs (ADR 0107). A
+        superseded record that lists such a sub-agent is one too, read as
+        listing none of its others (ADR 0230). A
         current record its session moved on from counts: a sub-agent's hooks
         carry its session's location, never its own, and the record left
         behind may be the only one to list it (ADR 0102).
         """
-        current = {scanned.path for scanned in self.current}
         return tuple(
-            scanned
+            listing
             for scanned in self.records
-            if scanned.path in current
-            or scanned.record.retains_subagents
-            or scanned.record.retains_other_host_subagents
+            if (listing := self._listing(scanned)) is not None
         )
+
+    @property
+    def location_listings(self) -> tuple[ScannedRecord, ...]:
+        """``subagent_listings``, led by the record that speaks for the session.
+
+        The freshest listing does so itself, unless it is superseded: then
+        the record that places the session, or says why it is over, leads,
+        whether or not it lists a sub-agent (ADR 0230).
+        """
+        listings = self.subagent_listings
+        superseded = {scanned.path for scanned in self.superseded}
+        if not listings or listings[0].path not in superseded:
+            return listings
+        placing = self.placing
+        return (placing, *(one for one in listings if one.path != placing.path))
+
+    def _listing(self, scanned: ScannedRecord) -> ScannedRecord | None:
+        """``scanned`` as a record that lists working sub-agents, if it may."""
+        record = scanned.record
+        if record.over:
+            retains = record.retains_subagents or record.retains_other_host_subagents
+            return scanned if retains else None
+        if not self._superseding(scanned):
+            return scanned
+        tagged = record.tagged_subagents
+        if not tagged:
+            return None
+        return replace(scanned, record=replace(record, live_subagents=tagged))
 
 
 def _supersedes(
@@ -875,12 +946,14 @@ def sessions_with_live_subagents(
     it works is unknown: it may be in any Worktree of the Repository. Every
     record of ``SessionHistory.subagent_listings`` counts, and the location
     reported is the freshest one's: an ended record is the one reported when
-    it is the freshest (ADR 0095). A sub-agent's stop clears it from each of
-    those records (ADR 0102).
+    it is the freshest (ADR 0095). A superseded record says nothing of its
+    session, so where it is the freshest, the location reported is that of
+    the record that places the session or says why it is over (ADR 0230). A
+    sub-agent's stop clears it from each of those records (ADR 0102).
     """
     found: list[SessionLocation] = []
     for history in session_histories(stores, lookup):
-        listings = history.subagent_listings
+        listings = history.location_listings
         if not listings:
             continue
         freshest = listings[0]

@@ -471,10 +471,10 @@ def forget_session_subagents(
     ended record until each ``SubagentStop`` or until its Host Process is
     gone (ADR 0095). One that was stopped, was interrupted or ended with its
     session may report nothing, so a person who has checked that none still
-    works removes those records here. Only ended records are touched: a live
+    works drops those records here. Only ended records are touched: a live
     session's sub-agents are forgotten by name alone, with
-    :func:`forget_named_subagents`. Each removal is a compare-and-delete, so
-    a record a hook changed since it was read is kept. One that cannot be
+    :func:`forget_named_subagents`. Each is changed only if it still reads as
+    it was found, so one a hook changed since is kept. One that cannot be
     removed refuses the command, saying what was forgotten and what was not.
     """
     note = outcome if outcome is not None else OutcomeNote()
@@ -508,7 +508,9 @@ def forget_session_subagents(
             for one in (*changed, *retained[index:])
         ]
         with _hook_record_write(item.path, done=done, kept=kept):
-            forgotten = HookRecordStore(item.store).prune(item.path.stem, item.raw)
+            forgotten = HookRecordStore(item.store).forget_ended(
+                item.path.stem, item.raw
+            )
         if forgotten:
             note.forgot(agents)
             line = f"forgot {named_subagents(agents)} of ended session {session_id} at {item.worktree}"

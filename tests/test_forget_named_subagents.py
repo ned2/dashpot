@@ -780,14 +780,14 @@ def test_a_refusal_counts_a_record_that_changed_as_not_forgotten(
     a, b = two_worktrees(tmp_path)
     kept_ended(a, STOPPED)
     kept_ended(b, WORKING)
-    prune = HookRecordStore.prune
+    forget = HookRecordStore.forget_ended
 
     def raced(store: HookRecordStore, key: str, observed: dict[str, Any]) -> bool:
         if store.directory == session_directory(a):
             rewrite(a, liveSubagents=[STOPPED, "a-third"])
-        return prune(store, key, observed)
+        return forget(store, key, observed)
 
-    monkeypatch.setattr(HookRecordStore, "prune", raced)
+    monkeypatch.setattr(HookRecordStore, "forget_ended", raced)
     refusing_lock(monkeypatch, b)
 
     with pytest.raises(IssueWorkError) as refused:

@@ -227,7 +227,9 @@ A `SessionEnd` while the session lists live sub-agents ends the session and
 its Agent Run as before, but keeps an ended hook record listing those
 sub-agents, and that record holds the block while the session's process is
 live or its liveness unknown. Each `SubagentStop` from that process removes
-its agent, and the record goes with the last one; any other event of a
+its agent, and the record goes with the last one, or at the next observation
+where it names no process
+([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)); any other event of a
 sub-agent neither revives the session nor lists it as waiting. A
 `SessionStart` of the session on the same process, at the same Worktree,
 carries the list into the new incarnation; at another Worktree the kept
@@ -262,8 +264,14 @@ session reads waiting unless its own turn runs, and the blocker goes. A
 record whose own process is gone while it still lists such a sub-agent is
 kept, with no Agent Run or Sessions pane row of its own, until that
 sub-agent's process is gone too, and holds the blocker meanwhile, reading
-`its process gone`. A Codex terminal does not take a daemon-hosted thread on
-this way: a plain `codex resume` attaches to the daemon, whose process
+`its process gone`. The same sub-agent stays listed when its session moves
+onto the record that lists it, when it ends with a `SessionEnd` that names no
+process, and when that record is superseded by a fresher ended or gone one
+([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)).
+A superseded record lists nothing else, and neither it nor the record that
+superseded it shows a session: observation keeps both until the sub-agent
+stops, is forgotten or its process is gone, then prunes both. A Codex terminal
+does not take a daemon-hosted thread on this way: a plain `codex resume` attaches to the daemon, whose process
 publishes its hooks, and `codex --no-daemon resume` of a thread the daemon
 holds publishes nothing while it is open
 ([#460 spike](spikes/second-host-process-resume-spike.md)).
@@ -296,8 +304,8 @@ Here the blocker says the session *ended with* its sub-agents listed, and
 names the way out for one that was stopped, was interrupted or ended with its
 session and may never report: once none is still working, run
 `dashpot work forget-subagents SESSION_ID` from a Worktree of the
-Repository. That management command removes only the named session's ended
-records that list sub-agents, through the store's compare-and-delete, and
+Repository. That management command drops only the named session's ended
+records that list sub-agents, each only if no hook changed it meanwhile, and
 touches no live session, Agent Run or Work Store record; `--harness` chooses
 between two harnesses' ended sessions that share the id. When it cannot
 remove a record, it refuses on one line that names the record, the

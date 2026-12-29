@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0102-clear-a-stopped-sub-agent-from-the-records-a-moved-session-left-behind.md, 0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md
+amended-by: 0102-clear-a-stopped-sub-agent-from-the-records-a-moved-session-left-behind.md, 0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md, 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
 ---
 
 # Move a conversation switch's sub-agents to the session that runs them
@@ -202,3 +202,7 @@ apply, and both are bounded by the Host Process.
   it ends no session and starts its copy in another Host Process, so the
   takeover never applies, and the worker stays with the session that
   started it. Both rules here are unchanged.
+- Amended by [ADR 0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)
+  ([#866](https://github.com/ned2/dashpot/issues/866)): a `SubagentStop` also
+  reaches an ended record of another process, or of none, that tags the
+  sub-agent with the stop's Host Process.

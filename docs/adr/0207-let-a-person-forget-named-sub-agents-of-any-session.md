@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-28
-amended-by: 0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md
+amended-by: 0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md, 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
 ---
 
 # Let a person forget named sub-agents of any session
@@ -134,3 +134,7 @@ too, which it did not before.
   ([#829](https://github.com/ned2/dashpot/issues/829)): the text names the
   command for any live session whose end leaves a sub-agent listed, and gives
   the `--agent` form where the plain one would miss a record.
+- Amended by [ADR 0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)
+  ([#866](https://github.com/ned2/dashpot/issues/866)): an ended record that
+  names no Host Process is left listing none, for observation to prune, where
+  this decision removes one left with no sub-agent.
