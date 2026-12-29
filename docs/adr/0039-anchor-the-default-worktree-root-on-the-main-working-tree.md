@@ -68,3 +68,9 @@ is not beside them.
   durable environment — the main working tree's `.venv` or a tool
   installation — is the person's to choose; the command re-anchors nothing
   ([ADR 0008](0008-let-management-commands-mutate-on-explicit-invocation.md)).
+- Corrected for [#795](https://github.com/ned2/dashpot/issues/795): the first
+  record of `git worktree list` is not the main working tree of a submodule,
+  and neither is the parent of `git rev-parse --git-common-dir`. Both lead into
+  the outer Repository's `.git/modules/`. Dashpot asks Git which checkout that
+  Git directory belongs to, so a submodule's default Worktree Root lies beside
+  its checkout. The decision stands.

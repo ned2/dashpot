@@ -124,3 +124,8 @@ too, which it did not before.
   Worktree. That errs toward blocking, and running the command again clears it.
 - The `sub-agent` blocker's text still names a live session's end as its way
   out, and does not name this command.
+- Corrected for [#716](https://github.com/ned2/dashpot/issues/716): for a live
+  session that Codex's managed daemon hosts, the blocker's text now does name
+  `forget-subagents`, without `--agent`, as the step after ending the session.
+  For any other live session the consequence above still holds, and in no case
+  does the text offer the `--agent` form.
