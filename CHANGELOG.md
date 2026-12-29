@@ -519,10 +519,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   create` still fetches what it needs, and says when it cannot read the base's
   configuration, where it said the base had none.
 - Show `⊘`, a comparison unavailable, for a Branch whose commits were counted
-  but whose content Git could not compare. It showed `↑`, as if its work had
-  not landed. A Cleanup preview says the same; in its `--json`, such a target's integration
-  `state` is now `unknown` and its blocker `unknown-integration`, where both
-  were `unintegrated`; it still blocks, and still counts the commits.
+  but whose content Git could not compare. It showed `↑`, as if its work had not
+  landed. A Cleanup preview says the same; in its `--json`, such a target's
+  integration `state` is now `unknown` and its blocker `unknown-integration`,
+  where both were `unintegrated`; it still blocks, and still counts the commits.
 - Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
   message says, as one typed `RATE_LIMITED` is.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in
