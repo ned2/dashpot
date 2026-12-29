@@ -102,7 +102,10 @@ claims below, 13 checks in all. Receipt numbers are the trace's.
 - **`headless`.** `claude -p` published its `Stop` with the command running
   (#166), then exited with status 0 without waiting (#167). The command
   ended with it, and Worktree `a` was removable (#169). Its record stayed
-  `waiting`, since a headless exit publishes no `SessionEnd`.
+  `waiting`, since a headless exit publishes no `SessionEnd`. (Corrected
+  2026-12-29 by [#518](https://github.com/ned2/dashpot/issues/518): this exit,
+  with the command still running, published none. Other headless exits
+  [publish one](../agent-sessions.md#headless-claude--p-exits).)
 
 The entry already under `/tmp/cc-daemon-<uid>/` before the run stayed, and
 no fixture process outlived the run (#177, #178).

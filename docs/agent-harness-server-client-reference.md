@@ -240,6 +240,10 @@ and keeping both sides' entries resolves it
   sessions' commands get a credential, by where it is kept, when a supervisor
   takes a new environment, and which command lines and files hold a value that
   was inherited or given with `--settings`.
+- The [#518 run](#how-a-headless-client-exits-at-21358) on `2.1.358`
+  (2026-12-29), through Dashpot's real publisher: whether a `claude -p` client
+  publishes `SessionEnd` as it exits, in each output mode, and what a bound one
+  leaves when it is killed.
 
 ### OpenCode evidence
 
@@ -2470,6 +2474,68 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-53
   worker that published a `SessionEnd` ended 30 s after it, and a client's
   ended at once
   ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+
+### How a headless client exits at 2.1.358
+
+[Issue #518](https://github.com/ned2/dashpot/issues/518) ran `claude -p`
+clients to their exit in a disposable Dashpot Project, their hooks going to
+Dashpot's real publisher through a
+[wrapper](../scripts/experiments/claude-518/hook.mjs). Each hook left a mark as
+its shell started and a record as it finished, so a hook the exit killed is
+told from one never invoked. A
+[verifier](../scripts/experiments/claude-518/verify.mjs) checks this section
+against the [trace](spikes/measurements/issue-518-claude-trace.jsonl). Run it
+outside every Claude Code session, which it refuses to start below, with
+`TMPDIR` naming a private directory. It takes about 15 minutes:
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/claude-518/run.mjs \
+  <2.1.358 binary> 2.1.358
+node scripts/experiments/claude-518/verify.mjs docs/spikes/measurements/issue-518-claude-trace.jsonl
+```
+
+| How the client ends | Exit status | `SessionEnd` |
+| --- | --- | --- |
+| Its turn ends, with nothing left running | 0 | `other` |
+| Its turn leaves a background command running | 0, once the command has ended and one more turn has run | `other` |
+| An API error ends its turn | 1 | `other` |
+| It reaches its wait ceiling with a background sub-agent still working | 0 | `other` |
+| SIGINT while a command of its turn runs | 0 | `other` |
+| SIGTERM while a command of its turn runs | 143 | `other` |
+| SIGKILL, during its turn or while it waits for a background command | None | None |
+
+- **Output modes.** The first three rows held with plain, `json` and
+  `stream-json` output, and with `stream-json` input as an SDK client sends
+  it: 10 runs each of the first two rows with plain and with `stream-json`
+  output, 3 of every other combination. The remaining rows were measured 3
+  times or more each with plain and `stream-json` output.
+- **The hook is waited for.** Every `SessionEnd` hook finished before the
+  client exited, one that took 3 s included.
+- **The wait ceiling** is `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS`, 10 minutes by
+  default and 2 s for the clients with a background sub-agent in this run. It
+  does not cut short the wait for a background
+  command of the main conversation
+  ([documented](https://code.claude.com/docs/en/headless#background-tasks-at-exit)).
+- **2.1.289 differed** in one case. Its client exited about 5 s after a turn
+  that left a background command running, with status 0 and no `SessionEnd`
+  ([#466's trace](spikes/measurements/issue-466-claude-trace.jsonl), #166 and
+  #167). A headless client of that release with nothing running published one
+  ([#448's trace](spikes/measurements/issue-448-claude-trace.jsonl), #202,
+  #356 and #419). The
+  [changelog](https://code.claude.com/docs/en/changelog) has `claude -p` wait
+  for a background command from 2.1.292, and fixes `SessionEnd` hooks
+  "sometimes not running when you exit while a background command is still
+  running" in 2.1.300. Neither release was run.
+- **What a killed client leaves running.** The command it was running, in its
+  turn or in the background, outlived it every time and blocked the Worktree's
+  Cleanup with a `process` obstacle. The runner then ended the command, so the
+  next point says what the session alone leaves.
+- **What a killed client leaves in Dashpot.** An unbound session's record stays
+  as its last event wrote it until observation removes it, and blocks nothing.
+  A bound session's Agent Run is orphaned and blocks its Worktree. Both ways
+  out that [Agent sessions](agent-sessions.md#headless-claude--p-exits) gives
+  were measured. A session resumed and killed again kept the same run,
+  orphaned under the new Host Process.
 
 ### Sub-agents waiting on their own background work at 2.1.358
 

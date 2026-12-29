@@ -164,8 +164,9 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-659-claude-2.1.358-trace.jsonl.gz`](issue-659-claude-2.1.358-trace.jsonl.gz) | Gzipped JSONL trace, Claude Code 2.1.358 | [#659](https://github.com/ned2/dashpot/issues/659) | [`claude-659`](../../../scripts/experiments/claude-659/) | [Claude Code credential reach](../claude-code-credential-reach-spike.md) |
 | [`issue-659-opencode-trace.jsonl`](issue-659-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#659](https://github.com/ned2/dashpot/issues/659) | [`opencode-659`](../../../scripts/experiments/opencode-659/) | [OpenCode and Codex keyring credential reach](../opencode-and-keyring-credential-reach-spike.md) |
 | [`issue-659-codex-keyring-trace.jsonl`](issue-659-codex-keyring-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#659](https://github.com/ned2/dashpot/issues/659) | [`codex-659-keyring`](../../../scripts/experiments/codex-659-keyring/) | [OpenCode and Codex keyring credential reach](../opencode-and-keyring-credential-reach-spike.md) |
+| [`issue-518-claude-trace.jsonl`](issue-518-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#518](https://github.com/ned2/dashpot/issues/518) | [`claude-518`](../../../scripts/experiments/claude-518/) | [Harness reference: how a headless client exits at 2.1.358](../../agent-harness-server-client-reference.md#how-a-headless-client-exits-at-21358) |
 
-The #279, #327, #472, #526, #527, #530, #531, #659 shell snapshot, #717 and #775 traces and the #161, #162, #163 and #356 acceptance
+The #279, #327, #472, #518, #526, #527, #530, #531, #659 shell snapshot, #717 and #775 traces and the #161, #162, #163 and #356 acceptance
 traces are the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or
