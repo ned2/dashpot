@@ -9,11 +9,16 @@ record, observation and ``assess_worktree_occupancy`` (ADR 0230).
 
 from __future__ import annotations
 
+import contextlib
+import os
+import shutil
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from dashpot.core.git import GitError
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions.harnesses import Harness
 from dashpot.sessions.hook_publish import publish_hook_event
@@ -22,7 +27,9 @@ from dashpot.sessions.hook_records import (
     HookRecordStore,
     build_hook_record,
     session_directory,
+    state_directory,
 )
+from dashpot.sessions.integrate import IntegrationEnvironment, integration_status
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.work import forget_named_subagents, forget_session_subagents
 from factories import git
@@ -609,3 +616,227 @@ def test_a_live_session_beside_a_superseded_record_is_the_one_described(
         assert run.observation_target == str(third)
         (blocker,) = sub_agent_blockers(linked, everywhere, alive(LEAD))
         assert blocker == ((WORKER,), "live")
+
+
+# What ``integrate --status`` says of the records observation keeps or prunes.
+
+
+def stale(at: Path, lookup: ProcessLookup) -> list[str]:
+    """What ``--status`` run at ``at`` says of each ended or gone record it finds."""
+    return [
+        line.split(", ", 1)[1]
+        for line in reported(at, lookup)
+        if line.startswith("  stale:")
+    ]
+
+
+def reported(at: Path, lookup: ProcessLookup) -> list[str]:
+    """The lines of ``integrate claude-code --status`` run at ``at``."""
+    return integration_status(
+        "claude-code",
+        at.parent / "claude-home",
+        state_dir=state_directory(),
+        current=at,
+        environment=IntegrationEnvironment(lookup=lookup, environ={}),
+    )
+
+
+ELSEWHERE = (
+    "because it supersedes an older record of this session with 1 sub-agent "
+    f"listed as working ({WORKER} on"
+)
+UNTIL = "until each stops or its Host Process exits"
+
+
+@pytest.mark.parametrize(
+    ("supersede", "ending"),
+    [
+        (superseded_by_an_exit, f"pid {RESUMED.pid} gone (no SessionEnd delivered)"),
+        (superseded_by_an_end, "ended by SessionEnd"),
+    ],
+    ids=["gone", "ended"],
+)
+def test_status_says_a_record_is_kept_for_the_one_it_supersedes(
+    worktrees: list[Path], supersede: Any, ending: str
+) -> None:
+    main, linked = worktrees
+    left = supersede(worktrees)
+    kept = on_disk(worktrees)
+
+    assert stale(linked, left) == [
+        f"{ending}, kept {ELSEWHERE} pid {LEAD.pid}) {UNTIL}"
+    ]
+    # The superseded record is not over, so it is not listed as stale itself.
+    assert stale(main, left) == []
+    # What it says is what observation does, and it wrote nothing itself.
+    assert on_disk(worktrees) == kept
+    observed(left, *worktrees)
+    assert on_disk(worktrees) == kept
+
+
+def test_status_names_the_way_out_for_a_superseded_worker_of_an_unknown_process(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    left = superseded_by_an_end(worktrees)
+    damage(main)
+
+    assert stale(linked, left) == [
+        f"ended by SessionEnd, kept {ELSEWHERE} an unknown Host Process) until "
+        "each stops; no process's exit clears one on an unknown Host Process, so a "
+        "person who has checked that none of those is still working can run "
+        f"dashpot work forget-subagents {CLAUDE_SESSION} --harness claude-code "
+        f"--agent {WORKER}"
+    ]
+
+
+def test_status_gives_both_reasons_an_ended_record_is_kept(
+    worktrees: list[Path],
+) -> None:
+    _main, linked = worktrees
+    superseded_by_an_end(worktrees)
+
+    assert stale(linked, BOTH) == [
+        f"ended by SessionEnd, kept for its 1 sub-agent listed as working ({SECOND} "
+        f"on pid {RESUMED.pid}) and {ELSEWHERE} pid {LEAD.pid}) {UNTIL}"
+    ]
+
+
+def emptied(at: Path) -> None:
+    """An ended record at ``at`` that names no process and lists nothing any more."""
+    left_unnamed(at)
+    publish_unnamed(at, "SessionEnd")
+    publish(at, "SubagentStop", WORKER, lookup=BOTH)
+    ended = record(at, CLAUDE_SESSION)
+    assert (ended["state"], ended["liveSubagents"]) == ("ended", [])
+
+
+def test_status_says_an_ordinary_ended_record_is_pruned_next(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    emptied(main)
+
+    assert stale(main, BOTH) == ["ended by SessionEnd (pruned on next observation)"]
+    assert len(on_disk(worktrees)) == 1
+    assert_nothing_left(worktrees, BOTH)
+
+
+ENDED_UNKNOWN = (
+    "ended by SessionEnd (pruned on next observation unless it supersedes a "
+    "record that lists a working sub-agent, which is unknown: {})"
+)
+GONE_UNKNOWN = (
+    f"pid {RESUMED.pid} gone (no SessionEnd delivered); whether it is kept because "
+    "it supersedes a record that lists a working sub-agent is unknown: {}"
+)
+
+
+@contextlib.contextmanager
+def unreadable(store: Path, how: str) -> Generator[Path]:
+    """Make ``store`` unreadable, yielding the path ``--status`` should name."""
+    name = f"{CLAUDE_SESSION}.json"
+    if how == "record":
+        (store / name).write_text("{")
+        # Another session's record says nothing of this one.
+        (store / "another-session.json").write_text("{")
+        yield store / name
+    elif how == "file":
+        shutil.rmtree(store)
+        store.write_text("")
+        yield store
+    else:
+        closed = store if how == "closed" else store.parent
+        mode = closed.stat().st_mode
+        closed.chmod(0)
+        try:
+            yield store
+        finally:
+            closed.chmod(mode)
+
+
+not_as_root = pytest.mark.skipif(os.geteuid() == 0, reason="root reads any directory")
+
+
+@pytest.mark.parametrize(
+    ("supersede", "said"),
+    [
+        (superseded_by_an_exit, GONE_UNKNOWN),
+        (superseded_by_an_end, ENDED_UNKNOWN),
+    ],
+    ids=["gone", "ended"],
+)
+@pytest.mark.parametrize(
+    "how",
+    [
+        "record",
+        "file",
+        pytest.param("closed", marks=not_as_root),
+        pytest.param("closed-parent", marks=not_as_root),
+    ],
+)
+def test_status_does_not_take_what_it_cannot_read_elsewhere_as_nothing(
+    worktrees: list[Path], supersede: Any, said: str, how: str
+) -> None:
+    main, linked = worktrees
+    left = supersede(worktrees)
+
+    with unreadable(session_directory(main), how) as unread:
+        lines = stale(linked, left)
+        own = reported(main, left)
+
+    assert lines == [said.format(f"cannot read {unread}")]
+    if how != "record":
+        assert f"session records for this Project: unknown: cannot read {unread}" in own
+
+
+def in_the_global_store(at: Path) -> None:
+    """Move the session's record at ``at`` to the store outside configured Projects."""
+    state_directory().mkdir(parents=True, exist_ok=True)
+    path = session_directory(at) / f"{CLAUDE_SESSION}.json"
+    path.rename(state_directory() / path.name)
+
+
+def test_status_says_what_a_global_record_is_kept_for_only_from_its_repository(
+    tmp_path: Path, worktrees: list[Path]
+) -> None:
+    main, linked = worktrees
+    left = superseded_by_an_end(worktrees)
+    in_the_global_store(linked)
+    unrelated = repository(tmp_path / "unrelated")
+
+    assert stale(main, left) == [
+        f"ended by SessionEnd, kept {ELSEWHERE} pid {LEAD.pid}) {UNTIL}"
+    ]
+    assert stale(unrelated, left) == [
+        ENDED_UNKNOWN.format(f"the store of {linked} was not read")
+    ]
+    # Outside any Repository.
+    assert stale(tmp_path, left) == [ENDED_UNKNOWN.format("only this store was read")]
+
+
+def test_status_reads_one_store_where_git_lists_no_worktrees(
+    worktrees: list[Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _main, linked = worktrees
+    left = superseded_by_an_end(worktrees)
+
+    def failing(root: Path) -> list[Path]:
+        raise GitError(["worktree", "list"], root, detail="timed out")
+
+    monkeypatch.setattr(
+        "dashpot.sessions.integrate.diagnostics.repository_worktrees", failing
+    )
+
+    assert stale(linked, left) == [ENDED_UNKNOWN.format("only this store was read")]
+
+
+def test_status_names_a_global_store_it_cannot_read(worktrees: list[Path]) -> None:
+    main, _linked = worktrees
+    state_directory().parent.mkdir(parents=True, exist_ok=True)
+    state_directory().write_text("")
+
+    assert (
+        "session records outside configured Projects: unknown: cannot read "
+        f"{state_directory()}"
+    ) in reported(main, BOTH)

@@ -315,7 +315,14 @@ sub-agents it had already forgotten and those it had not; run it again once
 the cause is fixed.
 `dashpot integrate <harness> --status` reports such a record as stale,
 naming the sub-agents that keep it and the process it waits for, or the
-command that forgets one whose process cannot be read.
+command that forgets one whose process cannot be read. An ended or gone record
+can also be kept because it supersedes an older record of the session that still
+lists a sub-agent
+([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)).
+The report then says so, and names that sub-agent. Any other ended record is
+reported as pruned on the next observation. Where a store or record that could
+say which it is was not read, the report says that this is unknown, as it does
+for a session of another Repository in the store outside configured Projects.
 
 With `--agent`, the same command forgets only the sub-agents a person names,
 and the session need not have ended
@@ -1909,7 +1916,12 @@ session the command belongs to; that explicit claim is validated like any
 other. `dashpot integrate <harness> --status` reports the identity the
 current environment claims for that harness and whether its hook record here
 confirms or rejects it, which is the first thing to check when a sandboxed
-`work start` is refused.
+`work start` is refused. The report also compares the claim with the enclosing
+harness, as `work start` does. An identity that a shell of OpenCode inherited
+from Codex is therefore reported as rejected, below a running server and below
+an orphaned `opencode-pty` daemon alike. Where neither a harness process nor
+its shell daemon can be seen, as from a sandbox, the hook record alone confirms
+the claim.
 
 The Work Store is the sole authority for Issue association. Collection
 correlates each recorded run with the hook's lifecycle observations by Agent

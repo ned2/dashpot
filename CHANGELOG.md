@@ -566,6 +566,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   does. The command acted for the other session, which could start, switch or
   end its Issue work. It was already refused while the server ran, and where
   Dashpot's OpenCode plugin is loaded these shells make no such claim.
+- Say in `dashpot integrate <harness> --status` that an identity is rejected,
+  and why, where `dashpot work start` refuses it because the command runs in
+  another harness, such as Codex's identity in a shell OpenCode runs. The report
+  called it confirmed.
+- Say in `dashpot integrate <harness> --status` when the record of an ended or
+  exited session is kept because it supersedes an older one that still lists a
+  working sub-agent, and name that sub-agent. The report called every ended
+  record that lists no sub-agent a legacy one that the next observation prunes.
+  It now also says when it cannot tell, and names a store of session records it
+  cannot read instead of counting it as empty.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

@@ -467,9 +467,10 @@ def is_opencode_host_process(process: ProcessIdentity) -> bool:
     :func:`is_opencode_shell_daemon` identifies no session: it has another
     harness's claim refused there, explains a refusal, and raises a doubt that
     a person runs the command. The curl install names the executable
-    ``opencode`` and the npm one ``opencode.exe``, on Linux too. A client, the
-    TUI included, is never a shell's ancestor, so the nearest match is always
-    the server.
+    ``opencode`` and the npm one ``opencode.exe``, on Linux too. A client can
+    be a shell's ancestor too: ``opencode run`` stands above the private
+    ``opencode serve --stdio`` server it starts, measured at 2.6.7. The server
+    is still the nearest match.
     """
     return Path(process.command).name.lower() in {"opencode", "opencode.exe"}
 

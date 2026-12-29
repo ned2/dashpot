@@ -7,14 +7,15 @@ identity this command's environment claims.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import contextlib
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ...core.git import GitError
 from ...core.harness_names import HARNESS_DISPLAY
 from ...core.state_paths import is_configured_checkout
 from ...core.working_directory import current_directory
-from ...core.worktree_paths import same_path, worktree_root
+from ...core.worktree_paths import repository_worktrees, same_path, worktree_root
 from ..harnesses import (
     SESSION_OVERRIDE_VARIABLE,
     HarnessError,
@@ -29,15 +30,19 @@ from ..hook_records import session_directory, state_directory
 from ..hook_scan import (
     SessionRecordSummary,
     StaleSessionRecord,
+    reachable_hook_stores,
     summarize_session_records,
 )
 from ..processes import (
     ProcessAbsent,
+    ProcessKey,
     ProcessLookup,
     ProcessUnobservable,
     observe_agent_ancestry,
+    one_process_observation,
 )
 from ..session_exits import forget_subagents_command, named_subagents
+from ..session_identity import enclosing_harness_mismatch, enclosing_host
 from .registry import HarnessIntegration
 
 
@@ -46,7 +51,8 @@ def record_store_status(
 ) -> list[str]:
     """Report the session stores visible from here: Project-local and global.
 
-    Each store's records are classified at this moment without being pruned;
+    Each store's records are classified at this moment without being pruned,
+    beside those of the Repository's other stores that decide what is kept;
     stale records name the session so undelivered SessionEnd hooks can be
     diagnosed here rather than on the workspace Diagnostics surface.
     """
@@ -55,21 +61,23 @@ def record_store_status(
         root = worktree_root(current or current_directory())
     except GitError:
         root = None
+    directory = state_dir or state_directory()
+    stores: list[Path] | None = None
+    if root is not None:
+        # Unlisted Worktrees leave the other stores unknown.
+        with contextlib.suppress(GitError):
+            stores = reachable_hook_stores(repository_worktrees(root), directory)
     if root is not None and is_configured_checkout(root):
         local = session_directory(root)
         messages.extend(
             _describe_records(
-                "for this Project", summarize_session_records(local, lookup)
+                "for this Project",
+                summarize_session_records(local, lookup, stores=stores),
             )
         )
-    directory = state_dir or state_directory()
-    if directory.is_dir():
-        messages.extend(
-            _describe_records(
-                "outside configured Projects",
-                summarize_session_records(directory, lookup),
-            )
-        )
+    summary = summarize_session_records(directory, lookup, stores=stores)
+    if summary.unlistable or directory.is_dir():
+        messages.extend(_describe_records("outside configured Projects", summary))
     else:
         messages.append(
             f"session records outside configured Projects: none ({directory} "
@@ -88,8 +96,20 @@ def claimed_identity_status(
 
     This is the identity a sandboxed ``dashpot work start`` would use, so
     whether it names a live hook record here is what to check when opt-in
-    from a sandbox is refused.
+    from a sandbox is refused. A claim ``work start`` refuses because it is
+    not of the harness enclosing this command is rejected here too.
     """
+    # The ancestry and the claim are two readings of one Host Process.
+    with one_process_observation():
+        return _claimed_identity_status(spec, current, lookup, environ)
+
+
+def _claimed_identity_status(
+    spec: HarnessIntegration,
+    current: Path | None,
+    lookup: ProcessLookup,
+    environ: Mapping[str, str],
+) -> list[str]:
     try:
         claim = override_claim(environ)
     except HarnessError as exc:
@@ -126,6 +146,14 @@ def claimed_identity_status(
         validated = validate_session_claim(claim, root, lookup)
     except SessionClaimError as exc:
         return [f"{prefix}, rejected: {exc}"]
+    ancestry = observe_agent_ancestry(lookup)
+    mismatch = enclosing_harness_mismatch(validated, ancestry)
+    if mismatch is not None:
+        host = enclosing_host(ancestry)
+        if host is not None:
+            harness, process = host
+            mismatch += f" ({HARNESS_DISPLAY[harness]} pid {process.pid})"
+        return [f"{prefix}, rejected: {mismatch}"]
     # The freshest record may sit in another Worktree of the Repository, as
     # after a move whose record at the destination could not be written, and
     # then the session is not here, whatever directory this command runs in.
@@ -179,6 +207,8 @@ def _opencode_host_mode_status(pid: int, lookup: ProcessLookup) -> str:
 
 
 def _describe_records(scope: str, summary: SessionRecordSummary) -> list[str]:
+    if summary.unlistable:
+        return [f"session records {scope}: unknown: cannot read {summary.directory}"]
     unknown = f"{summary.unknown} unknown"
     if summary.unknown_reasons:
         reasons = ", ".join(reason for reason, _count in summary.unknown_reasons)
@@ -204,21 +234,24 @@ def _describe_stale(record: StaleSessionRecord) -> str:
         if record.outcome == "ended"
         else f"{process} gone (no SessionEnd delivered)"
     )
+    reasons: list[str] = []
     if record.retained_subagents:
-        agents = [
-            f"{agent} on pid {host[0]}"
-            if host is not None
-            else f"{agent} on an unknown Host Process"
-            for agent, host in record.retained_subagents
-        ]
-        kept = f"{ending}, kept for its {named_subagents(agents)} until each stops"
+        reasons.append(f"for its {_named_with_hosts(record.retained_subagents)}")
+    if record.superseded_subagents:
+        reasons.append(
+            "because it supersedes an older record of this session with "
+            f"{_named_with_hosts(record.superseded_subagents)}"
+        )
+    if reasons:
+        agents = [*record.retained_subagents, *record.superseded_subagents]
+        kept = f"{ending}, kept {' and '.join(reasons)} until each stops"
         # Those whose Host Process is recorded unreadably (ADR 0225).
-        unread = [agent for agent, host in record.retained_subagents if host is None]
+        unread = [agent for agent, host in agents if host is None]
         if len(unread) < len(agents):
             kept += " or its Host Process exits"
         if unread:
             command = forget_subagents_command(
-                record.harness, record.session_id, unread
+                record.harness, record.session_id, list(dict.fromkeys(unread))
             )
             kept += (
                 "; no process's exit clears one on an unknown Host Process, so a "
@@ -226,6 +259,26 @@ def _describe_stale(record: StaleSessionRecord) -> str:
                 f"run {command}"
             )
         return text + kept
+    supersedes = "it supersedes a record that lists a working sub-agent"
+    unknown = record.supersession_unknown
     if record.outcome == "ended":
-        return text + "ended by SessionEnd (legacy record; pruned on next observation)"
+        fate = "pruned on next observation"
+        if unknown is not None:
+            fate += f" unless {supersedes}, which is unknown: {unknown}"
+        return f"{text}{ending} ({fate})"
+    if unknown is not None:
+        ending += f"; whether it is kept because {supersedes} is unknown: {unknown}"
     return text + ending
+
+
+def _named_with_hosts(
+    subagents: Sequence[tuple[str, ProcessKey | None]],
+) -> str:
+    return named_subagents(
+        [
+            f"{agent} on pid {host[0]}"
+            if host is not None
+            else f"{agent} on an unknown Host Process"
+            for agent, host in subagents
+        ]
+    )

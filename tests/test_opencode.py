@@ -27,6 +27,7 @@ import pytest
 from dashpot import hook
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log import EventLogDestination
+from dashpot.core.harness_names import Harness
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions import opencode_publish
@@ -1350,6 +1351,7 @@ def test_a_shell_daemon_leaves_a_refusals_explanation_as_below_its_server(
     ],
 )
 def test_a_claim_below_an_orphaned_shell_daemon_opts_in(
+    tmp_path: Path,
     project: Path,
     below: Callable[..., ProcessLookup],
     server: Server,
@@ -1368,6 +1370,8 @@ def test_a_claim_below_an_orphaned_shell_daemon_opts_in(
     (held,) = WorkStore(project).active()[0]
     assert held.session_process is not None
     assert held.session_process.pid == SERVER.pid
+    status = claimed_here(tmp_path, project, lookup, server.claim())
+    assert status[0].endswith("confirmed by its live hook record")
 
 
 @pytest.mark.parametrize(
@@ -1502,6 +1506,129 @@ def test_an_orphaned_shell_daemon_never_corroborates_another_harness(
     assert WorkStore(project).active() == held
 
 
+INHERITED = pytest.mark.parametrize(
+    ("host", "environ", "harness", "claimed"),
+    [
+        pytest.param(
+            CODEX,
+            CODEX_ENVIRON,
+            "codex",
+            f"Codex session {CODEX_SESSION} (from Codex environment)",
+            id="codex",
+        ),
+        pytest.param(
+            CLAUDE,
+            CLAUDE_ENVIRON,
+            "claude-code",
+            f"Claude Code session {CLAUDE_SESSION} (from Claude Code environment)",
+            id="claude-code",
+        ),
+        pytest.param(
+            CODEX,
+            {"DASHPOT_AGENT_SESSION": f"codex:{CODEX_SESSION}"},
+            "codex",
+            f"Codex session {CODEX_SESSION} (from DASHPOT_AGENT_SESSION)",
+            id="override",
+        ),
+    ],
+)
+CORROBORATES = "the claimed Agent Session Identity does not corroborate the enclosing"
+
+
+@INHERITED
+@pytest.mark.parametrize(
+    ("above", "adopted", "reason"),
+    [
+        pytest.param(
+            (SERVER,), False, f"harness process (OpenCode pid {SERVER.pid})", id="live"
+        ),
+        pytest.param(
+            (SHELL_DAEMON, SERVER),
+            False,
+            f"harness process (OpenCode pid {SERVER.pid})",
+            id="live-with-a-daemon",
+        ),
+        pytest.param((SHELL_DAEMON,), False, "harness, OpenCode", id="orphan"),
+        pytest.param((SHELL_DAEMON,), True, "harness, OpenCode", id="adopted-orphan"),
+    ],
+)
+def test_status_rejects_an_identity_work_start_refuses_in_opencode(
+    tmp_path: Path,
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    host: ProcessIdentity,
+    environ: Mapping[str, str],
+    harness: Harness,
+    claimed: str,
+    above: tuple[ProcessIdentity, ...],
+    adopted: bool,
+    reason: str,
+) -> None:
+    """The claimed session is live, and its hook record names it, but not here."""
+    session = CLAUDE_SESSION if harness == "claude-code" else CODEX_SESSION
+    published = hook_record(project, session, harness, host)
+    stored = published.read_bytes()
+    chain = below(*above, *((host,) if adopted else ()))
+
+    def lookup(pid: int) -> ProcessObservation:
+        return ProcessPresent(host) if pid == host.pid else chain(pid)
+
+    lines = claimed_here(tmp_path, project, lookup, environ, harness)
+
+    assert lines == [
+        f"Agent Session identity claimed here: {claimed}, rejected: "
+        f"{CORROBORATES} {reason}"
+    ]
+    with pytest.raises(IssueWorkError, match=CORROBORATES):
+        start_issue_work(project, "build-observer", lookup=lookup, environ=environ)
+    assert published.read_bytes() == stored
+
+
+@INHERITED
+def test_status_confirms_an_identity_whose_harness_a_sandbox_hides(
+    tmp_path: Path,
+    project: Path,
+    host: ProcessIdentity,
+    environ: Mapping[str, str],
+    harness: Harness,
+    claimed: str,
+) -> None:
+    """No process can be compared, so the hook record alone confirms it (ADR 0007)."""
+    session = CLAUDE_SESSION if harness == "claude-code" else CODEX_SESSION
+    hook_record(project, session, harness, host)
+    sandboxed = unobservable("isolated-namespace")
+
+    lines = claimed_here(tmp_path, project, sandboxed, environ, harness)
+
+    assert lines == [
+        f"Agent Session identity claimed here: {claimed}, confirmed by its "
+        "unknown hook record"
+    ]
+    start_issue_work(project, "build-observer", lookup=sandboxed, environ=environ)
+    assert len(WorkStore(project).active()[0]) == 1
+
+
+def test_status_rejects_the_identity_of_another_process_of_the_harness(
+    tmp_path: Path, project: Path, below: Callable[..., ProcessLookup]
+) -> None:
+    hook_record(project, CODEX_SESSION, "codex", CODEX)
+    another = replace(CODEX, pid=CODEX.pid + 1)
+    chain = below(another)
+
+    def lookup(pid: int) -> ProcessObservation:
+        return ProcessPresent(CODEX) if pid == CODEX.pid else chain(pid)
+
+    (line,) = claimed_here(tmp_path, project, lookup, CODEX_ENVIRON, "codex")
+
+    assert line.endswith(
+        f"rejected: {CORROBORATES} harness process (Codex pid {another.pid})"
+    )
+    with pytest.raises(IssueWorkError, match=CORROBORATES):
+        start_issue_work(
+            project, "build-observer", lookup=lookup, environ=CODEX_ENVIRON
+        )
+
+
 @pytest.mark.parametrize(
     ("host", "environ", "harness"),
     [
@@ -1606,12 +1733,16 @@ STANDALONE = ProcessIdentity(
 
 
 def claimed_here(
-    tmp_path: Path, project: Path, lookup: ProcessLookup, environ: Mapping[str, str]
+    tmp_path: Path,
+    project: Path,
+    lookup: ProcessLookup,
+    environ: Mapping[str, str],
+    harness: Harness = "opencode",
 ) -> list[str]:
-    """The lines of ``integrate opencode --status`` about this command's session."""
+    """The lines of ``integrate <harness> --status`` about this command's session."""
     messages = integration_status(
-        "opencode",
-        tmp_path / "opencode-home",
+        harness,
+        tmp_path / f"{harness}-home",
         state_dir=tmp_path / "state",
         current=project,
         environment=IntegrationEnvironment(
