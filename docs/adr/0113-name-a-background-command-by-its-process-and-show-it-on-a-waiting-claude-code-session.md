@@ -1,9 +1,16 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md
 ---
 
 # Name a background command by its process, and show it on a waiting Claude Code session
+
+**Amended 2026-12-29:** the display this decision deferred is in place.
+[ADR 0227](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md)
+gives its form, says that `work show` does not carry it and that it crosses
+neither a `/clear` nor an exit to the background, and ends it at more events than
+the next `Stop`.
 
 A harness can leave a command running after the turn that started it ends:
 a Claude Code `run_in_background` Bash command, a Codex background terminal

@@ -66,6 +66,7 @@ class ObservedActivity:
     last_activity_at: str | None
     turn_started_at: str | None
     asked_at: str | None = None
+    background_commands: int | None = None
 
 
 BootTime = Callable[[], datetime | None]
@@ -238,6 +239,7 @@ class ObservedActivityIndex:
             session.run.last_activity_at,
             session.run.turn_started_at,
             session.run.asked_at,
+            session.run.background_commands,
         )
 
     def consumed(self, session: HookSessionObservation) -> bool:
@@ -560,6 +562,7 @@ def work_to_run(
         last_activity_at=observed.last_activity_at,
         turn_started_at=observed.turn_started_at,
         asked_at=observed.asked_at,
+        background_commands=observed.background_commands,
         started_at=work.started_at,
         workers=tuple(workers),
     )
@@ -731,6 +734,9 @@ def record_to_session(
                 last_activity_at=record.last_activity_at,
                 turn_started_at=record.turn_started_at,
                 asked_at=record.asked_at if state == "asking" else None,
+                background_commands=(
+                    record.background_commands or None if state == "waiting" else None
+                ),
             ),
             record.process_key,
             LivenessObservation(

@@ -250,6 +250,10 @@ and keeping both sides' entries resolves it
 - The [#720 run](#goal-continuations-at-21358) on `2.1.358` (2026-12-29): what
   hooks and a mod hear when a goal that is not met continues a turn, and what
   Dashpot shows of it.
+- The [#517 run](#waiting-on-a-background-command-at-21358) on `2.1.358`
+  (2026-12-29): what a session's `Stop` lists of the commands it left running,
+  whether a `/clear`, an exit to the background or a `/compact` goes on listing
+  them, and what Dashpot shows of it.
 
 ### OpenCode evidence
 
@@ -3079,6 +3083,46 @@ an agent team.
 
 ```bash
 node scripts/experiments/claude-720/verify.mjs docs/spikes/measurements/issue-720-claude-2.1.358-trace.jsonl
+```
+
+### Waiting on a background command at 2.1.358
+
+The [#517 run](../scripts/experiments/claude-517/run.mjs) asks which session a
+`run_in_background` Bash command belongs to as its session changes, and what
+Dashpot shows of the wait. It ran on Linux on 2026-12-29 in an interactive
+terminal, with an isolated configuration, no login, a local model server, and
+every event Dashpot subscribes going to its real publisher
+([trace](spikes/measurements/issue-517-claude-trace.jsonl),
+[verifier](../scripts/experiments/claude-517/verify.mjs)). Measured:
+
+- **The `Stop` of a turn lists each command it left running**, with `type`
+  `shell`, `status` `running` and its command line. The events Dashpot
+  subscribes that are no stop, such as `SessionStart`, `UserPromptSubmit` and
+  `Interrupt`, list no tasks.
+- **A `/clear` leaves the commands running, and hands them to the next session.**
+  Its `SessionStart` says nothing of them. Its first `Stop` lists them, and the
+  end of each wakes it.
+- **So does "Move to background and exit".** The fork's `SessionStart` comes
+  from another Host Process, within a second of the first session's `SessionEnd`,
+  and has no field that names that session. Across runs, either came first (seen,
+  not verified).
+- **A `/compact` changes nothing.** The same session waits, and is woken.
+- **An interrupted turn leaves an earlier command running**, and that command's
+  end still wakes the session.
+- **A command killed from outside wakes the session**, whose `Stop` then lists
+  none. One the person stops in `/tasks` does not: no notice and no `Stop` came
+  within 40 s, and the next prompt's `Stop` listed none. Nor did the
+  `SubagentStop` that a `/compact` publishes for its helper.
+- **Dashpot showed each of these as
+  [ADR 0227](adr/0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md)
+  says**, the last with its count left standing until that stop.
+
+**Unknown:** the same in a `--bg` session, the Desktop app, an IDE extension or
+an agent team, and for a command stopped with the `TaskStop` tool.
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/claude-517/run.mjs ~/.local/share/claude/versions/2.1.358 2.1.358
+node scripts/experiments/claude-517/verify.mjs docs/spikes/measurements/issue-517-claude-trace.jsonl
 ```
 
 ### The Agent SDK normally owns a CLI subprocess

@@ -281,6 +281,10 @@ mod's, or Codex's `PostModelRequest`
 ([`turn_reports.py`](../src/dashpot/sessions/turn_reports.py)). Nearly all of
 Codex's change nothing, and exit before the publisher loads
 ([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)).
+A Claude Code `Stop` also lists the Background Commands the session left running.
+The Harness Adapter counts them, and the record keeps the number while the
+session is in that wait
+([ADR 0227](adr/0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md)).
 
 The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose
@@ -679,7 +683,8 @@ displays. `ACTIVITY` names the age it is showing rather than leaving one
 number to mean several things: `asking 14m` is how long the oldest open
 permission ask has waited, `running 14m` is how long the current turn has been
 going, `idle 14m` is how long the session has been quiet since its last
-observed event, and `started 3d ago` is a run nothing has observed yet, whose
+observed event, `waiting on command 14m` is the same quiet in a session that a
+Background Command's end will wake, and `started 3d ago` is a run nothing has observed yet, whose
 Work Store start time is reported as the different fact it is. Activity is
 observed at turn boundaries and, permission asks aside, not within a turn,
 which is a measured decision rather than an omission

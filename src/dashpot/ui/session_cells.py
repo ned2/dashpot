@@ -54,7 +54,8 @@ STATE_DESCRIPTION = (
     "and as a permission ask opens and ends: "
     "asking while a tool call waits for a person to grant it permission, which "
     "only OpenCode sessions report, running while a turn is in progress, "
-    "waiting while idle between turns, "
+    "waiting while idle between turns, whether for a person or for a "
+    "background command, which ACTIVITY tells apart, "
     "unknown when no lifecycle hook has reported it or its liveness "
     "cannot be confirmed, and orphaned when its process is gone without a "
     "graceful end while its Agent Run is still held, which resuming a Claude "
@@ -95,7 +96,10 @@ ACTIVITY_DESCRIPTION = (
     "how long the session has been doing what it is doing, observed at turn "
     "boundaries rather than within a turn: running 14m is the current turn's "
     "duration so far, or running alone when the turn's start is unknown, "
-    "idle 14m how long it has been quiet since its last observed event, and "
+    "idle 14m how long it has been quiet since its last observed event, "
+    "waiting on command 14m the same for a Claude Code session whose last turn "
+    "left a background command running, whose end wakes it with no answer from "
+    "a person, and "
     "started 3d ago an Agent Run no hook has observed yet, dated from its "
     "Work Store start; last seen 2h ago when an Orphaned Agent Run's session "
     "was last observed, followed by host restarted when the host has booted "
@@ -161,10 +165,11 @@ def activity_text(session: AgentRun, now: datetime) -> str:
 
     A permission ask's age, a running turn's age and an idle session's age are
     different facts that read alike as a bare age, so the cell says which one
-    it is. A run nothing
-    has observed reports when its work began rather than borrowing that
-    timestamp as an activity it never saw. An Orphaned Agent Run is not idle:
-    nothing is running it, so the cell says when it was last seen.
+    it is. A session that a Background Command's end will wake says that it
+    waits on that, not on a person (ADR 0227). A run nothing has observed
+    reports when its work began rather than borrowing that timestamp as an
+    activity it never saw. An Orphaned Agent Run is not idle: nothing is
+    running it, so the cell says when it was last seen.
     """
     if session.orphaned:
         seen = relative_age(session.last_activity_at, now)
@@ -177,6 +182,10 @@ def activity_text(session: AgentRun, now: datetime) -> str:
         elapsed = _elapsed(session.turn_started_at or session.last_activity_at, now)
         return f"running {elapsed}" if elapsed else "running"
     elapsed = _elapsed(session.last_activity_at, now)
+    if session.background_commands:
+        count = session.background_commands
+        waited = "command" if count == 1 else f"{count} commands"
+        return f"waiting on {waited}" + (f" {elapsed}" if elapsed else "")
     if elapsed:
         return f"idle {elapsed}"
     started = relative_age(session.started_at, now)

@@ -203,6 +203,10 @@ class AgentRun(ObservationModel):
     turn_started_at: str | None = None
     asked_at: str | None = None
     started_at: str | None = None
+    # How many running Background Commands a ``waiting`` run's latest ``Stop``
+    # reported, whose end wakes the session by itself; None where it reported
+    # none, or its harness reports none, and in every other state.
+    background_commands: int | None = None
     # An Orphaned Agent Run: its session's recorded process is gone although
     # no graceful end ended the run. Its ``state`` is then ``unknown`` and its
     # last activity is when the session was last seen. ``host_restarted`` says

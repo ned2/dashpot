@@ -460,6 +460,14 @@ def test_activity_says_which_age_it_is_showing() -> None:
     waiting = session("work:waiting", state="waiting", last_activity_at=activity)
     assert cell(waiting) == "idle 5m"
 
+    # A command's end wakes the session, so it does not wait for a person.
+    on_one = waiting.model_copy(update={"background_commands": 1})
+    assert cell(on_one) == "waiting on command 5m"
+    on_two = waiting.model_copy(update={"background_commands": 2})
+    assert cell(on_two) == "waiting on 2 commands 5m"
+    unstamped = on_one.model_copy(update={"last_activity_at": None})
+    assert cell(unstamped) == "waiting on command"
+
     # A turn that started moments ago is a duration, never a point in time.
     fresh = session(
         "work:fresh", state="running", last_activity_at=CURRENT.isoformat()

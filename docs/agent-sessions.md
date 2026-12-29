@@ -724,9 +724,27 @@ Code 2.1.289, Codex 0.160.0 and OpenCode 2.0.22
   blocker. [OpenCode hosting modes](#opencode-hosting-modes) gives the rest.
 
 A waiting session with a running Background Command reads as waiting. For
-Claude Code, ADR 0113 decides that such a session will read as waiting on
-its command, from the `Stop`'s `background_tasks`, and defers that display
-to a follow-up, #517.
+Claude Code, `ACTIVITY` then says that the session waits on it:
+`waiting on command 5m`, or `waiting on 2 commands 5m`, in place of `idle 5m`.
+The session carries on by itself when one ends, so it may not need you. A
+command that never ends, such as a development server, keeps the note.
+
+The number comes from the session's latest `Stop`, and lasts until its next turn
+begins or something else happens in the session. `dashpot --json` gives it as the
+Agent Run's `backgroundCommands`, `null` when there is none. Dashpot stores no
+command line. Three cases show less or more than the truth
+([ADR 0227](adr/0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md),
+[measured at 2.1.358](agent-harness-server-client-reference.md#waiting-on-a-background-command-at-21358)):
+
+- After a `/clear`, or in the session that "Move to background and exit"
+  starts, the note is missing until that session's first turn ends.
+- After an interrupt or an API error, or once a sub-agent starts between turns,
+  it is missing until the next turn ends.
+- After you stop the command yourself in `/tasks`, it stays until the next turn
+  or `/compact`, because Claude Code reports nothing.
+
+Codex and OpenCode report no such command, so their sessions read `idle`. In
+Codex that is accurate, since a command's end starts no turn there.
 
 ### Codex hosting modes
 
@@ -997,6 +1015,8 @@ In the dashboard, a Claude Code session's state means:
   it reads waiting wherever a prompt would read running for want of the mod
   ([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
   [measured at 2.1.358](agent-harness-server-client-reference.md#goal-continuations-at-21358)).
+  A session waiting on a command it left running says so in `ACTIVITY`
+  ([Background commands](#background-commands)).
   Claude Code leaves two cases reading wrong until a later turn ends
   ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A
   prompt queued in the terminal, unless the working turn takes it in, runs

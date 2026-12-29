@@ -171,6 +171,7 @@
       "turnStartedAt": null,
       "askedAt": null,
       "startedAt": null,
+      "backgroundCommands": null,
       "orphaned": false,
       "hostRestarted": null,
       "workers": [

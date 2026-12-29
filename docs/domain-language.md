@@ -686,8 +686,13 @@ move, `/clear`, end or deletion. Cleanup names it only as a process inside
 the Worktree it works in, by pid and command, never by the session that
 started it
 ([ADR 0113](adr/0113-name-a-background-command-by-its-process-and-show-it-on-a-waiting-claude-code-session.md)).
+A waiting Claude Code session **waits on** those its latest `Stop` reported
+running, since the end of one wakes it with no answer from a person. Its state
+is still waiting
+([ADR 0227](adr/0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md)).
 _Avoid_: background task for it, which Claude Code also uses for a
-background Sub-agent; reading the session its environment names as its
+background Sub-agent and for a monitor, a command its `Monitor` tool watches
+for events; reading the session its environment names as its
 owner
 
 **Conversation Switch**:
