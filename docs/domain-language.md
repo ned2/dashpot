@@ -244,11 +244,14 @@ The Branch against which Dashpot observes whether every commit of an observed
 Branch ref is reachable: `origin/HEAD`, else the unique local `main` or
 `master`. It is selected from local Git facts and never fetched. Integration
 is exact commit reachability first; a Branch whose commits are not reachable
-is then integrated by content when merging it would leave the Integration
-Branch's tree unchanged or its squash commit is found there. A
-Remote-Tracking Branch's result is only as fresh as the last Remote Fetch
+is then integrated by content when its squash commit is found there, or when
+neither merging it nor replaying it from any of its own commits would change
+the Integration Branch's tree. Work it undid after landing is then retained
+work, within the limits ADR 0222 lists. A Remote-Tracking Branch's result is
+only as fresh as the last Remote Fetch
 ([ADR 0017](adr/0017-observe-branch-integration-by-content-when-commits-are-unreachable.md),
-[ADR 0018](adr/0018-assess-remote-tracking-branch-integration.md)).
+[ADR 0018](adr/0018-assess-remote-tracking-branch-integration.md),
+[ADR 0222](adr/0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md)).
 Patch equivalence is not used, so a cherry-pick remains unintegrated until a
 person reviews it. A Branches row's `INTEGRATED` cell summarizes every ref
 the row represents — the local Branch and each

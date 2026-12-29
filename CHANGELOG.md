@@ -27,6 +27,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   permission prompt still reads `running`.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
+- Read a squash-merged Branch as unintegrated once a later commit undoes some
+  of what landed, so the Branches pane shows `↑`, `worktree check` lists the
+  commits as unmerged, and Cleanup does not offer to delete them. This needs
+  Git 2.40. A Branch that changed a file with a name Git quotes, such as
+  `café.txt`, is now recognised by its squash commit.
 - List a ref under `refs/remotes/` as a Remote-Tracking Branch only when it
   belongs to a configured remote, taking the longest remote name that fits, so
   a remote whose name contains `/` is named whole. A ref such as

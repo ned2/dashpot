@@ -605,19 +605,22 @@ def assess_content_integration(
 ) -> bool | None:
     """Tell whether the Integration Branch already holds the Branch's content.
 
-    Two exact Git facts answer it without a fetch. First, merging the Branch
-    into the Integration Branch's tip would leave its tree unchanged: the
-    Branch contributes nothing, as after a recent squash merge. When that
-    merge conflicts — the Integration Branch has since changed the same
-    lines — the second looks for the squash commit itself: a first-parent
-    commit of the Integration Branch, committed after the Branch's last
-    commit and touching every path the Branch changed, whose tree is exactly
-    what merging the Branch onto its parent produces. A Branch that changes
-    nothing against its merge base, or shares no history with the
-    Integration Branch and so has no merge base, such as ``gh-pages``, has
-    no content to find and is ``False``, as is content these facts cannot
-    find; none of them means it is absent from history. ``None`` means Git
-    could not answer.
+    Git answers from what it holds, without a fetch. A clean merge of the Branch into
+    the Integration Branch's tip that would change its tree is work that never
+    landed. Otherwise the squash commit is looked for: a first-parent commit
+    of the Integration Branch, committed after the Branch's last commit and
+    touching every path the Branch changed, whose tree is exactly what merging
+    the Branch onto its parent produces. Where none is found, a tip merge that
+    changes nothing is not enough, since the Branch may have undone some of
+    what landed: replaying the Branch from each of its own commits must change
+    nothing either. The undos this still misses are listed in
+    [ADR 0222](../../../docs/adr/0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md).
+
+    A Branch that changes nothing against its merge base, or shares no history
+    with the Integration Branch and so has no merge base, such as
+    ``gh-pages``, has no content to find and is ``False``, as is content these
+    facts cannot find; none of them means it is absent from history. ``None``
+    means Git could not answer.
     """
     integration_tree = git.maybe("rev-parse", f"{integration_ref}^{{tree}}")
     if integration_tree is None:
@@ -630,17 +633,21 @@ def assess_content_integration(
     merged_tree = _merge_tree(git, integration_ref, branch_ref)
     if merged_tree is not None and merged_tree != integration_tree:
         return False
-    changed = git.maybe("diff", "--name-only", "-z", base, branch_ref)
-    if changed is None:
+    # Not ``maybe``, which would strip a space that starts the first path.
+    changed = git.run("diff", "--name-only", "--no-renames", "-z", base, branch_ref)
+    if changed.returncode != 0:
         return None
-    paths = {path for path in changed.split("\0") if path}
+    paths = {path for path in changed.stdout.split("\0") if path}
     if not paths:
         return False
-    if merged_tree is not None:
-        return True
-    return _squash_commit_exists(
+    squashed = _squash_commit_exists(
         git, integration_ref, branch_ref, base, paths, committed_at
     )
+    if squashed is not False:
+        return squashed
+    if merged_tree is None:
+        return False
+    return _replays_unchanged(git, integration_ref, branch_ref, integration_tree)
 
 
 def merge_base(git: Git, integration_ref: str, branch_ref: str) -> str | None:
@@ -660,20 +667,65 @@ def merge_base(git: Git, integration_ref: str, branch_ref: str) -> str | None:
     raise GitError(args, git.root, detail=result.stderr.strip() or "merge-base failed")
 
 
-def _merge_tree(git: Git, onto: str, branch_ref: str) -> str | None:
+# Git's exit for a usage error, an option it does not know included.
+_USAGE_ERROR = 129
+
+
+def _merge_tree(
+    git: Git, onto: str, branch_ref: str, *, base: str | None = None
+) -> str | None:
     """The tree merging ``branch_ref`` onto ``onto`` yields; None on conflict.
 
-    ``merge-tree`` answers a conflict with exit 1, which is Git answering;
-    any other non-zero exit is Git failing to answer and raises.
+    ``merge-tree`` answers a conflict with exit 1, which is Git answering; any
+    other non-zero exit raises. ``base`` replaces the merge base Git would
+    find, which needs Git 2.40. An older one refuses the option with a usage
+    error, which raises too, for the caller to tell apart by its exit, but is
+    not counted as a failed command.
     """
-    args = ("merge-tree", "--write-tree", "--no-messages", onto, branch_ref)
-    with nonzero_exit_fails(GitError, answers=(1,)):
+    named = () if base is None else (f"--merge-base={base}",)
+    args = ("merge-tree", "--write-tree", "--no-messages", *named, onto, branch_ref)
+    answers = (1,) if base is None else (1, _USAGE_ERROR)
+    with nonzero_exit_fails(GitError, answers=answers):
         result = git.run(*args)
     if result.returncode == 0:
         return result.stdout.split("\n", 1)[0].strip()
     if result.returncode == 1:
         return None
-    raise GitError(args, git.root, detail=result.stderr.strip() or "merge-tree failed")
+    raise GitError(
+        args,
+        git.root,
+        returncode=result.returncode,
+        detail=result.stderr.strip() or "merge-tree failed",
+    )
+
+
+def _replays_unchanged(
+    git: Git, integration_ref: str, branch_ref: str, integration_tree: str
+) -> bool | None:
+    """Whether what the Branch did after each of its own commits has landed.
+
+    The tip merge compares the Branch with its merge base, so it cannot see a
+    commit that put something back as it was there. Merging from an earlier
+    commit of the Branch instead replays what came after that commit, an undo
+    included. A conflict is not known to be landed, so it answers ``False``.
+
+    Before Git 2.40 no merge can start from a named commit, and the tip merge
+    that brought the question here stands: ``True``.
+    """
+    listed = git.maybe("rev-list", f"{integration_ref}..{branch_ref}")
+    if listed is None:
+        return None
+    # The tip is listed first, and replays nothing.
+    for commit in listed.split()[1:]:
+        try:
+            replayed = _merge_tree(git, integration_ref, branch_ref, base=commit)
+        except GitError as exc:
+            if exc.returncode == _USAGE_ERROR:
+                return True
+            raise
+        if replayed != integration_tree:
+            return False
+    return True
 
 
 def _squash_commit_exists(
@@ -688,8 +740,13 @@ def _squash_commit_exists(
     listing = git.maybe(
         "log",
         "--first-parent",
-        "--format=%H",
+        # ``log.showSignature`` would print a line before a signed commit's.
+        "--no-show-signature",
+        # A path never starts with "/", so that marks a commit.
+        "--format=/%H",
         "--name-only",
+        "--no-renames",
+        "-z",
         *since,
         f"{base}..{integration_ref}",
     )
@@ -720,16 +777,15 @@ def _since_argument(committed_at: str | None) -> tuple[str, ...]:
 
 
 def _commits_with_paths(listing: str) -> list[tuple[str, set[str]]]:
-    """Parse ``log --format=%H --name-only`` into (commit, touched paths)."""
+    """Parse ``log -z --format=/%H --name-only`` into (commit, touched paths)."""
     commits: list[tuple[str, set[str]]] = []
-    for line in listing.splitlines():
-        text = line.strip()
-        if not text:
-            continue
-        if len(text) == 40 and all(c in "0123456789abcdef" for c in text):
-            commits.append((text, set()))
-        elif commits:
-            commits[-1][1].add(text)
+    for entry in listing.split("\0"):
+        if entry.startswith("/"):
+            commits.append((entry[1:], set()))
+        elif entry and commits:
+            touched = commits[-1][1]
+            # Git puts one newline between a commit and its first path.
+            touched.add(entry if touched else entry.removeprefix("\n"))
     return commits
 
 

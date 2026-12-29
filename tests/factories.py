@@ -97,6 +97,12 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def replays_from_a_named_base(root: Path) -> bool:
+    """Whether this Git's ``merge-tree`` takes ``--merge-base``, as from Git 2.40."""
+    probe = ["git", "merge-tree", "--write-tree", "--merge-base=HEAD", "HEAD", "HEAD"]
+    return subprocess.run(probe, cwd=root, capture_output=True).returncode == 0
+
+
 def remove_working_directory(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Leave this process in a directory that has been removed, as a shell can be."""
     gone = tmp_path / "gone"

@@ -71,7 +71,7 @@ from dashpot.sessions.processes import (
 )
 from dashpot.sessions.session_exits import SESSION_EXITS
 from dashpot.sessions.work_store import ActiveWork, SessionProcess, WorkStore
-from factories import git
+from factories import git, replays_from_a_named_base
 from helpers import absent, scan_of, table_lookup, unobservable
 
 
@@ -216,6 +216,35 @@ def test_content_integrated_branch_is_available_with_its_warning(
         "content is integrated, but deleting it drops the last named ref to 1 "
         "original commit not reachable from origin/main"
     )
+
+
+def test_a_landed_branch_with_a_later_undo_is_held(tmp_path: Path) -> None:
+    root = repo(tmp_path)
+    if not replays_from_a_named_base(root):
+        pytest.skip("Git before 2.40 cannot see the undo")
+    git(root, "checkout", "-q", "-b", "feat")
+    commit(root, "feat", path="feat.txt")
+    readme = (root / "README.md").read_text()
+    (root / "README.md").write_text("Changed\n")
+    git(root, "commit", "-q", "-am", "change the README")
+    git(root, "checkout", "-q", "main")
+    git(root, "merge", "-q", "--squash", "feat")
+    git(root, "commit", "-q", "-m", "feat (squashed)")
+    track(root, "main", "main")
+    worktree = tmp_path / "linked"
+    git(root, "worktree", "add", "-q", str(worktree), "feat")
+    (worktree / "README.md").write_text(readme)
+    git(worktree, "commit", "-q", "-am", "undo the README change")
+
+    report = check_worktree(root, worktree)
+    git(root, "worktree", "remove", str(worktree))
+    target = by_identity(preview_branch(root, "feat"))["local:refs/heads/feat"]
+
+    assert "unmerged" in {obstacle.kind for obstacle in report.obstacles}
+    assert target.integration is not None
+    assert target.integration.state == "unintegrated"
+    assert target.available is False
+    assert kinds(target) == {"unintegrated"}
 
 
 def test_the_integration_branch_is_never_a_target(tmp_path: Path) -> None:

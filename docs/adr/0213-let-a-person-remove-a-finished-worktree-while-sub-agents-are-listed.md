@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md
 ---
 
 # Let a person remove a Finished Worktree while sub-agents are listed
@@ -188,3 +189,7 @@ recorded all the same.
 - The JSON of the preview and of `worktree check` gains `subAgentWarnings`,
   `finished` and `personDoubt`, and the report of a removal its own
   `subAgentWarnings`.
+- Amended by [ADR 0222](0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md):
+  a landed Branch whose later commit undoes its work now reads as unintegrated,
+  save for the cases listed there. Git's state alone is still not enough, since
+  a Branch with no commits of its own reads as integrated.
