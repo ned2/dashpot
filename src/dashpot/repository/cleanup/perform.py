@@ -582,6 +582,8 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
             f":{refname}",
         )
     except GitError as exc:
+        if exc.failure == "command-not-started":
+            return _result(target, "refused", exc.detail)
         return _result(
             target,
             "unknown",

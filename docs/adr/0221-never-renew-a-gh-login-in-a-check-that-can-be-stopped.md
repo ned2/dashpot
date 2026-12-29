@@ -84,6 +84,7 @@ measured. The skill has a Lead on 2.103 recommend an update.
 
 Dashpot's GitHub queries and Remote Fetch can stop a `gh` command too;
 [#836](https://github.com/ned2/dashpot/issues/836) covers those.
+(2026-12-29: [ADR 0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) settles them.)
 
 Letting `gh` renew and never stopping it was rejected: a hung command would
 hang the preflight, and one left behind may end with the sandbox, which was not

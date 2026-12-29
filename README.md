@@ -157,6 +157,8 @@ disables the idle pause. Any key resumes them at once
 seconds); a named mutation's Git commands — a Remote Fetch, a confirmed
 Cleanup, `worktree create`'s `git worktree add` — get at least five minutes
 ([ADR 0014](docs/adr/0014-fetch-remotes-on-explicit-key-press.md)).
+Dashpot never kills a `gh` that outlives it, which may be
+[renewing your login](docs/installation.md#a-github-login-that-expires).
 `--state-dir` overrides where session records land outside a
 configured Project (the flag form of `DASHPOT_STATE_DIR`), and `--version`
 prints the installed version. `dashpot --help` describes every command and

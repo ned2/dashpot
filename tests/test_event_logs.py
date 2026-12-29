@@ -20,6 +20,7 @@ from dashpot.cli import root as cli_root
 from dashpot.cli import shared as cli_shared
 from dashpot.cli import work as cli_work
 from dashpot.core import state_paths
+from dashpot.core.commands import RunningCommands
 from dashpot.core.event_log import (
     DASHBOARD_KIND,
     EventLog,
@@ -370,7 +371,7 @@ def test_the_dashboard_is_handed_the_command_lines_event_log(
 
     def app(*args: object, event_log: EventLog | None, **kwargs: object) -> mock.Mock:
         handed.append(event_log)
-        return mock.Mock()
+        return mock.Mock(running_commands=RunningCommands())
 
     with (
         mock.patch.object(composition, "create_collector"),
@@ -400,6 +401,7 @@ class CrashingDashboard(App[None]):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__()
         self.finished_cleanups = mock.Mock()
+        self.running_commands = RunningCommands()
 
     def on_mount(self) -> None:
         raise ValueError("a handler fault")

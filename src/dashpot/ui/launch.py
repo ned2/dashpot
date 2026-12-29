@@ -76,6 +76,12 @@ def run_dashboard(
     try:
         dashboard.run()
     finally:
+        # Interpreter exit waits for these without a word of its own.
+        for command in dashboard.running_commands.awaited():
+            print(
+                f"Waiting for {command.name} to finish before Dashpot exits; it, "
+                f"and each command after it, may take up to {command.timeout:g}s."
+            )
         # Quitting while finished Worktrees were being removed ends that after
         # the one in progress; its outcomes had nowhere left to be shown.
         dashboard.finished_cleanups.settle(print)

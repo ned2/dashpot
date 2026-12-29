@@ -12,12 +12,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 from types import MappingProxyType
 
 from .commands import (
     CommandError,
+    CommandFailure,
     CommandResult,
     CommandRunner,
     nonzero_exit_fails,
@@ -52,6 +52,12 @@ class GitError(DashpotError, RuntimeError):
         )
         super().__init__(f"git {' '.join(self.argv)} failed: {self.detail}")
 
+    @property
+    def failure(self) -> CommandFailure | None:
+        """Why Git never answered, when its runner said; None for a non-zero exit."""
+        cause = self.__cause__
+        return cause.code if isinstance(cause, CommandError) else None
+
 
 # Git's switch for a background reader (git-status(1), "Background
 # refresh"). Without it ``git status`` takes ``index.lock`` to write the
@@ -60,6 +66,11 @@ class GitError(DashpotError, RuntimeError):
 # sub-operations, so a named mutation run under it changes exactly what it did
 # before.
 _NO_OPTIONAL_LOCKS: Mapping[str, str] = MappingProxyType({"GIT_OPTIONAL_LOCKS": "0"})
+
+
+# The Git commands Dashpot runs to reach a remote. Over HTTPS each may ask
+# ``gh`` for a login, which ``gh`` may first renew (ADR 0224).
+_REMOTE_COMMANDS = frozenset({"fetch", "ls-remote", "push"})
 
 
 def git_runner(
@@ -74,14 +85,24 @@ def git_runner(
     value, so no observation Dashpot runs competes with a writer for
     ``index.lock``. ``non_interactive`` and ``interruptible`` are
     :func:`~dashpot.core.commands.run_command`'s: an observation stays
-    interruptible, a named mutation opts out and runs to completion.
+    interruptible, a named mutation opts out and runs to completion. A command
+    that reaches a remote is run as one that may renew a GitHub login, so it
+    is never killed.
     """
-    return partial(
-        run_command,
-        environment={**(environment or {}), **_NO_OPTIONAL_LOCKS},
-        non_interactive=non_interactive,
-        interruptible=interruptible,
-    )
+    settled = {**(environment or {}), **_NO_OPTIONAL_LOCKS}
+
+    def run(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        return run_command(
+            args,
+            cwd,
+            timeout,
+            environment=settled,
+            non_interactive=non_interactive,
+            interruptible=interruptible,
+            may_renew_login=len(args) > 1 and args[1] in _REMOTE_COMMANDS,
+        )
+
+    return run
 
 
 # The runner of an adapter built without one: interruptible, optional locks off.

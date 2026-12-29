@@ -9,7 +9,7 @@ from typing import Any, Literal, override
 
 from pydantic import Field, HttpUrl, ValidationError
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.model import (
     PullRequest,
     PullRequestCheckStatus,
@@ -33,6 +33,7 @@ from ..github.github import (
     LatestRateLimit,
     RefreshBudget,
     rate_limit_diagnostics,
+    run_gh,
 )
 from ..github.github_wire import (
     PULL_REQUEST_FIELDS,
@@ -174,7 +175,7 @@ class GitHubPullRequestsSource(PullRequestSource):
         *,
         repository_id: str,
         timeout: float = 10,
-        runner: CommandRunner = run_command,
+        runner: CommandRunner = run_gh,
         clock: Clock | None = None,
         budget: RefreshBudget = DEFAULT_REFRESH_BUDGET,
         monotonic: Callable[[], float] | None = None,

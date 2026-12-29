@@ -174,8 +174,9 @@ A named mutation the dashboard performs, on the `f` key: `git fetch --prune`
 of every configured remote, one remote at a time, at the single Repository
 Anchor whose refs supplied the Branch observation. It is bounded by the Git
 timeout raised to at least five minutes, as every named mutation is,
-non-interactive, reported remote by remote, and followed by a
-passive re-observation of that Project's Git state; a refresh never fetches.
+non-interactive, reported remote by remote — a remote whose fetch timed out
+as unknown rather than failed — and followed by a passive re-observation of
+that Project's Git state; a refresh never fetches.
 The same explicit `f` invocation is available in an idle Cleanup preview at
 its captured Repository Anchor. Confirmation waits for post-fetch observation
 and re-inspection; fetching never continues into Cleanup.
@@ -364,6 +365,9 @@ never an answer, so its observation is discarded whole. Every observation
 and query command is interruptible; the named mutations — a Remote Fetch, a
 Cleanup — opt out and run to completion
 ([ADR 0049](adr/0049-interrupt-observation-commands-at-dashboard-exit.md)).
+A `gh` command is not even asked to stop: it may be renewing a login, so the
+exit lets it go and it finishes on its own
+([ADR 0224](adr/0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md)).
 _Avoid_: cancel for an interruption, which is what a Textual worker does to
 work not yet started; kill for the termination request, which lets Git
 remove its lock files

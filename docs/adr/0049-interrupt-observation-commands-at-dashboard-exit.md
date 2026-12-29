@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-18
+amended-by: 0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md
 ---
 
 # Interrupt observation commands at dashboard exit
@@ -9,6 +10,10 @@ Amended in place for [#599](https://github.com/ned2/dashpot/issues/599):
 the termination request goes through the path a timed-out command's stop
 takes, so a command in its own session — a Cleanup preview's Git — is
 signalled as its whole process group, helpers and all.
+
+Amended by [ADR 0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md): an exit no longer signals a
+`gh` request, which may be renewing a login. It releases the thread and leaves
+the command to finish. It also prints which mutation it waits for.
 
 Quitting the dashboard sometimes returned the shell prompt a second or more
 after the screen was torn down, and up to the command timeout on a slow

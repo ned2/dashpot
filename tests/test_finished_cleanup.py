@@ -34,6 +34,7 @@ from app_harness import (
     with_first_project_snapshot,
     workspace_snapshot,
 )
+from dashpot.core.commands import RunningCommands
 from dashpot.core.model import AssignedWorker, Branch, WorkspaceSnapshot
 from dashpot.github.github import LatestRateLimit
 from dashpot.issues.merged_pull_requests import MergedPullRequest
@@ -653,6 +654,7 @@ def test_the_command_settles_the_removals_once_the_dashboard_is_gone(
 
     class Dashboard:
         return_code = 0
+        running_commands = RunningCommands()
 
         def __init__(self, _collector: object, **options: object) -> None:
             built.update(options)

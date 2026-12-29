@@ -8,12 +8,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.errors import DashpotError, failure_text
 from ..core.git import Git, GitError
 from ..core.pydantic import describe_validation_error
 from ..core.state_paths import PROJECT_CONFIG_PATH
 from ..core.worktree_paths import worktree_root
+from ..github.github import run_gh
 from ..github.github_repository import (
     github_repo_from_remote,
     observe_github_repository_identity,
@@ -35,7 +36,7 @@ def initialize_project(
     *,
     markdown_path: str | None = None,
     timeout: float = 10,
-    runner: CommandRunner = run_command,
+    runner: CommandRunner = run_gh,
     git: Git | None = None,
 ) -> list[str]:
     """Write a new Project configuration and return messages to display.

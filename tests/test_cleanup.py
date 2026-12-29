@@ -2219,6 +2219,32 @@ def test_a_push_that_does_not_answer_is_unknown(tmp_path: Path) -> None:
     assert git(root, "rev-parse", "refs/heads/feat") == tip
 
 
+def test_a_push_that_never_started_is_refused_rather_than_unknown(
+    tmp_path: Path,
+) -> None:
+    root, bare, tip = served_feature(tmp_path)
+    request = BranchCleanupRequest(root, "feat")
+
+    def full(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if args[1] == "push":
+            raise CommandError("command not started: git", code="command-not-started")
+        return run_command(args, cwd, timeout)
+
+    git_ = Git(root, 5, full)
+    preview = inspect_cleanup(request, git=git_)
+    report = perform_cleanup(
+        confirm(
+            request, preview, "remote:origin:refs/heads/feat", "local:refs/heads/feat"
+        ),
+        git=git_,
+    )
+
+    remote, local = report.results
+    assert (remote.outcome, remote.detail) == ("refused", "command not started: git")
+    assert local.detail == "not attempted: Branch at origin was refused"
+    assert git(bare, "rev-parse", "refs/heads/feat") == tip
+
+
 def test_a_stale_lease_whose_remote_does_not_answer_stays_refused(
     tmp_path: Path,
 ) -> None:

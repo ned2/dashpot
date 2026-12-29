@@ -166,7 +166,8 @@ class RemoteFetchFlow:
         if report is None or not report.succeeded:
             detail = message.error if report is None else report.summary()
             # The Diagnostics box names the Project before the message.
-            self.errors[message.project_id] = f"Fetch failed: {detail}"
+            headline = "Fetch failed" if report is None else report.headline
+            self.errors[message.project_id] = f"{headline}: {detail}"
             # Git's own words and the Project's label are text, never markup.
             self.host.notify(
                 f"{label}: {detail}",
@@ -185,8 +186,8 @@ class RemoteFetchFlow:
         self.host.update_diagnostics()
         # Whatever a remote changed is observed the passive way: the Git state
         # is re-observed rather than inferred from the fetch, and a fetch
-        # that reached no remote leaves the last good observation as it is.
-        if observe and report is not None and report.fetched:
+        # known to have reached no remote leaves the last good observation as it is.
+        if observe and report is not None and report.moved:
             self.observations.schedule(
                 self.observations.git_keys(message.project_id), "fetch"
             )
