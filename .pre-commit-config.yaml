@@ -75,6 +75,16 @@ repos:
         always_run: true
         pass_filenames: false
 
+      # Reads only the files a commit changes: a path is a property of one
+      # file. The script holds the exemptions, so that each is from the rules a
+      # trace breaks and no others. It reads a gzipped trace uncompressed.
+      - id: local-paths
+        name: no absolute local paths in tracked text files
+        entry: uv run --locked python scripts/check_local_paths.py
+        language: system
+        types_or: [text, gzip]
+        require_serial: true
+
       # Only warns: a checkout that never set core.hooksPath runs no commit
       # hooks, but it runs this one whenever it runs the all-files gate.
       # `verbose` shows the warning, which a passing hook would otherwise hide.

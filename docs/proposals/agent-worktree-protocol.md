@@ -252,12 +252,12 @@ persisted Observation Target:
 {
   "issueId": "I_kwDOUEerr...",
   "issueReference": "ned2/dashpot#35",
-  "path": "/home/ned/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol",
+  "path": "/home/example/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol",
   "branch": "35-propose-an-issue-worktree-protocol",
   "baseRef": "refs/remotes/origin/main",
   "baseSource": "origin/HEAD",
   "baseCommit": "e319d3c...",
-  "worktreeRoot": "/home/ned/projects/dashpot.worktrees",
+  "worktreeRoot": "/home/example/projects/dashpot.worktrees",
   "worktreeRootSource": "default-sibling",
   "created": true
 }
@@ -363,12 +363,12 @@ For a fresh session, the launcher starts the harness in the returned path.
 Illustratively:
 
 ```bash
-codex -C /home/ned/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol \
+codex -C /home/example/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol \
   "Pick up Issue 35 using the Dashpot workflow."
 ```
 
 ```bash
-cd /home/ned/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol
+cd /home/example/projects/dashpot.worktrees/35-propose-an-issue-worktree-protocol
 claude "Pick up Issue 35 using the Dashpot workflow."
 ```
 

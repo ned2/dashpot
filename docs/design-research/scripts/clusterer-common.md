@@ -3,7 +3,7 @@ status: research
 date: 2026-09-16
 ---
 
-<!-- The instructions common to the four blind clustering agents, as used on 2026-09-16; the frontmatter above and this comment are the only additions. -->
+<!-- The instructions common to the four blind clustering agents, as used on 2026-09-16; the frontmatter above and this comment are the only additions, and `$SCRATCHPAD` replaces the session scratchpad's absolute path. -->
 
 # Clustering: common instructions
 
@@ -15,7 +15,7 @@ You are clustering a set of 3,464 idea cards extracted from a body of research n
 
 `id` is `N<nn>:<n>` — an opaque note code and a running number; the code tells you two cards came from the same source document, nothing more. `kind` is finding / mechanism / definition / practice / tool / policy / argument / measurement / dead-end. `evidence` is C causal, M measured, Q qualitative, T testimonial, A argument, - none.
 
-The export is in three files, in the directory `/tmp/claude-1000/-home-ned-projects-dashpot/61fd747f-14f2-45ae-9eb4-112b66fdd61f/scratchpad/themes/`: `export-part-00.txt`, `export-part-01.txt`, `export-part-02.txt` (about 1,200 lines each). Read all three in full before grouping. Read nothing else on disk except the files this prompt names. Do not use the web. Do not read any git repository.
+The export is in three files, in the directory `$SCRATCHPAD/themes/`: `export-part-00.txt`, `export-part-01.txt`, `export-part-02.txt` (about 1,200 lines each). Read all three in full before grouping. Read nothing else on disk except the files this prompt names. Do not use the web. Do not read any git repository.
 
 ## Output
 
@@ -41,7 +41,7 @@ Constraints:
 Build the file incrementally if you need to (write the group list in several passes and merge), but the final file must be a single valid JSON document. After writing, run:
 
 ```
-python3 /tmp/claude-1000/-home-ned-projects-dashpot/61fd747f-14f2-45ae-9eb4-112b66fdd61f/scratchpad/themes/check_clustering.py <your output path>
+python3 $SCRATCHPAD/themes/check_clustering.py <your output path>
 ```
 
 and fix whatever it reports (unknown ids, cards in more than two groups, coverage below 98% — coverage counts unassigned cards as covered, so the check is that every id is accounted for) until it exits 0. Then reply with only: the number of groups, the coverage, and the list of group names with member counts.

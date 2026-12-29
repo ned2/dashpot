@@ -332,6 +332,16 @@ The conventions the tooling enforces or the code assumes:
   a research note described as future, update that document's `status` rather
   than leaving a reader to discover it is stale. The vocabulary is in the
   README's [documentation map](README.md#documentation-map).
+- No tracked text file or gzipped trace holds an absolute local path: one under
+  a home directory (`/home/<name>/`, `/Users/<name>/`, or `-home-<name>-` as
+  Claude Code names a directory after one) or in a Claude Code scratchpad
+  (`/tmp/claude-<uid>/`). Write `$HOME`, `~`, `$ROOT` or `$SCRATCHPAD`, or
+  where an example or a fixture needs a whole path, `/home/example/`.
+  `scripts/check_local_paths.py` fails the gate on a home directory whose name
+  is not in its short list of placeholders, and on every scratchpad path. It
+  exempts by name the traces recorded before the rule, since documents record
+  their hashes. That list is closed: have a new trace's runner redact it
+  instead.
 - Install with `uv sync --locked --group dev`.
 - Within a task, relock with plain `uv lock` only to follow a `pyproject.toml`
   change the task makes: a dependency added, removed, or given a new version

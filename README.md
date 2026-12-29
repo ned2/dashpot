@@ -677,6 +677,10 @@ checkout:
   ships; it always reads the whole document set, because a link resolves
   against files the commit need not touch, and neither an ADR's number nor
   the indexes' or the map's completeness is a property of one document.
+  Then [`scripts/check_local_paths.py`](scripts/check_local_paths.py) refuses
+  an absolute local path in the text files and gzipped traces committed: one
+  under a home directory, unless that has a placeholder's name, or in a Claude
+  Code scratchpad ([the rule](AGENTS.md#code-conventions)).
   Last, a hook that never fails warns while `core.hooksPath` does not name
   `.githooks`, outside CI.
 - **On push**: the pushed-revision gate in
@@ -807,7 +811,8 @@ uv run --locked python -c 'import sys; sys.path[:0] = ["scripts"]; import ci_lan
 The pushed-revision gate can also run against the working tree. Its default
 includes pytest with the same automatic parallel policy; `--skip-tests` uses already completed local coverage
 and avoids another test run. It covers the lockfile, Ruff, ty, documentation,
-and distributions, but omits hygiene hooks and coverage collection:
+and distributions, but omits hygiene hooks, the local-path check and coverage
+collection:
 
 ```bash
 uv run --locked python scripts/check_quality.py --skip-tests

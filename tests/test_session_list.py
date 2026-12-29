@@ -399,18 +399,18 @@ def test_target_collapses_when_every_session_shares_one_worktree() -> None:
 
     # Nothing else names the Worktree now, so DIRECTORY carries the whole
     # path rather than the bare "." it would be relative to its target.
-    at_root = session("work:root", target_path="/home/ned/projects/alpha")
+    at_root = session("work:root", target_path="/home/example/projects/alpha")
     deeper = session(
         "work:deep",
-        target_path="/home/ned/projects/alpha",
-        working_directory="/home/ned/projects/alpha/src/dashpot",
+        target_path="/home/example/projects/alpha",
+        working_directory="/home/example/projects/alpha/src/dashpot",
     )
     collapsed = WorkspaceObservationStore(
         workspace(alpha, runs=[at_root, deeper])
     ).query_sessions()
     directories = {
         str(row.cells[4])
-        for row in session_rows(collapsed, dark=True, home=Path("/home/ned"))
+        for row in session_rows(collapsed, dark=True, home=Path("/home/example"))
     }
     assert directories == {"~/projects/alpha", "~/projects/alpha/src/dashpot"}
 

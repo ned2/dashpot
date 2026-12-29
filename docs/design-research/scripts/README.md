@@ -18,7 +18,9 @@ and nothing in the package imports them. Three edits were made when they
 were copied in on 2026-09-20, each replacing an absolute path with one
 relative to the file (one in `prep.py`, two in `build_inventory.py`); the
 three instruction files gained a frontmatter block and a one-line comment
-saying so, nothing else.
+saying so, nothing else. On 2026-12-30 the scratchpad's absolute path in
+`clusterer-common.md` was replaced by `$SCRATCHPAD`
+([#606](https://github.com/ned2/dashpot/issues/606)).
 
 ## What is here and what is not
 
