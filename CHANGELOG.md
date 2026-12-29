@@ -398,6 +398,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   sub-agent that never reported its stop, and name the `dashpot work
   forget-subagents` command to run once the session has ended. The blocker's
   `listing` in the Cleanup preview JSON gains `managedDaemon`.
+- Say what clears each listed sub-agent by the process that runs it, the same
+  in the `sub-agent` blocker, the Cleanup dialog and `work show`. A Codex
+  session resumed in its own client was told to end that client, which did not
+  clear a sub-agent the managed daemon runs; it is now also given the `dashpot
+  work forget-subagents` command to run after. So is a session with a sub-agent
+  that another process runs, or whose process Dashpot cannot read; for OpenCode
+  the command needs no end first. For a session whose process is gone, `work
+  show` no longer says to end its client. `dashpot integrate <harness>
+  --status` promises no exit for an unreadable process. The blocker's `listing`
+  in the JSON gains `hosts` and `forgetByName`.
 - Suggest `codex --no-daemon`, in the `dashpot-issue-work` skill, for a session
   that should run in its own terminal, and warn against it on the resume of a
   thread the daemon still holds, where it publishes no hooks.

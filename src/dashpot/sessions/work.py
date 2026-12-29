@@ -49,11 +49,10 @@ from .orphaned_runs import orphaned_process
 from .processes import ProcessLookup, host_process_lookup
 from .session_exits import (
     WAITING_SUBAGENTS_UNLISTED,
-    daemon_hosted_subagent_stop,
-    ended_session_subagent_stop,
     named_subagents,
+    subagent_standing,
+    subagent_way_out,
     unknown_parentage,
-    unreported_subagent_stop,
 )
 from .session_identity import AgentSessionIdentity, IssueWorkError, enclosing_session
 from .session_matching import SessionEvidence
@@ -722,22 +721,11 @@ def show_issue_work(
             if location.record.evidence.match(work.evidence) != "same":
                 continue
             record = location.record
-            agents = record.live_subagents
-            if record.outcome == "ended":
-                messages.append(
-                    f"  {work.session_label} ended with "
-                    f"{named_subagents(agents)}. "
-                    f"{ended_session_subagent_stop(work.harness, record.session_id)}"
-                )
-                continue
-            # A daemon that is itself gone does not go on running.
-            way_out = (
-                daemon_hosted_subagent_stop(work.harness, record.session_id)
-                if record.on_managed_daemon and record.outcome != "gone"
-                else unreported_subagent_stop(work.harness)
-            )
+            verb = "ended with" if record.outcome == "ended" else "has"
             messages.append(
-                f"  {work.session_label} has {named_subagents(agents)}. {way_out}"
+                f"  {work.session_label} {verb} "
+                f"{named_subagents(record.live_subagents)}. "
+                f"{subagent_way_out(subagent_standing(location)).sentence}"
             )
         orphaned = _orphaned(work, lookup)
         # Observation reports nothing of an Orphaned Agent Run's Workers, so

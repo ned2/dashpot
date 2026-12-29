@@ -217,11 +217,13 @@ class SessionLocation:
     ``SessionHistory`` decides which record places a session. The record's
     ``repositoryRoot`` (else its ``cwd``) is the Worktree the harness itself
     published it from, which is where it places the session whatever
-    directory a command inside it runs in.
+    directory a command inside it runs in. ``listings`` is the session's
+    ``subagent_listings``, filled only by ``sessions_with_live_subagents``.
     """
 
     record: HookRecordClassification
     store: Path
+    listings: tuple[ScannedRecord, ...] = ()
 
     @property
     def worktree(self) -> Path:
@@ -895,6 +897,7 @@ def sessions_with_live_subagents(
                         subagent_parents=_listed_parents(listings),
                     ),
                     freshest.store,
+                    listings,
                 )
             )
     return found

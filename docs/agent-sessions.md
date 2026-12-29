@@ -175,10 +175,8 @@ in `dashpot worktree check`, the Cleanup preview, and
 Dashpot cannot tell where a sub-agent works, and says to wait for it to
 finish. It also says that a sub-agent stays listed until its harness reports
 that it stopped, which one that was stopped or interrupted may never do, so if none
-is still working, the way out is to end that session, in the
-[harness's words](#agent-sessions-and-worktree-cleanup). For a session whose
-own process is gone, it says instead that the listing ends when the other
-process that may run the sub-agent exits (below). A Codex child
+is still working, there is a way out, which depends on the process that runs it
+([below](#what-a-sub-agent-blocker-says)). A Codex child
 interrupted through its own thread reports no stop
 ([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
@@ -299,7 +297,8 @@ remove a record, it refuses on one line that names the record, the
 sub-agents it had already forgotten and those it had not; run it again once
 the cause is fixed.
 `dashpot integrate <harness> --status` reports such a record as stale,
-naming the sub-agents that keep it and the process it waits for.
+naming the sub-agents that keep it and the process it waits for, or the
+command that forgets one whose process cannot be read.
 
 With `--agent`, the same command forgets only the sub-agents a person names,
 and the session need not have ended
@@ -379,11 +378,31 @@ After the groups come the caveat, the way out, and a pointer to the Sub-agent
 Override (below) where the preview does not itself offer it. For a Claude Code
 session the way out opens by saying that a sub-agent waiting on background
 work of its own is not listed until it resumes. The Cleanup dialog leaves that
-sentence to its Details. Where the managed Codex daemon is known to host a
-session that is neither ended nor gone, the way out has two steps, because the
-daemon outlives the session: end the session's client, then, once the session
-has ended, run `dashpot work forget-subagents`. Any other such session gets
-the ordinary way out, to end its client.
+sentence to its Details.
+
+The way out follows from the Host Process that runs each listed sub-agent, in
+whichever of the session's records lists it, and `dashpot work show` gives the
+same one
+([ADR 0229](adr/0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md)):
+
+- **The session's own process runs them all**, and it is not the managed Codex
+  daemon: end the session.
+- **Its end would leave one listed**: end the session, then, once it has ended,
+  run `dashpot work forget-subagents`. That is so where the managed daemon
+  runs one, whether or not it hosts the session, since it goes on running;
+  where another process runs one, which may outlive the session; and where the
+  process recorded for one cannot be read, since no process's exit clears it.
+  An OpenCode session's end may leave no ended record, so there the command
+  alone is named.
+- **The session's process is gone**: the exit of the other process that may
+  run them, with the command too where that process is the managed daemon.
+  Where a process cannot be read, no exit is promised for what it runs, and
+  the command is named.
+- **The session has ended**: the command.
+
+The command carries `--agent` for each listed sub-agent where some record that
+lists one is not an ended record and is not known to become one, since the
+plain form reads no other.
 
 The agent IDs are left to the JSON and to the Cleanup dialog's Details. In
 the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
@@ -398,6 +417,8 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 | `unknownParentage` | The listed sub-agents that are no Worker and whose parentage is unknown |
 | `runKnown` | `false` when some Agent Run may be the session's without Dashpot being able to tell |
 | `managedDaemon` | `true` when the managed Codex daemon is known to host the session, so its end alone does not end the listing |
+| `hosts` | Each kind of process that runs a listed sub-agent: `session`, `other-process`, `managed-daemon` (where it does not host the session) or `unreadable` |
+| `forgetByName` | `true` when only `work forget-subagents --agent` is sure to reach every record that lists one |
 
 The listing explains and does not gate: what blocks is the listed
 sub-agents alone, assigned or not, so a new or changed assignment does not
@@ -781,11 +802,13 @@ In the dashboard, a Codex session's state means:
   the session is live. The session's end is not enough, so a daemon-hosted
   thread's unload ends the run but leaves the block. `dashpot work show` and
   the `sub-agent` blocker say that one may never report its stop. For a live
-  session they name the session's end as the way out and, where the managed
-  daemon hosts it, the command to run after that end
+  session they name the session's end as the way out and, where
+  another process than its own, the managed daemon, or one that cannot be read
+  runs the sub-agent, the command to run after that end
   ([#374](https://github.com/ned2/dashpot/issues/374),
   [#399](https://github.com/ned2/dashpot/issues/399),
-  [#716](https://github.com/ned2/dashpot/issues/716)). Interrupting the
+  [#716](https://github.com/ned2/dashpot/issues/716),
+  [#829](https://github.com/ned2/dashpot/issues/829)). Interrupting the
   parent's turn, by Esc with its own thread on screen in a daemon-attached
   or standalone terminal, or through a controller, leaves its children
   working to their own `SubagentStop`.
@@ -970,8 +993,8 @@ In the dashboard, a Claude Code session's state means:
   session switched to
   ([ADR 0095](adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md)).
   `dashpot work show` and the `sub-agent` blocker say that one may never
-  report its stop; for a live session they name the session's end as the way
-  out, not the command
+  report its stop; for a live session whose own process runs it they name the
+  session's end as the way out, not the command
   ([#419](https://github.com/ned2/dashpot/issues/419)). Esc in an
   interactive terminal strands no sub-agent: it works on to its own
   `SubagentStop`. A compaction keeps the state: `/compact` publishes no

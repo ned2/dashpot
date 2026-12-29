@@ -245,14 +245,14 @@ def assess_worktree_occupancy(
         obstacles.append(session_blocker(record))
     # A session here already blocks removal, its sub-agents with it.
     delegating = [
-        location.record
+        location
         for location in sessions_with_live_subagents(worktrees, stores, lookup)
         if (location.record.harness, location.record.session_id) not in occupants
     ]
     if delegating:
         recorded = RecordedRuns.read(worktrees)
         obstacles.extend(
-            sub_agent_blocker(record, path, recorded) for record in delegating
+            sub_agent_blocker(location, path, recorded) for location in delegating
         )
     active, work_diagnostics = WorkStore(path).active()
     # A record that cannot be read may still be a live Agent Run; removable

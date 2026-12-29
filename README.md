@@ -1126,10 +1126,12 @@ and declared Worktree with how many sub-agents work under it, and how many are
 unassigned:
 [what a `sub-agent` blocker says](docs/agent-sessions.md#what-a-sub-agent-blocker-says);
 it also names how to end that session if none is still working, with the
-`dashpot work forget-subagents` command to run after that end where Codex's
-managed daemon hosts the session, for a session that has already ended,
-that same command, or for one whose process is gone, the exit of the other
-process that may run them:
+`dashpot work forget-subagents` command to run after that end where another
+process than the session's own, Codex's managed daemon, or one Dashpot cannot
+read runs one (for OpenCode, without that end), for a session that has already
+ended, that same command, or for one whose process is gone, the exit of the
+other process that may run them, with the command where no exit can be waited
+for:
 [ADR 0066](docs/adr/0066-block-worktree-removal-while-a-sub-agent-is-working.md),
 [ADR 0095](docs/adr/0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md);
 for a [Finished Worktree](docs/agent-sessions.md#a-finished-worktree) a person

@@ -44,7 +44,6 @@ from dashpot.repository.worktrees.removability import (
 from dashpot.serialization import cleanup_preview_document, removability_document
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.hook_records import session_directory
-from dashpot.sessions.session_exits import unreported_subagent_stop
 from dashpot.sessions.session_matching import session_storage_key
 from dashpot.sessions.work_store import (
     ActiveWork,
@@ -72,7 +71,12 @@ from test_dashboard_cleanup import (
 ARC = "example/project#470"
 LIVE = table_lookup({PARENT.pid: PARENT})
 # The way out of a listing Claude Code never clears, and the override pointer.
-WAY_OUT = f"{unreported_subagent_stop('claude-code')}."
+WAY_OUT = (
+    "A Claude Code sub-agent waiting on background work of its own is not listed "
+    "until it resumes. Dashpot lists a sub-agent until Claude Code reports that it "
+    "stopped, which one that was stopped or interrupted may never do, so if none is "
+    "still working, end that session."
+)
 POINTER = (
     "Only a person who has checked that none of these sub-agents works in this "
     "Worktree may remove it despite them: its Cleanup preview (in the "
@@ -237,6 +241,8 @@ def test_the_json_explains_the_same_facts_beside_the_agent_ids(tmp_path: Path) -
         "unknownParentage": ["areviewer"],
         "runKnown": True,
         "managedDaemon": False,
+        "hosts": ["session"],
+        "forgetByName": False,
     }
     assert blocker["detail"] == (
         f"Claude Code session {PARENT_SESSION} at {root} (live, bound to {ARC}) has "

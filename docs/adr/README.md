@@ -148,7 +148,7 @@ of date.
 | 0198 | [Show a session's tmux pane on explicit key press](0198-show-a-sessions-tmux-pane-on-explicit-key-press.md) | amended | [0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md) |
 | 0205 | [Let a refused session end change nothing, and an accepted one speak for its process in every store](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md) | accepted | — |
 | 0206 | [Warn of an assigned Worker not listed as working beside the Worktree it was sent to](0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md) | amended | [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
-| 0207 | [Let a person forget named sub-agents of any session](0207-let-a-person-forget-named-sub-agents-of-any-session.md) | accepted | — |
+| 0207 | [Let a person forget named sub-agents of any session](0207-let-a-person-forget-named-sub-agents-of-any-session.md) | amended | [0229](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md) |
 | 0209 | [Count a Worker's own Sub-agents as its Issue's activity](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md) | accepted | — |
 | 0210 | [Review a Worktree's changes on explicit key press](0210-review-a-worktrees-changes-on-explicit-key-press.md) | accepted | — |
 | 0213 | [Let a person remove a Finished Worktree while sub-agents are listed](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) | amended | [0222](0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md) |
@@ -164,3 +164,4 @@ of date.
 | 0223 | [Show a Claude Code session at a permission prompt as asking, by a mod](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md) | accepted | — |
 | 0224 | [Leave a command that may be renewing a gh login to finish](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) | accepted | — |
 | 0225 | [Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md) | accepted | — |
+| 0229 | [Name a listed Sub-agent's way out by the Host Process that runs it](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md) | accepted | — |

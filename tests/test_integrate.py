@@ -994,7 +994,46 @@ def test_status_names_the_other_host_that_keeps_a_stale_records_subagent(
     assert "0199-another-worker on pid 4244" in description
     assert "0199-dead-worker" not in description
     assert "until each stops or its Host Process exits" in description
+    # No exit clears one whose Host Process cannot be read (ADR 0225).
+    assert description.endswith(
+        "its Host Process exits; no process's exit clears one on an unknown Host "
+        "Process, so a person who has checked that none of those is still working "
+        "can run dashpot work forget-subagents 0199-stale --harness codex --agent "
+        "0199-worker"
+        if unknown_host
+        else "its Host Process exits"
+    )
     assert (state / "0199-stale.json").exists()
+
+
+def test_status_promises_no_exit_where_every_host_is_unreadable(tmp_path: Path) -> None:
+    home = codex_home(tmp_path)
+    install_integration("codex", home, command_path=publisher(tmp_path))
+    state = tmp_path / "state"
+    state.mkdir()
+    HookRecordStore(state).replace(
+        "0199-ended",
+        {
+            **session_record("0199-ended", state="ended"),
+            "event": "SessionEnd",
+            "liveSubagents": ["0199-worker"],
+            "subagentProcesses": {"0199-worker": None},
+        },
+    )
+
+    messages = integration_status(
+        "codex",
+        home,
+        state_dir=state,
+        current=tmp_path,
+        environment=IntegrationEnvironment(lookup=present(CODEX)),
+    )
+
+    description = next(line for line in messages if line.startswith("  stale:"))
+    assert (
+        "(0199-worker on an unknown Host Process) until each stops; no process's "
+        "exit clears one"
+    ) in description
 
 
 def test_status_shows_unknown_liveness_reasons(tmp_path: Path) -> None:

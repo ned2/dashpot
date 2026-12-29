@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md
 ---
 
 # Let a person forget named sub-agents of any session
@@ -129,3 +130,7 @@ too, which it did not before.
   `forget-subagents`, without `--agent`, as the step after ending the session.
   For any other live session the consequence above still holds, and in no case
   does the text offer the `--agent` form.
+- Amended by [ADR 0229](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md)
+  ([#829](https://github.com/ned2/dashpot/issues/829)): the text names the
+  command for any live session whose end leaves a sub-agent listed, and gives
+  the `--agent` form where the plain one would miss a record.
