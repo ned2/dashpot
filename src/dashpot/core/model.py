@@ -25,7 +25,7 @@ RunState = Literal["asking", "running", "waiting", "unknown"]
 # different facts, so the published ``RunState`` stays turn activity alone.
 SessionActivity = Literal["asking", "running", "waiting", "unknown", "orphaned"]
 TargetAvailability = Literal["available", "unavailable"]
-# Git topology, as `git worktree list` reports it: the main working tree is
+# Git topology, as `Git.worktree_records` reads it: the main working tree is
 # listed first, followed by each linked working tree.
 TargetRole = Literal["main", "linked"]
 # How one ref stands against the Integration Branch: its commits reachable,

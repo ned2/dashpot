@@ -6,12 +6,13 @@ from pathlib import Path
 
 import pytest
 
-from dashpot.core.commands import CommandError
+from dashpot.core.commands import CommandError, run_command
 from dashpot.core.git import Git, GitError
 from dashpot.core.worktree_paths import (
     LinkedWorktree,
     linked_worktree,
     main_worktree,
+    repository_worktrees,
     worktree_records,
 )
 from factories import add_submodule, git, init_repository
@@ -25,7 +26,7 @@ def committed_repository(root: Path) -> Path:
 
 def main_of(checkout: Path) -> Path:
     """The main working tree a command run in ``checkout`` finds."""
-    return main_worktree(worktree_records(checkout), Git(checkout))
+    return main_worktree(worktree_records(checkout))
 
 
 def test_a_path_inside_a_linked_worktree_names_it_and_the_main_one(tmp_path):
@@ -58,8 +59,8 @@ def test_a_submodules_checkout_is_its_main_working_tree(tmp_path):
     linked = tmp_path / "linked"
     git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
     # What makes a submodule different: Git lists its Git directory first.
-    assert worktree_records(nested)[0]["worktree"] == str(
-        outer / ".git" / "modules" / "nested"
+    assert git(nested, "worktree", "list").startswith(
+        str(outer / ".git" / "modules" / "nested")
     )
 
     assert linked_worktree(nested) is None
@@ -82,17 +83,19 @@ def test_a_git_that_cannot_be_asked_is_not_taken_for_an_answer(tmp_path):
     source = committed_repository(tmp_path / "source")
     nested = add_submodule(committed_repository(tmp_path / "outer"), source, "nested")
 
-    def timing_out(args, _root, timeout):
-        raise CommandError(f"{args[0]} timed out after {timeout}s")
+    def timing_out(args, root, timeout):
+        if args[1] == "rev-parse":
+            raise CommandError(f"{args[0]} timed out after {timeout}s")
+        return run_command(args, root, timeout)
 
     with pytest.raises(GitError, match="timed out"):
-        main_worktree(worktree_records(nested), Git(nested, runner=timing_out))
+        repository_worktrees(nested, git=Git(nested, runner=timing_out))
 
 
 def test_a_missing_main_working_tree_is_still_the_one_git_lists(tmp_path):
     missing = tmp_path / "missing"
 
-    assert main_worktree([{"worktree": str(missing)}], Git(tmp_path)) == missing
+    assert main_worktree([{"worktree": str(missing)}]) == missing
 
 
 @pytest.mark.parametrize("name", ["outside", "missing"])
@@ -100,3 +103,115 @@ def test_a_path_git_cannot_place_is_in_no_linked_worktree(tmp_path, name):
     (tmp_path / "outside").mkdir()
 
     assert linked_worktree(tmp_path / name) is None
+
+
+def listed_from(checkout: Path) -> tuple[list[Path], int]:
+    """The Worktrees listed from ``checkout``, and how many Git commands it took."""
+    commands: list[list[str]] = []
+
+    def counting(args, root, timeout):
+        commands.append(list(args))
+        return run_command(args, root, timeout)
+
+    worktrees = repository_worktrees(checkout, git=Git(checkout, runner=counting))
+    return worktrees, len(commands)
+
+
+def test_an_ordinary_repository_is_listed_with_one_git_command(tmp_path):
+    main = committed_repository(tmp_path / "repo")
+    # A tracked file of this name does not make a checkout a Git directory.
+    (main / "HEAD").write_text("tracked\n")
+    linked = (tmp_path / "linked").resolve()
+    git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    assert listed_from(main) == listed_from(linked) == ([main, linked], 1)
+
+
+def test_a_bare_repository_lists_only_its_linked_worktrees(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    bare = tmp_path / "bare.git"
+    git(tmp_path, "clone", "-q", "--bare", str(source), str(bare))
+    linked = (tmp_path / "linked").resolve()
+    git(bare, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    assert listed_from(linked) == listed_from(bare) == ([linked], 1)
+
+
+def test_a_submodule_lists_its_checkout_and_each_linked_worktree_once(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    outer = committed_repository(tmp_path / "outer")
+    nested = add_submodule(outer, source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    assert repository_worktrees(nested) == [nested, linked]
+    assert repository_worktrees(linked) == [nested, linked]
+    # The outer Repository is another one, and lists no Worktree of these.
+    assert repository_worktrees(outer) == [outer]
+
+
+def test_a_submodule_inside_a_submodule_lists_its_own_checkout(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    nested = add_submodule(committed_repository(tmp_path / "outer"), source, "nested")
+    inner = add_submodule(nested, source, "inner")
+
+    assert repository_worktrees(inner) == [inner]
+    assert repository_worktrees(nested) == [nested]
+
+
+def test_a_submodule_whose_checkout_is_gone_still_lists_its_linked_worktrees(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    outer = committed_repository(tmp_path / "outer")
+    nested = add_submodule(outer, source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+    git(outer, "rm", "-q", "-f", "nested")
+
+    # Git has no checkout to name, so its Git directory stays as listed.
+    assert repository_worktrees(linked) == [
+        outer / ".git" / "modules" / "nested",
+        linked,
+    ]
+
+
+@pytest.mark.parametrize("replacement", ["a plain directory", "another clone"])
+def test_what_replaced_a_submodules_checkout_is_not_its_worktree(tmp_path, replacement):
+    source = committed_repository(tmp_path / "source")
+    outer = committed_repository(tmp_path / "outer")
+    nested = add_submodule(outer, source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+    git(outer, "rm", "-q", "-f", "nested")
+    if replacement == "another clone":
+        git(outer, "clone", "-q", str(source), "nested")
+    else:
+        nested.mkdir()
+
+    # Git still names the path, which its Git directory records.
+    apart = outer / ".git" / "modules" / "nested"
+    assert git(apart, "rev-parse", "--show-toplevel") == str(nested)
+    assert repository_worktrees(linked) == [apart, linked]
+
+
+def test_a_submodule_whose_git_file_cannot_be_resolved_stays_as_listed(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    outer = committed_repository(tmp_path / "outer")
+    nested = add_submodule(outer, source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+    (nested / ".git").write_bytes(b"gitdir: \0\n")
+
+    apart = outer / ".git" / "modules" / "nested"
+    assert repository_worktrees(linked) == [apart, linked]
+
+
+def test_a_checkout_with_a_separate_git_directory_lists_itself(tmp_path):
+    checkout = committed_repository(tmp_path / "checkout")
+    apart = (tmp_path / "apart.git").resolve()
+    git(checkout, "init", "-q", "--separate-git-dir", str(apart))
+    linked = (tmp_path / "linked").resolve()
+    git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    assert repository_worktrees(checkout) == [checkout, linked]
+    # From anywhere else there is no telling which checkout it belongs to.
+    assert repository_worktrees(linked) == [apart, linked]

@@ -440,6 +440,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `.venv`, and `--status` no longer warns of it. `dashpot worktree create` in
   a submodule now puts Issue Worktrees beside the submodule's checkout by
   default, not inside the outer Repository's `.git/modules/`.
+- List a Git submodule's checkout among its Repository's Worktrees, not its Git
+  directory. In a submodule, `dashpot work start` and `work stop` no longer say
+  no Agent Session encloses them, `work show` names the run's sub-agents, and
+  a session that moves to a linked Worktree takes its one Agent Run along.
+  `dashpot worktree check` accepts the checkout, and the dashboard shows it as
+  the main Worktree with its Agent Sessions. The `work` commands also find
+  what a checkout made with `--separate-git-dir` holds when run in it.
 - Refuse a Workspace inventory nested too deeply to read in one line, as any
   other unreadable one, and start with an unknown source revision when a Git
   file of Dashpot's own checkout names a path holding a NUL byte. Both ended

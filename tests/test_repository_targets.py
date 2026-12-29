@@ -15,7 +15,13 @@ from dashpot.core.git import Git
 from dashpot.core.worktree_paths import same_path
 from dashpot.repository.observe import observe_observation_targets
 from dashpot.sessions.processes import ProcessLiveness
-from factories import SequenceRunner, completed, git, init_repository
+from factories import (
+    SequenceRunner,
+    add_submodule,
+    completed,
+    git,
+    init_repository,
+)
 
 
 def over(runner: SequenceRunner) -> Git:
@@ -175,6 +181,23 @@ def test_preserves_locked_prunable_and_missing_targets_but_excludes_bare(
     assert by_path[str(missing)].role == "linked"
     assert [item.code for item in inventory.diagnostics] == ["target-bare"]
     assert len(runner.calls) == 2
+
+
+def test_a_submodules_checkout_is_observed_as_its_main_worktree(
+    tmp_path: Path,
+) -> None:
+    source = init_repository(tmp_path / "source")
+    git(source, "commit", "-q", "--allow-empty", "-m", "first")
+    nested = add_submodule(init_repository(tmp_path / "outer"), source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    inventory = observe_observation_targets([nested, linked])
+
+    assert inventory.diagnostics == ()
+    assert [
+        (target.path, target.role, target.availability) for target in inventory.targets
+    ] == [(str(nested), "main", "available"), (str(linked), "linked", "available")]
 
 
 def test_combines_all_anchors_deduplicates_paths_and_isolates_discovery_failure(

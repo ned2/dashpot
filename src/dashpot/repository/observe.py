@@ -143,7 +143,7 @@ def _discover_target_records(
     records: list[dict[str, str]] = []
     diagnostics: list[Diagnostic] = []
     seen_paths: set[str] = set()
-    # Git lists the main working tree first in every listing; that ordering,
+    # Every listing names the main working tree first; that ordering,
     # not the path's name, is the observed topology role.
     main_paths: set[str] = set()
     for anchor in anchors:

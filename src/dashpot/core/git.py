@@ -10,6 +10,7 @@ observation is told from a named mutation.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -215,9 +216,24 @@ class Git:
         path), ``HEAD``, ``branch`` (a full refname), and, when present, the
         flag keys ``bare``, ``detached``, ``locked``, and ``prunable`` with
         their reason or an empty string.
+
+        For a submodule Git lists its Git directory first, inside the outer
+        Repository's own, so Git is asked which checkout that belongs to and
+        the record names the checkout; a failure to ask is a
+        :class:`GitError`. The record stays as listed when that checkout is
+        gone, or another now stands at its path, and when the Git directory
+        is kept apart by ``--separate-git-dir``, which does not record its
+        checkout. No other Repository costs a second command.
         """
         raw = self.text("worktree", "list", "--porcelain", "-z")
-        return _parse_worktree_records(raw)
+        records = _parse_worktree_records(raw)
+        if records and records[0].get("worktree") and "bare" not in records[0]:
+            listed = Path(records[0]["worktree"])
+            if _is_git_directory(listed):
+                checkout = self.at(listed).maybe("rev-parse", "--show-toplevel")
+                if checkout is not None and is_checkout_of(Path(checkout), listed):
+                    records[0]["worktree"] = checkout
+        return records
 
     def _succeeding(self, args: Sequence[str]) -> CommandResult:
         # A non-zero exit here is a failure rather than an answer, so the
@@ -229,6 +245,44 @@ class Git:
                 args, self.root, returncode=result.returncode, stderr=result.stderr
             )
         return result
+
+
+def _is_git_directory(path: Path) -> bool:
+    """Whether a path Git lists as a Worktree is a Git directory, by its files alone.
+
+    A checkout may track a file named ``HEAD``, but it has a ``.git`` too.
+    """
+    return os.path.isfile(path / "HEAD") and not os.path.lexists(path / ".git")
+
+
+def git_directory(checkout: Path) -> Path | None:
+    """The Git directory a checkout's ``.git`` is or points to, read without Git.
+
+    A ``.git`` file that cannot be read, or that names a path which cannot be
+    resolved, raises ``OSError`` or ``ValueError``.
+    """
+    dot_git = checkout / ".git"
+    if dot_git.is_dir():
+        return dot_git
+    if not dot_git.is_file():
+        return None
+    pointer = dot_git.read_text().strip()
+    if not pointer.startswith("gitdir: "):
+        return None
+    return (checkout / pointer.removeprefix("gitdir: ").strip()).resolve()
+
+
+def is_checkout_of(checkout: Path, directory: Path) -> bool:
+    """Whether the checkout's own Git directory is ``directory``.
+
+    A linked Worktree's is private to it, so it is no checkout of the
+    Repository's shared one.
+    """
+    try:
+        own = git_directory(checkout)
+        return own is not None and own.resolve() == directory.resolve()
+    except (OSError, ValueError):
+        return False
 
 
 def _parse_worktree_records(raw: str) -> list[dict[str, str]]:
