@@ -171,3 +171,4 @@ of date.
 | 0231 | [Report only a Claude Code turn its hooks did not announce](0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md) | accepted | — |
 | 0233 | [Name the checkout of a separate Git directory only from a path Dashpot is given](0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md) | accepted | — |
 | 0234 | [Read a Sub-agent as unknown where its record's own Host Process is unreadable](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md) | accepted | — |
+| 0237 | [Let only commands for a remote reach one](0237-let-only-commands-for-a-remote-reach-one.md) | accepted | — |

@@ -74,11 +74,21 @@ _NO_OPTIONAL_LOCKS: Mapping[str, str] = MappingProxyType({"GIT_OPTIONAL_LOCKS": 
 _REMOTE_COMMANDS = frozenset({"fetch", "ls-remote", "push"})
 
 
+# Allows Git no transport (git(1), ``GIT_ALLOW_PROTOCOL``). In a partial clone a
+# command that needs an object Git left at the remote would otherwise fetch it,
+# and so ask ``gh`` for a login, and be killed at its timeout. This way it fails
+# before it reaches the remote. ``GIT_NO_LAZY_FETCH`` is not used: Git releases
+# before May 2024 ignore it, and from 2.45 ``git status`` under it takes a
+# ``.gitignore`` it cannot read for one that is not there (ADR 0237).
+_NO_TRANSPORT: Mapping[str, str] = MappingProxyType({"GIT_ALLOW_PROTOCOL": ""})
+
+
 def git_runner(
     environment: Mapping[str, str] | None = None,
     *,
     non_interactive: bool = False,
     interruptible: bool = True,
+    fetches_missing: bool = False,
 ) -> CommandRunner:
     """A runner for Git that never takes an optional lock, with ``environment`` added.
 
@@ -89,24 +99,32 @@ def git_runner(
     interruptible, a named mutation opts out and runs to completion. A command
     that reaches a remote is run as one that may renew a GitHub login, so it
     is never killed.
+
+    Any other command reaches no remote: in a partial clone, one that needs an
+    object Git left at the remote fails rather than fetching it.
+    ``fetches_missing`` lets it fetch, for the one mutation that has to:
+    creating a Worktree, which checks files out.
     """
     settled = {**(environment or {}), **_NO_OPTIONAL_LOCKS}
+    local = settled if fetches_missing else {**settled, **_NO_TRANSPORT}
 
     def run(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        remote = len(args) > 1 and args[1] in _REMOTE_COMMANDS
         return run_command(
             args,
             cwd,
             timeout,
-            environment=settled,
+            environment=settled if remote else local,
             non_interactive=non_interactive,
             interruptible=interruptible,
-            may_renew_login=len(args) > 1 and args[1] in _REMOTE_COMMANDS,
+            may_renew_login=remote,
         )
 
     return run
 
 
-# The runner of an adapter built without one: interruptible, optional locks off.
+# The runner of an adapter built without one: interruptible, optional locks off,
+# no remote reached.
 _OBSERVATION_RUNNER = git_runner()
 
 # The least time a named mutation's adapter gives each Git command (ADR 0014,

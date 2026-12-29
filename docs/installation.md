@@ -342,6 +342,25 @@ where GitHub leaves one unanswered for two minutes, or where a Git command
 reaches its limit of five minutes or more during one
 ([ADR 0224](adr/0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md)).
 
+**In a partial clone, some facts read unknown.** A clone made with
+`git clone --filter` leaves files at the remote until a command needs them,
+and Git would then ask `gh`. Dashpot does not let it, except in
+`worktree create`. A Diagnostic that ends `could not fetch … from promisor
+remote` names what Dashpot could not read, usually whether a squash-merged
+Branch has landed. Cleanup does not offer to remove a Worktree or Branch it
+cannot judge. To bring everything into the clone, with Git 2.36 or later:
+
+```bash
+git config --unset remote.origin.partialclonefilter
+git fetch --refetch origin
+```
+
+**`worktree create` can still lose a login** with `gh` 2.103.0 to 2.107.0, if
+you press `Ctrl-C` or close the terminal during a renewal. Git asks `gh` there
+only in a partial clone, or through a hook or filter of yours that reaches the
+remote. The same goes for a review tool that `d` opens, which runs its own Git
+([ADR 0237](adr/0237-let-only-commands-for-a-remote-reach-one.md)).
+
 ## Check a Codex Arc launch profile
 
 After writing a Codex launch profile, check it from the checkout the new

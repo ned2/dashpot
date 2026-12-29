@@ -1056,7 +1056,8 @@ match, or an ambiguous hint is refused with exit code 2; nothing is written.
 [ADR 0008](docs/adr/0008-let-management-commands-mutate-on-explicit-invocation.md):
 it creates one linked Worktree at one path outside every Worktree of the
 Project, on one new Branch, and never fetches, pushes, merges, deletes, or
-moves anything. Its conventions are recorded in
+moves anything, but for the files a partial clone lacks, which Git fetches to
+check them out. Its conventions are recorded in
 [ADR 0011](docs/adr/0011-prepare-issue-worktrees-by-convention.md):
 
 - **Worktree Root:** `--worktree-root DIR`, else `DASHPOT_WORKTREE_ROOT`,

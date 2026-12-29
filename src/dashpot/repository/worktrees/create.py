@@ -11,7 +11,7 @@ from typing import Literal
 
 from ...core.commands import nonzero_exit_fails
 from ...core.errors import DashpotError
-from ...core.git import Git, GitError, mutation_timeout
+from ...core.git import Git, GitError, git_runner, mutation_timeout
 from ...core.given_paths import resolve_given_path
 from ...core.issue_profile import IssueProfile
 from ...core.pydantic import LaxSequence, PublishedModel
@@ -106,7 +106,11 @@ def create_issue_worktree(
     called.
     """
     anchor = worktree_root(current, git)
-    git = (git if git is not None else Git(anchor, timeout)).at(anchor)
+    if git is None:
+        # A partial clone lacks files the new Worktree checks out, and may lack
+        # the base's Project configuration (ADR 0237).
+        git = Git(anchor, timeout, git_runner(fetches_missing=True))
+    git = git.at(anchor)
     config = load_project_config(anchor)
     issue = resolve_issue(anchor, hint, timeout)
     environment = environ if environ is not None else os.environ
