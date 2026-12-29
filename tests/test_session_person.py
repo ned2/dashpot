@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from typing import override
 
 import pytest
@@ -15,7 +16,12 @@ from dashpot.sessions.harnesses import (
     override_claim,
 )
 from dashpot.sessions.person import person_doubt
-from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
+from dashpot.sessions.processes import (
+    ProcessIdentity,
+    ProcessLookup,
+    ProcessObservation,
+    ProcessUnobservable,
+)
 from helpers import absent, table_lookup, unobservable
 
 STARTED = "Tue Aug 25 01:00:00 2026"
@@ -23,6 +29,16 @@ SHELL = ProcessIdentity(10, 20, "bash", STARTED)
 TERMINAL = ProcessIdentity(20, 1, "tmux: server", STARTED)
 INIT = ProcessIdentity(1, 0, "systemd", STARTED)
 PERSON = table_lookup({10: SHELL, 20: TERMINAL, 1: INIT})
+# OpenCode's shell daemon, once init has adopted it from a replaced server.
+DAEMON = ProcessIdentity(
+    20,
+    1,
+    "opencode-pty",
+    STARTED,
+    "/home/person/.cache/opencode/bin/opencode-pty/0.6.1/opencode-pty daemon "
+    "--runtime-dir /home/person/.local/state/opencode/pty --name 1",
+)
+ORPHANED = table_lookup({10: SHELL, 20: DAEMON, 1: INIT})
 
 
 @pytest.fixture(autouse=True)
@@ -55,10 +71,56 @@ def test_a_harness_among_the_ancestors_is_an_agents(command: str, named: str) ->
     assert "pid 20" in found
 
 
+def test_a_shell_under_an_orphaned_opencode_daemon_is_an_agents() -> None:
+    # Nothing else above the shell names OpenCode once its server is gone. An
+    # agent's command that dropped its variables and a person's in the ``!``
+    # shell look the same here, as they do below a live server.
+    assert doubt(ORPHANED) == "it runs under OpenCode's shell daemon"
+
+
+def test_a_shell_daemon_below_its_live_server_is_named_by_the_server() -> None:
+    server = ProcessIdentity(30, 1, "opencode", STARTED, "opencode serve --service")
+    below = replace(DAEMON, parent_pid=30)
+
+    found = doubt(table_lookup({10: SHELL, 20: below, 30: server, 1: INIT}))
+
+    assert found == "it runs under OpenCode, pid 30"
+
+
+@pytest.mark.parametrize(
+    "variable", ["OPENCODE", "OPENCODE_SESSION_ID", "DASHPOT_OPENCODE_PID"]
+)
+def test_a_variable_is_a_doubt_below_an_orphaned_daemon_too(variable: str) -> None:
+    assert doubt(ORPHANED, {variable: "1"}).startswith(f"{variable} is set")
+
+
+def test_the_harness_nearest_the_shell_is_the_one_named() -> None:
+    # A Claude Code session started in a shell the orphaned daemon keeps.
+    claude = ProcessIdentity(15, 20, "claude", STARTED, "claude")
+    inside = replace(SHELL, parent_pid=15)
+    assert doubt(table_lookup({10: inside, 15: claude, 20: DAEMON, 1: INIT})) == (
+        "it runs under Claude Code, pid 15"
+    )
+
+    # The other way round, the daemon is the nearer.
+    outside = replace(claude, pid=30, parent_pid=1)
+    below = replace(DAEMON, parent_pid=30)
+    assert doubt(table_lookup({10: SHELL, 20: below, 30: outside, 1: INIT})) == (
+        "it runs under OpenCode's shell daemon"
+    )
+
+
+def test_a_shell_daemon_is_named_though_the_walk_stops_above_it() -> None:
+    def stopped(pid: int) -> ProcessObservation:
+        return ORPHANED(pid) if pid != 1 else ProcessUnobservable(pid, "ps-failed")
+
+    assert doubt(stopped) == "it runs under OpenCode's shell daemon"
+
+
 @pytest.mark.parametrize("variable", HARNESS_SHELL_VARIABLES)
 def test_any_variable_a_harness_sets_is_a_doubt(variable: str) -> None:
-    # An OpenCode shell under an orphaned server is named by nothing else, and
-    # a malformed or partial claim is still a sign of a harness.
+    # A shell no harness is an ancestor of is named by nothing else, and a
+    # malformed or partial claim is still a sign of a harness.
     assert variable in doubt(PERSON, {variable: "malformed value"})
 
 

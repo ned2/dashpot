@@ -463,8 +463,9 @@ def is_opencode_host_process(process: ProcessIdentity) -> bool:
     it runs under an ``opencode-pty`` daemon, which is no Host Process: the
     walk passes it and reaches the server that started it. Once another
     release's server has replaced that one, the daemon is an orphan and no
-    server is the shell's ancestor, so only the plugin's claim names it, and
-    :func:`is_opencode_shell_daemon` only explains a refusal there. The curl
+    server is the shell's ancestor, so only the plugin's claim names it.
+    :func:`is_opencode_shell_daemon` identifies no session: it explains a
+    refusal there, and raises a doubt that a person runs the command. The curl
     install names the executable ``opencode`` and the npm one
     ``opencode.exe``, on Linux too. A client, the TUI included, is never a
     shell's ancestor, so the nearest match is always the server.

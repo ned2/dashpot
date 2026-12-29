@@ -526,6 +526,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   record says another process runs it but not readably which. The session's next
   event took the sub-agent as its own process's, or dropped it. It is now listed
   until it stops, or until you run `dashpot work forget-subagents`.
+- Keep a listed sub-agent's block on a finished Worktree for a command in a
+  shell under an `opencode-pty` daemon whose own server has been replaced, as
+  below a running server. A command there that carried none of OpenCode's
+  variables was taken for a person's. The message now names OpenCode's shell
+  daemon. A dashboard started there no longer lists finished Worktrees to remove
+  together with `X`. What you type yourself with OpenCode's `!` is held back
+  too, as it is below a running server: use a shell of your own.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
