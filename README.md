@@ -514,6 +514,13 @@ diagnosed once the process it names has exited, because that lock outlives its
 session and keeps the Worktree from being pruned. Target inventory is never persisted, and Project-level Issues are still
 collected exactly once from the authoritative anchor.
 
+In a Repository made with `git init --separate-git-dir`, Git lists the Git
+directory in place of the main checkout and does not record where that checkout
+is. Dashpot shows the checkout as the main Worktree when it is an anchor.
+Otherwise the Git directory stays listed as unavailable, with a Diagnostic that
+says how to name the checkout
+([ADR 0233](docs/adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
+
 The same collector has a headless JSON interface:
 
 ```bash

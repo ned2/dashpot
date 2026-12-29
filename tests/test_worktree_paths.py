@@ -15,7 +15,7 @@ from dashpot.core.worktree_paths import (
     repository_worktrees,
     worktree_records,
 )
-from factories import add_submodule, git, init_repository
+from factories import add_submodule, git, init_repository, keep_git_directory_apart
 
 
 def committed_repository(root: Path) -> Path:
@@ -69,14 +69,15 @@ def test_a_submodules_checkout_is_its_main_working_tree(tmp_path):
 
 
 def test_a_checkout_with_a_separate_git_directory_is_not_a_linked_worktree(tmp_path):
-    checkout = tmp_path / "checkout"
-    checkout.mkdir()
-    apart = tmp_path / "apart.git"
-    git(checkout, "init", "-q", "--separate-git-dir", str(apart))
+    checkout = committed_repository(tmp_path / "checkout")
+    apart = keep_git_directory_apart(checkout, tmp_path / "apart.git")
+    linked = tmp_path / "linked"
+    git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
 
     assert linked_worktree(checkout) is None
-    # Git records nowhere which checkout this Git directory belongs to.
-    assert main_of(checkout) == apart.resolve()
+    # Git records nowhere which checkout this Git directory belongs to, and
+    # what belongs to the Repository must not depend on where a command runs.
+    assert main_of(checkout) == main_of(linked) == apart
 
 
 def test_a_git_that_cannot_be_asked_is_not_taken_for_an_answer(tmp_path):
@@ -207,11 +208,56 @@ def test_a_submodule_whose_git_file_cannot_be_resolved_stays_as_listed(tmp_path)
 
 def test_a_checkout_with_a_separate_git_directory_lists_itself(tmp_path):
     checkout = committed_repository(tmp_path / "checkout")
-    apart = (tmp_path / "apart.git").resolve()
-    git(checkout, "init", "-q", "--separate-git-dir", str(apart))
+    apart = keep_git_directory_apart(checkout, tmp_path / "apart.git")
     linked = (tmp_path / "linked").resolve()
     git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
 
     assert repository_worktrees(checkout) == [checkout, linked]
     # From anywhere else there is no telling which checkout it belongs to.
     assert repository_worktrees(linked) == [apart, linked]
+
+
+def test_a_checkout_git_records_elsewhere_is_not_taken_from_the_callers_paths(
+    tmp_path,
+):
+    checkout = committed_repository(tmp_path / "checkout")
+    apart = keep_git_directory_apart(checkout, tmp_path / "apart.git")
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    git(apart, "config", "core.worktree", str(elsewhere))
+
+    # Git takes ``elsewhere`` for the working tree, even when run in ``checkout``.
+    assert git(checkout, "rev-parse", "--show-toplevel") == str(elsewhere.resolve())
+    assert Git(checkout).main_checkout(str(apart), checkout) == str(apart)
+
+
+def test_a_submodule_moved_by_hand_is_not_named_where_git_cannot_run(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    outer = committed_repository(tmp_path / "outer")
+    nested = add_submodule(outer, source, "nested")
+    moved = nested.rename(outer / "moved")
+    apart = outer / ".git" / "modules" / "nested"
+
+    # Its Git directory records the old path, although ``moved`` points at it.
+    assert Git(outer).main_checkout(str(apart), moved) == str(apart)
+
+
+def test_a_directory_that_points_at_a_bare_repository_is_not_its_checkout(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    project = tmp_path / "project"
+    project.mkdir()
+    bare = project / "bare.git"
+    git(tmp_path, "clone", "-q", "--bare", str(source), str(bare))
+    (project / ".git").write_text("gitdir: ./bare.git\n")
+
+    assert Git(bare).main_checkout(str(bare), project) == str(bare)
+
+
+def test_a_separate_git_directory_that_records_its_checkout_is_asked_for_it(tmp_path):
+    checkout = committed_repository(tmp_path / "checkout")
+    apart = keep_git_directory_apart(checkout, tmp_path / "apart.git")
+    linked = (tmp_path / "linked").resolve()
+    git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
+    git(apart, "config", "core.worktree", str(checkout))
+
+    assert repository_worktrees(linked) == [checkout, linked]

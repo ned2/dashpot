@@ -1,20 +1,34 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
 
-from dashpot.core.commands import CommandResult, CommandRunner, run_command
+from dashpot import cli
+from dashpot.core.commands import (
+    CommandError,
+    CommandResult,
+    CommandRunner,
+    run_command,
+)
 from dashpot.core.git import Git
 from dashpot.observation.collect import create_project_collector
 from dashpot.project.workspace import ResolvedProject
-from dashpot.repository.observe import IntegrationCache, observe_branches
+from dashpot.repository.observe import (
+    IntegrationCache,
+    observe_branches,
+    observe_observation_targets,
+)
 from dashpot.repository.refs import RefIndex
 from factories import (
     SequenceRunner,
+    add_submodule,
     completed,
     git,
+    init_repository,
+    keep_git_directory_apart,
     ref_stream,
     replays_from_a_named_base,
     write_project_config,
@@ -1118,3 +1132,108 @@ def test_a_new_squash_replaces_a_cached_unintegrated_answer(tmp_path: Path) -> N
         after["kept"].unintegrated_commits == before["kept"].unintegrated_commits == 1
     )
     assert after["kept"].content_integrated is True
+
+
+# --- Where a Branch is checked out, when Git names a Git directory (#872, #873)
+
+
+def checked_out(anchors: Sequence[Path]) -> dict[str, str | None]:
+    """Where each Branch is checked out, held to the Observation Targets' paths."""
+    observation = observe_branches(anchors)
+    assert observation.diagnostics == []
+    named = {
+        branch.name: branch.checked_out_at
+        for branch in observation.branches
+        if branch.remote is None
+    }
+    assert named == {
+        target.branch: target.path
+        for target in observe_observation_targets(anchors).targets
+    }
+    return named
+
+
+def submodule_and_linked_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    source = remotes_repository(tmp_path)
+    nested = add_submodule(init_repository(tmp_path / "outer"), source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+    return nested, linked
+
+
+def test_a_branch_in_a_separate_git_directorys_checkout_names_the_checkout(
+    tmp_path: Path,
+) -> None:
+    root = remotes_repository(tmp_path).resolve()
+    apart = keep_git_directory_apart(root, tmp_path / "apart.git")
+    linked = (tmp_path / "linked").resolve()
+    git(root, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    here = {"main": str(root), "topic": str(linked)}
+    assert checked_out([root]) == checked_out([linked, root]) == here
+    # No anchor is the checkout, so the Git directory stays as Git names it.
+    assert checked_out([linked]) == {"main": str(apart), "topic": str(linked)}
+
+
+@pytest.mark.parametrize("observed_from", ["the submodule", "its linked Worktree"])
+def test_a_branch_in_a_submodule_names_the_submodules_checkout(
+    tmp_path: Path, observed_from: str
+) -> None:
+    nested, linked = submodule_and_linked_worktree(tmp_path)
+    anchor = nested if observed_from == "the submodule" else linked
+
+    assert checked_out([anchor]) == {"main": str(nested), "topic": str(linked)}
+
+
+@pytest.mark.parametrize(
+    "observed_from",
+    ["a submodule", "its linked Worktree", "a separate Git directory's checkout"],
+)
+def test_the_published_snapshot_names_the_checkout(
+    tmp_path: Path, observed_from: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if observed_from == "a separate Git directory's checkout":
+        main = remotes_repository(tmp_path).resolve()
+        keep_git_directory_apart(main, tmp_path / "apart.git")
+        linked = (tmp_path / "linked").resolve()
+        git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+    else:
+        main, linked = submodule_and_linked_worktree(tmp_path)
+    anchor = linked if observed_from == "its linked Worktree" else main
+    write_project_config(anchor)
+    (anchor / "issues").mkdir()
+
+    assert cli.main(["--workspace", str(anchor), "--json"]) == 0
+
+    (project,) = json.loads(capsys.readouterr().out)["projects"]
+    snapshot = project["snapshot"]
+    assert {
+        branch["name"]: branch["checkedOutAt"]
+        for branch in snapshot["branches"]
+        if branch["remote"] is None
+    } == {"main": str(main), "topic": str(linked)}
+    assert [
+        (target["path"], target["role"], target["availability"])
+        for target in snapshot["observationTargets"]
+    ] == [(str(main), "main", "available"), (str(linked), "linked", "available")]
+
+
+def test_a_checkout_git_cannot_be_asked_for_is_a_failed_observation(
+    tmp_path: Path,
+) -> None:
+    root = remotes_repository(tmp_path).resolve()
+    apart = keep_git_directory_apart(root, tmp_path / "apart.git")
+
+    def timing_out(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if cwd == apart:
+            raise CommandError("git timed out")
+        return run_command(args, cwd, timeout)
+
+    observation = observe_branches([root], git=Git(root, runner=timing_out))
+
+    assert observation.branches == []
+    (diagnostic,) = observation.diagnostics
+    assert (diagnostic.code, diagnostic.message) == (
+        "branch-discovery",
+        "Cannot list Branches: git timed out",
+    )

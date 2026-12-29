@@ -96,6 +96,12 @@ def observe_observation_targets(
 
     An injected ``git`` is retargeted at each anchor and Observation Target;
     without one, each command gets an adapter rooted where it runs.
+
+    Where Git lists a Git directory in place of the main Worktree, an anchor
+    that is its checkout is the main Worktree. With none, the Git directory
+    stays listed, unavailable, with a Diagnostic that says what would name the
+    checkout
+    ([ADR 0233](../../../docs/adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
     """
     rooted = _rooted(git, timeout)
     discovery = _discover_target_records(anchors, rooted)
@@ -136,6 +142,15 @@ def _rooted(git: Git | None, timeout: float) -> Callable[[Path], Git]:
     return lambda root: Git(root, timeout)
 
 
+def _anchor_first(anchor: Path, anchors: Sequence[Path]) -> tuple[Path, ...]:
+    """The paths that may be the main Worktree's checkout, as seen from an anchor.
+
+    The anchor itself is first, so that each of two checkouts sharing one Git
+    directory is observed as itself.
+    """
+    return (anchor, *anchors)
+
+
 def _discover_target_records(
     anchors: Sequence[Path], rooted: Callable[[Path], Git]
 ) -> _TargetDiscovery:
@@ -148,7 +163,9 @@ def _discover_target_records(
     main_paths: set[str] = set()
     for anchor in anchors:
         try:
-            anchor_records = rooted(anchor).worktree_records()
+            anchor_records = rooted(anchor).worktree_records(
+                *_anchor_first(anchor, anchors)
+            )
         except GitError as exc:
             diagnostics.append(
                 Diagnostic(
@@ -271,6 +288,19 @@ def _observe_target(
         )
     elapsed_ms = round((clock() - started) * 1000)
     if result.returncode != 0:
+        if role == "main" and _checkout_unrecorded(git, path):
+            return _unavailable(
+                record,
+                role,
+                branch,
+                detached,
+                diagnostics,
+                message=f"Git lists the Git directory {path} in place of the main "
+                "Worktree and does not record where its checkout is; run Dashpot "
+                "in that checkout, or list it as a Repository Anchor",
+                code="target-checkout-unknown",
+                elapsed_ms=elapsed_ms,
+            )
         detail = result.stderr.strip() or f"exit {result.returncode}"
         return _unavailable(
             record,
@@ -293,6 +323,17 @@ def _observe_target(
         diagnostics=diagnostics,
         role=role,
     )
+
+
+def _checkout_unrecorded(git: Git, path: str) -> bool:
+    """Whether Git could not inspect a path because it names no checkout for it.
+
+    A Git that cannot be asked says nothing more than its first failure did.
+    """
+    try:
+        return git.records_no_checkout(path)
+    except GitError:
+        return False
 
 
 def _unavailable(
@@ -397,24 +438,28 @@ def observe_branches(
     Issues; the others are only tried when it cannot be listed. An anchor
     that failed before the authoritative one answered is still surfaced as
     a warning Diagnostic (issue #77 owner decision).
+
+    A Branch checked out in the main Worktree names the path its Observation
+    Target has, from the same anchors.
     """
     rooted = _rooted(git, timeout)
     diagnostics: list[Diagnostic] = []
     for anchor in anchors:
         scoped = rooted(anchor)
+        known = _anchor_first(anchor, anchors)
         try:
             listed = scoped.records(
                 "refs/heads", "refs/remotes", fields=BRANCH_REF_FIELDS
             )
             remotes = remotes_for(scoped, (record[0] for record in listed))
+            branches = [
+                _at_its_checkout(branch, scoped, known)
+                for record in listed
+                if (branch := _parse_branch_record(record, remotes)) is not None
+            ]
         except GitError as exc:
             diagnostics.append(_branch_diagnostic(anchor, exc.detail))
             continue
-        branches = [
-            branch
-            for record in listed
-            if (branch := _parse_branch_record(record, remotes)) is not None
-        ]
         integration_ref = _integration_ref(listed, branches)
         if integration_ref is not None:
             branches = _observe_integration(
@@ -439,6 +484,17 @@ def _branch_diagnostic(anchor: Path, detail: str) -> Diagnostic:
         message=f"Cannot list Branches: {detail}",
         code="branch-discovery",
     )
+
+
+def _at_its_checkout(branch: Branch, git: Git, checkouts: Sequence[Path]) -> Branch:
+    """The Branch naming a checkout where Git named a Git directory in its place."""
+    listed = branch.checked_out_at
+    if listed is None:
+        return branch
+    checkout = git.main_checkout(listed, *checkouts)
+    if checkout == listed:
+        return branch
+    return branch.model_copy(update={"checked_out_at": checkout})
 
 
 def _parse_branch_record(

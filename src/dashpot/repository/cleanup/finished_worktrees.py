@@ -191,7 +191,9 @@ class _Listing:
         for anchor in anchors:
             try:
                 root = worktree_root(anchor, git)
-                worktrees = worktree_paths(git.at(root).worktree_records())
+                worktrees = worktree_paths(
+                    git.at(root).worktree_records(root, *self.protected)
+                )
             except GitError as exc:
                 self.notes[
                     f"The Worktrees at {anchor} could not be listed: {exc.detail}."
@@ -248,7 +250,11 @@ class _Listing:
             raise MergedPullRequestError("GitHub is asked about them all together")
 
         located = locate_worktree(
-            request.current, request.path, timeout=self.timeout, git=git
+            request.current,
+            request.path,
+            checkouts=self.protected,
+            timeout=self.timeout,
+            git=git,
         )
         if located.role == "main":
             return None

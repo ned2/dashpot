@@ -88,7 +88,7 @@ def check_worktree(
     While sub-agents are listed, a person is given Dashpot's own command,
     which checks everything again, as raw Git would not (ADR 0213).
     """
-    located = locate_worktree(current, target, timeout=timeout)
+    located = locate_worktree(current, target, checkouts=protected, timeout=timeout)
     git, path = located.git, located.path
     branch = located.branch
     assessment = assess_worktree(

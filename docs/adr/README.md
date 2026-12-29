@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Architecture decision records
@@ -167,3 +167,4 @@ of date.
 | 0226 | [Show a turn no prompt announced as running, from the harness's own report](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) | accepted | — |
 | 0227 | [Say in ACTIVITY that a waiting session waits on its Background Command](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md) | accepted | — |
 | 0229 | [Name a listed Sub-agent's way out by the Host Process that runs it](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md) | accepted | — |
+| 0233 | [Name the checkout of a separate Git directory only from a path Dashpot is given](0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md) | accepted | — |

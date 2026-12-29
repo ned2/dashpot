@@ -533,6 +533,19 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   daemon. A dashboard started there no longer lists finished Worktrees to remove
   together with `X`. What you type yourself with OpenCode's `!` is held back
   too, as it is below a running server: use a shell of your own.
+- Recognise the checkout of a Repository made with
+  `git init --separate-git-dir`. `dashpot worktree check` accepts it, and the
+  dashboard and `dashpot --json` show it as the main Worktree, where they showed
+  the Git directory as an unavailable one. Git does not record where that
+  checkout is, so the dashboard must run in it or have it as a Repository
+  Anchor. Otherwise the Git directory stays listed, with a Diagnostic that says
+  so. Where Dashpot knows the checkout, a sub-agent listed there now blocks the
+  removal of the Repository's other Worktrees, as in any Repository. A removal
+  run from a linked Worktree, with no anchor that is the checkout, still sees
+  neither that sub-agent nor a Worker's assignment recorded there.
+- Name the checkout, not the Git directory, in a Branch's `checkedOutAt` in
+  `dashpot --json`, for a Git submodule and for a Repository made with
+  `git init --separate-git-dir`.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

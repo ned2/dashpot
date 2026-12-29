@@ -259,6 +259,7 @@ def perform_cleanup(
         locate_worktree(
             confirmation.request.current,
             confirmation.request.path,
+            checkouts=protected,
             timeout=timeout,
             git=adapter,
         )
@@ -382,7 +383,11 @@ def _still_finished(
     lost = "the Worktree is no longer known to be finished"
     try:
         located = locate_worktree(
-            request.current, request.path, timeout=timeout, git=git
+            request.current,
+            request.path,
+            checkouts=protected,
+            timeout=timeout,
+            git=git,
         )
         assessment = assess_worktree(
             located, lookup=lookup, protected=protected, scan=scan

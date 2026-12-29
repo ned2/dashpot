@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .git import Git, GitError, is_checkout_of
+from .git import Git, GitError
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,18 +34,12 @@ def repository_worktrees(
     entry is not a Worktree. Independent clones are not reached
     ([ADR 0003](../../../docs/adr/0003-prefer-project-local-dashpot-state.md)).
     A Git directory kept apart by ``--separate-git-dir`` does not record its
-    checkout, so that is listed only when ``root`` is it; from a linked
-    Worktree the Git directory stands in its place.
+    checkout unless a person sets ``core.worktree``, so that is listed only
+    when ``root`` is it; from a linked Worktree the Git directory stands in
+    its place.
     """
-    worktrees = worktree_paths(worktree_records(root, timeout=timeout, git=git))
-    checkout = root.resolve()
-    if (
-        worktrees
-        and checkout not in worktrees
-        and is_checkout_of(checkout, worktrees[0])
-    ):
-        worktrees[0] = checkout
-    return worktrees
+    adapter = git if git is not None else Git(root, timeout)
+    return worktree_paths(adapter.at(root).worktree_records(root))
 
 
 def worktree_paths(records: Iterable[Mapping[str, str]]) -> list[Path]:
@@ -62,6 +56,8 @@ def worktree_records(
 ) -> list[dict[str, str]]:
     """Every record of ``git worktree list`` at ``root``, main working tree first.
 
+    It does not say that ``root`` may be the checkout of a Git directory kept
+    apart, so that :func:`main_worktree` gives every checkout one answer.
     ``timeout`` applies only when no adapter is given; a supplied ``git``
     keeps its own.
     """

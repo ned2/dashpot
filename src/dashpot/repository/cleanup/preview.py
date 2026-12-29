@@ -71,21 +71,25 @@ def inspect_cleanup(
 
     ``protected`` names Worktrees that are never removable — the checkout
     Dashpot runs from and the configured Repository Anchors — since removing
-    one takes the observer's own ground away. ``scan`` reads the host's
-    process working directories, the host itself when omitted. ``lookup``
-    observes the processes that Agent Sessions and Worktree locks record.
+    one takes the observer's own ground away. They are also the known paths
+    that may be the main Worktree's checkout, where Git does not record it
+    (ADR 0233). ``scan`` reads the host's process working directories, the host
+    itself when omitted. ``lookup`` observes the processes that Agent Sessions
+    and Worktree locks record.
     ``finished`` lets a person's preview offer a Finished Worktree while
     sub-agents are listed; without it they block every Worktree (ADR 0213).
     """
     adapter = git if git is not None else Git(request.starting_directory, timeout)
     if isinstance(request, BranchCleanupRequest):
-        return _inspect_branch(request, adapter)
+        return _inspect_branch(request, adapter, protected)
     return _inspect_worktree(
         request, adapter, lookup, protected, timeout, scan, finished
     )
 
 
-def _inspect_branch(request: BranchCleanupRequest, git: Git) -> CleanupPreview:
+def _inspect_branch(
+    request: BranchCleanupRequest, git: Git, checkouts: Sequence[Path]
+) -> CleanupPreview:
     anchor = worktree_root(request.anchor, git)
     scoped = git.at(anchor)
     name = request.name
@@ -100,7 +104,9 @@ def _inspect_branch(request: BranchCleanupRequest, git: Git) -> CleanupPreview:
                 name,
                 refs,
                 integration_ref,
-                in_use=branch_in_use(scoped, scoped.worktree_records(), local_ref),
+                in_use=branch_in_use(
+                    scoped, scoped.worktree_records(anchor, *checkouts), local_ref
+                ),
             )
         )
     fetched = last_fetched_at(anchor, scoped)
@@ -370,7 +376,9 @@ def _inspect_worktree(
     scan: ProcessScan | None,
     finished: FinishedCheck | None,
 ) -> CleanupPreview:
-    located = locate_worktree(request.current, request.path, timeout=timeout, git=git)
+    located = locate_worktree(
+        request.current, request.path, checkouts=protected, timeout=timeout, git=git
+    )
     path = located.path
     assessment = assess_worktree(
         located, lookup=lookup, protected=protected, scan=scan, finished=finished

@@ -79,13 +79,23 @@ class LocatedWorktree:
 
 
 def locate_worktree(
-    current: Path, target: Path, *, timeout: float = 10, git: Git | None = None
+    current: Path,
+    target: Path,
+    *,
+    checkouts: Sequence[Path] = (),
+    timeout: float = 10,
+    git: Git | None = None,
 ) -> LocatedWorktree:
     """Find ``target`` among the Worktrees of the Repository ``current`` is in.
 
     A path Git does not list is a ``CleanupError``: every assessment is about
     a registered Worktree, never about a directory that merely looks like one.
     So is a path that cannot be resolved.
+
+    Where Git lists a Git directory kept apart in place of its checkout,
+    ``target``, ``current`` or one of ``checkouts``, the others the caller
+    knows, may be that checkout. What is recorded there, such as a sub-agent
+    that may work in any Worktree, is found only when it is named.
     """
     path = resolve_given_path(target, "Worktree path", error=CleanupError)
     try:
@@ -93,7 +103,7 @@ def locate_worktree(
     except GitError:
         anchor = worktree_root(path, git)
     scoped = (git if git is not None else Git(anchor, timeout)).at(anchor)
-    records = scoped.worktree_records()
+    records = scoped.worktree_records(path, anchor, *checkouts)
     registered = registered_at(records, path)
     if registered is None:
         raise CleanupError(f"{path} is not a Worktree of the Repository at {anchor}")
