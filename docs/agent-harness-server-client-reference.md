@@ -1854,8 +1854,8 @@ are within a few records.
   resumed process's `SessionStart` (receipt 608) and its shell (receipt 629)
   still carried its `--settings` `env`, the shell beside the supervisor's
   environment. This is the route for a per-session stamp or path. Never give
-  a credential inline this way: `ps` shows the command line and Dashpot
-  [records it](installation.md#keep-secrets-off-the-command-line). By Claude
+  a credential inline this way: `ps` can show the command line
+  ([keep secrets off it](installation.md#keep-secrets-off-the-command-line)). By Claude
   Code's help, `--settings` also takes a file, which
   [#659 measured](#credentials-at-21358).
 - **Dispatching from a session's own shell.** The bypass session's
@@ -3335,9 +3335,9 @@ argument; given as a file, only its path is. Dashpot's hook record held the
 value in exactly the cases where the Host Process's command line did, a `-p`
 launch included. That record is `.dashpot/state/sessions/<session>.json` in the
 Worktree, mode `0600`, and it was gone once the supervisor had stopped.
-Dashpot's Event Log never held it.
-[#854](https://github.com/ned2/dashpot/issues/854) tracks keeping less of the
-command line.
+Dashpot's Event Log never held it. The record has since kept none of the
+arguments
+([ADR 0239](adr/0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md)).
 
 **Files.** At the 13 points where the run looked, no file held a value that a
 process only inherited. A shell snapshot exported `PATH` alone. Claude Code

@@ -173,3 +173,4 @@ of date.
 | 0234 | [Read a Sub-agent as unknown where its record's own Host Process is unreadable](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md) | accepted | — |
 | 0235 | [Refuse a Worktree removal while the main checkout is unknown](0235-refuse-a-worktree-removal-while-the-main-checkout-is-unknown.md) | accepted | — |
 | 0237 | [Let only commands for a remote reach one](0237-let-only-commands-for-a-remote-reach-one.md) | accepted | — |
+| 0239 | [Keep only whether a Host Process is the managed daemon of its command line](0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md) | accepted | — |

@@ -237,6 +237,12 @@ def is_codex_managed_daemon(process: ProcessIdentity) -> bool:
     return "app-server" in tokens and "--managed-daemon" in tokens
 
 
+# The words by which ``is_codex_managed_daemon`` still knows the daemon once a
+# hook record is read back. The record keeps these in place of the daemon's own
+# command line (ADR 0239).
+CODEX_MANAGED_DAEMON_ARGUMENTS = "codex app-server --managed-daemon"
+
+
 def is_codex_app_server(process: ProcessIdentity) -> bool:
     """Whether a Codex Host Process is an app-server, managed or not.
 

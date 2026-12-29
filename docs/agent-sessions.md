@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Agent sessions
@@ -100,8 +100,11 @@ observation is routed to the checkout the session runs in, landing in that
 worktree's ignored `.dashpot/state/sessions/`. Sessions outside any
 Dashpot-configured checkout fall back to the platform's normal
 application-state location; set `DASHPOT_STATE_DIR` to override that fallback.
-Each record keeps the whole command line of the session's Host Process, so
-[never put a secret there](installation.md#keep-secrets-off-the-command-line).
+A record keeps none of a Host Process's arguments, only whether the process is
+the managed Codex daemon
+([ADR 0239](adr/0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md)).
+[Never put a secret there](installation.md#keep-secrets-off-the-command-line)
+all the same: `ps` shows it.
 
 ### Agent Sessions and Worktree Cleanup
 
