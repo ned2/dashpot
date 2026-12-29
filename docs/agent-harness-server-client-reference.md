@@ -161,6 +161,9 @@ and keeping both sides' entries resolves it
   what a daemon-attached terminal's status line, read with tmux, says about the
   thread it displays, in each state of the composer and while one client takes
   the terminal over from another, beside the title and its tmux hook.
+- The [#659 keyring run](#a-keyring-login-in-the-sandbox-at-01800) on `0.180.0`
+  (2026-12-29): what a `codex exec` command can reach of an unlocked GNOME
+  Keyring in each sandbox, with network access on and off.
 
 ### Claude Code evidence
 
@@ -278,6 +281,9 @@ and keeping both sides' entries resolves it
   (2026-12-29), through Dashpot's real terminal plugin, installer and `Enter`:
   clients of the shared service and `--standalone` ones that switch, are
   suspended, closed, killed and reloaded, and records that cannot be written.
+- The [#659 run](#credentials-at-267) on `2.6.7` (2026-12-29): whose
+  environment and which `gh` login the commands of a session and of its
+  Sub-agents get on the shared service, and which files hold a value.
 
 ## Shared concepts
 
@@ -1506,6 +1512,35 @@ without it or with `shell_snapshot_v2`, and had only the inherited variables.
 
 zsh, macOS, and how `shell_snapshot_v2` holds and hands over the state were not
 measured.
+
+### A keyring login in the sandbox at 0.180.0
+
+[#659](https://github.com/ned2/dashpot/issues/659) also measured what a command
+of `codex exec` can reach of an unlocked GNOME Keyring on Linux (2026-12-29),
+on a private session bus with synthetic logins and secrets. The
+[spike document](spikes/opencode-and-keyring-credential-reach-spike.md) has the
+fixture and what was not measured, other keyrings and Codex's `network_proxy`
+feature included.
+
+| Sandbox | A `gh` login in the keyring | A secret another program keeps there | A plain `hosts.yml` |
+| --- | --- | --- | --- |
+| `workspace-write`, network access on | Works | Read | Read |
+| `workspace-write`, network access off | Not found | Not read | Read |
+| `read-only` | Not found | Not read | Read |
+| `danger-full-access` | Works | Read | Read |
+
+- **Network access decides it.** A program reaches the keyring over the session
+  bus, a Unix socket. With network access off, `connect` fails with `EPERM`.
+  Codex [documents](https://learn.chatgpt.com/docs/agent-approvals-security)
+  network access without `network_proxy` as "unrestricted direct outbound
+  access", and a command that has it reads what a program outside Codex read.
+- **`gh` does not say that it was refused.** `gh auth token` says "no oauth
+  token found", and `gh auth status` says "The token in default is invalid" and
+  suggests logging in again, though the login is sound.
+
+```bash
+node scripts/experiments/codex-659-keyring/verify.mjs docs/spikes/measurements/issue-659-codex-keyring-trace.jsonl
+```
 
 ### Changes on `main` after `rust-v0.154.0`
 
@@ -3429,6 +3464,45 @@ root and takes about four minutes:
 ```bash
 setsid -f sh -c 'node scripts/experiments/opencode-775/run.mjs ~/.opencode/bin/opencode "$PWD/.venv/bin/python" > opencode-775.log 2>&1'
 node scripts/experiments/opencode-775/verify.mjs docs/spikes/measurements/issue-775-opencode-trace.jsonl
+```
+
+### Credentials at 2.6.7
+
+The [#659](https://github.com/ned2/dashpot/issues/659) run drove an isolated
+shared service of OpenCode 2.6.7 on Linux with a loopback model. The service,
+`opencode run` and a TUI each had synthetic variables of their own. The
+[spike document](spikes/opencode-and-keyring-credential-reach-spike.md) has the
+fixture and what was not measured, and its
+[trace](spikes/measurements/issue-659-opencode-trace.jsonl) records names,
+lengths and modes, never a value.
+
+- **A session's commands get its last client's environment, whole.** The TUI's
+  replaced what `opencode run` had sent, and the reverse, and a variable the
+  new client lacked was gone. After a service restart they get the new
+  service's until a client continues the session, as does a session used only
+  through the HTTP API.
+- **A child session's commands get the service's environment**, whatever the
+  parent's client has. A child made while a TUI shows its parent does too.
+- **A TUI that shows a child gives it the TUI's environment**, which stays
+  after the TUI exits. The parent keeps its own meanwhile.
+- **A global plugin's `shell` `create.before` hook** can set a variable for
+  every command, a child's too.
+- **A stored `gh` login at the default place** works in a session and a child.
+  One in a `GH_CONFIG_DIR` that only the client has works in the session, and
+  the child finds none, or uses the login at the default place if there is one.
+- **No file of the fixture held an inherited variable's value**, or the
+  plugin's: not while the service ran, after a stop or a SIGKILL, or with it
+  logging at `DEBUG`. The search was for the plain bytes.
+- **What a command prints is kept**, in `opencode.db` (`0600`) and in
+  `shell/<project>/sh_<id>.out` (`0664` under umask `0002`, in a `0700`
+  directory), both in OpenCode's data directory. After the session was deleted
+  and the service stopped, the `.out` file was still there, and the printed
+  value's bytes were still in the database file, though its row was gone. By the
+  [source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/shell.ts#L54),
+  a sweep removes `.out` files older than seven days; that was not measured.
+
+```bash
+node scripts/experiments/opencode-659/verify.mjs docs/spikes/measurements/issue-659-opencode-trace.jsonl
 ```
 
 ## Identity and lifecycle verification checklist

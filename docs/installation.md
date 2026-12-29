@@ -836,14 +836,15 @@ hosts them:
 | Codex launched with `--profile`, or with most `-c` options (0.166.0, 0.180.0) | The launching terminal's environment: the session runs in its own client. |
 | Codex launched with `--no-daemon` (0.166.0) | Presumably the launching terminal's environment, which was not measured: the terminal [hosts its own session](agent-sessions.md#codex-hosting-modes), and the commands are its children. Resuming a thread the daemon still holds this way publishes no hooks (0.160.0). |
 | Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. While a daemon runs, Codex 0.166.0 and 0.180.0 stop first to ask how to run. |
-| OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A service restart drops what clients sent, so until a client continues the session, prompts through the HTTP API get the service's own environment, as does a session used only through that API. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
+| OpenCode, shared service (2.0.22, 2.6.7) | The environment of the client that last opened, continued or moved the session (a move was measured on 2.0.22 only). It replaces the earlier one whole, so a variable that client lacks is gone. A service restart drops what clients sent, so until a client continues the session, prompts through the HTTP API get the service's own environment, as does a session used only through that API. |
+| OpenCode, a Sub-agent on the shared service (2.6.7) | The service's own environment, that of the terminal that started the service, whatever the session's client has. A terminal that shows the Sub-agent's session gives it its own. |
 | OpenCode, `--standalone` (2.0.22) | The client's environment. |
 | Claude Code, in a terminal or with `-p` (2.1.358) | The launching terminal's environment, in a linked Worktree too. |
 | Claude Code, `--bg` (2.1.287, 2.1.289, 2.1.358) | The environment of the shell that started the supervisor, for every later `--bg` session too, whichever session dispatches it. A new supervisor takes the environment of the shell whose dispatch starts it. |
 
-A Sub-agent's commands get what its session's do (measured on Claude Code
-2.1.358). Claude Code has three more sources, which reached `-p` and `--bg`
-sessions there. The first and last were measured in a terminal session too:
+On Claude Code 2.1.358, a Sub-agent's commands get what its session's do.
+Claude Code has three more sources, which reached `-p` and `--bg` sessions
+there. The first and last were measured in a terminal session too:
 
 - **`env` in the main checkout's `.claude/settings.local.json`** applies in its
   linked Worktrees too. A linked Worktree's own file applies beside it, but for
@@ -855,7 +856,8 @@ sessions there. The first and last were measured in a terminal session too:
   them keeps the variables it had.
 
 These were measured on Linux with synthetic variables:
-[Codex 0.160.0 and OpenCode](spikes/linked-worktree-environment-spike.md),
+[Codex 0.160.0 and OpenCode 2.0.22](spikes/linked-worktree-environment-spike.md),
+[OpenCode 2.6.7](agent-harness-server-client-reference.md#credentials-at-267),
 [Codex 0.166.0](spikes/codex-lead-launch-qualification-spike.md#3-environment-and-host-process)
 and [0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800),
 [a daemon restart](agent-harness-server-client-reference.md#shell-snapshots-at-01800),
@@ -893,15 +895,32 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   session, unless you add `--keep-workers`, and a session kept that way keeps
   its old environment until its process is replaced.
 - **OpenCode's shared service takes the token from the client.** Continuing a
-  session with `opencode run` from a terminal without the token takes it away;
-  continue it from a terminal that has it.
+  session from a terminal without the token, with `opencode run` or the TUI,
+  takes it away; continue it from a terminal that has it. A Sub-agent has the
+  service's token, unless a terminal shows its session, so start the service
+  with `opencode service start` from a terminal that has it.
+- **A token that OpenCode or Claude Code had only inherited was found in no
+  file** (measured on [OpenCode 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)
+  and [Claude Code 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
+  But what a command prints in OpenCode can stay on disk after you delete its
+  session, so replace a token that was printed.
 
 **`gh`'s own login**
 
 - **A harness's sandbox has to let `gh` read it.** In Codex's, a plain
   `hosts.yml` in a `GH_CONFIG_DIR` directory worked
-  ([measured on 0.166.0](spikes/codex-worker-push-transport-spike.md)); a
-  keyring was not measured.
+  ([measured on 0.166.0](spikes/codex-worker-push-transport-spike.md)). A
+  login in GNOME Keyring worked in `workspace-write` with network access on.
+  With it off, or in `read-only`, `gh auth status` calls the token invalid
+  although the login is sound
+  ([measured with `codex exec` 0.180.0](agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)).
+- **With network access on, a command in Codex's sandbox can also read what
+  other programs keep in GNOME Keyring while it is unlocked**, as any program
+  you run can.
+- **OpenCode's commands found a plain `hosts.yml` at `gh`'s default place**, a
+  Sub-agent's too
+  ([measured on 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)).
+  A keyring was not measured.
 - **Claude Code's commands found a plain `hosts.yml`** from a terminal
   session, `-p` and `--bg`, and in a `GH_CONFIG_DIR` directory
   ([measured on 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
@@ -921,9 +940,10 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   inside the session to check. A Codex launch with `--profile <name>` uses
   its own terminal's value, and a Claude Code `--bg` session can be given its
   own with `--settings`, since a path is no secret.
-
-Not measured: OpenCode with a stored login, and what it writes to disk of its
-environment. Claude Code 2.1.358 left a token it had only inherited in no file.
+- **An OpenCode Sub-agent can use another login than its session.** A
+  `GH_CONFIG_DIR` that only the client has does not reach it, so `gh` there
+  uses the login at its default place, or finds none
+  ([measured on 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)).
 
 #### Keep secrets off the command line
 
