@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from collections.abc import Collection, Generator, Iterable, Mapping
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
@@ -13,16 +12,13 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 
 from ..core.git import Git, GitError
-from ..core.given_paths import expand_given_path
 from ..core.harness_names import Harness
 from ..core.json_records import HookRecordError, require_string
 from ..core.pydantic import NonEmptyString, PersistedRecord, validate_degrading
 from ..core.record_store import LockedRecordStore
 from ..core.runtime_events import HookRecordState
-from ..core.state_paths import machine_state_directory, project_state_directory
 from ..core.timestamps import observed_instant, utc_now
 from .harnesses import (
-    SESSION_ID,
     HarnessName,
     HookSessionIdentity,
     adapter,
@@ -30,12 +26,22 @@ from .harnesses import (
     followed_up_subagent,
 )
 from .processes import ProcessIdentity, ProcessKey, SessionProcessRecord
-from .session_matching import session_storage_key
+from .record_places import SESSION_ID, session_directory, session_storage_key
+from .record_places import state_directory as state_directory
 from .subagent_parents import (
     SubagentParent,
     SubagentParents,
     parents_of_listed,
     readable_parents,
+)
+from .turn_reports import (
+    HOOK_RECORD_VERSION,
+    MOD_REPORTS,
+    MODEL_REQUEST_EVENT,
+    TURN_REPORT_EVENTS,
+    TurnReport,
+    changes_turn,
+    turn_report,
 )
 
 # The state each hook event maps to, before the store reconciles it.
@@ -55,6 +61,11 @@ EVENT_STATES: dict[str, StoredState] = {
     # changes no turn (ADR 0219, ADR 0223).
     "PermissionAsked": "running",
     "PermissionReplied": "running",
+    # What tells of a turn that no prompt announced: Codex's hook after each
+    # model request, and what Claude Code's mod writes. Neither is stored as
+    # the session's last event (ADR 0226).
+    MODEL_REQUEST_EVENT: "running",
+    **dict.fromkeys(MOD_REPORTS, "running"),
     "Stop": "waiting",
     # A turn an interrupt or, in Claude Code, an API error ends publishes one
     # of these in place of ``Stop`` (ADR 0162).
@@ -106,16 +117,6 @@ ReleasedRecord = Literal["ended", "left-behind"]
 StoredState = Literal["running", "waiting", "ended"]
 # The states a live record stores; an ended record holds ``ended``.
 LIVE_STATES = frozenset({"running", "waiting"})
-
-
-def state_directory() -> Path:
-    override = os.environ.get("DASHPOT_STATE_DIR")
-    if override:
-        return expand_given_path(override, "DASHPOT_STATE_DIR")
-    return machine_state_directory() / "runs"
-
-
-HOOK_RECORD_VERSION = 2
 
 
 def _hook_record_state(value: object) -> object:
@@ -230,6 +231,12 @@ class HookRecord(PersistedRecord):
     # The session's permission asks not yet over, its listed sub-agents'
     # included, by the id the harness gives each (ADR 0219).
     permission_asks: dict[str, PermissionAsk] = Field(default_factory=dict)
+    # The running turn, where a turn report or a tool call that counts as one
+    # began it, and the turn that last ended with an event naming it. Codex and
+    # Claude Code's mod name each turn; a Claude Code hook names its prompt
+    # instead (ADR 0226).
+    reported_turn_id: OptionalText = None
+    ended_turn_id: OptionalText = None
     # The ask a permission event is about. ``permissionAsks`` says what became
     # of it, so it is never stored.
     ask_id: str | None = Field(default=None, exclude=True)
@@ -237,6 +244,9 @@ class HookRecord(PersistedRecord):
     # store lists as it lists a starting one (ADR 0161). It says what this
     # event did, so it is never stored.
     follow_up: str | None = Field(default=None, exclude=True)
+    # What a turn report says of the turn it names. The turn clock says what
+    # became of it, so it is never stored (ADR 0226).
+    turn_report: TurnReport | None = Field(default=None, exclude=True)
 
     @property
     def unreadable_subagent_hosts(self) -> list[str]:
@@ -307,8 +317,9 @@ def build_hook_record(
 
     ``turnStartedAt``, ``overtakenPromptIds``, ``liveSubagents``,
     ``subagentProcesses``, ``subagentPrompts``, ``subagentParents``,
-    ``permissionAsks`` and ``lastSessionStartAt`` are the store's to derive
-    against the previous record, so they are left at their defaults here.
+    ``permissionAsks``, ``lastSessionStartAt``, ``reportedTurnId`` and
+    ``endedTurnId`` are the store's to derive against the previous record, so
+    they are left at their defaults here.
     """
     session_id = require_string(event.get("session_id"), "session_id")
     if not SESSION_ID.fullmatch(session_id):
@@ -348,6 +359,7 @@ def build_hook_record(
         agent_id=event.get("agent_id"),
         ask_id=event.get("ask_id"),
         follow_up=followed_up_subagent(harness, event),
+        turn_report=turn_report(event),
         last_activity_at=utc_now(),
         session_process=SessionProcessRecord.of(process) if process else None,
         session_process_unobservable=None if process else process_unobservable,
@@ -363,7 +375,8 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
     while the store has seen no ``SessionStart``, ``promptId``,
     ``overtakenPromptIds`` and ``subagentPrompts`` while there is no such
     prompt, ``subagentParents`` while no listed sub-agent's parent is known,
-    and ``permissionAsks`` while no ask is open.
+    ``permissionAsks`` while no ask is open, and ``reportedTurnId`` and
+    ``endedTurnId`` while there is no such turn.
     """
     omitted: set[str] = set()
     if not record.subagent_processes:
@@ -380,6 +393,10 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
         omitted.add("subagent_parents")
     if not record.permission_asks:
         omitted.add("permission_asks")
+    if record.reported_turn_id is None:
+        omitted.add("reported_turn_id")
+    if record.ended_turn_id is None:
+        omitted.add("ended_turn_id")
     return record.model_dump(mode="json", by_alias=True, exclude=omitted)
 
 
@@ -434,13 +451,23 @@ def tells_only_of_asks(record: HookRecord) -> bool:
     return record.ask_id is not None and not adapter(record.harness).names_asker
 
 
+def tells_only_of_turn(record: HookRecord) -> bool:
+    """Whether an event is a turn report, which says nothing but that (ADR 0226)."""
+    return record.event in TURN_REPORT_EVENTS
+
+
 def follows_session_record(record: HookRecord) -> bool:
     """Whether an event belongs in its session's freshest record, wherever that is.
 
     A Sub-agent's says where the Sub-agent works, not its session (ADR 0067),
-    and one that ``tells_only_of_asks`` says nothing of a place.
+    and one that ``tells_only_of_asks`` or ``tells_only_of_turn`` says nothing
+    of a place.
     """
-    return is_child_record(record) or tells_only_of_asks(record)
+    return (
+        is_child_record(record)
+        or tells_only_of_asks(record)
+        or tells_only_of_turn(record)
+    )
 
 
 def ends_subagent(record: HookRecord) -> bool:
@@ -768,6 +795,44 @@ def _with_ask_told(record: HookRecord, told: HookRecord) -> HookRecord:
     )
 
 
+def _with_turn_told(record: HookRecord, told: HookRecord) -> HookRecord:
+    """``record`` once ``told`` has reported on a turn, if that changes its turn.
+
+    As with an ask, the rest of the record stays what the session's own events
+    left. A turn that ends takes the session's own ask with it, unless a listed
+    sub-agent may be what asks (ADR 0226).
+    """
+    if told.turn_report is None or not changes_turn(
+        told.turn_report,
+        told.turn_id,
+        running=record.turn_started_at is not None,
+        reported_turn_id=record.reported_turn_id,
+        ended_turn_id=record.ended_turn_id,
+    ):
+        return record
+    if told.turn_report == "working":
+        return record.model_copy(
+            update={
+                "state": "running",
+                "turn_started_at": told.last_activity_at,
+                "reported_turn_id": told.turn_id,
+            }
+        )
+    asks = {
+        ask_id: ask
+        for ask_id, ask in record.permission_asks.items()
+        if ask.agent_id is not None or _subagent_may_ask(record)
+    }
+    return record.model_copy(
+        update={
+            "state": "running" if asks or record.live_subagents else "waiting",
+            "turn_started_at": None,
+            "reported_turn_id": None,
+            "permission_asks": asks,
+        }
+    )
+
+
 def _with_ask(
     asks: Mapping[str, PermissionAsk], told: HookRecord
 ) -> dict[str, PermissionAsk]:
@@ -1079,6 +1144,35 @@ def _prompts(current: HookRecord, previous: HookRecord | None) -> dict[str, obje
     }
 
 
+def _turn_ids(
+    current: HookRecord, previous: HookRecord | None, started: str | None
+) -> dict[str, object]:
+    """The turn a report began, while it runs, and the turn that last ended.
+
+    ``started`` is the turn clock this event leaves. A prompt that joins the
+    reported turn leaves it reported, and any other prompt begins a turn of its
+    own. A tool call that starts the clock tells of a turn no prompt announced,
+    as a report does: Codex runs its hook beside the report's, so either may be
+    stored first (ADR 0226).
+    """
+    reported = None if previous is None else previous.reported_turn_id
+    ended = None if previous is None else previous.ended_turn_id
+    if not is_child_record(current):
+        turn: object = current.turn_id
+        if current.event == "UserPromptSubmit" and turn != reported:
+            reported = None
+        if current.event == "PostToolUse" and (
+            previous is None or previous.turn_started_at is None
+        ):
+            reported = turn if isinstance(turn, str) else None
+        if current.event in TURN_ENDS and isinstance(turn, str):
+            ended = turn
+    return {
+        "reported_turn_id": None if started is None else reported,
+        "ended_turn_id": ended,
+    }
+
+
 def carried_state(current: HookRecord, previous: HookRecord | None) -> StoredState:
     """The base state a record starts from before its sub-agents are reconciled.
 
@@ -1334,7 +1428,9 @@ class HookRecordStore(LockedRecordStore):
         whose identity this store cannot read is no evidence, and the event
         replaces it. The late end of a turn Claude Code cut short changes
         nothing here, whether the session has moved on from that turn or has
-        ended with it (ADR 0192).
+        ended with it (ADR 0192). An ask whose harness names no asker, and a
+        turn report, change only the asks or the turn of a live record of
+        their Host Process (ADR 0223, ADR 0226).
         """
         learned = parents or {}
         with self.locked_identity(record.session_id, record.harness):
@@ -1343,15 +1439,16 @@ class HookRecordStore(LockedRecordStore):
             unreadable = stored is not None and previous is None
             destination = self.record_path(key)
             child = is_child_record(record)
-            if tells_only_of_asks(record):
+            if tells_only_of_asks(record) or tells_only_of_turn(record):
                 if (
                     previous is None
                     or previous.ended
                     or names_another_process(record, previous)
                 ):
-                    # No session is live here for the ask to be of.
+                    # No session is live here for the event to tell of.
                     return HookRecordWrite(destination, None)
-                told = _with_ask_told(previous, record)
+                tell = _with_turn_told if tells_only_of_turn(record) else _with_ask_told
+                told = tell(previous, record)
                 if told != previous:
                     self._replace(key, told)
                 return HookRecordWrite(destination, told.lifecycle_state)
@@ -1517,6 +1614,7 @@ class HookRecordStore(LockedRecordStore):
                 update={
                     "turn_started_at": started,
                     **_prompts(current, origin),
+                    **_turn_ids(current, origin, started),
                     "last_session_start_at": last_session_start_at(current, previous),
                     "permission_asks": _open_asks(current, origin),
                 }
@@ -1788,11 +1886,6 @@ def _readable(stored: Mapping[str, Any] | None) -> HookRecord | None:
 def _identity_keys(session_id: str, harness: str) -> tuple[str, str]:
     """The two keys a record of one Agent Session Identity may be stored under."""
     return session_id, session_storage_key(harness, session_id)
-
-
-def session_directory(worktree: Path) -> Path:
-    """The Project-local session record store beneath one Worktree."""
-    return project_state_directory(worktree) / "sessions"
 
 
 def project_session_store(worktree: Path) -> HookRecordStore:

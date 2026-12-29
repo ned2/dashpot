@@ -2,9 +2,10 @@
 
 A mod is a Claude Code plugin with a JavaScript module that Claude Code runs
 inside its own process. Dashpot's tells when a session waits on a permission
-prompt, which no hook says the end of. Claude Code loads it from the user's
-skills directory, in place, so it is installed as the bundled skills are, by
-writing files alone (ADR 0223).
+prompt, which no hook says the end of, and when a turn goes on past its
+``Stop``, which no hook says at all (ADR 0226). Claude Code loads it from the
+user's skills directory, in place, so it is installed as the bundled skills
+are, by writing files alone (ADR 0223).
 """
 
 from __future__ import annotations
@@ -26,6 +27,10 @@ MOD_NAME = "dashpot-mod"
 # How Claude Code names a plugin it finds in the user's skills directory, in
 # its commands and in ``enabledPlugins``.
 MOD_ID = f"{MOD_NAME}@skills-dir"
+# What the dashboard shows without the mod.
+OFF_EFFECT = (
+    "so a permission prompt reads as running and a turn a goal continues as waiting"
+)
 MOD_MARKER = "// dashpot-managed-mod: claude-code"
 MOD_MODULE = Path("hooks", "register.js")
 # The module first: it carries the marker, so a mod whose later files could not
@@ -42,8 +47,9 @@ class ClaudeCodeHooks(HooksFile):
     """Dashpot's handlers in Claude Code's settings, and the managed mod beside them.
 
     The hooks alone decide whether Claude Code is integrated. The mod only
-    tells a session that asks for permission from one at work, so an
-    integration without it has an update waiting.
+    tells a session that asks for permission from one at work, and one a goal
+    keeps going from one that waits, so an integration without it has an
+    update waiting.
     """
 
     @override
@@ -231,8 +237,8 @@ def _mod_status(spec: HarnessIntegration, home: Path) -> list[str]:
         return [f"mod conflict: {exc}"]
     if module is None:
         return [
-            f"mod not installed: no {directory}, so a permission prompt reads as "
-            f"running; run 'dashpot integrate {spec.harness}' to install it"
+            f"mod not installed: no {directory}, {OFF_EFFECT}; run "
+            f"'dashpot integrate {spec.harness}' to install it"
         ]
     helper = bound_helper(module)
     if helper is None:
@@ -242,9 +248,8 @@ def _mod_status(spec: HarnessIntegration, home: Path) -> list[str]:
         messages.append(f"mod update available at {directory}; {repair}")
     if _turned_off(spec, home):
         messages.append(
-            f"warning: the mod is turned off in {home / spec.hooks_file}, so a "
-            f"permission prompt reads as running; run 'claude plugin enable {MOD_ID}' "
-            "to turn it on"
+            f"warning: the mod is turned off in {home / spec.hooks_file}, "
+            f"{OFF_EFFECT}; run 'claude plugin enable {MOD_ID}' to turn it on"
         )
     messages.extend(publisher_status(spec.harness, str(helper), helper))
     return messages

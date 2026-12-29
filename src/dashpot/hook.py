@@ -212,10 +212,14 @@ def hook_process(
 
 
 def _run(
-    harness: Harness, label: str, *, event_log: EventLogDestination | None = None
+    harness: Harness,
+    label: str,
+    *,
+    stream: TextIO | None = None,
+    event_log: EventLogDestination | None = None,
 ) -> int:
     try:
-        event: object = json.load(sys.stdin)
+        event: object = json.load(sys.stdin if stream is None else stream)
     except HOOK_FAILURES as exc:
         event = None
         failure: Exception | None = exc
@@ -331,9 +335,11 @@ def _run_opencode(*, event_log: EventLogDestination | None = None) -> int:
     return run.exit_code
 
 
-def main(*, event_log: EventLogDestination | None = None) -> int:
-    """Publish one Codex hook event from standard input."""
-    return _run("codex", "Codex", event_log=event_log)
+def main(
+    stream: TextIO | None = None, *, event_log: EventLogDestination | None = None
+) -> int:
+    """Publish one Codex hook event from ``stream``, or else from standard input."""
+    return _run("codex", "Codex", stream=stream, event_log=event_log)
 
 
 def claude_code_main(*, event_log: EventLogDestination | None = None) -> int:

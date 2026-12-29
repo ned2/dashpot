@@ -276,6 +276,11 @@ Code, calls the same publisher as one opens and once none is open. It names no
 asker and runs beside the hooks, so its events go to the session's freshest
 record and never say where the session is
 ([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
+A turn that no prompt announced, as a goal's, begins from a Turn Report: that
+mod's, or Codex's `PostModelRequest`
+([`turn_reports.py`](../src/dashpot/sessions/turn_reports.py)). Nearly all of
+Codex's change nothing, and exit before the publisher loads
+([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)).
 
 The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose

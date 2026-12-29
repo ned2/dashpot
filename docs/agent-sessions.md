@@ -52,12 +52,12 @@ manual Codex configuration.
 The hooks report session lifecycle only: which agent sessions are alive at a
 worktree and whether they are running or waiting. Codex registers
 `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt`, `SubagentStart`,
-`SubagentStop`, and `SessionEnd`, plus `PostToolUse` matched to its
-`collaborationfollowup_task` and `multi_agent_v1send_input` tools alone, so
+`SubagentStop`, `PostModelRequest`, and `SessionEnd`, plus `PostToolUse`
+matched to its `collaborationfollowup_task` and `multi_agent_v1send_input` tools alone, so
 a sub-agent's follow-up turn, which publishes no `SubagentStart`, is listed
 from the accepted call that starts it — one hook invocation per follow-up
 ([ADR 0161](adr/0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md));
-Claude Code the same set and
+Claude Code the same set but for `PostModelRequest`, and
 `StopFailure`, plus `PostToolUse` matched to its `EnterWorktree` and
 `ExitWorktree` tools alone, so a session that moves to another Worktree, or
 back, is placed there as soon as it arrives — one hook invocation per
@@ -70,6 +70,11 @@ It does not wait for that hook, so the event can arrive after the session has
 gone on to another turn, conversation or Worktree, or has resumed the
 sub-agent that failed. An event Dashpot can tell is late changes nothing
 ([ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
+A Codex turn that a goal starts publishes no `UserPromptSubmit`, so
+`PostModelRequest`, which Codex runs after each of its requests to the model,
+tells Dashpot that the turn is at work. A run that changes nothing exits
+within some tens of milliseconds and is not in the Event Log
+([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)).
 A session whose main turn has stopped stays running while a sub-agent it
 delegated to is still working, since sub-agents share the session's Agent Run
 ([ADR 0016](adr/0016-hold-a-session-running-while-its-sub-agents-work.md)).
@@ -81,7 +86,9 @@ An installation made before Codex sub-agents were subscribed reports
 `SubagentStart` and `SubagentStop` missing until `dashpot integrate codex`
 runs again, and one made before Claude Code's `Interrupt` and `StopFailure`
 were subscribed reports those missing until `dashpot integrate claude-code`
-does.
+does. One made before `PostModelRequest` was subscribed shows a goal turn as
+waiting until `dashpot integrate codex` runs again and the new hook is
+[approved](installation.md#approve-codexs-hooks).
 A session that has not
 declared an Issue is not listed as Work; it is listed in the Sessions pane
 with `no active Issue work` until it opts in with `dashpot work start`. Codex
@@ -782,7 +789,13 @@ In the dashboard, a Codex session's state means:
   ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
   Input typed during a turn joins that turn and its `UserPromptSubmit` arrives
   when Codex takes it, so the session stays running until the joined input's
-  turn stops. A thread's `SessionStart`
+  turn stops. A turn a goal starts reads running from its first model response
+  until its `Stop`, its interrupt or a failed model request, and waiting before
+  that response. A turn that a `Stop` hook of the person's own sends on still
+  reads waiting
+  ([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
+  [measured at 0.180.0](agent-harness-server-client-reference.md#goal-turns-at-01800)).
+  A thread's `SessionStart`
   arrives with its first turn, just before that turn's prompt, so the
   thread reads waiting only until the prompt
   ([ADR 0106](adr/0106-record-a-session-waiting-after-a-session-start-that-begins-no-turn.md)).
@@ -979,6 +992,11 @@ In the dashboard, a Claude Code session's state means:
   main turn stops. A Claude Code turn that
   is interrupted, or that an API error ends, stops as any other does, and so does such a sub-agent
   ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
+  A turn that goes on after its `Stop`, as one does while its `/goal` is not
+  met, reads running again until it next stops. The managed mod reports it, so
+  it reads waiting wherever a prompt would read running for want of the mod
+  ([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
+  [measured at 2.1.358](agent-harness-server-client-reference.md#goal-continuations-at-21358)).
   Claude Code leaves two cases reading wrong until a later turn ends
   ([measured at 2.1.358](spikes/claude-code-cut-short-turns-spike.md)). A
   prompt queued in the terminal, unless the working turn takes it in, runs

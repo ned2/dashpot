@@ -28,6 +28,7 @@ from pydantic import AfterValidator, BeforeValidator
 from ..core.errors import DashpotError
 from ..core.harness_names import Harness, is_harness
 from .claude_subagent_metadata import claude_code_subagent_parent
+from .record_places import SESSION_ID
 from .subagent_parents import SubagentParent
 
 # ``processes`` imports this module's adapters to walk a command's ancestry,
@@ -41,8 +42,6 @@ if TYPE_CHECKING:
 # Observes the process a Host Process is a child of; ``None`` when it is gone
 # or could not be observed.
 type ParentProbe = Callable[[], ProcessIdentity | None]
-
-SESSION_ID = re.compile(r"^[A-Za-z0-9._:-]+$")
 
 
 class HarnessError(DashpotError):

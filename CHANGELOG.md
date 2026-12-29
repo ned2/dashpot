@@ -29,6 +29,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   when a session starts. An existing integration gains it from `dashpot
   integrate --installed`. Without the mod, and in Codex, a session at a prompt
   still reads `running`.
+- See a session that a goal keeps going as running. A turn a Codex goal starts,
+  and a Claude Code turn that goes on because its `/goal` is not met, used to
+  read `waiting`. For Codex, run `dashpot integrate codex` again and approve the
+  new `PostModelRequest` hook in `/hooks`. For Claude Code, `dashpot integrate
+  --installed` updates the mod, which a session loads when it starts.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
 - Read a squash-merged Branch as unintegrated once a later commit undoes some

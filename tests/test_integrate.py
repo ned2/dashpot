@@ -1779,6 +1779,42 @@ def test_codex_subscribes_only_the_follow_up_tools_post_tool_use(
     ]
 
 
+@pytest.mark.parametrize("recorded", [True, False])
+def test_a_codex_install_that_predates_model_requests_is_flagged_and_upgraded(
+    tmp_path: Path, recorded: bool
+) -> None:
+    # With no turn report a goal turn reads waiting, as it did (ADR 0226).
+    home = codex_home(tmp_path)
+    command = publisher(tmp_path)
+    install_integration("codex", home, command_path=command)
+    document = read_hooks(home)
+    del document["hooks"]["PostModelRequest"]
+    (home / "hooks.json").write_text(json.dumps(document))
+    record = home / ".dashpot-hooks.json"
+    if recorded:
+        # The record an older release wrote knows nothing of the event.
+        events = json.loads(record.read_text())
+        text = json.dumps(events)
+        events = json.loads(
+            text.replace('"PostModelRequest", ', "").replace(', "PostModelRequest"', "")
+        )
+        record.write_text(json.dumps(events))
+    else:
+        record.unlink()
+
+    messages = integration_status(
+        "codex", home, state_dir=tmp_path / "no-state", current=tmp_path
+    )
+
+    expected = "hook update available" if recorded else "missing hook events"
+    named = [message for message in messages if expected in message]
+    assert named and "PostModelRequest" in named[0]
+
+    install_integration("codex", home, command_path=command)
+
+    assert len(read_hooks(home)["hooks"]["PostModelRequest"]) == 1
+
+
 def test_a_codex_install_that_predates_follow_ups_is_flagged_and_upgraded(
     tmp_path: Path,
 ) -> None:

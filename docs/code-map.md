@@ -34,7 +34,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | --- | --- | --- |
 | Package | [`__init__.py`](../src/dashpot/__init__.py) | Exports the values a library caller reads: the Workspace Snapshot and its parts, and the Issue Profile. |
 | | [`py.typed`](../src/dashpot/py.typed) | Marks the package as typed for type checkers. |
-| Installed commands | [`entry.py`](../src/dashpot/entry.py) | The console scripts: loads the module a command or hook runs, then runs it. |
+| Installed commands | [`entry.py`](../src/dashpot/entry.py) | The console scripts: loads the module a command or hook runs, then runs it, unless a Codex Turn Report changes nothing. |
 | Command line | [`__main__.py`](../src/dashpot/__main__.py) | Runs `python -m dashpot`. |
 | | [`cli/__init__.py`](../src/dashpot/cli/__init__.py) | Re-exports `main`, which the `dashpot` console script runs. |
 | | [`cli/__main__.py`](../src/dashpot/cli/__main__.py) | Runs `python -m dashpot.cli`. |
@@ -155,6 +155,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | Background Command | [`sessions/working_directories.py`](../src/dashpot/sessions/working_directories.py) | Finds the processes on this host whose working directory is inside a directory. |
 | Hook publication, Session History | [`sessions/hook_publish.py`](../src/dashpot/sessions/hook_publish.py) | Publishes a hook event to its Agent Session's record stores. |
 | | [`sessions/hook_records.py`](../src/dashpot/sessions/hook_records.py) | The hook record and its store: what each event writes, under the store's lock. |
+| | [`sessions/record_places.py`](../src/dashpot/sessions/record_places.py) | Where hook records are kept, and what a session's record is named. |
+| Turn Report | [`sessions/turn_reports.py`](../src/dashpot/sessions/turn_reports.py) | What a harness says of a turn no prompt announced, and whether it changes the session's record. |
 | Sub-agent | [`sessions/subagent_parents.py`](../src/dashpot/sessions/subagent_parents.py) | Follows each Sub-agent's parents, and groups a session's Sub-agents under its assigned Workers. |
 | | [`sessions/claude_subagent_metadata.py`](../src/dashpot/sessions/claude_subagent_metadata.py) | Reads what started a Claude Code Sub-agent from the metadata file Claude Code keeps of it. |
 | | [`sessions/hook_scan.py`](../src/dashpot/sessions/hook_scan.py) | Classifies and scans hook records into each session's Session History. |
@@ -199,7 +201,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, and every other agent as a Sub-agent. |
 | | [`plugins/claude-code/.claude-plugin/plugin.json`](../src/dashpot/plugins/claude-code/.claude-plugin/plugin.json) | The manifest that names the Claude Code mod. |
 | | [`plugins/claude-code/hooks/hooks.json`](../src/dashpot/plugins/claude-code/hooks/hooks.json) | Names the mod's module to Claude Code. |
-| | [`plugins/claude-code/hooks/register.js`](../src/dashpot/plugins/claude-code/hooks/register.js) | The Claude Code mod that tells the hook publisher when a permission prompt opens, and when none is open. |
+| | [`plugins/claude-code/hooks/register.js`](../src/dashpot/plugins/claude-code/hooks/register.js) | The Claude Code mod that tells the hook publisher when a permission prompt opens, when none is open, and when a turn goes on after its `Stop`. |
 | | [`plugins/opencode.js`](../src/dashpot/plugins/opencode.js) | The OpenCode plugin that hands OpenCode's own session events to the hook publisher, in OpenCode's order. |
 | | [`plugins/opencode-tui.js`](../src/dashpot/plugins/opencode-tui.js) | The OpenCode terminal plugin that keeps the Displayed-Session Record of its own client, and clears those of dead ones. |
 

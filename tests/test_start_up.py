@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import gc
+import io
 import json
 import os
 import subprocess
@@ -224,11 +225,13 @@ def test_an_installed_command_exits_with_the_status_of_what_it_runs(
     assert callable(command)
     collecting: list[bool] = []
 
-    def run() -> int:
+    def run(stream: object = None) -> int:
         collecting.append(gc.isenabled())
         return 7
 
     monkeypatch.setattr(runs, run)
+    # The Codex hook reads its input before it loads the publisher (ADR 0226).
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
 
     assert command() == 7
     assert collecting == [True]

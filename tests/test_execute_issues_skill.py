@@ -843,8 +843,6 @@ def test_each_known_dashpot_gap_is_named_for_removal() -> None:
         "A Codex worker followed up by path is not shown as working.",
         "A Claude Code worker waiting on its own background work is not shown as "
         "working.",
-        # Drop with #720, which shows a goal turn as running.
-        "A lead a goal keeps going is shown as waiting.",
     ]
 
 
@@ -951,7 +949,6 @@ def test_a_goal_backs_up_a_lead_without_replacing_its_wait_loop() -> None:
     for one in (goal, optional):
         assert "or that nothing needs changing" in one
         assert 'say "a merged pull request"' in one
-        assert "[Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)" in one
 
 
 def test_a_codex_worker_is_launched_without_the_leads_history() -> None:

@@ -734,8 +734,3 @@ Dashpot fixes it.
   and tell the person to check with you. That is a warning and blocks
   nothing, and a finished worker gets it too, until you unassign it
   ([Assign each worker](#assign-each-worker)).
-- **A lead a goal keeps going is shown as waiting.** A turn that a Codex goal
-  starts, and one that a Claude Code goal continues after a "not met"
-  verdict, publish a stop but no start. So once your workers stop, Dashpot
-  shows you `waiting` while you work. Before then your workers hold you
-  `running`.

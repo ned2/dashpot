@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md
 ---
 
 # Show a Claude Code session at a permission prompt as asking, by a mod
@@ -149,3 +150,5 @@ and no question asked.
   boundary whoever was listed.
 - Amends [ADR 0006](0006-observe-agent-activity-at-turn-boundaries.md): a
   Claude Code permission prompt and its answer are observed inside a turn.
+- [ADR 0226](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)
+  has the mod also report a turn that goes on past its `Stop`.

@@ -118,7 +118,8 @@ def publish_hook_event(
     A Sub-agent's event is written to the store that holds its parent's
     freshest record, with that record's location, and reconciles nothing: it
     changes only the parent's live sub-agents (ADR 0067). So is an ask whose
-    harness names no asker, which changes only the session's asks (ADR 0223).
+    harness names no asker, which changes only the session's asks (ADR 0223),
+    and a turn report, which changes only its turn (ADR 0226).
     A Sub-agent's stop also leaves every ended record of its Host Process
     that kept it (ADR 0095, ADR 0101), and every live record its session left
     behind at another Worktree (ADR 0102). A Conversation Switch's
