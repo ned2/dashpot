@@ -286,13 +286,15 @@ def test_delegating_sessions_carry_every_record_that_lists_a_sub_agent(
 FIRST_HOST = OTHER_CODEX.as_record()
 
 
+@pytest.mark.parametrize("over", ["gone", "ended"])
 @pytest.mark.parametrize("current", ["live", "unknown"])
 @pytest.mark.parametrize("both", [True, False], ids=["both-list-it", "one-lists-it"])
-def test_a_current_record_leads_a_fresher_gone_one(
-    tmp_path: Path, current: str, both: bool
+def test_a_current_record_leads_a_fresher_one_that_is_over(
+    tmp_path: Path, over: str, current: str, both: bool
 ) -> None:
     # A second client took the session on at B, listing the worker the first
-    # one runs, and has gone; the first still runs the session at A (#876).
+    # one runs, and has gone (#876) or ended (#894); the first still runs the
+    # session at A.
     a, b = two_worktrees(tmp_path)
     elsewhere = tmp_path / "elsewhere"
     listed = [WORKER] if both else []
@@ -301,7 +303,7 @@ def test_a_current_record_leads_a_fresher_gone_one(
         session_directory(b),
         b,
         CODEX,
-        state="waiting",
+        state="ended" if over == "ended" else "waiting",
         stamp=LATER,
         liveSubagents=[WORKER],
         subagentProcesses={WORKER: FIRST_HOST},
@@ -317,7 +319,7 @@ def test_a_current_record_leads_a_fresher_gone_one(
     found = history(stores, lookup)
     (location,) = sessions_with_live_subagents([a, b], stores, lookup)
 
-    assert found.freshest.record.outcome == "gone"
+    assert found.freshest.record.outcome == over
     assert (location.worktree, location.record.outcome) == (a, current)
     assert location.record.live_subagents == (WORKER,)
     # Only their order is another: the same records list the same Sub-agents.
@@ -327,30 +329,6 @@ def test_a_current_record_leads_a_fresher_gone_one(
         for blocker in assess_worktree_occupancy(elsewhere, [a, b], lookup)
         if blocker.kind == "sub-agent"
     ] == [(WORKER,)]
-
-
-def test_a_fresher_ended_record_that_keeps_a_sub_agent_still_leads(
-    tmp_path: Path,
-) -> None:
-    # An end is the session's own word, and its command works at once (ADR 0095).
-    a, b = two_worktrees(tmp_path)
-    put(session_directory(a), a, OTHER_CODEX, liveSubagents=[WORKER])
-    put(
-        session_directory(b),
-        b,
-        CODEX,
-        state="ended",
-        stamp=LATER,
-        liveSubagents=[WORKER],
-        subagentProcesses={WORKER: FIRST_HOST},
-    )
-    stores = reachable_hook_stores([a, b])
-    lookup = table_lookup({OTHER_CODEX.pid: OTHER_CODEX})
-
-    (location,) = sessions_with_live_subagents([a, b], stores, lookup)
-
-    assert history(stores, lookup).freshest_current is not None
-    assert (location.worktree, location.record.outcome) == (b, "ended")
 
 
 def test_a_session_that_is_over_is_led_by_the_record_that_lists_its_sub_agent(

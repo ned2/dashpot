@@ -243,6 +243,7 @@ def test_the_json_explains_the_same_facts_beside_the_agent_ids(tmp_path: Path) -
         "managedDaemon": False,
         "hosts": ["session"],
         "forgetByName": False,
+        "mayRunElsewhere": False,
     }
     assert blocker["detail"] == (
         f"Claude Code session {PARENT_SESSION} at {root} (live, bound to {ARC}) has "

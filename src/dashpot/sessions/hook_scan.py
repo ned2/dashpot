@@ -249,11 +249,13 @@ class SessionLocation:
     directory a command inside it runs in. ``listings``, filled only by
     ``sessions_with_live_subagents``, is the session's ``location_listings``:
     the first is ``record``'s own, and may list no sub-agent itself.
+    ``end_refused``, filled there too, is the session's own.
     """
 
     record: HookRecordClassification
     store: Path
     listings: tuple[ScannedRecord, ...] = ()
+    end_refused: bool = False
 
     @property
     def worktree(self) -> Path:
@@ -804,25 +806,44 @@ class SessionHistory:
     def location_listings(self) -> tuple[ScannedRecord, ...]:
         """``subagent_listings``, led by the record that speaks for the session.
 
-        The freshest listing does so itself, save in two cases, where the
-        record that leads need not list a sub-agent. A superseded one says
-        nothing of its session, so the record that places the session, or says
-        why it is over, leads. A gone one speaks for its own Host Process
-        alone, so the session's freshest current record leads where it has one
-        (ADR 0230).
+        That is the session's freshest current record where it has one,
+        whether or not it lists a sub-agent: a fresher ended or gone record
+        speaks for its own Host Process alone, while another may still run
+        the session (ADR 0230). A session that is over is led by the freshest
+        listing, which says how it ended, unless that is a superseded record,
+        which says nothing of its session: the record that says why it is over
+        then leads.
         """
         listings = self.subagent_listings
         if not listings:
             return listings
-        freshest = listings[0]
-        if freshest.path in {scanned.path for scanned in self.superseded}:
-            leading = self.placing
-        elif freshest.record.outcome == "gone":
-            current = self.freshest_current
-            leading = freshest if current is None else current
-        else:
-            return listings
+        leading = self.freshest_current
+        if leading is None:
+            superseded = {scanned.path for scanned in self.superseded}
+            leading = self.freshest if listings[0].path in superseded else listings[0]
         return (leading, *(one for one in listings if one.path != leading.path))
+
+    @property
+    def end_refused(self) -> bool:
+        """Whether the ``SessionEnd`` of the session where it runs would be refused.
+
+        An end goes to the store of the session's Worktree, which refuses one
+        from another Host Process than its record names (ADR 0205). The
+        session's own record is then in the global store, written before the
+        checkout there was configured. A refused end changes no record, so
+        each stays as it is. The record that refuses may list no sub-agent.
+        """
+        current = self.freshest_current
+        if current is None:
+            return False
+        own = session_directory(current.record.worktree)
+        return any(
+            same_path(scanned.store, own)
+            and names_another_process(
+                scanned.record.published, current.record.published
+            )
+            for scanned in self.records
+        )
 
     def _listing(self, scanned: ScannedRecord) -> ScannedRecord | None:
         """``scanned`` as a record that lists working sub-agents, if it may."""
@@ -963,13 +984,10 @@ def sessions_with_live_subagents(
     A sub-agent's hooks carry its session's location, never its own, so where
     it works is unknown: it may be in any Worktree of the Repository. Every
     record of ``SessionHistory.subagent_listings`` counts, and the location
-    reported is the freshest one's: an ended record is the one reported when
-    it is the freshest (ADR 0095). A superseded record says nothing of its
-    session, so where it is the freshest, the location reported is that of
-    the record that places the session or says why it is over. A gone one
-    says nothing of another Host Process that may still run the session, whose
-    record is then the one reported (ADR 0230). A sub-agent's stop clears it
-    from each of those records (ADR 0102).
+    reported is that of the record ``SessionHistory.location_listings`` leads
+    with: the one that places the session while a Host Process may still run
+    it, however fresh the record of another that ended it or is gone (ADR
+    0230). A sub-agent's stop clears it from each of those records (ADR 0102).
     """
     found: list[SessionLocation] = []
     for history in session_histories(stores, lookup):
@@ -995,6 +1013,7 @@ def sessions_with_live_subagents(
                     ),
                     freshest.store,
                     listings,
+                    end_refused=history.end_refused,
                 )
             )
     return found

@@ -90,6 +90,8 @@ class SubagentListing(PublishedModel):
     listing. ``hosts`` is each kind of process that runs a listed sub-agent,
     and ``forget_by_name`` whether only ``work forget-subagents --agent``
     is sure to reach every record that lists one (ADR 0229).
+    ``may_run_elsewhere`` says that one Host Process ended the session, and
+    that the one running a listed sub-agent may still run it (ADR 0230).
     """
 
     worktree: str
@@ -102,6 +104,7 @@ class SubagentListing(PublishedModel):
     managed_daemon: bool = False
     hosts: LaxSequence[SubagentHostKind] = ("session",)
     forget_by_name: bool = False
+    may_run_elsewhere: bool = False
 
 
 class UnlistedWorker(PublishedModel):
