@@ -231,9 +231,10 @@ class HookRecord(PersistedRecord):
     # The session's permission asks not yet over, its listed sub-agents'
     # included, by the id the harness gives each (ADR 0219).
     permission_asks: dict[str, PermissionAsk] = Field(default_factory=dict)
-    # The running turn, where a turn report began it, and the turn that last
-    # ended with an event naming it. Codex and Claude Code's mod name each turn;
-    # a Claude Code hook names its prompt instead (ADR 0226).
+    # The running turn, where a turn report or a tool call that counts as one
+    # began it, and the turn that last ended with an event naming it. Codex and
+    # Claude Code's mod name each turn; a Claude Code hook names its prompt
+    # instead (ADR 0226).
     reported_turn_id: OptionalText = None
     ended_turn_id: OptionalText = None
     # The ask a permission event is about. ``permissionAsks`` says what became
@@ -1163,7 +1164,7 @@ def _turn_ids(
         if current.event == "PostToolUse" and (
             previous is None or previous.turn_started_at is None
         ):
-            reported = turn
+            reported = turn if isinstance(turn, str) else None
         if current.event in TURN_ENDS and isinstance(turn, str):
             ended = turn
     return {
