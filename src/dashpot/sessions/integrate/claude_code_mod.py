@@ -29,7 +29,8 @@ MOD_NAME = "dashpot-mod"
 MOD_ID = f"{MOD_NAME}@skills-dir"
 # What the dashboard shows without the mod.
 OFF_EFFECT = (
-    "so a permission prompt reads as running and a turn a goal continues as waiting"
+    "so a permission prompt reads as running, and a turn a goal continues or a "
+    "queued prompt starts as waiting"
 )
 MOD_MARKER = "// dashpot-managed-mod: claude-code"
 MOD_MODULE = Path("hooks", "register.js")

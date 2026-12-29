@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Agent harness server and client reference
@@ -254,6 +254,9 @@ and keeping both sides' entries resolves it
   (2026-12-29): what a session's `Stop` lists of the commands it left running,
   whether a `/clear`, an exit to the background or a `/compact` goes on listing
   them, and what Dashpot shows of it.
+- The [#879 run](#queued-prompts-at-21358) on `2.1.358` (2026-12-30): what a mod
+  hears of a prompt queued in the terminal, taken in or run as a turn of its
+  own, and what Dashpot shows of that turn.
 
 ### OpenCode evidence
 
@@ -2452,7 +2455,7 @@ how a turn ends without a `Stop`, through Dashpot's real publisher:
   queued, under the working turn's `prompt_id`. If that turn takes it in, the
   `prompt_id` stays the same. If the turn ends first, however it ends, the
   queued prompt runs under a new `prompt_id` and publishes no hook until its
-  `Stop`.
+  `Stop` ([#879 measured more of this](#queued-prompts-at-21358)).
 - **A background sub-agent** works on after its session's API error or a
   terminal's Esc. An SDK client's interrupt kills it with no `SubagentStop`.
   An API error of its own publishes `StopFailure` with its `agent_id`, and no
@@ -3076,13 +3079,56 @@ model server, and Dashpot's hooks and managed mod
 - **A prompt queued in the terminal is another case.** Sent during a turn that
   calls no tool, it runs `UserPromptSubmit` while that turn still works, then
   runs as a turn of its own once that one stops. That turn announces nothing and
-  reads waiting.
+  read waiting, until the mod reported it too
+  ([#879](#queued-prompts-at-21358)).
 
 **Unknown:** the same in a `--bg` session, the Desktop app, an IDE extension or
 an agent team.
 
 ```bash
 node scripts/experiments/claude-720/verify.mjs docs/spikes/measurements/issue-720-claude-2.1.358-trace.jsonl
+```
+
+### Queued prompts at 2.1.358
+
+The [#879 run](../scripts/experiments/claude-879/run.mjs) asks what a mod hears
+of a prompt queued in the terminal, and what Dashpot shows of the turn it
+starts. It ran on Linux on 2026-12-30, with an isolated configuration, no login, a
+local model server, Dashpot's hooks and managed mod, and a second mod that only
+listens ([trace](spikes/measurements/issue-879-claude-2.1.358-trace.jsonl),
+[verifier](../scripts/experiments/claude-879/verify.mjs)). Measured:
+
+- **A mod hears the settings' hook events**, as `classic.Stop` and the like, before
+  the settings' own hooks run and again once they are done. Measured for
+  `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt` and `StopFailure`;
+  Claude Code's documentation says it of every one.
+- **Taken in.** Two prompts typed while the turn's command ran went into that
+  turn's next request. Nothing further was published until its `Stop`, the mod
+  reported nothing, and the session read running throughout.
+- **Not taken in.** A prompt typed during the turn's last answer ran once the turn
+  was over, as a turn of its own with a new `prompt_id` and turn ID. Two typed
+  then ran together, as one turn. A turn that a goal kept going did not take a
+  prompt in when it went on: the prompt ran after the goal was met.
+- **Dashpot showed that turn as running**, from the mod's one report of it, and as
+  waiting once it was over.
+- **Cut short.** Esc during its command published `Interrupt`, and an API error
+  `StopFailure`; the session then read waiting. Esc as its first request reached
+  the model also stopped the helper that was reporting the turn.
+- **Behind a turn cut short.** After Esc or an API error, the queued prompt's turn
+  sent its first request while the `Interrupt` or `StopFailure` hooks of the turn
+  before still ran. After a `Stop`, it waited for them. Behind a queued
+  prompt's own turn that Esc ended, the next one started once the mod had reported
+  that end, 0.3 s after it.
+- **What costs no report.** A background command's end, which wakes the session,
+  runs `UserPromptSubmit` as that turn begins. `/compact` and `/btw` ask the
+  model without a turn or a step that a mod hears.
+
+**Unknown:** the same in a `--bg` session, the Desktop app or an IDE extension,
+and whether a release older than 2.1.353 loads a mod that hooks `classic.*`.
+2.1.353 accepted Dashpot's in `claude plugin validate` (seen, not verified).
+
+```bash
+node scripts/experiments/claude-879/verify.mjs docs/spikes/measurements/issue-879-claude-2.1.358-trace.jsonl
 ```
 
 ### Waiting on a background command at 2.1.358

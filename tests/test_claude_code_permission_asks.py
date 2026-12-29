@@ -55,6 +55,8 @@ def publish(
         payload |= {"agent_id": agent, "agent_type": "general-purpose"}
     if event.startswith("Permission"):
         payload["ask_id"] = "session"
+    if event == "TurnContinued":
+        payload["turn_id"] = "t2"
     return publish_hook_event(
         payload, process=process, harness="claude-code", lookup=present(process)
     )
@@ -216,6 +218,16 @@ def test_a_sub_agents_stop_leaves_the_prompt_of_a_turn_still_running(
 ) -> None:
     publish_all(project, "UserPromptSubmit", ("SubagentStart", WORKER))
     publish_all(project, "PermissionAsked", ("SubagentStop", WORKER))
+
+    assert seen(project).state == "asking"
+
+
+def test_a_sub_agents_stop_leaves_the_prompt_of_a_turn_only_the_mod_reported(
+    project: Path,
+) -> None:
+    publish_all(project, "UserPromptSubmit", ("SubagentStart", WORKER), "Stop")
+    # A prompt queued before that ``Stop`` starts a turn no hook announces.
+    publish_all(project, "TurnContinued", "PermissionAsked", ("SubagentStop", WORKER))
 
     assert seen(project).state == "asking"
 

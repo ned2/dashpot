@@ -420,12 +420,14 @@ Permission Ask opens and ends.
 
 **Turn Report**:
 A harness's word, inside a turn, that a session's own turn is at work, or is
-over with no `Stop`. It begins a turn that no prompt announced, such as one a
-goal starts or continues, and ends only a turn that a report began. It changes
+over with no `Stop`. It begins a turn that no prompt announced as it began, such
+as one a goal starts or continues, or one that a prompt queued in Claude Code's
+terminal starts, and ends only a turn that a report began. It changes
 nothing else about the session: not its place, its last event or its Agent Run.
 The hook of a Codex follow-up call stored before a turn's first report counts
 as one for that turn
-([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md))
+([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md),
+[ADR 0231](adr/0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md))
 
 **Permission Ask**:
 A tool call waiting for a person to grant or refuse it. While one is open its

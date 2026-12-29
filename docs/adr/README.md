@@ -164,8 +164,9 @@ of date.
 | 0223 | [Show a Claude Code session at a permission prompt as asking, by a mod](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md) | amended | [0226](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) |
 | 0224 | [Leave a command that may be renewing a gh login to finish](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) | accepted | — |
 | 0225 | [Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md) | amended | [0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md) |
-| 0226 | [Show a turn no prompt announced as running, from the harness's own report](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) | accepted | — |
+| 0226 | [Show a turn no prompt announced as running, from the harness's own report](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) | amended | [0231](0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md) |
 | 0227 | [Say in ACTIVITY that a waiting session waits on its Background Command](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md) | accepted | — |
 | 0229 | [Name a listed Sub-agent's way out by the Host Process that runs it](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md) | accepted | — |
 | 0230 | [Keep a Sub-agent of another live Host Process through its session's move, end and supersession](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md) | accepted | — |
+| 0231 | [Report only a Claude Code turn its hooks did not announce](0231-report-only-a-claude-code-turn-its-hooks-did-not-announce.md) | accepted | — |
 | 0233 | [Name the checkout of a separate Git directory only from a path Dashpot is given](0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md) | accepted | — |

@@ -2,9 +2,11 @@
 
 A Codex goal turn publishes ``Stop`` alone among the hooks Dashpot had
 registered, and a Claude Code turn that a goal continues publishes no prompt.
-Codex's ``PostModelRequest`` hook, and the events Claude Code's mod writes,
-report such a turn. Each test replays an order the harnesses gave through the
-publisher and reads it through observation (ADR 0226).
+Nor does the turn of a prompt queued in Claude Code's terminal, which was
+published as it was queued (#879). Codex's ``PostModelRequest`` hook, and the
+events Claude Code's mod writes, report such a turn. Each test replays an order
+the harnesses gave through the publisher and reads it through observation (ADR
+0226, ADR 0231).
 """
 
 from __future__ import annotations
@@ -383,6 +385,149 @@ def test_a_report_after_clear_changes_nothing(project: Path) -> None:
     claude(project, "TurnContinued", turn_id="t1")
 
     assert runs(project, present(CLAUDE)) == []
+
+
+# --- A prompt queued in Claude Code's terminal --------------------------------
+
+
+def queued_behind_a_turn(at: Path, end: str = "Stop", *, prompts: int = 1) -> None:
+    """Prompts queued while one's turn works, which then ends without them."""
+    claude(at, "UserPromptSubmit", prompt_id="p1")
+    for _ in range(prompts):
+        # Published as it is queued, under the working turn's prompt.
+        claude(at, "UserPromptSubmit", prompt_id="p1")
+    assert seen(at, CLAUDE).state == "running"
+    claude(at, end, prompt_id="p1")
+    assert seen(at, CLAUDE).state == "waiting"
+
+
+@pytest.mark.parametrize("prompts", [1, 2])
+@pytest.mark.parametrize("before", ["Stop", "Interrupt", "StopFailure"])
+def test_a_queued_prompts_own_turn_reads_running_until_its_stop(
+    project: Path, before: str, prompts: int
+) -> None:
+    queued_behind_a_turn(project, before, prompts=prompts)
+
+    claude(project, "TurnContinued", turn_id="t2")
+
+    running = seen(project, CLAUDE)
+    assert running.state == "running"
+    assert running.turn_started_at is not None
+    # The queued prompt runs under an id that nothing published before.
+    claude(project, "Stop", prompt_id="p2")
+    ended = seen(project, CLAUDE)
+    assert (ended.state, ended.turn_started_at) == ("waiting", None)
+
+
+def test_a_queued_prompt_the_working_turn_takes_in_changes_nothing(
+    project: Path,
+) -> None:
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+    started = seen(project, CLAUDE).turn_started_at
+
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+
+    taken_in = seen(project, CLAUDE)
+    assert (taken_in.state, taken_in.turn_started_at) == ("running", started)
+    # The mod reports nothing of it, and the turn's one ``Stop`` ends it.
+    claude(project, "Stop", prompt_id="p1")
+    assert seen(project, CLAUDE).state == "waiting"
+
+
+@pytest.mark.parametrize("end", ["Interrupt", "StopFailure"])
+@pytest.mark.parametrize("reported_first", [True, False])
+def test_a_queued_prompts_turn_cut_short_reads_waiting(
+    project: Path, end: str, reported_first: bool
+) -> None:
+    queued_behind_a_turn(project)
+    # Claude Code does not wait for the end's hook, so the mod's two reports,
+    # which keep their order, may be stored on either side of it.
+    if not reported_first:
+        claude(project, end, prompt_id="p2")
+    claude(project, "TurnContinued", turn_id="t2")
+    if reported_first:
+        assert seen(project, CLAUDE).state == "running"
+        claude(project, end, prompt_id="p2")
+
+    claude(project, "TurnCutShort", turn_id="t2")
+
+    assert seen(project, CLAUDE).state == "waiting"
+
+
+def test_a_report_made_twice_changes_nothing_the_second_time(project: Path) -> None:
+    queued_behind_a_turn(project)
+    claude(project, "TurnContinued", turn_id="t2")
+    before = recorded(project, CLAUDE_SESSION)
+
+    claude(project, "TurnContinued", turn_id="t2")
+
+    assert recorded(project, CLAUDE_SESSION) == before
+
+
+def test_a_late_report_does_not_outlast_the_turn_a_prompt_announced(
+    project: Path,
+) -> None:
+    queued_behind_a_turn(project)
+    claude(project, "Interrupt", prompt_id="p2")
+    claude(project, "UserPromptSubmit", prompt_id="p3")
+    started = seen(project, CLAUDE).turn_started_at
+
+    # Both reports of the interrupted turn arrive in the next prompt's.
+    claude(project, "TurnContinued", turn_id="t2")
+    claude(project, "TurnCutShort", turn_id="t2")
+
+    third = seen(project, CLAUDE)
+    assert (third.state, third.turn_started_at) == ("running", started)
+    claude(project, "Interrupt", prompt_id="p3")
+    assert seen(project, CLAUDE).state == "waiting"
+
+
+def test_a_prompt_queued_behind_a_queued_prompts_turn_runs_after_it(
+    project: Path,
+) -> None:
+    queued_behind_a_turn(project)
+    claude(project, "TurnContinued", turn_id="t2")
+    claude(project, "UserPromptSubmit", prompt_id="p2")
+    claude(project, "Interrupt", prompt_id="p2")
+    claude(project, "TurnCutShort", turn_id="t2")
+    assert seen(project, CLAUDE).state == "waiting"
+
+    claude(project, "TurnContinued", turn_id="t3")
+
+    assert seen(project, CLAUDE).state == "running"
+    claude(project, "Stop", prompt_id="p3")
+    assert seen(project, CLAUDE).state == "waiting"
+
+
+@pytest.mark.parametrize("end", ["Stop", "Interrupt"])
+def test_a_queued_prompt_stored_after_the_stop_it_was_queued_before_still_ends(
+    project: Path, end: str
+) -> None:
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+    claude(project, "Stop", prompt_id="p1")
+    claude(project, "TurnContinued", turn_id="t2")
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+    assert seen(project, CLAUDE).state == "running"
+
+    claude(project, end, prompt_id="p2")
+
+    assert seen(project, CLAUDE).state == "waiting"
+
+
+def test_a_queued_prompt_runs_after_a_goals_turn(project: Path) -> None:
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+    claude(project, "Stop", prompt_id="p1")
+    claude(project, "TurnContinued", turn_id="t1")
+    # Queued while the goal keeps the turn going, which does not take it in.
+    claude(project, "UserPromptSubmit", prompt_id="p1")
+    claude(project, "Stop", prompt_id="p1", stop_hook_active=True)
+    assert seen(project, CLAUDE).state == "waiting"
+
+    claude(project, "TurnContinued", turn_id="t2")
+
+    assert seen(project, CLAUDE).state == "running"
+    claude(project, "Stop", prompt_id="p2")
+    assert seen(project, CLAUDE).state == "waiting"
 
 
 # --- What costs no publisher --------------------------------------------------

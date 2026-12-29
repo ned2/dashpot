@@ -1,9 +1,10 @@
 """Read what a harness says of a turn that no prompt's hook announced.
 
-A Codex goal turn, and a Claude Code turn a goal continues past its ``Stop``,
-publish no ``UserPromptSubmit``. What tells of them is a turn report: Codex's
+A Codex goal turn, a Claude Code turn a goal continues past its ``Stop``, and
+one a prompt queued in Claude Code's terminal starts, publish no
+``UserPromptSubmit`` as they begin. What tells of them is a turn report: Codex's
 ``PostModelRequest`` hook, and the two events Claude Code's mod writes (ADR
-0226).
+0226, ADR 0231).
 
 Codex runs its hook after every model request, and few of those change
 anything, so ``needs_no_publisher`` decides from the event and the stored
@@ -32,8 +33,9 @@ from .record_places import (
 # ``Stop`` to say so.
 TurnReport = Literal["working", "over"]
 MODEL_REQUEST_EVENT = "PostModelRequest"
-# What the mod writes when a turn goes on past its ``Stop``, and when a turn it
-# reported is cut short.
+# What the mod writes when the session works on past the end of a turn, in that
+# turn or the next, with no prompt's hook to say so, and when a turn it reported
+# is over with no ``Stop``.
 MOD_REPORTS: dict[str, TurnReport] = {
     "TurnContinued": "working",
     "TurnCutShort": "over",

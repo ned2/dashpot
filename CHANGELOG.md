@@ -34,6 +34,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   read `waiting`. For Codex, run `dashpot integrate codex` again and approve the
   new `PostModelRequest` hook in `/hooks`. For Claude Code, `dashpot integrate
   --installed` updates the mod, which a session loads when it starts.
+- See a Claude Code session as running while it works on a prompt you queued in
+  its terminal. Once the turn before it was over, it used to read `waiting`. The
+  same `dashpot integrate --installed` brings the mod that reports it.
 - See which waiting Claude Code session has a background command running, whose
   end wakes it without you. `ACTIVITY` reads `waiting on command 5m`, or
   `waiting on 2 commands 5m`, in place of `idle 5m`, and an Agent Run in
