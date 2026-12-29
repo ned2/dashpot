@@ -23,11 +23,16 @@ from dashpot.sessions.hook_scan import (
     sessions_at_worktree,
     sessions_with_live_subagents,
 )
-from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
+from dashpot.sessions.processes import (
+    ProcessAbsent,
+    ProcessIdentity,
+    ProcessLookup,
+    ProcessObservation,
+)
 from dashpot.sessions.session_matching import session_storage_key
 from dashpot.sessions.worker_evidence import WorkerEvidence
 from factories import CODEX, EARLIER, LATER, hook_record_document
-from helpers import present, table_lookup
+from helpers import present, table_lookup, unobservable
 from test_work import CODEX_SESSION, target, two_worktrees
 
 OTHER_CODEX = ProcessIdentity(5252, 1, "codex", "Sat Sep 05 05:20:00 2026")
@@ -276,3 +281,96 @@ def test_delegating_sessions_carry_every_record_that_lists_a_sub_agent(
     ] == [(b, ()), (a, (WORKER,))]
     # Only that query fills them: a record's own location has none.
     assert found.listings[0].location.listings == ()
+
+
+FIRST_HOST = OTHER_CODEX.as_record()
+
+
+@pytest.mark.parametrize("current", ["live", "unknown"])
+@pytest.mark.parametrize("both", [True, False], ids=["both-list-it", "one-lists-it"])
+def test_a_current_record_leads_a_fresher_gone_one(
+    tmp_path: Path, current: str, both: bool
+) -> None:
+    # A second client took the session on at B, listing the worker the first
+    # one runs, and has gone; the first still runs the session at A (#876).
+    a, b = two_worktrees(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    listed = [WORKER] if both else []
+    put(session_directory(a), a, OTHER_CODEX, liveSubagents=listed)
+    put(
+        session_directory(b),
+        b,
+        CODEX,
+        state="waiting",
+        stamp=LATER,
+        liveSubagents=[WORKER],
+        subagentProcesses={WORKER: FIRST_HOST},
+    )
+    stores = reachable_hook_stores([a, b])
+    first: ProcessLookup = (
+        present(OTHER_CODEX) if current == "live" else unobservable("ps-timeout")
+    )
+
+    def lookup(pid: int) -> ProcessObservation:
+        return first(pid) if pid == OTHER_CODEX.pid else ProcessAbsent(pid)
+
+    found = history(stores, lookup)
+    (location,) = sessions_with_live_subagents([a, b], stores, lookup)
+
+    assert found.freshest.record.outcome == "gone"
+    assert (location.worktree, location.record.outcome) == (a, current)
+    assert location.record.live_subagents == (WORKER,)
+    # Only their order is another: the same records list the same Sub-agents.
+    assert found.subagent_listings == location.listings[::-1]
+    assert [
+        blocker.agents
+        for blocker in assess_worktree_occupancy(elsewhere, [a, b], lookup)
+        if blocker.kind == "sub-agent"
+    ] == [(WORKER,)]
+
+
+def test_a_fresher_ended_record_that_keeps_a_sub_agent_still_leads(
+    tmp_path: Path,
+) -> None:
+    # An end is the session's own word, and its command works at once (ADR 0095).
+    a, b = two_worktrees(tmp_path)
+    put(session_directory(a), a, OTHER_CODEX, liveSubagents=[WORKER])
+    put(
+        session_directory(b),
+        b,
+        CODEX,
+        state="ended",
+        stamp=LATER,
+        liveSubagents=[WORKER],
+        subagentProcesses={WORKER: FIRST_HOST},
+    )
+    stores = reachable_hook_stores([a, b])
+    lookup = table_lookup({OTHER_CODEX.pid: OTHER_CODEX})
+
+    (location,) = sessions_with_live_subagents([a, b], stores, lookup)
+
+    assert history(stores, lookup).freshest_current is not None
+    assert (location.worktree, location.record.outcome) == (b, "ended")
+
+
+def test_a_session_that_is_over_is_led_by_the_record_that_lists_its_sub_agent(
+    tmp_path: Path,
+) -> None:
+    # With no current record, a fresher end that lists nothing leads nothing.
+    a, b = two_worktrees(tmp_path)
+    put(
+        session_directory(a),
+        a,
+        CODEX,
+        liveSubagents=[WORKER],
+        subagentProcesses={WORKER: FIRST_HOST},
+    )
+    put(session_directory(b), b, OTHER_CODEX, state="ended", stamp=LATER)
+    stores = reachable_hook_stores([a, b])
+    lookup = table_lookup({OTHER_CODEX.pid: OTHER_CODEX})
+
+    (location,) = sessions_with_live_subagents([a, b], stores, lookup)
+
+    assert history(stores, lookup).current == ()
+    assert (location.worktree, location.record.outcome) == (a, "gone")
+    assert len(location.listings) == 1

@@ -421,6 +421,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   show` no longer says to end its client. `dashpot integrate <harness>
   --status` promises no exit for an unreadable process. The blocker's `listing`
   in the JSON gains `hosts` and `forgetByName`.
+- Describe a session by the client that still runs it, in the `sub-agent`
+  blocker, the Cleanup dialog and `work show`, when another client of it has
+  gone more recently and left a sub-agent listed. They said that the session's
+  own process was gone, and named what clears the listing for the client that
+  had gone.
 - Suggest `codex --no-daemon`, in the `dashpot-issue-work` skill, for a session
   that should run in its own terminal, and warn against it on the resume of a
   thread the daemon still holds, where it publishes no hooks.
