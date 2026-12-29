@@ -1505,7 +1505,8 @@ its Git Repository
 and its own hooks say where it is: the freshest current hook record for the
 session
 ([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md))
-across the stores of every Worktree `git worktree list` reports, plus the
+across the stores of every Worktree `git worktree list` reports (for a
+submodule, its checkout rather than the Git directory Git lists), plus the
 global store. When that record places the session at the Worktree where
 `start` runs, a run it still holds at another Worktree is a move the hooks
 did not carry (a Claude Code shell `cd` into a nested Worktree, for

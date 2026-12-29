@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlparse
 
 from pydantic import ValidationError
 
-from .git import Git, GitError, git_runner
+from .git import Git, GitError, git_directory, git_runner
 from .runtime_events import InstallKind, ProcessStart
 
 DISTRIBUTION = "dashpot"
@@ -131,7 +131,7 @@ def source_revision(checkout: Path) -> str:
     Repository among them — is ``unknown`` rather than a started ``git``.
     """
     try:
-        git_dir = _git_directory(checkout)
+        git_dir = git_directory(checkout)
         if git_dir is None:
             return UNKNOWN
         common = git_dir
@@ -154,18 +154,6 @@ def source_revision(checkout: Path) -> str:
     # ``commondir`` naming a path that holds a NUL, which ``resolve`` refuses.
     except (OSError, ValueError):
         return UNKNOWN
-
-
-def _git_directory(checkout: Path) -> Path | None:
-    dot_git = checkout / ".git"
-    if dot_git.is_dir():
-        return dot_git
-    if not dot_git.is_file():
-        return None
-    pointer = dot_git.read_text().strip()
-    if not pointer.startswith("gitdir: "):
-        return None
-    return (checkout / pointer.removeprefix("gitdir: ").strip()).resolve()
 
 
 def _packed_ref(path: Path, ref: str) -> str:

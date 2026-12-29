@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .git import Git, GitError
+from .git import Git, GitError, is_checkout_of
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,11 +30,22 @@ def repository_worktrees(
 ) -> list[Path]:
     """List every Worktree of the Git Repository one Worktree belongs to.
 
-    Git reports the main working tree first and every linked one after it;
-    a bare entry is not a Worktree. Independent clones are not reached
+    The main working tree comes first and every linked one after it; a bare
+    entry is not a Worktree. Independent clones are not reached
     ([ADR 0003](../../../docs/adr/0003-prefer-project-local-dashpot-state.md)).
+    A Git directory kept apart by ``--separate-git-dir`` does not record its
+    checkout, so that is listed only when ``root`` is it; from a linked
+    Worktree the Git directory stands in its place.
     """
-    return worktree_paths(worktree_records(root, timeout=timeout, git=git))
+    worktrees = worktree_paths(worktree_records(root, timeout=timeout, git=git))
+    checkout = root.resolve()
+    if (
+        worktrees
+        and checkout not in worktrees
+        and is_checkout_of(checkout, worktrees[0])
+    ):
+        worktrees[0] = checkout
+    return worktrees
 
 
 def worktree_paths(records: Iterable[Mapping[str, str]]) -> list[Path]:
@@ -58,28 +69,20 @@ def worktree_records(
     return adapter.at(root).worktree_records()
 
 
-def main_worktree(records: Sequence[Mapping[str, str]], git: Git) -> Path:
+def main_worktree(records: Sequence[Mapping[str, str]]) -> Path:
     """Return the Repository's main working tree, from Git's listing of its Worktrees.
 
     What belongs to the Repository rather than to one checkout — the default
     Worktree Root, the environment a hook binding may live in — anchors here,
-    never on the linked Worktree a command happens to run in. Git lists the
-    main working tree first, but for a submodule it lists the Git directory
-    there, inside the outer Repository's own, so it is asked which checkout
-    that belongs to; raises ``GitError`` when it cannot be asked. A bare
-    Repository has no main working tree; its first record is the bare
-    directory, and a caller that must tell the two apart reads its ``bare``
-    key.
+    never on the linked Worktree a command happens to run in. A Git directory
+    kept apart by ``--separate-git-dir`` stands for the checkout it does not
+    record, so that every checkout gets one answer. A bare Repository has no
+    main working tree; its first record is the bare directory, and a caller
+    that must tell the two apart reads its ``bare`` key.
     """
     # The first record always exists: it stands for the Repository itself,
     # whatever its linked Worktrees.
-    first = Path(records[0]["worktree"]).resolve()
-    if "bare" in records[0] or not first.is_dir():
-        return first
-    checkout = git.at(first).maybe("rev-parse", "--show-toplevel")
-    # Git answers no in a Git directory kept apart by ``--separate-git-dir``,
-    # which does not record its checkout: what Git lists is all there is.
-    return first if checkout is None else Path(checkout).resolve()
+    return Path(records[0]["worktree"]).resolve()
 
 
 def linked_worktree(path: Path) -> LinkedWorktree | None:
@@ -93,11 +96,11 @@ def linked_worktree(path: Path) -> LinkedWorktree | None:
         root = worktree_root(path)
         records = worktree_records(root)
         # Every record after the first is a linked Worktree. Differing from
-        # the first does not make a checkout one: a submodule's first record
-        # is its Git directory, and its checkout is listed nowhere.
+        # the first does not make a checkout one: where the Git directory is
+        # kept apart, the first record is it, and the checkout is listed nowhere.
         if root not in worktree_paths(records[1:]):
             return None
-        main = None if "bare" in records[0] else main_worktree(records, Git(root))
+        main = None if "bare" in records[0] else main_worktree(records)
     except GitError:
         return None
     return LinkedWorktree(worktree=root, main_worktree=main)

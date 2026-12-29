@@ -481,8 +481,9 @@ dashpot events --issue <issue-identity> --json
 ```
 
 It merges the Event Log of every Worktree of the Repository, as
-`git worktree list` names them, with the machine-local fallback, ordered by
-time; outside a Repository it reads the fallback alone. It prints as it reads,
+`git worktree list` names them (for a submodule, its checkout rather than the
+Git directory Git lists), with the machine-local fallback, ordered by time;
+outside a Repository it reads the fallback alone. It prints as it reads,
 one UTC day at a time, so `dashpot events | head` stops early. A span is
 filed on the day it ended, so the one exception to the order is a span
 stamped more than two days before that day, which prints once its day is

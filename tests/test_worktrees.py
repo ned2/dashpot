@@ -1421,6 +1421,22 @@ def test_main_worktree_is_never_removable(tmp_path: Path) -> None:
     assert report.remove_commands == ()
 
 
+def test_a_submodules_checkout_is_its_repositorys_main_worktree(
+    tmp_path: Path,
+) -> None:
+    nested = add_submodule(init_repository(tmp_path / "outer"), sim(tmp_path), "nested")
+    git(nested, "remote", "set-head", "origin", "-a")
+    first = linked(nested, tmp_path / "first", "first")
+
+    for current in (nested, first):
+        report = check_worktree(current, nested)
+
+        assert (report.path, report.role) == (str(nested), "main")
+        assert report.removable is False
+        assert report.obstacles[0].kind == "main-worktree"
+        assert check_worktree(current, first).role == "linked"
+
+
 def test_check_refuses_a_path_that_is_not_a_worktree(tmp_path: Path) -> None:
     root = sim(tmp_path)
 

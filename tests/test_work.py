@@ -49,8 +49,11 @@ from factories import (
     CODEX,
     EARLIER,
     LATER,
+    add_submodule,
     dashpot_project,
+    git,
     hook_record,
+    init_repository,
     legacy_ended_record,
     write_project_config,
 )
@@ -814,6 +817,60 @@ def two_worktrees(tmp_path: Path) -> tuple[Path, Path]:
     main = repository(tmp_path / "repo").resolve()
     linked = linked_worktree(main, tmp_path / "repo-linked", "linked")
     return main, linked
+
+
+def submodule_worktrees(tmp_path: Path) -> tuple[Path, Path]:
+    """A Project that is a submodule of another Repository, and a linked Worktree of it."""
+    source = repository(tmp_path / "source")
+    git(source, "add", ".dashpot", "issues")
+    git(source, "commit", "-q", "-m", "seed")
+    nested = add_submodule(init_repository(tmp_path / "outer"), source, "nested")
+    linked = (tmp_path / "nested-linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "linked", str(linked))
+    return nested, linked
+
+
+def test_a_session_in_a_submodule_starts_shows_and_stops_issue_work(
+    tmp_path: Path,
+) -> None:
+    """Its hook record and its run are both in the submodule's own checkout."""
+    nested, _linked = submodule_worktrees(tmp_path)
+    record = hook_record(nested, CODEX_SESSION, "codex", CODEX)
+    record.write_text(
+        json.dumps({**json.loads(record.read_text()), "liveSubagents": ["worker-1"]})
+    )
+
+    started = start_issue_work(
+        nested, "build-observer", lookup=codex_lookup, environ=CODEX_ENVIRON
+    )
+
+    assert started[0].startswith("started work on build-observer")
+    shown = show_issue_work(nested, lookup=codex_lookup)
+    assert "build-observer" in shown[0]
+    assert "worker-1" in shown[1]
+    assert stop_issue_work(nested, lookup=codex_lookup, environ=CODEX_ENVIRON) == [
+        "stopped work on build-observer"
+    ]
+    assert issue_ids(nested) == {}
+
+
+def test_a_session_that_leaves_a_submodules_checkout_takes_its_one_run_along(
+    tmp_path: Path,
+) -> None:
+    nested, linked = submodule_worktrees(tmp_path)
+    hook_record(nested, CODEX_SESSION, "codex", CODEX)
+    start_issue_work(
+        nested, "build-observer", lookup=codex_lookup, environ=CODEX_ENVIRON
+    )
+    hook_record(linked, CODEX_SESSION, "codex", CODEX, at=LATER)
+
+    messages = start_issue_work(
+        linked, "fix-crash", lookup=codex_lookup, environ=CODEX_ENVIRON
+    )
+
+    assert messages[0].startswith(f"switched from build-observer at {nested} to ")
+    assert issue_ids(nested) == {}
+    assert len(issue_ids(linked)) == 1
 
 
 def target(worktree: Path) -> ObservationTarget:
