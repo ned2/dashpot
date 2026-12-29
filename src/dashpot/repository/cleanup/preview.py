@@ -312,10 +312,16 @@ def _integration_blockers(fact: IntegrationFact, refname: str) -> list[CleanupBl
     if state == "unknown":
         if fact.integration_ref is None:
             detail = NO_INTEGRATION_BRANCH
-        else:
+        elif fact.unintegrated_commits is None:
             detail = (
                 f"commits of {short_ref(refname)} not reachable from "
                 f"{short_ref(fact.integration_ref)} could not be counted"
+            )
+        else:
+            detail = (
+                f"{counted(fact.unintegrated_commits, 'commit')} not reachable from "
+                f"{short_ref(fact.integration_ref)}, whose content could not be "
+                f"compared with that of {short_ref(refname)}"
             )
         return [
             CleanupBlocker(

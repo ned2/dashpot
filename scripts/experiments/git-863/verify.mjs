@@ -46,6 +46,10 @@ check("the trace holds every case once, and no local path", () => {
   assert.equal(logins.length, 2 * 3 * (READS.length + CREATES.length));
   assert(!/\/(home|Users|var|tmp)\//.test(raw));
 });
+check("the stand-in answered a renewal after seven seconds, well past the commands' limit", () => {
+  assert.equal(environment.answerAfterSeconds, 7);
+  assert.equal(environment.timeoutSeconds, 2);
+});
 check("every stopped command had asked gh, which renewed once, and nothing was left running", () => {
   for (const record of logins) {
     assert.equal(record.processesLeft, 0);

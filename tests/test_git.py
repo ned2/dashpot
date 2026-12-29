@@ -285,8 +285,9 @@ def test_only_a_command_for_a_remote_may_use_a_transport(
 
     calls = recorded_calls(tmp_path, monkeypatch, "GIT_ALLOW_PROTOCOL", invoke)
 
-    assert dict(calls) == {
-        subcommand: str(own) if reached else ""
+    # Every call, since two adapters may run the same subcommand.
+    assert set(calls) == {
+        (subcommand, str(own) if reached else "")
         for subcommand, reached in reaches.items()
     }
 

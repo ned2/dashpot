@@ -48,15 +48,21 @@ none:
 
 - Commits are counted as before, since a partial clone holds every commit.
 - Whether a Branch's content has landed is often unknown, with a Diagnostic
-  that ends `could not fetch … from promisor remote`.
+  that ends `could not fetch … from promisor remote`. Its `INTEGRATED` cell
+  reads `⊘`, a comparison unavailable. It read `↑`, work not landed, whenever
+  commits were counted and Git failed to compare their content. A conflict is
+  an answer, and stays `↑`.
 - `git status` normally needs nothing absent. Where it does, such as for a
   staged rename, or a `.gitignore` outside a sparse checkout, it fails.
 - Cleanup offers no removal of a Worktree whose status or ignored files it
-  cannot read, and calls a Branch it cannot compare unintegrated.
+  cannot read, nor of a Branch it cannot compare. That Branch's blocker is now
+  `unknown-integration`, not `unintegrated`, and still counts its commits.
 
 **`worktree create` may fetch**, because it checks files out, and reads the
-Project configuration of a base the clone may not hold. Its own timeout is at
-least five minutes, signals Git alone, and so keeps the login.
+Project configuration of a base the clone may not hold, under `--dry-run` too.
+Its timeout, five minutes or more for `git worktree add` and `--timeout` for
+its reads, signals Git alone, and so keeps the login. A configuration it cannot
+read is reported as that, no longer as missing.
 
 ## Limits
 
@@ -75,7 +81,9 @@ least five minutes, signals Git alone, and so keeps the login.
 - **A bundle URI** (`fetch.bundleURI`) is, by Git's source, downloaded before
   the protocol check. It was not measured.
 - **A hook or filter that another command runs** also gets the empty value, so
-  one that reaches a remote through Git fails.
+  one that reaches a remote through Git fails. One that asks for a login
+  itself, by running `gh` or `git credential fill`, still starts `gh`, and a
+  Cleanup's timeout can still kill it. That was not measured.
 
 ## Alternatives
 

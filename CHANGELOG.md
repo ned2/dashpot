@@ -516,7 +516,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   could then lose it. What Dashpot cannot read there is now unknown, with a
   Diagnostic, and blocks a removal that depends on it; see "A GitHub login that
   expires" for how to bring everything into the clone. `dashpot worktree
-  create` still fetches the files it checks out.
+  create` still fetches what it needs.
+- Show `⊘`, a comparison unavailable, for a Branch whose commits were counted
+  but whose content Git could not compare. It showed `↑`, as if its work had
+  not landed. In a Cleanup preview's `--json`, such a target's integration
+  `state` is now `unknown` and its blocker `unknown-integration`, where both
+  were `unintegrated`; it still blocks, and still counts the commits.
 - Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
   message says, as one typed `RATE_LIMITED` is.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in

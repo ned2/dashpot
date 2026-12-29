@@ -171,6 +171,7 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-517-claude-trace.jsonl`](issue-517-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#517](https://github.com/ned2/dashpot/issues/517) | [`claude-517`](../../../scripts/experiments/claude-517/) | [Harness reference: waiting on a background command at 2.1.358](../../agent-harness-server-client-reference.md#waiting-on-a-background-command-at-21358) |
 | [`issue-879-claude-2.1.358-trace.jsonl`](issue-879-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#879](https://github.com/ned2/dashpot/issues/879) | [`claude-879`](../../../scripts/experiments/claude-879/) | [Harness reference: queued prompts at 2.1.358](../../agent-harness-server-client-reference.md#queued-prompts-at-21358) |
 | [`issue-865-opencode-trace.jsonl`](issue-865-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 with 2.6.6 | [#865](https://github.com/ned2/dashpot/issues/865) | [`opencode-865`](../../../scripts/experiments/opencode-865/) | [Harness reference: an inherited identity below an orphaned shell daemon at 2.6.7](../../agent-harness-server-client-reference.md#an-inherited-identity-below-an-orphaned-shell-daemon-at-267) |
+| [`issue-863-trace.jsonl`](issue-863-trace.jsonl) | JSONL trace, Git 2.39.3 to 2.55.0 with `gh` 2.103.0 to 2.108.0 | [#863](https://github.com/ned2/dashpot/issues/863) | [`git-863`](../../../scripts/experiments/git-863/) | [ADR 0237](../../adr/0237-let-only-commands-for-a-remote-reach-one.md) |
 
 Where a row's `Recorded in` cell names the harness reference or agent sessions,
 the trace's writeup is not a spike: its findings went straight into that living
@@ -180,4 +181,3 @@ the lifecycle code they exercise, changes. Since [#701](https://github.com/ned2/
 rerun on a new release keeps the previous release's trace beside the new one,
 whose name carries the new release; that earlier trace verifies with the
 runner and verifier at the commit before the rerun.
-| [`issue-863-trace.jsonl`](issue-863-trace.jsonl) | JSONL trace, Git 2.39.3 to 2.55.0 with `gh` 2.103.0 to 2.108.0 | [#863](https://github.com/ned2/dashpot/issues/863) | [`git-863`](../../../scripts/experiments/git-863/) | [ADR 0237](../../adr/0237-let-only-commands-for-a-remote-reach-one.md) |

@@ -735,8 +735,8 @@ def test_without_a_named_merge_base_the_tip_merge_decides(
     assert repo.content_integrated(git_2_39) is True
 
 
-@pytest.mark.parametrize("failing", ["rev-list", "merge-tree"])
-def test_a_failed_replay_is_diagnosed_rather_than_read_as_landed(
+@pytest.mark.parametrize("failing", ["diff", "log", "rev-list", "merge-tree"])
+def test_a_failed_comparison_is_diagnosed_rather_than_read_as_landed(
     tmp_path: Path, failing: str
 ) -> None:
     repo = LandingRepository(tmp_path)
@@ -745,7 +745,7 @@ def test_a_failed_replay_is_diagnosed_rather_than_read_as_landed(
     def broken(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
         listing = args[1] == "rev-list" and "--count" not in args
         replaying = any(arg.startswith("--merge-base") for arg in args)
-        if args[1] == failing and (listing or replaying):
+        if args[1] == failing and (listing or replaying or args[1] in {"diff", "log"}):
             return CommandResult(list(args), 128, "", "fatal: broken")
         return run_command(args, cwd, timeout)
 
@@ -756,6 +756,7 @@ def test_a_failed_replay_is_diagnosed_rather_than_read_as_landed(
     assert [diagnostic.code for diagnostic in observation.diagnostics] == [
         "branch-integration"
     ]
+    assert "fatal: broken" in observation.diagnostics[0].message
 
 
 def test_remote_tracking_branches_are_assessed_for_integration(tmp_path: Path) -> None:

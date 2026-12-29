@@ -100,8 +100,8 @@ def git_runner(
     that reaches a remote is run as one that may renew a GitHub login, so it
     is never killed.
 
-    Any other command reaches no remote: in a partial clone, one that needs an
-    object Git left at the remote fails rather than fetching it.
+    Under any other command Git itself reaches no remote: in a partial clone,
+    one that needs an object Git left there fails rather than fetching it.
     ``fetches_missing`` lets it fetch, for the one mutation that has to:
     creating a Worktree, which checks files out.
     """

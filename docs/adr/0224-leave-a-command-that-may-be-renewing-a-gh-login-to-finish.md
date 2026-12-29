@@ -102,9 +102,9 @@ one of two fetches fail rather than mix.
 - **Other Git commands are stopped as before.** In a partial clone, reading a
   missing object can make any of them fetch, and so ask `gh`; so can a hook or
   filter that `git worktree add` runs. Neither was measured.
-  *Note, 2026-12-30: both are now measured, and
-  [ADR 0237](0237-let-only-commands-for-a-remote-reach-one.md) stops every
-  command but `git worktree add` from fetching.*
+  *Note, 2026-12-30: both are now measured, and under
+  [ADR 0237](0237-let-only-commands-for-a-remote-reach-one.md) only the
+  commands of `worktree create` still fetch a missing object.*
 - **Another credential helper** that renews a login of its own gains the same
   protection through Git, but was not measured.
 - **Sending SIGTERM at once and never SIGKILL** would suffice for 2.108.0, and

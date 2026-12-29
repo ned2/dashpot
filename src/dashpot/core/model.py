@@ -43,9 +43,9 @@ def integration_state(
         return "unknown"
     if unintegrated_commits == 0:
         return "integrated"
-    if content_integrated:
-        return "content-integrated"
-    return "unintegrated"
+    if content_integrated is None:
+        return "unknown"
+    return "content-integrated" if content_integrated else "unintegrated"
 
 
 PullRequestState = Literal["open", "closed", "merged"]

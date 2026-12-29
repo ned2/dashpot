@@ -200,6 +200,7 @@ def test_branch_cells_carry_every_scan_level_fact() -> None:
             ahead=3,
             behind=2,
             unintegrated_commits=3,
+            content_integrated=False,
         ),
         local("gone", upstream="origin/gone", gone=True),
         local(long_name, unintegrated_commits=0),
@@ -301,13 +302,15 @@ def test_integration_summarizes_every_ref_the_row_represents() -> None:
         unintegrated_commits=3,
         content_integrated=True,
     )
-    cells = row_cells(stale_local, remote("feat", unintegrated_commits=4))
+    cells = row_cells(
+        stale_local, remote("feat", unintegrated_commits=4, content_integrated=False)
+    )
     assert cells[5] == "↓4"
     assert cells[6] == "↑"
     # Reversing which ref is integrated has the same aggregate outcome.
     assert (
         integrated_cell(
-            local("feat", unintegrated_commits=2),
+            local("feat", unintegrated_commits=2, content_integrated=False),
             remote("feat", unintegrated_commits=0),
         )
         == "↑"
@@ -349,7 +352,12 @@ def test_integration_summarizes_every_ref_the_row_represents() -> None:
 
 def test_integration_follows_the_table_for_local_only_and_remote_only_rows() -> None:
     assert integrated_cell(local("feat", unintegrated_commits=0)) == "⊆"
-    assert integrated_cell(local("feat", unintegrated_commits=3)) == "↑"
+    assert (
+        integrated_cell(local("feat", unintegrated_commits=3, content_integrated=False))
+        == "↑"
+    )
+    # Counted, but Git could not compare the content, as in a partial clone.
+    assert integrated_cell(local("feat", unintegrated_commits=3)) == "⊘"
     assert integrated_cell(local("feat")) == "⊘"
     assert integrated_cell(remote("feat", unintegrated_commits=0)) == "⊆"
     assert (

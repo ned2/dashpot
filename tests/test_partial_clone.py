@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from dashpot.core.git import Git, GitError
+from dashpot.core.model import integration_state
 from dashpot.project.settings import Settings
 from dashpot.repository.cleanup import (
     BranchCleanupRequest,
@@ -108,6 +109,7 @@ def test_an_observation_fetches_nothing_and_says_what_it_cannot_tell(
     # Counting needs commits alone, which every partial clone holds.
     assert landed.unintegrated_commits == 1
     assert landed.content_integrated is None
+    assert integration_state(1, landed.content_integrated) == "unknown"
     reasons = [d.message for d in observed.diagnostics if "origin/landed" in d.message]
     assert len(reasons) == 1
     assert "Cannot compare the content of" in reasons[0]
@@ -125,6 +127,30 @@ def test_a_partial_clone_answers_as_a_full_one_or_not_at_all(
 
     for name, answer in truth.items():
         assert content(partial, name) in (answer, None)
+
+
+def test_only_a_refused_comparison_leaves_the_content_of_counted_commits_unknown(
+    origin: Path,
+) -> None:
+    # A conflict is an answer, and so is a comparison nothing called for.
+    root = clone(origin, "full")
+    git(root, "branch", "at-main", "origin/main")
+
+    observed = observe_branches([root])
+
+    states = {
+        branch.name: integration_state(
+            branch.unintegrated_commits, branch.content_integrated
+        )
+        for branch in observed.branches
+    }
+    assert states == {
+        "main": "integrated",
+        "at-main": "integrated",
+        "landed": "content-integrated",
+        "clean": "unintegrated",
+        "conflict": "unintegrated",
+    }
 
 
 def test_a_full_clone_of_a_remote_on_disk_is_observed_as_before(origin: Path) -> None:
@@ -225,14 +251,30 @@ def test_cleanup_offers_no_removal_of_a_worktree_it_cannot_read(origin: Path) ->
     assert linked.is_dir()
 
 
-def test_cleanup_calls_a_branch_it_cannot_compare_unintegrated(origin: Path) -> None:
+@pytest.mark.parametrize("kind", ["local-branch", "worktree-branch"])
+def test_cleanup_offers_no_deletion_of_a_branch_it_cannot_compare(
+    origin: Path, kind: str
+) -> None:
     root = partial_clone(origin)
-    git(root, "branch", "landed", "origin/landed")
-
-    preview = inspect_cleanup(BranchCleanupRequest(root, "landed"))
+    linked = origin.parent / "linked"
+    if kind == "local-branch":
+        git(root, "branch", "landed", "origin/landed")
+        preview = inspect_cleanup(BranchCleanupRequest(root, "landed"))
+    else:
+        git(root, "worktree", "add", "-q", "-b", "landed", str(linked), "origin/landed")
+        preview = inspect_cleanup(WorktreeCleanupRequest(root, linked))
 
     target = next(target for target in preview.targets if target.kind == "local-branch")
-    assert "unintegrated" in {blocker.kind for blocker in target.blockers}
+
+    assert not target.available
+    assert target.integration is not None
+    assert target.integration.state == "unknown"
+    blockers = {blocker.kind: blocker.detail for blocker in target.blockers}
+    assert blockers["unknown-integration"] == (
+        "1 commit not reachable from origin/main, whose content could not be "
+        "compared with that of landed"
+    )
+    assert "unintegrated" not in blockers
 
 
 # --- The commands that may reach the remote ----------------------------------
@@ -272,6 +314,27 @@ def test_a_worktree_is_created_with_the_files_a_partial_clone_lacks(
     assert plan.created
     assert (Path(plan.path) / "text").read_text() == "later\n"
     assert len(missing(root)) < len(lacked)
+
+
+def test_a_base_whose_configuration_cannot_be_read_is_not_called_unconfigured(
+    origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured(origin)
+    root = partial_clone(origin)
+    config = origin / ".dashpot" / "config.json"
+    config.write_text(json.dumps(json.loads(config.read_text())))
+    commit(origin, "later")
+    assert remote_fetcher(10)(root) is not None
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+
+    plan = create_issue_worktree(
+        root, "35", base="origin/main", environ={}, settings=Settings()
+    )
+
+    assert not plan.created
+    assert len(plan.refusals) == 1
+    assert plan.refusals[0].startswith("cannot read .dashpot/config.json at base")
+    assert plan.refusals[0].endswith("from promisor remote")
 
 
 def test_creating_a_worktree_honours_the_transports_a_person_allows(

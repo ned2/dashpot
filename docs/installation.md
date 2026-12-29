@@ -347,8 +347,9 @@ reaches its limit of five minutes or more during one
 and Git would then ask `gh`. Dashpot does not let it, except in
 `worktree create`. A Diagnostic that ends `could not fetch … from promisor
 remote` names what Dashpot could not read, usually whether a squash-merged
-Branch has landed. Cleanup does not offer to remove a Worktree or Branch it
-cannot judge. To bring everything into the clone, with Git 2.36 or later:
+Branch has landed, which the Branches pane shows as `⊘`. Cleanup does not offer
+to remove a Worktree or Branch it cannot judge. To bring everything into a
+clone whose remote is `origin`, with Git 2.36 or later:
 
 ```bash
 git config --unset remote.origin.partialclonefilter
