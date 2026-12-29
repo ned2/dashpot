@@ -301,6 +301,11 @@ and keeping both sides' entries resolves it
 - The [#659 run](#credentials-at-267) on `2.6.7` (2026-12-29): whose
   environment and which `gh` login the commands of a session and of its
   Sub-agents get on the shared service, and which files hold a value.
+- The [#865 run](#an-inherited-identity-below-an-orphaned-shell-daemon-at-267)
+  on `2.6.7` with `2.6.6` (2026-12-30), through Dashpot's real hook, plugin and
+  helper: whose session identity a shell carries on a server started from
+  another harness's shell, before and after another release replaces that
+  server.
 
 ## Shared concepts
 
@@ -3729,6 +3734,56 @@ lengths and modes, never a value.
 
 ```bash
 node scripts/experiments/opencode-659/verify.mjs docs/spikes/measurements/issue-659-opencode-trace.jsonl
+```
+
+### An inherited identity below an orphaned shell daemon at 2.6.7
+
+The [#865](https://github.com/ned2/dashpot/issues/865) run asked whether a
+shell OpenCode runs can carry another harness's session identity once the
+server above its `opencode-pty` daemon is gone. It drove an isolated shared
+service of OpenCode 2.6.7 on Linux, with 2.6.6 as the other release, and a
+loopback model. No Codex ran: a process named `codex` stood in for a live
+session, published by Dashpot's own hook, and its shells had `CODEX_THREAD_ID`
+and `CODEX_SESSION_ID` with a synthetic thread id. In every shell the run then
+tried `dashpot work start` twice, with the Dashpot from before #865 and with
+the changed one. Its [trace](spikes/measurements/issue-865-opencode-trace.jsonl)
+records whose session or process each identity variable names, not its value.
+
+- **A shell inherits the identity.** On a service started from Codex's shell,
+  the model's shell and a `!` shell carried both variables, whether the prompt
+  came from a TUI, `opencode run` or the API.
+- **The client is enough.** On a service that had neither variable,
+  `opencode run` from Codex's shell gave them to its session's shell.
+- **The daemon outlives a server that another release's TUI replaces.** It had
+  no OpenCode process above it from then on, and still ran every shell of the
+  replacement, and of the 2.6.7 server that replaced that one. An OpenCode
+  terminal ran directly below the replacement.
+- **A command survives the replacement.** A model's command and a `!` command
+  that were running when the server was replaced both ran to their end.
+- **A SIGKILL of the server ended the daemon it had started,** and the model's
+  command running there. It also ended an orphaned daemon the server had taken
+  over. `opencode service stop`, with no command running, ended both kinds too.
+- **`opencode run` starts no service.** Where none ran, it had a private
+  `serve --stdio` server as its child, which was gone with its daemon once the
+  client exited.
+
+| `dashpot work start` in a shell with Codex's identity | Before #865 | Since |
+| --- | --- | --- |
+| Below the daemon of a running server | Refused | Refused |
+| Below an orphaned daemon | Started for the Codex session | Refused |
+
+With Dashpot's plugin, `CODEX_THREAD_ID` was blank in both kinds of shell.
+`CODEX_SESSION_ID` still named the Codex session, but Dashpot takes no claim
+from it alone.
+OpenCode's own claim started its session's work below an orphaned daemon too,
+and a `!` shell there was refused as one the user started.
+
+Reproduce it from outside any harness session, with a checkout of the revision
+to compare and both releases' binaries. It takes about two minutes:
+
+```bash
+setsid -f sh -c 'node scripts/experiments/opencode-865/run.mjs ~/.opencode/bin/opencode <OpenCode 2.6.6 binary> <revision> > opencode-865.log 2>&1'
+node scripts/experiments/opencode-865/verify.mjs docs/spikes/measurements/issue-865-opencode-trace.jsonl
 ```
 
 ## Identity and lifecycle verification checklist

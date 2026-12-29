@@ -60,13 +60,20 @@ from dashpot.sessions.processes import (
     ProcessPresent,
 )
 from dashpot.sessions.session_identity import IssueWorkError
-from dashpot.sessions.work import show_issue_work, start_issue_work, stop_issue_work
+from dashpot.sessions.work import (
+    relocate_issue_work,
+    show_issue_work,
+    start_issue_work,
+    stop_issue_work,
+)
 from dashpot.sessions.work_store import WorkStore
 from factories import CLAUDE, CODEX, hook_record, hook_record_document
 from helpers import table_lookup, unobservable, written_events
 from test_work import (
     CLAUDE_ENVIRON,
+    CLAUDE_SESSION,
     CODEX_ENVIRON,
+    CODEX_SESSION,
     linked_worktree,
     repository,
     target,
@@ -1334,11 +1341,23 @@ def test_a_shell_daemon_leaves_a_refusals_explanation_as_below_its_server(
     assert f"none for OpenCode ({explanation}" in status
 
 
+@pytest.mark.parametrize(
+    "adopter",
+    [
+        pytest.param((), id="no-harness-above"),
+        pytest.param((CLAUDE,), id="adopted-by-claude-code"),
+        pytest.param((CODEX,), id="adopted-by-codex"),
+    ],
+)
 def test_a_claim_below_an_orphaned_shell_daemon_opts_in(
-    project: Path, below: Callable[..., ProcessLookup], server: Server
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    server: Server,
+    adopter: tuple[ProcessIdentity, ...],
 ) -> None:
+    """A harness that is a container's first process adopts the orphan."""
     server.turn(project)
-    orphaned = below(SHELL_DAEMON)
+    orphaned = below(SHELL_DAEMON, *adopter)
 
     def lookup(pid: int) -> ProcessObservation:
         # The server the claim names runs, but is no ancestor of the shell.
@@ -1429,6 +1448,58 @@ def test_an_opencode_server_alone_never_corroborates_another_harness(
             lookup=lookup,
             environ={"CODEX_THREAD_ID": "019dd9a2-codex"},
         )
+
+
+@pytest.mark.parametrize(
+    ("host", "environ", "harness", "session"),
+    [
+        pytest.param(CODEX, CODEX_ENVIRON, "codex", CODEX_SESSION, id="codex"),
+        pytest.param(
+            CLAUDE, CLAUDE_ENVIRON, "claude-code", CLAUDE_SESSION, id="claude-code"
+        ),
+        pytest.param(
+            CODEX,
+            {"DASHPOT_AGENT_SESSION": f"codex:{CODEX_SESSION}"},
+            "codex",
+            CODEX_SESSION,
+            id="override",
+        ),
+    ],
+)
+@pytest.mark.parametrize("adopted", [False, True], ids=["orphan", "adopted"])
+def test_an_orphaned_shell_daemon_never_corroborates_another_harness(
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    host: ProcessIdentity,
+    environ: Mapping[str, str],
+    harness: str,
+    session: str,
+    adopted: bool,
+) -> None:
+    """The daemon alone says the shell is OpenCode's, whose server is gone.
+
+    The other harness's session is live and holds Issue work here, which no
+    command from OpenCode's shell may end, move or replace, not even where
+    its process adopted the daemon, as a container's first process does.
+    """
+    hook_record(project, session, harness, host)
+    own = below(host)
+    start_issue_work(project, "build-observer", lookup=own, environ=environ)
+    held = WorkStore(project).active()
+    orphaned = below(SHELL_DAEMON, *((host,) if adopted else ()))
+
+    def lookup(pid: int) -> ProcessObservation:
+        return ProcessPresent(host) if pid == host.pid else orphaned(pid)
+
+    refusal = "does not corroborate the enclosing harness, OpenCode"
+    with pytest.raises(IssueWorkError, match=refusal):
+        start_issue_work(project, "fix-crash", lookup=lookup, environ=environ)
+    with pytest.raises(IssueWorkError, match=refusal):
+        stop_issue_work(project, lookup=lookup, environ=environ)
+    with pytest.raises(IssueWorkError, match=refusal):
+        relocate_issue_work(project, project, lookup=lookup, environ=environ)
+
+    assert WorkStore(project).active() == held
 
 
 @pytest.mark.parametrize(
