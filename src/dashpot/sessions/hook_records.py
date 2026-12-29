@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Annotated, Any, Literal, get_args
+from typing import Annotated, Any, Literal, get_args, override
 
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 
@@ -20,11 +20,13 @@ from ..core.record_store import LockedRecordStore
 from ..core.runtime_events import HookRecordState
 from ..core.timestamps import observed_instant, utc_now
 from .harnesses import (
+    CODEX_MANAGED_DAEMON_ARGUMENTS,
     HarnessName,
     HookSessionIdentity,
     adapter,
     delegate_id,
     followed_up_subagent,
+    is_codex_managed_daemon,
     reported_commands,
 )
 from .processes import ProcessIdentity, ProcessKey, SessionProcessRecord
@@ -194,6 +196,8 @@ class HookRecord(PersistedRecord):
     model: Any = None
     agent_id: Any = None
     last_activity_at: OptionalText = None
+    # Read back from a store, its ``arguments`` say only whether it is the
+    # managed Codex daemon, as every other recorded process's do (ADR 0239).
     session_process: SessionProcessRecord | None = None
     # Why the host process is unknown, when it is: distinguishes a hook that
     # ran where the harness is unobservable from one with no harness. Beside a
@@ -517,6 +521,47 @@ def ends_subagent(record: HookRecord) -> bool:
     return record.event == "SubagentStop" or (
         record.event == "StopFailure" and is_child_record(record)
     )
+
+
+def recorded_arguments(process: ProcessIdentity) -> str | None:
+    """What a hook record keeps of a Host Process's command line, which can hold a secret.
+
+    Only one question is asked of a Host Process read back from a record:
+    whether it is the managed Codex daemon. Its answer is kept as fixed words
+    that any Dashpot reads the same way, and for any other process nothing is
+    kept. Nothing is copied from the command line (ADR 0239). Every
+    other question about a command line is asked of an observed process.
+    """
+    return CODEX_MANAGED_DAEMON_ARGUMENTS if is_codex_managed_daemon(process) else None
+
+
+def _host_as_kept(host: object) -> object:
+    """A stored Host Process with ``recorded_arguments`` in place of its command line.
+
+    Every other field keeps the form it was written in, so a process that
+    cannot be read stays so, and loses its command line whole. An
+    ``arguments`` that is no string, which no Dashpot writes, is what makes
+    its process unreadable, and stays too (ADR 0225).
+    """
+    if not isinstance(host, dict) or not isinstance(host.get("arguments"), str):
+        return host
+    process = _session_process(host)
+    arguments = None if process is None else recorded_arguments(process.identity)
+    kept = {name: value for name, value in host.items() if name != "arguments"}
+    return kept if arguments is None else {**kept, "arguments": arguments}
+
+
+def _without_command_lines(stored: Mapping[str, Any]) -> dict[str, Any]:
+    """``stored`` with each Host Process it names as ``_host_as_kept`` keeps it."""
+    kept = dict(stored)
+    if "sessionProcess" in kept:
+        kept["sessionProcess"] = _host_as_kept(kept["sessionProcess"])
+    hosts = kept.get("subagentProcesses")
+    if isinstance(hosts, dict):
+        kept["subagentProcesses"] = {
+            agent: _host_as_kept(host) for agent, host in hosts.items()
+        }
+    return kept
 
 
 # The Host Process recorded as running a listed sub-agent, in three cases kept
@@ -1407,6 +1452,16 @@ class HookRecordStore(LockedRecordStore):
             "hook sessionId contains unsupported characters",
             checkout=checkout,
         )
+
+    @override
+    def replace(self, key: str, record: dict[str, Any]) -> None:
+        """Replace the key's record, keeping no Host Process's command line.
+
+        Every write to a hook store passes here, a rewrite in place included,
+        so a record an older Dashpot wrote loses its command lines at the
+        first one (ADR 0239).
+        """
+        super().replace(key, _without_command_lines(record))
 
     def refusing_record(self, ending: HookRecord) -> HookRecord | None:
         """The record for which this store would refuse the ``SessionEnd`` ``ending``, if any.

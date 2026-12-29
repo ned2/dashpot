@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Install and maintain Dashpot
@@ -809,7 +809,7 @@ Whichever you choose:
   print its token with `gh auth token`, so what limits an agent is what the
   token is allowed to do.
 - **Never put a secret on a harness's command line.**
-  [Dashpot records it, and `ps` shows it](#keep-secrets-off-the-command-line).
+  [`ps` can show it to other users](#keep-secrets-off-the-command-line).
 - **Git has its own credentials.** `git push` uses `gh`'s over HTTPS once
   `gh auth setup-git` has run, and your SSH keys over SSH.
 
@@ -1002,18 +1002,13 @@ Do not start a harness with a secret among its arguments, as in
 `codex -c shell_environment_policy.set.GH_TOKEN=…`:
 
 - `ps` can show the command line to other users while the process runs.
-- Dashpot's [hook record](agent-sessions.md#agent-session-observation) stores
-  the whole command line of the session's Host Process, in a file only you can
-  read (mode `0600`). The file normally goes when the session ends. It stays
-  longer when the session leaves a sub-agent working, or crashes.
-  [#854](https://github.com/ned2/dashpot/issues/854) tracks keeping less of it.
 - For a `--bg` session, Claude Code keeps an inline `--settings` value itself,
   in two files only you can read: `daemon/roster.json` in its configuration
   directory, until `claude daemon stop --any` ends the sessions (not measured
   with `--keep-workers`), and `jobs/<job>/state.json` there, until `claude rm`
   or its clean-up of old sessions, 30 days by default.
 
-A `--bg` session is no exception to the first two. The command that dispatches
+A `--bg` session is no exception to the first. The command that dispatches
 it shows the argument while it runs. The session's own command line often shows
 no `--settings`, because Claude Code hands the session to a process that is
 already running. But the argument is there when no such process is ready, and
@@ -1021,9 +1016,23 @@ whenever Claude Code replaces a session's process that died
 ([measured on 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
 
 Give Claude Code a file instead, with `--settings <file>` and the file's
-absolute path. Only the path is then on the command line and in those records.
+absolute path. Only the path is then on the command line and in those files.
 The file holds the secret, so make it private to you with `chmod 600`, and keep
 it for as long as the session may be restarted.
+
+Dashpot keeps none of a harness's arguments in its own files. Before
+[ADR 0239](adr/0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md),
+its [hook record](agent-sessions.md#agent-session-observation) held the whole
+command line, in a file only you can read (mode `0600`). Your harness's hooks
+run the installed Dashpot, so records go on holding it until you
+[upgrade](#upgrade-and-uninstall). After that, a record written before keeps it
+until Dashpot next writes or removes that record:
+
+- at the session's next event, its end included;
+- after a crash, when the dashboard or `dashpot --json` next observes the
+  Project. Issue work the session held keeps the record until you end that work
+  with `dashpot work stop --session`, and a listed sub-agent can keep it until
+  that sub-agent stops, or you run `dashpot work forget-subagents`.
 
 #### Starting a session from another session
 

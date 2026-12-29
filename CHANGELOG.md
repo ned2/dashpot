@@ -591,6 +591,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   record that lists no sub-agent a legacy one that the next observation prunes.
   It now also says when it cannot tell, and names a store of session records it
   cannot read instead of counting it as empty.
+- Keep a harness's command line out of Dashpot's files. A session's hook record
+  held the whole of it, with any secret among the arguments, such as an inline
+  `claude --settings` value. It now holds only whether the process is Codex's
+  managed daemon. A record written before loses the rest when Dashpot next writes
+  or removes it, once you have upgraded. `ps` can still show a command line, so
+  keep secrets off it.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
