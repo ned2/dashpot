@@ -223,6 +223,9 @@ class SubagentStanding:
     session itself. ``forget_by_name`` says that some record that lists one
     is not known to be an ended record once the session is over, so that only
     ``forget-subagents --agent`` is sure to reach it (ADR 0207).
+    ``may_run_elsewhere`` says that one Host Process ended the session while one
+    of ``agents`` is tagged with another, or with an unknown one, that is not
+    known to be gone: that process may still run the session too (ADR 0230).
     """
 
     harness: Harness
@@ -232,6 +235,7 @@ class SubagentStanding:
     managed_daemon: bool
     hosts: tuple[SubagentHostKind, ...]
     forget_by_name: bool
+    may_run_elsewhere: bool = False
 
     @property
     def outlasting(self) -> bool:
@@ -288,7 +292,22 @@ def subagent_standing(location: SessionLocation) -> SubagentStanding:
             for scanned in location.listings[1:]
             if scanned.record.live_subagents
         )
-        or (not session.over and session_exit(session.harness).recorded_end is None),
+        or (not session.over and session_exit(session.harness).recorded_end is None)
+        or (
+            # A refused end takes no record with it, nor becomes an ended one.
+            location.end_refused
+            and any(
+                scanned.record.outcome != "ended" and scanned.record.live_subagents
+                for scanned in location.listings
+            )
+        ),
+        may_run_elsewhere=session.outcome == "ended"
+        and any(
+            _host_kind(subagent_hosts(scanned.record.published)[agent], session)
+            != "session"
+            for scanned in location.listings
+            for agent in scanned.record.tagged_subagents
+        ),
     )
 
 
@@ -461,7 +480,12 @@ def _gone_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
 
 
 def _ended_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
-    """An ended record keeps what its session left working, and a command forgets it."""
+    """An ended record keeps what its session left working, and a command forgets it.
+
+    The end is the word of one Host Process. Where another may still run the
+    session, the sentence says that Dashpot cannot tell, which holds as well
+    where the session is over.
+    """
     if standing.hosts == ("session",):
         exits = " or the session's process exits"
     elif standing.hosts == ("unreadable",):
@@ -471,8 +495,14 @@ def _ended_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
     condition = ", so if"
     if "unreadable" in standing.hosts:
         condition = f". {_UNREADABLE_HOST}. If"
+    subject = "Dashpot lists a sub-agent of an ended session"
+    if standing.may_run_elsewhere:
+        subject = (
+            "One process ended that session, and Dashpot cannot tell whether "
+            "another still runs it. Dashpot lists a sub-agent"
+        )
     return SubagentWayOut(
-        f"Dashpot lists a sub-agent of an ended session until "
+        f"{subject} until "
         f"{HARNESS_DISPLAY[standing.harness]} reports that it stopped{exits}, "
         f"which one that was stopped, was interrupted or ended with its session "
         f"may never do{condition} none is still working, run "

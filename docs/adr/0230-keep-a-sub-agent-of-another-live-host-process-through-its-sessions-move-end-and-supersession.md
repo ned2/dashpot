@@ -132,3 +132,29 @@ read by the rules here.
   current record, if it has one, whether or not that record lists the Sub-agent.
   A fresher ended record that keeps a Sub-agent still describes the session as
   ended.
+- Extended on 2026-12-30 for [#894](https://github.com/ned2/dashpot/issues/894),
+  which replaces the last sentence above: an ended record speaks for its own
+  Host Process alone too. So Cleanup and `work show` describe a session by its
+  freshest current record wherever it has one, one of unknown liveness included.
+  The way out is still worked out from every record that lists a Sub-agent, so
+  the steps named for the running session clear what the ended record keeps. The
+  command that forgets the Sub-agent, which the ended text offered at once, is
+  now named only where the session's end would leave the Sub-agent listed.
+  - Amends [ADR 0229](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md):
+    the command carries `--agent` in one more case. Where the running session's
+    record is in the global store and another process's record is in its
+    Worktree's own store, that store refuses the session's end
+    ([ADR 0205](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md)),
+    and the plain command misses each record that lists a Sub-agent and is not
+    an ended one.
+  - A store keeps one record of a session, so a second process that starts and
+    ends the session in the first one's Worktree leaves no current record. Its
+    ended record still tags the first one's Sub-agent with its process. While
+    that process is not known to be gone, or cannot be read, the text says that
+    one process ended the session and that Dashpot cannot tell whether another
+    still runs it. The blocker's `listing` in the JSON gains `mayRunElsewhere`.
+    This holds even where the first process ended the session as well, since it
+    may have begun it again before its record was replaced.
+  - **Two limits remain.** A first process that ran no Sub-agent leaves nothing
+    in that record, and the session reads as ended. A second process that is
+    gone without a `SessionEnd` leaves the session reading as gone.

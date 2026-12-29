@@ -723,11 +723,13 @@ def show_issue_work(
             if location.record.evidence.match(work.evidence) != "same":
                 continue
             record = location.record
-            verb = "ended with" if record.outcome == "ended" else "has"
+            standing = subagent_standing(location)
+            ended = record.outcome == "ended" and not standing.may_run_elsewhere
+            verb = "ended with" if ended else "has"
             messages.append(
                 f"  {work.session_label} {verb} "
                 f"{named_subagents(record.live_subagents)}. "
-                f"{subagent_way_out(subagent_standing(location)).sentence}"
+                f"{subagent_way_out(standing).sentence}"
             )
         orphaned = _orphaned(work, lookup)
         # Observation reports nothing of an Orphaned Agent Run's Workers, so

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
 ---
 
 # Name a listed Sub-agent's way out by the Host Process that runs it
@@ -79,3 +80,8 @@ Host Process's exit ends the listing of a Sub-agent whose process is unreadable.
   with `--agent`.
 - A session killed after its text was read leaves a gone record, which the
   plain command misses. The blocker then gives the gone session's text.
+- Amended by [ADR 0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)
+  on 2026-12-30 ([#894](https://github.com/ned2/dashpot/issues/894)): the
+  command also carries `--agent` where the session's own end would be refused
+  and a record that is not ended lists a Sub-agent, and an ended session's text calls it ended only where no other process that
+  runs a listed Sub-agent may still run it.

@@ -423,9 +423,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   in the JSON gains `hosts` and `forgetByName`.
 - Describe a session by the client that still runs it, in the `sub-agent`
   blocker, the Cleanup dialog and `work show`, when another client of it has
-  gone more recently and left a sub-agent listed. They said that the session's
-  own process was gone, and named what clears the listing for the client that
-  had gone.
+  gone or ended more recently and left a sub-agent listed. They said that the
+  session's own process was gone, or that the session had ended, and named what
+  clears the listing for the client that had left. Where both ran in one
+  Worktree, they say that one process ended the session and that Dashpot cannot
+  tell whether another still runs it. The blocker's `listing` in the JSON gains
+  `mayRunElsewhere`.
 - Suggest `codex --no-daemon`, in the `dashpot-issue-work` skill, for a session
   that should run in its own terminal, and warn against it on the resume of a
   thread the daemon still holds, where it publishes no hooks.

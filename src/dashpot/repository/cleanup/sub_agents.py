@@ -50,6 +50,8 @@ _SESSION_STATE: Mapping[HookRecordOutcome, str] = {
     "unknown": "liveness unknown",
     "gone": "its process gone",
 }
+# The state of one that a Host Process ended while another may still run it.
+_ENDED_BY_ONE = "ended by one process, unknown whether another still runs it"
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,6 +139,7 @@ def sub_agent_blocker(
         managed_daemon=standing.managed_daemon,
         hosts=standing.hosts,
         forget_by_name=standing.forget_by_name,
+        may_run_elsewhere=standing.may_run_elsewhere,
     )
     explanation = _explain(
         listing, record.harness, record.session_id, record.live_subagents, path
@@ -313,6 +316,7 @@ def _explain(
             managed_daemon=listing.managed_daemon,
             hosts=tuple(listing.hosts),
             forget_by_name=listing.forget_by_name,
+            may_run_elsewhere=listing.may_run_elsewhere,
         )
     )
     if brief:
@@ -349,6 +353,8 @@ def _explain(
 
 def _standing(listing: SubagentListing) -> str:
     """The session's state and Issue Binding, up to the count of its sub-agents."""
+    if listing.may_run_elsewhere:
+        return f" ({_ENDED_BY_ONE}, {_binding(listing)}) has"
     if listing.liveness == "ended":
         # An ended session's run goes with it, save while its end is settled.
         run = (
@@ -415,6 +421,10 @@ def _unassigned(listing: SubagentListing) -> str:
             "with no assignment Dashpot could confirm: an Agent Run record in "
             "this Repository cannot be read, names no session, or conflicts with another"
         )
-    if listing.liveness == "ended" and listing.issue_reference_hint is None:
+    if (
+        listing.liveness == "ended"
+        and not listing.may_run_elsewhere
+        and listing.issue_reference_hint is None
+    ):
         return "assigned to no Issue: an assignment ends with its Lead's Agent Run"
     return "assigned to no Issue"

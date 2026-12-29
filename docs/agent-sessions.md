@@ -267,8 +267,10 @@ session reads waiting unless its own turn runs, and the blocker goes. A
 record whose own process is gone while it still lists such a sub-agent is
 kept, with no Agent Run or Sessions pane row of its own, until that
 sub-agent's process is gone too, and holds the blocker meanwhile, reading
-`its process gone`, unless another Host Process may still run the session:
-the blocker and `dashpot work show` then describe the session there. The same
+`its process gone`. An ended record that keeps one reads
+`ended by one process, unknown whether another still runs it`. Where a fresher or older
+record says that another Host Process may still run the session, the blocker and
+`dashpot work show` describe the session there instead. The same
 sub-agent stays listed when its session moves onto the record that lists it,
 when it ends with a `SessionEnd` that names no process, and when that record is
 superseded by a fresher ended or gone one
@@ -368,7 +370,16 @@ sub-agent: Claude Code session 6f0c… at /repo (live, bound to example/project#
 - **The session** is named by harness, ID and location, with its Issue
   Binding and whether it is live, of unknown liveness, or gone while another
   Host Process still runs its sub-agent. An ended session is said to have
-  *ended with* its sub-agents.
+  *ended with* its sub-agents. While a current record says that some Host
+  Process may still run the session, it is described there, as live or of
+  unknown liveness, however recently another process left it or published its
+  end. A hook store keeps one record of a session, so a second process in the
+  same Worktree replaces what was known of the first. Where the second one's
+  ended record keeps a sub-agent for the first, or for a process that cannot be
+  read, the session reads
+  `ended by one process, unknown whether another still runs it`. Where the
+  second one is gone without an end, it still reads as gone, and where the first
+  ran no sub-agent, as ended.
 - **Each listed Worker its Lead assigned** has a line with its assigned
   Issue and its declared Worktree, which is what the
   [Worker Assignment](#worker-assignments) states and never where Dashpot
@@ -425,7 +436,9 @@ same one
   run them, with the command too where that process is the managed daemon.
   Where a process cannot be read, no exit is promised for what it runs, and
   the command is named.
-- **The session has ended**: the command.
+- **The session has ended**: the command. Where the process that runs one of
+  them may still run the session, the text says that Dashpot cannot tell,
+  instead of calling the session ended, and names the same command.
 
 The command carries `--agent` for each listed sub-agent where some record that
 lists one is not an ended record and is not known to become one, since the
@@ -446,6 +459,7 @@ the JSON the blocker carries `sessionId`, `harness` and `agents`, and a
 | `managedDaemon` | `true` when the managed Codex daemon is known to host the session, so its end alone does not end the listing |
 | `hosts` | Each kind of process that runs a listed sub-agent: `session`, `other-process`, `managed-daemon` (where it does not host the session) or `unreadable` |
 | `forgetByName` | `true` when only `work forget-subagents --agent` is sure to reach every record that lists one |
+| `mayRunElsewhere` | `true` when one Host Process ended the session, so `liveness` is `ended`, and the one that runs a listed sub-agent may still run it |
 
 The listing explains and does not gate: what blocks is the listed
 sub-agents alone, assigned or not, so a new or changed assignment does not
