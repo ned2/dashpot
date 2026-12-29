@@ -117,6 +117,14 @@ def holding(answer: MergedPullRequest, branch: str) -> MergedPullRequestReader:
     return read
 
 
+# Why no Worktree is known to be finished where the main checkout is unknown.
+UNREAD_CHECKOUT = (
+    "the records of Agent Sessions, sub-agents and Worker Assignments at the main "
+    "checkout could not be read, since Git does not record where that checkout is: "
+    "run Dashpot there, or list it as a Repository Anchor"
+)
+
+
 class _Fail(Protocol):
     """Record a condition that is not known to hold."""
 
@@ -155,6 +163,9 @@ def assess_finished(
         fail("unobstructed", f"something else blocks it: {kinds}")
     if unchecked_processes is not None:
         fail("processes-checked", unchecked_processes.rstrip("."), everywhere=True)
+    if any(blocker.kind == "checkout-unknown" for blocker in others):
+        fail("assignments-read", UNREAD_CHECKOUT, everywhere=True)
+        fail("sessions-read", UNREAD_CHECKOUT, everywhere=True)
     _assess_assignments(located, fail)
     _assess_sessions(located, fail)
     branch = located.branch
@@ -397,7 +408,10 @@ def finished_line(verdict: FinishedVerdict | None) -> str | None:
 
 def unmet_reasons(verdict: FinishedVerdict) -> str:
     """Every condition that does not hold, in one clause without a full stop."""
-    return "; ".join(condition.reason.rstrip(".") for condition in verdict.unmet)
+    # One cause can fail two conditions, and is said once.
+    return "; ".join(
+        dict.fromkeys(condition.reason.rstrip(".") for condition in verdict.unmet)
+    )
 
 
 # The obstacles only ``worktree check`` adds, which say what the ``integrated``

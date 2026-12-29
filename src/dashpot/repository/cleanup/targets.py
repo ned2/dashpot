@@ -38,6 +38,7 @@ BlockerKind = Literal[
     "remote-mapping",
     "push-url",
     "main-worktree",
+    "checkout-unknown",
     "protected",
     "unavailable",
     "dirty",

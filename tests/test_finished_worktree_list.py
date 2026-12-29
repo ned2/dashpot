@@ -336,6 +336,41 @@ def test_the_checkout_of_a_separate_git_directory_is_never_listed_nor_explained(
         assert found.notes == ()
 
 
+def test_an_unknown_separate_checkout_leaves_every_worktree_out_and_is_said_once(
+    three: Finished, tmp_path: Path
+) -> None:
+    keep_git_directory_apart(three.root, tmp_path / "apart.git")
+    git(three.root, "worktree", "repair", *(str(three.path(n)) for n in three.names))
+    here = [three.path("zed")]
+
+    found = three.list(anchors=here, protected=here)
+
+    assert found.worktrees == ()
+    (note,) = found.notes
+    assert note.startswith(
+        "No Worktree of this Repository is known to be finished: the records of "
+        "Agent Sessions, sub-agents and Worker Assignments at the main checkout"
+    )
+    assert "run Dashpot there, or list it as a Repository Anchor" in note
+    assert left_out(found)["one"] == left_out(found)["two"] == ()
+    assert three.github.together == []
+
+
+def test_a_checkout_unknown_since_the_list_leaves_each_worktree_in_place(
+    three: Finished, tmp_path: Path
+) -> None:
+    keep_git_directory_apart(three.root, tmp_path / "apart.git")
+    git(three.root, "worktree", "repair", *(str(three.path(n)) for n in three.names))
+    # Listed where the checkout is known, and confirmed where it no longer is.
+    found = three.list(anchors=[three.path("zed")], protected=[three.root])
+
+    removals = three.remove(found.worktrees)
+
+    assert came_to(removals) == [(name, "skipped") for name in three.names]
+    assert all(one.detail.startswith("checkout-unknown: ") for one in removals)
+    assert all(three.path(name).is_dir() for name in three.names)
+
+
 def test_an_assignment_at_a_separate_checkout_leaves_a_worktree_out_unasked(
     three: Finished, tmp_path: Path
 ) -> None:

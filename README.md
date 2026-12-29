@@ -520,6 +520,8 @@ is. Dashpot shows the checkout as the main Worktree when it is an anchor.
 Otherwise the Git directory stays listed as unavailable, with a Diagnostic that
 says how to name the checkout
 ([ADR 0233](docs/adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
+Until it is named, Dashpot removes no linked Worktree of that Repository
+([ADR 0235](docs/adr/0235-refuse-a-worktree-removal-while-the-main-checkout-is-unknown.md)).
 
 The same collector has a headless JSON interface:
 
@@ -1164,6 +1166,9 @@ another linked Worktree registered inside it, named with the
 named with the `git worktree prune` that drops it (preceded by
 `git worktree unlock` for a locked record, which prune leaves alone)
 ([ADR 0125](docs/adr/0125-block-removing-a-worktree-that-holds-another-worktree.md)),
+a main checkout Git does not record, whose records could not be read
+(`checkout-unknown`:
+[a main checkout Dashpot does not know](docs/agent-sessions.md#a-main-checkout-dashpot-does-not-know)),
 the checkout the command runs from or a configured Repository Anchor
 (`protected`), and commits not on the upstream or the Integration Branch.
 Every command it names is quoted for a POSIX shell. Like the Cleanup
@@ -1245,7 +1250,8 @@ is the main one, dirty, locked, occupied by an Agent Session or Agent Run,
 possibly occupied by a live sub-agent of a session in the
 Repository (unless a person removes a Finished Worktree or gives the
 override), one a process is running inside, one that holds another
-registered Worktree, one whose ignored content Git could not list, the
+registered Worktree, one whose ignored content Git could not list, one of a
+Repository whose main checkout Dashpot does not know, the
 checkout the command runs from or its Worktree root, or a configured
 Repository Anchor (every anchor of the Workspace config; the dashboard
 protects its Project's anchors by the same rule). Every target reports its own outcome —

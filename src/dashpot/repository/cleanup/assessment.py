@@ -17,6 +17,7 @@ from .obstacles import (
     assess_detached_head_preservation,
     assess_nested_worktrees,
     assess_processes_inside,
+    assess_unknown_checkout,
     assess_worktree_occupancy,
     assess_worktree_safety,
     ignored_content,
@@ -63,11 +64,12 @@ def assess_worktree(
 ) -> WorktreeAssessment:
     """Assess removing one Worktree, the one sequence the preview and the check share.
 
-    Git's own obstacles, its occupants, the processes inside it, the
-    Worktrees inside it, an unreachable detached HEAD, the checkouts a
-    Cleanup never removes, a record Git reports prunable or whose directory
-    is gone, and its ignored content, whose inventory blocks only when Git
-    refuses it. ``protected`` names the checkouts never removable.
+    Git's own obstacles, a main checkout whose records cannot be read, its
+    occupants, the processes inside it, the Worktrees inside it, an
+    unreachable detached HEAD, the checkouts a Cleanup never removes, a record
+    Git reports prunable or whose directory is gone, and its ignored content,
+    whose inventory blocks only when Git refuses it. ``protected`` names the
+    checkouts never removable.
 
     Where sub-agents are listed, ``finished`` lets them warn a person rather
     than block, if the Worktree is a Finished Worktree. Without it, for an
@@ -76,6 +78,7 @@ def assess_worktree(
     """
     path = located.path
     blockers = assess_worktree_safety(located, lookup)
+    blockers.extend(assess_unknown_checkout(located))
     blockers.extend(assess_worktree_occupancy(path, located.worktrees, lookup))
     found, unchecked = assess_processes_inside(located, scan, lookup)
     blockers.extend(found)

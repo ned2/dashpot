@@ -322,7 +322,8 @@ class _Listing:
                 ] = None
         self.leave_out(
             path,
-            *_obstacles(blockers),
+            # An unknown main checkout is the Repository's, and is said above.
+            *_obstacles([one for one in blockers if one.kind != "checkout-unknown"]),
             # Its reason only names the kinds of the obstacles above.
             *(
                 one.reason

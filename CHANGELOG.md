@@ -561,9 +561,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   checkout is, so the dashboard must run in it or have it as a Repository
   Anchor. Otherwise the Git directory stays listed, with a Diagnostic that says
   so. Where Dashpot knows the checkout, a sub-agent listed there now blocks the
-  removal of the Repository's other Worktrees, as in any Repository. A removal
-  run from a linked Worktree, with no anchor that is the checkout, still sees
-  neither that sub-agent nor a Worker's assignment recorded there.
+  removal of the Repository's other Worktrees, as in any Repository. Where it
+  does not, as from a linked Worktree with no anchor that is the checkout,
+  Cleanup refuses to remove a linked Worktree, since it cannot read the
+  sub-agents and Worker Assignments recorded there. The `checkout-unknown`
+  blocker says to run it from the main checkout or to list that as an anchor.
 - Name the checkout, not the Git directory, in a Branch's `checkedOutAt` in
   `dashpot --json`, for a Git submodule and for a Repository made with
   `git init --separate-git-dir`.

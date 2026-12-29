@@ -935,6 +935,47 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("started_in", ["sibling", "root"])
+async def test_a_removal_is_offered_only_where_the_main_checkout_is_known(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, started_in: str
+) -> None:
+    root, target_path, sibling = sub_agent_worktrees(tmp_path)
+    factories.keep_git_directory_apart(root, tmp_path / "apart.git")
+    factories.git(root, "worktree", "repair", str(target_path), str(sibling))
+    monkeypatch.chdir({"sibling": sibling, "root": root}[started_in])
+    snapshot = observed(
+        local("main"), local("feat"), anchor=str(sibling), worktree=str(target_path)
+    )
+    app = dashboard_app(
+        SequenceCollector(snapshot),
+        refresh_seconds=0,
+        cleaner=InspectingCleaner(table_lookup({})),
+    )
+
+    async with app.run_test(size=(140, 50)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await focus_row(
+            app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target_path))
+        )
+        await pilot.press("x")
+        screen = await await_cleanup_preview(app)
+        await settle_screen(app, pilot, "the Cleanup preview")
+
+        shown = details(app)
+        if started_in == "root":
+            # The way out the refusal names.
+            assert "the main checkout" not in shown
+            assert screen.query("#cleanup-confirm")
+            return
+        assert "the records at the main checkout could not be read" in shown
+        assert "run the Cleanup from the main checkout" in shown
+        assert screen.query("#cleanup-unavailable")
+        assert not screen.query("#cleanup-confirm")
+        assert not screen.query("#cleanup-despite-subagents")
+    assert target_path.exists()
+
+
+@pytest.mark.asyncio
 async def test_a_removable_worktree_says_which_sub_agents_go_unchecked(
     tmp_path: Path,
 ) -> None:
@@ -1548,7 +1589,9 @@ def test_a_checked_out_branch_is_shown_by_its_detail(detail):
     assert blocker_summary(blocker, remote) == detail
 
 
-@pytest.mark.parametrize("kind", ["nested-worktree", "ignored-content"])
+@pytest.mark.parametrize(
+    "kind", ["nested-worktree", "ignored-content", "checkout-unknown"]
+)
 def test_a_worktree_blocker_without_a_summary_is_shown_by_its_detail(kind):
     # The detail names the Worktree inside, or Git's reason, which no fixed
     # summary could.

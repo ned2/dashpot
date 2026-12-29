@@ -34,8 +34,8 @@ from ..worktrees.records import registered_at
 from .assessment import assess_worktree
 from .finished import FinishedCheck, assess_finished, holding, unmet_reasons
 from .obstacles import (
-    LocatedWorktree,
     assess_processes_inside,
+    assess_unknown_checkout,
     assess_worktree_occupancy,
     locate_worktree,
 )
@@ -255,15 +255,10 @@ def perform_cleanup(
             preview, dry_run, planned=tuple(target.identity for target in ordered)
         )
     scoped = adapter.at(Path(preview.anchor))
-    located = (
-        locate_worktree(
-            confirmation.request.current,
-            confirmation.request.path,
-            checkouts=protected,
-            timeout=timeout,
-            git=adapter,
-        )
-        if acknowledged and isinstance(confirmation.request, WorktreeCleanupRequest)
+    request = confirmation.request
+    vouched_for = (
+        request
+        if acknowledged and isinstance(request, WorktreeCleanupRequest)
         else None
     )
     if starting is not None:
@@ -272,7 +267,7 @@ def perform_cleanup(
     halted: TargetResult | None = None
     # Once the Worktree is gone no sub-agent can work in it, so the steps
     # after its removal need no acknowledgement to stand.
-    vouched = located
+    vouched = vouched_for
     held_finished = required or bool(preview.sub_agent_warnings)
     warnings = tuple(preview.sub_agent_warnings)
     for target in ordered:
@@ -288,11 +283,19 @@ def perform_cleanup(
         problem = (
             None
             if vouched is None
-            else _acknowledged_occupancy(vouched, acknowledged, lookup, scan)
+            else _acknowledged_occupancy(
+                vouched,
+                acknowledged,
+                adapter,
+                lookup=lookup,
+                protected=protected,
+                timeout=timeout,
+                scan=scan,
+            )
         )
         if problem is None and held_finished:
             problem, warnings = _still_finished(
-                confirmation.request,
+                request,
                 preview,
                 adapter,
                 lookup=lookup,
@@ -311,7 +314,7 @@ def perform_cleanup(
             held_finished = False
         if result.outcome in {"refused", "unknown"}:
             halted = result
-    if located is not None:
+    if vouched_for is not None:
         _record_acknowledgement(preview, results)
     return _report(
         preview,
@@ -323,21 +326,43 @@ def perform_cleanup(
 
 
 def _acknowledged_occupancy(
-    located: LocatedWorktree,
+    request: WorktreeCleanupRequest,
     acknowledged: Acknowledgement,
+    git: Git,
+    *,
     lookup: ProcessLookup,
+    protected: Sequence[Path],
+    timeout: float,
     scan: ProcessScan | None,
 ) -> str | None:
     """Why the Worktree may no longer go despite its sub-agents, if it may not.
 
     Taken again before each step: any occupant but the acknowledged
     sub-agents, a changed set of them, a process inside the Worktree, or a
-    scan that could not check every process refuses the step.
+    scan that could not check every process refuses the step. The Worktree is
+    located again too, since a main checkout that Git does not record may have
+    moved, and its records with it (ADR 0235).
     """
+    lost = "the Worktree cannot be checked again"
+    try:
+        located = locate_worktree(
+            request.current,
+            request.path,
+            checkouts=protected,
+            timeout=timeout,
+            git=git,
+        )
+        unknown = assess_unknown_checkout(located)
+    except CleanupError as exc:
+        return f"{lost}: {exc}"
+    except GitError as exc:
+        return f"{lost}: {exc.detail}"
     occupants = assess_worktree_occupancy(located.path, located.worktrees, lookup)
     found, unchecked = assess_processes_inside(located, scan, lookup)
     others = [
-        blocker for blocker in (*occupants, *found) if blocker.kind != "sub-agent"
+        blocker
+        for blocker in (*unknown, *occupants, *found)
+        if blocker.kind != "sub-agent"
     ]
     if others:
         return f"{others[0].kind}: {others[0].detail}"

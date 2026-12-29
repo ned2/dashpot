@@ -86,7 +86,8 @@ def check_worktree(
     Branch has are obstacles too, since the remove commands delete it.
     Dashpot removes nothing; each obstacle names the command that acts on it.
     While sub-agents are listed, a person is given Dashpot's own command,
-    which checks everything again, as raw Git would not (ADR 0213).
+    which checks everything again, as raw Git would not (ADR 0213). So is
+    anyone while the main checkout is unknown (ADR 0235).
     """
     located = locate_worktree(current, target, checkouts=protected, timeout=timeout)
     git, path = located.git, located.path
@@ -98,6 +99,7 @@ def check_worktree(
         blocker.kind == "sub-agent" for blocker in assessment.blockers
     )
     for_a_person = finished is not None and assessment.person_doubt is None
+    unknown = any(blocker.kind == "checkout-unknown" for blocker in assessment.blockers)
     obstacles = list(assessment.blockers)
     content_integrated = False
     if branch is not None:
@@ -106,7 +108,7 @@ def check_worktree(
         )
         obstacles.extend(branch_obstacles)
     remove_commands: tuple[str, ...] = ()
-    if located.role == "linked" and listed and for_a_person:
+    if located.role == "linked" and (unknown or (listed and for_a_person)):
         # A Branch another Worktree uses is one the command refuses to delete.
         shared = branch is not None and branch_in_use(
             git, located.records, f"{LOCAL_REF_PREFIX}{branch}", besides=path
