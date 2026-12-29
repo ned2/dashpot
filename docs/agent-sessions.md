@@ -518,12 +518,14 @@ ignored path the preview did not list refuses the step too. The report names the
 sub-agents listed when the Worktree was removed.
 
 Only a person gets this. For an agent the block stands as before, and GitHub
-is not asked. A command counts as an agent's when a harness is among the
-processes that started it, when a variable a harness gives its shells is set,
-or when Dashpot cannot tell. This is a safeguard and not a security boundary.
+is not asked. A command counts as an agent's when a harness, or the
+`opencode-pty` daemon OpenCode runs its shells under, is among the processes
+that started it, when a variable a harness gives its shells is set, or when
+Dashpot cannot tell. This is a safeguard and not a security boundary.
 The message names which. A dashboard started from an agent's shell counts as an
-agent's too, as does one in a tmux server that inherited such a variable: start
-it from a shell of your own.
+agent's too, as does one in a tmux server that inherited such a variable. So
+does a command you type yourself with OpenCode's `!`, even once the server that
+started the daemon has been replaced. Use a shell of your own for either.
 
 Dashpot still cannot tell where a listed sub-agent works. One sent to the
 Worktree that has done nothing there yet, or is between commands and has
