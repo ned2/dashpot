@@ -299,6 +299,17 @@ def event_detail(event: RuntimeEvent) -> tuple[DetailItem, ...]:
     )
 
 
+@dataclass(frozen=True, slots=True, eq=False)
+class HeldPlace:
+    """Where a paused table's view belongs until its scroll there lands.
+
+    ``top`` is the row the view starts at, or ``None`` to have the cursor in
+    view. Each is compared by identity, so only the latest one lands.
+    """
+
+    top: float | None
+
+
 class EventTable(DataTable[str | Text]):
     """Events newest last, following the newest until a person looks back.
 
@@ -317,6 +328,15 @@ class EventTable(DataTable[str | Text]):
         self.events: dict[str, RuntimeEvent] = {}
         # The number of the next event the table has not been offered.
         self.next_number: int | None = None
+        # Set from an update of a paused table until its view has moved, as
+        # ``scroll_y`` still belongs to the rows before the update.
+        self.held_place: HeldPlace | None = None
+
+    @property
+    def view_top(self) -> float:
+        """The row the view starts at, once the last update's scroll has landed."""
+        held = self.held_place
+        return self.scroll_y if held is None or held.top is None else held.top
 
     @override
     def on_mount(self) -> None:
@@ -339,7 +359,7 @@ class EventTable(DataTable[str | Text]):
         a filter whose answer changes as time passes.
         """
         kept = None if self.following else self.cursor_key()
-        top = self.scroll_y
+        top = self.view_top
         if rebuild or self.next_number is None:
             self.clear()
             self.events.clear()
@@ -395,7 +415,7 @@ class EventTable(DataTable[str | Text]):
         kept = None
         if paused and (not rebuild or self.cursor_key() in present):
             kept = still_shown(self.cursor_row)
-        first_seen = still_shown(int(self.scroll_y)) if paused else None
+        first_seen = still_shown(int(self.view_top)) if paused else None
         gone = next(
             (place for place, (key, _) in enumerate(old) if key in present), len(old)
         )
@@ -428,19 +448,31 @@ class EventTable(DataTable[str | Text]):
 
     def restore_place(self, kept: str | None, top: float, *, rebuild: bool) -> None:
         """Go to the newest event while following, else back to the row ``kept``."""
+        held, self.held_place = self.held_place, None
         if self.following:
             self.move_to_newest()
         elif kept is not None:
+            # Until a rebuild has scrolled to the cursor, the view is on no
+            # row a person chose, so there is none to keep.
+            to_cursor = rebuild or (held is not None and held.top is None)
             # Removing older rows moved every row up; the cursor stays on
             # the event it was on, not on the row number.
             self.move_cursor(
-                row=self.get_row_index(kept), animate=False, scroll=rebuild
+                row=self.get_row_index(kept), animate=False, scroll=to_cursor
             )
-            if not rebuild:
-                # A person may have scrolled away from the cursor, which the
-                # table scrolls back into view once it has moved, after the
-                # next refresh; the view moves up with its rows instead.
-                self.call_after_refresh(self.scroll_to, y=max(0, top), animate=False)
+            # A person may have scrolled away from the cursor, which the
+            # table scrolls back into view once it has moved, after the
+            # next refresh; the view moves up with its rows instead.
+            self.held_place = HeldPlace(None if to_cursor else max(0, top))
+            self.call_after_refresh(self.land, self.held_place)
+
+    def land(self, place: HeldPlace) -> None:
+        """Scroll to ``place``, unless a later update chose another."""
+        if place is not self.held_place:
+            return
+        self.held_place = None
+        if place.top is not None:
+            self.scroll_to(y=place.top, animate=False)
 
     def cursor_key(self) -> str | None:
         """The key of the row under the cursor, if any."""

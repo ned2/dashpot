@@ -535,9 +535,18 @@ async def test_the_selected_rows_project_is_read_until_another_is_chosen(
         await pilot.press("escape")
         await wait_until(lambda: app.screen is app.dashboard)
 
-        table = app.dashboard.worktrees_pane().table
+        worktrees = app.dashboard.worktrees_pane()
+        table = worktrees.table
         table.focus()
-        table.move_cursor(row=table.row_count - 1)
+        # The rows are in path order, so where the test's directory is decides
+        # which of them is beta's.
+        (beta_row,) = (
+            record.key
+            for record in worktrees.records
+            if record.project is not None
+            and record.project.project_id == "project:beta"
+        )
+        table.move_cursor(row=table.get_row_index(beta_row))
         await wait_until(lambda: app.selected_project_id() == "project:beta")
         await files_shown(app, pilot)
         assert summaries(app) == ["gh status"]
@@ -984,9 +993,76 @@ async def test_a_paused_table_stays_where_a_person_scrolled_as_files_grow(
         grow(400, arriving)
         await checked(app, pilot)
         await wait_until(lambda: summaries(app)[-1] == f"p{399 + arriving} status")
+        # The view scrolls a frame or more after the rows change.
+        await wait_until(lambda: summaries(app)[int(table.scroll_y)] == seen)
         now = int(await settled(pilot, lambda: table.scroll_y, "the new events"))
         assert summaries(app)[now] == seen
         assert summaries(app)[table.cursor_row] == under
+
+
+@pytest.mark.asyncio
+async def test_a_paused_table_keeps_its_place_through_updates_before_it_scrolls(
+    tmp_path: Path, repository: Path
+) -> None:
+    for number in range(80):
+        write_command(events_directory(repository), NOW, f"p{number}")
+    app = files_app(tmp_path, repository)
+
+    async with app.run_test(size=(140, 40)) as pilot:
+        await files_shown(app, pilot)
+        table = event_table(app)
+        bottom = await settled(pilot, lambda: table.scroll_y, "the newest event")
+        table.set_following(False)
+        table.scroll_to(y=bottom - 20, animate=False)
+        top = int(await settled(pilot, lambda: table.scroll_y, "the scroll back"))
+        seen = summaries(app)[top]
+        shown = list(table.events.items())
+
+        def update(first: int, *, rebuild: bool = False) -> None:
+            table.show_events(
+                shown[first:],
+                project_label=str,
+                rebuild=rebuild,
+            )
+
+        # Two reads that land together update the table twice in one frame,
+        # and the view has scrolled for neither when the second does.
+        update(5)
+        update(5)
+        update(8)
+        assert table.scroll_y == top
+        await wait_until(lambda: table.scroll_y != top)
+        now = await settled(pilot, lambda: table.scroll_y, "the updates")
+        assert now == top - 8
+        assert summaries(app)[int(now)] == seen
+
+        # A rebuild scrolls to the cursor, and an update after it still does.
+        update(0, rebuild=True)
+        update(5)
+        await wait_until(lambda: table.scroll_y > 0)
+        await settled(pilot, lambda: table.scroll_y, "the rebuild")
+        assert summaries(app)[table.cursor_row] == "p79 status"
+        assert table.scroll_y == table.max_scroll_y > 0
+
+        # A key pressed before the view has scrolled brings the cursor back
+        # into view, whatever place was kept.
+        table.scroll_to(y=0, animate=False)
+        await settled(pilot, lambda: table.scroll_y, "the scroll from the cursor")
+        update(8)
+        table.action_cursor_up()
+        await wait_until(lambda: table.scroll_y > 0)
+        await settled(pilot, lambda: table.scroll_y, "the cursor")
+        assert summaries(app)[table.cursor_row] == "p78 status"
+        assert table.scroll_y >= table.max_scroll_y - 1
+
+        # ``End`` before the view has scrolled wins over the place kept.
+        table.scroll_to(y=0, animate=False)
+        await settled(pilot, lambda: table.scroll_y, "the scroll to the top")
+        update(10)
+        table.action_follow()
+        await wait_until(lambda: table.scroll_y > 0)
+        await settled(pilot, lambda: table.scroll_y, "the newest event again")
+        assert table.scroll_y == table.max_scroll_y
 
 
 @pytest.mark.asyncio

@@ -562,6 +562,15 @@ async def test_a_paused_table_stays_where_a_person_scrolled_it(tmp_path: Path) -
         assert await settled(pilot, lambda: table.scroll_y, "a trim") == top - 1
         assert rows(app)[int(top) - 1][6] == first_shown
 
+        # And one more that comes before the view has moved for the last.
+        for number in range(2):
+            run_command(log, clock, f"q{number}", 0.01)
+            screen.update_shown()
+        assert table.scroll_y == top - 1
+        await wait_until(lambda: table.scroll_y != top - 1)
+        assert await settled(pilot, lambda: table.scroll_y, "two trims") == top - 3
+        assert rows(app)[int(top) - 3][6] == first_shown
+
 
 @pytest.mark.asyncio
 async def test_the_scrollbar_moved_back_from_the_newest_event_pauses(
