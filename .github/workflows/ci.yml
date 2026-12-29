@@ -115,7 +115,8 @@ jobs:
       TEST_WORKERS: ${{ inputs.test-workers || '2' }}
       BENCHMARK: ${{ inputs.benchmark && ((matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14') || (matrix.os == 'macos-latest' && matrix.python-version == '3.13')) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.benchmark && 45 || 15 }}
+    # The suite has taken from 12 to over 15 minutes on macOS (issue #859).
+    timeout-minutes: ${{ inputs.benchmark && 45 || (matrix.os == 'macos-latest' && 30 || 15) }}
     strategy:
       fail-fast: false
       matrix:
