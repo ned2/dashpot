@@ -2,7 +2,8 @@
 
 The identity a harness claims in the environment is confirmed by its
 freshest lifecycle hook record and, where the enclosing harness process can
-be observed, corroborated by it. Every ``work`` command identifies its
+be observed, corroborated by it; where only a harness's shell daemon can, the
+claim must be of that harness. Every ``work`` command identifies its
 session through :func:`enclosing_session`, which also refuses a command that
 changes Issue work when a Sub-agent runs it (ADR 0067).
 """
@@ -154,6 +155,19 @@ def _identify_agent_session(
             failures.append(str(exc))
     if len(validated) == 1:
         confirmed = validated[0]
+        daemon = ancestry.shell_daemon
+        if daemon is not None and (
+            ancestry.located is None or ancestry.located[0] != daemon
+        ):
+            # The server that ran the daemon is gone, so no harness process is
+            # left to compare: one above the daemon only adopted it. The shell
+            # still runs in the daemon's harness.
+            if daemon != confirmed.harness:
+                raise IssueWorkError(
+                    "the claimed Agent Session Identity does not corroborate the "
+                    f"enclosing harness, {HARNESS_DISPLAY[daemon]}; nothing was written"
+                )
+            return _session_identity(confirmed)
         if ancestry.located is not None:
             harness, process = ancestry.located
             if harness != confirmed.harness or (

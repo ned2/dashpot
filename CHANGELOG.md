@@ -555,6 +555,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   the sub-agent, the session ends without its hook finding a process, or that
   record names no process and the second process exits. Dashpot forgot the
   sub-agent in each.
+- Refuse `dashpot work start`, and every other `work` command that needs its
+  session, in a shell OpenCode runs that inherited another harness's session,
+  such as Codex's, when OpenCode's server has been replaced since, as an update
+  does. The command acted for the other session, which could start, switch or
+  end its Issue work. It was already refused while the server ran, and where
+  Dashpot's OpenCode plugin is loaded these shells make no such claim.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

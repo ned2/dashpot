@@ -1835,6 +1835,12 @@ native identity claim confirmed by its freshest current hook record of the
 same harness across the Repository's reachable hook stores; a session with
 none is over, and the claim is refused. Visible host ancestry corroborates
 the harness and full PID/start-time pair; a sandbox helper never stands in for the host.
+Below an `opencode-pty` daemon whose server is gone there is no host left to
+compare, but the daemon still says that the shell is OpenCode's, so any other
+harness's claim is refused there
+([measured at 2.6.7](agent-harness-server-client-reference.md#an-inherited-identity-below-an-orphaned-shell-daemon-at-267)).
+Another harness's process above such a daemon only adopted it, as a container's
+first process does, so it is not compared either.
 A Claude Code host is a process named `claude`, or a worker of Claude Code's
 background supervisor: that is named after its version, like the supervisor
 and PTY hosts beside it, so it is located only when its argument vector starts
