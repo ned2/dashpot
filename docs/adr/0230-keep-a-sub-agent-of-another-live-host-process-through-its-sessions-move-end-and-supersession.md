@@ -122,3 +122,9 @@ read by the rules here.
   next process that is named, or dropped by a `SessionStart`.
 - Amends ADR 0095, ADR 0101, ADR 0107, ADR 0134, ADR 0207 and ADR 0225 as
   above.
+- Extended for [#876](https://github.com/ned2/dashpot/issues/876): a gone record
+  speaks for its own Host Process alone. Where it is the freshest that lists a
+  Sub-agent, Cleanup and `work show` describe the session by its freshest
+  current record, if it has one, whether or not that record lists the Sub-agent.
+  A fresher ended record that keeps a Sub-agent still describes the session as
+  ended.

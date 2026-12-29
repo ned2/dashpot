@@ -3,10 +3,11 @@
 Ending a session clears only what the session's own process runs. A Codex
 thread the managed daemon unloaded and a client then resumed still lists the
 Sub-agent the daemon runs, a second Host Process may run another, and one
-recorded unreadably is cleared by no exit (ADR 0107, ADR 0225, ADR 0229). Each
-test builds such a listing through the hook publisher, reads what the
-``sub-agent`` blocker, the Cleanup dialog and ``dashpot work show`` say of it,
-and takes the steps they name.
+recorded unreadably is cleared by no exit (ADR 0107, ADR 0225, ADR 0229). While
+one client of the session still runs, the text speaks for that one, however
+fresh the record of one that has gone (#876). Each test builds such a listing
+through the hook publisher, reads what the ``sub-agent`` blocker, the Cleanup
+dialog and ``dashpot work show`` say of it, and takes the steps they name.
 """
 
 from __future__ import annotations
@@ -23,7 +24,12 @@ from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER, explain_sub_
 from dashpot.repository.cleanup.targets import CleanupBlocker
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.hook_records import session_directory
-from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
+from dashpot.sessions.processes import (
+    ProcessIdentity,
+    ProcessLookup,
+    ProcessObservation,
+    ProcessUnobservable,
+)
 from dashpot.sessions.work import (
     forget_named_subagents,
     forget_session_subagents,
@@ -429,6 +435,207 @@ def test_an_opencode_session_is_given_a_command_that_needs_no_end(
     assert brief(blocker, b) == RUN_IT
     run_named_command(b, way_out(blocker), ROOT, "opencode")
     assert not blocked(b, worktrees, both)
+
+
+# --- A client gone while another still runs the session --------------------------------
+
+
+def gone_client_beside_a_live_one(
+    a: Path, b: Path, host: ProcessIdentity, child: str, *, moved_with_it: bool = True
+) -> None:
+    """Leave a fresher record at ``a`` of a client gone while ``host`` runs the lead at ``b``.
+
+    The gone client took on the record at ``a`` that lists the child ``host``
+    runs. The record at ``b``, bound to the Issue, lists the child too where
+    it was ``moved_with_it``.
+    """
+    publish(a, "SessionStart", host=host)
+    if moved_with_it:
+        publish(a, "SubagentStart", child, host=host)
+    bound(b, host)
+    publish(a, "SessionStart", host=SECOND_CLIENT)
+    if not moved_with_it:
+        publish(a, "SubagentStart", child, host=host)
+    publish(a, "Stop", host=SECOND_CLIENT)
+
+
+@pytest.mark.parametrize("moved_with_it", [True, False], ids=["both", "gone-only"])
+def test_a_gone_client_does_not_speak_for_one_that_still_runs(
+    tmp_path: Path, moved_with_it: bool
+) -> None:
+    worktrees = a, b = two_worktrees(tmp_path)
+    gone_client_beside_a_live_one(
+        a, b, CLIENT, CLIENT_CHILD, moved_with_it=moved_with_it
+    )
+    stored = json.loads((session_directory(a) / f"{CODEX_SESSION}.json").read_text())
+    assert stored["liveSubagents"] == [CLIENT_CHILD]
+    assert stored["sessionProcess"]["pid"] == SECOND_CLIENT.pid
+    left = running(CLIENT)
+
+    blocker = blocker_at(a, worktrees, left)
+
+    said = way_out(blocker)
+    assert said == shown(b, left)
+    assert said == (
+        f"{MAY_NEVER}, so if none is still working, end that session's client (a "
+        "daemon-hosted thread ends about 60 s after its last client leaves)"
+    )
+    assert brief(blocker, a) == (
+        "Wait for it to finish, or end that session if none is still working."
+    )
+    assert blocker.agents == (CLIENT_CHILD,)
+    assert blocker.command is None
+    assert blocker.listing is not None
+    assert (blocker.listing.liveness, blocker.listing.worktree) == ("live", str(b))
+    assert blocker.listing.hosts == ("session",)
+
+    # One whose liveness cannot be observed may still run it, so it speaks too.
+    def unseen(pid: int) -> ProcessObservation:
+        return (
+            ProcessUnobservable(pid, "ps-timeout") if pid == CLIENT.pid else left(pid)
+        )
+
+    unknown = blocker_at(a, worktrees, unseen)
+    assert unknown.listing is not None
+    assert unknown.listing.liveness == "unknown"
+    assert way_out(unknown) == shown(b, unseen) == said
+
+    # The one step the text names: the running client ends and exits.
+    publish(b, "SessionEnd", host=CLIENT, lookup=left)
+    assert not blocked(a, worktrees, running())
+    assert not blocked(b, worktrees, running())
+
+
+def test_a_daemon_hosted_lead_beside_a_gone_client_is_given_steps_that_clear_it(
+    tmp_path: Path,
+) -> None:
+    worktrees = a, b = two_worktrees(tmp_path)
+    gone_client_beside_a_live_one(a, b, DAEMON, DAEMON_CHILD)
+    left = running(DAEMON)
+
+    blocker = blocker_at(a, worktrees, left)
+
+    said = way_out(blocker)
+    assert said == shown(b, left)
+    # The gone client's record never is an ended one, so the command names the child.
+    assert said == (
+        f"{MAY_NEVER}. Ending that session does not clear the listing by itself, "
+        "because the daemon that hosts it goes on running. A person who has checked "
+        "that none is still working can end that session's client, wait about 60 s "
+        "for the daemon to end the session, then run "
+        f"{FORGET} --agent {DAEMON_CHILD}"
+    )
+
+    settlers = Settlers()
+    publish(b, "SessionEnd", host=DAEMON, lookup=left, settlers=settlers)
+    (deferred,) = settlers.started
+    settle(deferred, left)
+    assert blocked(b, worktrees, left)
+    run_named_command(b, said)
+    assert not blocked(a, worktrees, left)
+    assert not blocked(b, worktrees, left)
+
+
+def test_a_third_processs_child_is_cleared_by_the_running_clients_two_steps(
+    tmp_path: Path,
+) -> None:
+    # The daemon runs the child a gone client's record lists, and the lead runs
+    # on in a client that lists none.
+    worktrees = a, b = two_worktrees(tmp_path)
+    resumed_after_the_daemon_unloaded_it(a, b)
+    publish(a, "SessionStart", host=SECOND_CLIENT)
+    left = running(DAEMON, CLIENT)
+
+    blocker = blocker_at(a, worktrees, left)
+
+    said = way_out(blocker)
+    assert blocker.listing is not None
+    assert (blocker.listing.liveness, blocker.listing.worktree) == ("live", str(b))
+    assert said == shown(b, left)
+    assert said == (
+        f"{MAY_NEVER}. Ending that session does not clear the listing by itself, "
+        f"because {DAEMON_RUNS_ONE}. {END_THEN_RUN} {FORGET} --agent {DAEMON_CHILD}"
+    )
+    publish(b, "SessionEnd", host=CLIENT, lookup=left)
+    after = running(DAEMON)
+    assert blocked(b, worktrees, after)
+    run_named_command(b, said)
+    assert not blocked(b, worktrees, after)
+
+
+def test_a_fresher_ended_client_keeps_its_text_beside_one_that_still_runs(
+    tmp_path: Path,
+) -> None:
+    # Only a gone client gives way: the ended text's command works at once.
+    worktrees = a, b = two_worktrees(tmp_path)
+    gone_client_beside_a_live_one(a, b, CLIENT, CLIENT_CHILD)
+    publish(a, "SessionEnd", host=SECOND_CLIENT)
+    left = running(CLIENT)
+
+    blocker = blocker_at(a, worktrees, left)
+
+    said = way_out(blocker)
+    command = f"{FORGET} --agent {CLIENT_CHILD}"
+    assert said == shown(b, left)
+    assert said == (
+        "Dashpot lists a sub-agent of an ended session until Codex reports that it "
+        "stopped or the process that runs it exits, which one that was stopped, was "
+        "interrupted or ended with its session may never do, so if none is still "
+        f"working, run {command}"
+    )
+    assert blocker.command == f"cd {a} && {command}"
+    assert blocker.listing is not None
+    assert (blocker.listing.liveness, blocker.listing.worktree) == ("ended", str(a))
+    run_named_command(a, said)
+    assert not blocked(a, worktrees, left)
+
+
+def test_an_opencode_service_beside_a_gone_client_speaks_for_its_root(
+    tmp_path: Path, shell: None
+) -> None:
+    worktrees = a, b = two_worktrees(tmp_path)
+    service, client = resumed_by_a_standalone_client(a)
+    # The root runs on in the service, at the other Worktree, and the client
+    # publishes once more before it exits.
+    service.turn(b)
+    client.sequences = dict(service.sequences)
+    client.turn(a)
+    left = running(SERVICE)
+    stored = json.loads((session_directory(a) / f"{ROOT}.json").read_text())
+    assert stored["liveSubagents"] == [CHILD]
+    assert stored["sessionProcess"]["pid"] == OPENCODE_CLIENT.pid
+
+    blocker = blocker_at(a, worktrees, left)
+
+    assert blocker.agents == (CHILD,)
+    assert blocker.command is None
+    assert blocker.listing is not None
+    assert (blocker.listing.liveness, blocker.listing.worktree) == ("live", str(b))
+    assert "delete that session with opencode session delete" in way_out(blocker)
+
+    # A deletion reaches the child first (#421), and the service runs on.
+    for session in (CHILD, ROOT):
+        service.event("deleted", b, session, root=ROOT)
+    assert not blocked(a, worktrees, left)
+    assert not blocked(b, worktrees, left)
+
+
+def test_a_session_none_of_whose_clients_runs_is_said_to_be_gone(
+    tmp_path: Path,
+) -> None:
+    # The daemon runs the child and hosts the session no more; both clients left.
+    worktrees = a, b = two_worktrees(tmp_path)
+    resumed_after_the_daemon_unloaded_it(a, a)
+    publish(b, "SessionStart", host=SECOND_CLIENT)
+    after = running(DAEMON)
+
+    blocker = blocker_at(b, worktrees, after)
+
+    said = way_out(blocker)
+    assert said.startswith("The session's own process is gone, but another process ")
+    assert said.endswith(f"can run {FORGET} --agent {DAEMON_CHILD}")
+    run_named_command(b, said)
+    assert not blocked(b, worktrees, after)
 
 
 # --- A child whose process is recorded unreadably ------------------------------------

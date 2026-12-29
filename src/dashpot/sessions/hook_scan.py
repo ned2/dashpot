@@ -795,16 +795,25 @@ class SessionHistory:
     def location_listings(self) -> tuple[ScannedRecord, ...]:
         """``subagent_listings``, led by the record that speaks for the session.
 
-        The freshest listing does so itself, unless it is superseded: then
-        the record that places the session, or says why it is over, leads,
-        whether or not it lists a sub-agent (ADR 0230).
+        The freshest listing does so itself, save in two cases, where the
+        record that leads need not list a sub-agent. A superseded one says
+        nothing of its session, so the record that places the session, or says
+        why it is over, leads. A gone one speaks for its own Host Process
+        alone, so the session's freshest current record leads where it has one
+        (ADR 0230).
         """
         listings = self.subagent_listings
-        superseded = {scanned.path for scanned in self.superseded}
-        if not listings or listings[0].path not in superseded:
+        if not listings:
             return listings
-        placing = self.placing
-        return (placing, *(one for one in listings if one.path != placing.path))
+        freshest = listings[0]
+        if freshest.path in {scanned.path for scanned in self.superseded}:
+            leading = self.placing
+        elif freshest.record.outcome == "gone":
+            current = self.freshest_current
+            leading = freshest if current is None else current
+        else:
+            return listings
+        return (leading, *(one for one in listings if one.path != leading.path))
 
     def _listing(self, scanned: ScannedRecord) -> ScannedRecord | None:
         """``scanned`` as a record that lists working sub-agents, if it may."""
@@ -948,8 +957,10 @@ def sessions_with_live_subagents(
     reported is the freshest one's: an ended record is the one reported when
     it is the freshest (ADR 0095). A superseded record says nothing of its
     session, so where it is the freshest, the location reported is that of
-    the record that places the session or says why it is over (ADR 0230). A
-    sub-agent's stop clears it from each of those records (ADR 0102).
+    the record that places the session or says why it is over. A gone one
+    says nothing of another Host Process that may still run the session, whose
+    record is then the one reported (ADR 0230). A sub-agent's stop clears it
+    from each of those records (ADR 0102).
     """
     found: list[SessionLocation] = []
     for history in session_histories(stores, lookup):

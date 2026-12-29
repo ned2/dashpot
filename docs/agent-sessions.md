@@ -264,9 +264,11 @@ session reads waiting unless its own turn runs, and the blocker goes. A
 record whose own process is gone while it still lists such a sub-agent is
 kept, with no Agent Run or Sessions pane row of its own, until that
 sub-agent's process is gone too, and holds the blocker meanwhile, reading
-`its process gone`. The same sub-agent stays listed when its session moves
-onto the record that lists it, when it ends with a `SessionEnd` that names no
-process, and when that record is superseded by a fresher ended or gone one
+`its process gone`, unless another Host Process may still run the session:
+the blocker and `dashpot work show` then describe the session there. The same
+sub-agent stays listed when its session moves onto the record that lists it,
+when it ends with a `SessionEnd` that names no process, and when that record is
+superseded by a fresher ended or gone one
 ([ADR 0230](adr/0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md)).
 A superseded record lists nothing else, and neither it nor the record that
 superseded it shows a session: observation keeps both until the sub-agent
