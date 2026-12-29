@@ -282,6 +282,66 @@ def test_a_helper_that_outlives_its_git_is_asked_to_stop_when_overdue(
     assert not (tmp_path / "stored").exists()
 
 
+def test_a_helper_that_ended_but_is_never_reaped_is_not_still_running(
+    tmp_path: Path, left: LeftRunning
+) -> None:
+    # As in a container whose first process reaps no orphans: here the helper's
+    # parent, in a group of its own, lives on and never waits for it.
+    script = """
+import os, pathlib, sys, time
+here, group = pathlib.Path(sys.argv[1]), os.getpid()
+if os.fork() == 0:
+    os.setpgid(0, 0)
+    if os.fork() == 0:
+        # A second helper, which still runs until it is told to end.
+        os.setpgid(0, group)
+        (here / "live").touch()
+        while not (here / "finish").exists():
+            time.sleep(0.01)
+        os._exit(0)
+    while not (here / "live").exists():
+        time.sleep(0.01)
+    helper = os.fork()
+    if helper == 0:
+        os.setpgid(0, group)
+        os._exit(0)
+    os.waitid(os.P_PID, helper, os.WEXITED | os.WNOWAIT)
+    (here / "ended").touch()
+    while not (here / "answer").exists():
+        time.sleep(0.01)
+    os._exit(0)
+while not (here / "ended").exists():
+    time.sleep(0.01)
+"""
+    process = subprocess.Popen(
+        [sys.executable, "-c", script, str(tmp_path)], start_new_session=True
+    )
+    process.wait(PROMPT)
+
+    left.add(process, started=time.monotonic())
+
+    # One helper has ended and the other has not, so the group still runs.
+    time.sleep(0.2)
+    assert len(left) == 1
+    (tmp_path / "finish").touch()
+    drained(left)
+    assert not (tmp_path / "answer").exists()
+
+
+@pytest.mark.usefixtures("spent_first")
+def test_one_thread_looks_after_every_command_left_running(
+    tmp_path: Path, left: LeftRunning
+) -> None:
+    with mock.patch.object(commands.threading, "Thread", wraps=Thread) as threads:
+        time_out(renewing(tmp_path))
+        time_out(renewing(tmp_path))
+
+    assert len(left) == 2
+    assert threads.call_count == 1
+    (tmp_path / "answer").touch()
+    drained(left)
+
+
 @pytest.mark.usefixtures("spent_first")
 def test_a_thread_is_tried_for_again_after_one_could_not_start(
     tmp_path: Path, left: LeftRunning

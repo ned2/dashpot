@@ -99,8 +99,6 @@ one of two fetches fail rather than mix.
   remotes too, which renew no login: a remote's URL alone does not say what Git
   will run for it, after `insteadOf`, a remote helper or a hook. The deletion
   may still take effect.
-- **A container whose first process does not reap orphans** can fill the eight
-  places for good: there a helper that outlived Git still counts after it ends.
 - **Other Git commands are stopped as before.** In a partial clone, reading a
   missing object can make any of them fetch, and so ask `gh`; so can a hook or
   filter that `git worktree add` runs. Neither was measured.

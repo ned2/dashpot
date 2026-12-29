@@ -600,7 +600,27 @@ def _group_runs(process: subprocess.Popen[bytes]) -> bool:
         os.killpg(process.pid, 0)
     except (ProcessLookupError, PermissionError):
         return False
-    return True
+    return not _only_zombies(process.pid)
+
+
+def _only_zombies(group: int) -> bool:
+    """Whether every process of ``group`` has ended and only waits to be reaped.
+
+    Linux accepts a signal for such a group, and a container whose first
+    process reaps no orphans keeps one for good. Where there is no ``/proc`` to
+    tell, as on macOS, the signal is refused instead.
+    """
+    states: list[str] = []
+    for path in Path("/proc").glob("[0-9]*/stat"):
+        # A process can end between being listed and being read.
+        with suppress(OSError, ValueError):
+            # The program's name comes before these, and may hold anything.
+            state, _parent, its_group = (
+                path.read_text(errors="replace").rpartition(")")[2].split()[:3]
+            )
+            if its_group == str(group):
+                states.append(state)
+    return bool(states) and all(state in "ZX" for state in states)
 
 
 class LeftRunning:
