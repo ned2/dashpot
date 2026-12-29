@@ -21,6 +21,7 @@ stays as it was written.
 | Document | Status | Date |
 | --- | --- | --- |
 | [Claude Code credential reach experiment](claude-code-credential-reach-spike.md) | research | 2026-12-29 |
+| [OpenCode and Codex keyring credential reach experiments](opencode-and-keyring-credential-reach-spike.md) | research | 2026-12-29 |
 | [Claude Code late hooks experiment](claude-code-late-hooks-spike.md) | research | 2026-12-28 |
 | [Whether Codex's status line shows which terminal displays a session](codex-status-line-terminal-spike.md) | research | 2026-12-28 |
 | [Which terminal shows a session on a shared server](shared-server-session-terminal-spike.md) | research | 2026-12-28 |
