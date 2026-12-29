@@ -25,6 +25,7 @@ from .core.event_log import (
     EventLogError,
     new_run_id,
 )
+from .core.given_paths import GivenPathError
 from .core.harness_names import Harness
 from .core.runtime_events import (
     EVENT_LEVELS,
@@ -67,7 +68,8 @@ def route_event_log(working_directory: Path | None) -> EventLogDestination | Non
     The directory is resolved first, as Git reports a checkout's root. One
     that is gone, or cannot be searched, has no configured checkout: a hook
     or command never loses its record over where it ran. With no home
-    directory to hold the fallback there is nowhere to write: ``None``.
+    directory to hold the fallback, or an ``XDG_STATE_HOME`` that cannot be
+    resolved, there is nowhere to write: ``None``.
     """
     try:
         checkout = (
@@ -81,7 +83,7 @@ def route_event_log(working_directory: Path | None) -> EventLogDestination | Non
         return _checkout_event_log(checkout)
     try:
         return _fallback_event_log()
-    except RuntimeError:
+    except (RuntimeError, GivenPathError):
         return None
 
 
@@ -92,7 +94,8 @@ def owned_event_log(working_directory: Path) -> EventLogDestination:
     directory positively outside every configured checkout acts on the
     machine-local fallback. Unlike ``route_event_log``, a search that fails
     is refused rather than taken for "outside", since a mutating command
-    must act only on the log it names (ADR 0008).
+    must act only on the log it names (ADR 0008), and so is an
+    ``XDG_STATE_HOME`` that cannot be resolved.
     """
     try:
         checkout = configured_checkout(working_directory.resolve())
@@ -120,7 +123,11 @@ def _checkout_event_log(checkout: Path) -> EventLogDestination:
 
 
 def _fallback_event_log() -> EventLogDestination:
-    """The machine-local fallback; ``RuntimeError`` when there is no home directory."""
+    """The machine-local fallback, or a failure when nothing says where it is.
+
+    With no home directory that is a ``RuntimeError``, and with an
+    ``XDG_STATE_HOME`` that cannot be resolved a ``GivenPathError``.
+    """
     return EventLogDestination(machine_state_directory() / EVENTS_DIRECTORY)
 
 

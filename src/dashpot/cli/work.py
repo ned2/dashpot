@@ -7,6 +7,7 @@ from typing import Annotated
 
 from cyclopts import App, Parameter
 
+from ..core.given_paths import expand_given_path
 from ..core.harness_names import Harness
 from ..core.working_directory import current_directory
 from ..sessions.processes import one_process_observation
@@ -72,7 +73,7 @@ def relocate(
         # Read the working directory first: a relative target resolves against
         # it, and it may no longer exist.
         current = current_directory()
-        relocate_target = (current / path.expanduser()).resolve()
+        relocate_target = (current / expand_given_path(path, "Worktree path")).resolve()
         outcome.target_path = relocate_target
         print_lines(relocate_issue_work(current, relocate_target, outcome=outcome))
     return 0

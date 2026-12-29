@@ -146,14 +146,16 @@ def configure_worktree_launcher(
     environment: Mapping[str, str] | None = None,
 ) -> LauncherConfiguration:
     """Load launcher preferences once, retaining settings failures as Diagnostics."""
-    source = path if path is not None else default_settings_path()
+    # Without a path, the settings file cannot be named.
+    source = path
     try:
+        source = path if path is not None else default_settings_path()
         settings = load_settings(source)
     except SettingsError as exc:
         return LauncherConfiguration(
             diagnostics=(
                 Diagnostic(
-                    source=f"settings:{source}",
+                    source="settings" if source is None else f"settings:{source}",
                     code="settings-read",
                     severity="error",
                     message=str(exc),

@@ -159,8 +159,8 @@ def configure_change_reviewer(
     Settings that cannot be read may hold a ``review_command``, so every
     review is then refused with the reason rather than opened in hunk.
     """
-    source = path if path is not None else default_settings_path()
     try:
+        source = path if path is not None else default_settings_path()
         command = load_settings(source).review_command
     except SettingsError as exc:
         return refusing_reviewer(str(exc))

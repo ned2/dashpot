@@ -12,6 +12,7 @@ from typing import Literal
 from ...core.commands import nonzero_exit_fails
 from ...core.errors import DashpotError
 from ...core.git import Git, GitError, mutation_timeout
+from ...core.given_paths import resolve_given_path
 from ...core.issue_profile import IssueProfile
 from ...core.pydantic import LaxSequence, PublishedModel
 from ...core.shell import shell_command, then
@@ -182,15 +183,18 @@ def resolve_worktree_root(
     the machine-local ``worktree_root`` setting, then the sibling directory
     ``<main parent>/<main name>.worktrees`` of the Repository's main working
     tree — never of the linked Worktree the command happens to run in, so
-    one Repository has one default pool. The result is the real path.
+    one Repository has one default pool. The result is the real path; a root
+    that cannot be resolved is a ``GivenPathError`` naming its source.
     """
     if option is not None:
-        return option.expanduser().resolve(), "--worktree-root"
+        return resolve_given_path(option, "--worktree-root"), "--worktree-root"
     variable = environment.get(WORKTREE_ROOT_VARIABLE)
     if variable:
-        return Path(variable).expanduser().resolve(), "DASHPOT_WORKTREE_ROOT"
+        root = resolve_given_path(variable, WORKTREE_ROOT_VARIABLE)
+        return root, "DASHPOT_WORKTREE_ROOT"
     if settings.worktree_root is not None:
-        return settings.worktree_root.resolve(), "settings"
+        root = resolve_given_path(settings.worktree_root, "worktree_root setting")
+        return root, "settings"
     sibling = main_worktree.parent / f"{main_worktree.name}{WORKTREE_ROOT_SUFFIX}"
     return sibling.resolve(), "default-sibling"
 

@@ -12,6 +12,8 @@ import os
 import sys
 from pathlib import Path
 
+from .given_paths import expand_given_path
+
 # What Dashpot keeps in a checkout lives beneath this directory at its root.
 DASHPOT_DIRECTORY = Path(".dashpot")
 # What makes a checkout configured: the Project configuration at its root.
@@ -128,9 +130,10 @@ def machine_state_directory() -> Path:
     on macOS and ``~/.local/state/dashpot`` elsewhere. A relative
     ``XDG_STATE_HOME`` is ignored, as the XDG Base Directory specification
     requires: it would put each process's state under its own working
-    directory, so a hook and the dashboard would read different stores.
+    directory, so a hook and the dashboard would read different stores. One
+    naming a user with no home directory is refused as a ``GivenPathError``.
     """
-    xdg = Path(os.environ.get("XDG_STATE_HOME", "")).expanduser()
+    xdg = expand_given_path(os.environ.get("XDG_STATE_HOME", ""), "XDG_STATE_HOME")
     if xdg.is_absolute():
         return xdg / "dashpot"
     if sys.platform == "darwin":

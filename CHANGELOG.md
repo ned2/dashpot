@@ -474,6 +474,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in
   an unknown user's home directory or holding a NUL character, in one line that
   names the Workspace and the anchor. It ended the command in a traceback.
+- Refuse any other path that names an unknown user's home directory, such as
+  `~nosuchuser/x`, in one line that names what gave it: `--workspace`,
+  `--config`, `--state-dir`, `--worktree-root`, the paths `dashpot worktree
+  check`, `worktree remove`, `work relocate` and `work assign` take, and
+  `DASHPOT_WORKTREE_ROOT`. Each ended in a traceback. The dashboard still opens
+  when `XDG_CONFIG_HOME` or the `worktree_root` setting names one, on default
+  settings, with a Diagnostic that says why, and when `XDG_STATE_HOME` or
+  `DASHPOT_STATE_DIR` does, without Agent Runs.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

@@ -268,8 +268,8 @@ def check_key_overrides(written: Mapping[str, str], path: Path) -> EffectiveKeys
 
 def configure_keys(path: Path | None = None) -> EffectiveKeys:
     """Load the Key Overrides once, for a dashboard that is about to open."""
-    source = path if path is not None else default_settings_path()
     try:
+        source = path if path is not None else default_settings_path()
         settings = load_settings(source)
     except SettingsError:
         # The launcher's configuration reads the same file and reports it.

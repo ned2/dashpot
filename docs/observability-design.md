@@ -279,7 +279,8 @@ same in a file and in the command's output.
   absolute path (a relative one is ignored, as the XDG specification
   requires), else `~/.local/state/dashpot/events/`, or
   `~/Library/Application Support/dashpot/events/` on macOS — beside the
-  hook records' `runs/`. With no home directory either, there is nowhere to
+  hook records' `runs/`. With no home directory either, or when
+  `XDG_STATE_HOME` names a user with no home directory, there is nowhere to
   write: a hook or command outside every configured checkout records
   nothing, and a dashboard keeps only its recent events in memory. That
   includes `dashpot events remove` refusing for that very reason, since a

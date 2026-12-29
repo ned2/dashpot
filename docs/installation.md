@@ -113,7 +113,8 @@ Edit `$XDG_CONFIG_HOME/dashpot/config.toml`, or
 `~/.config/dashpot/config.toml` when `XDG_CONFIG_HOME` is unset or relative
 (a leading `~` is expanded first). A relative value is ignored, as the XDG
 specification requires, so every process reads the same file whatever its
-working directory:
+working directory. A `~name` whose user has no home directory is refused by a
+command that needs the settings, and reported by the dashboard as a Diagnostic:
 
 ```toml
 # Where newly prepared Issue Worktrees go.
@@ -189,9 +190,10 @@ refresh at once. An `unattended_seconds` of 0 turns off only the idle pause
 
 Parsing never performs shell or environment-variable expansion. For `worktree_root`, Dashpot
 strips surrounding whitespace, expands `~`, and resolves relative paths against
-the settings file's parent directory. Precedence remains `--worktree-root`,
-then `DASHPOT_WORKTREE_ROOT`, then `worktree_root`, then the main working
-tree's sibling default in [Issue Worktrees](../README.md#issue-worktrees).
+the settings file's parent directory. A `~name` whose user has no home directory
+makes the settings file unusable, as any invalid value does. Precedence remains
+`--worktree-root`, then `DASHPOT_WORKTREE_ROOT`, then `worktree_root`, then the
+main working tree's sibling default in [Issue Worktrees](../README.md#issue-worktrees).
 
 For the one-time cutover, recreate an old setting such as
 `{"worktreeRoot": "~/projects/.worktrees/dashpot"}` using the TOML example above.
@@ -395,8 +397,9 @@ checkout's `.dashpot/state/events/`, which is ignored with the rest of
 `$XDG_STATE_HOME/dashpot/events/` when that is an absolute path (a relative
 one is ignored, as the XDG specification requires), else
 `~/.local/state/dashpot/events/`, or
-`~/Library/Application Support/dashpot/events/` on macOS. Hooks and
-commands share one file per UTC day, `events-YYYY-MM-DD.jsonl`; each
+`~/Library/Application Support/dashpot/events/` on macOS. When
+`XDG_STATE_HOME` names a user with no home directory, such a process records
+nothing. Hooks and commands share one file per UTC day, `events-YYYY-MM-DD.jsonl`; each
 dashboard run writes its own, `dashboard-<run>-YYYY-MM-DD.jsonl`. Each line
 is one JSON event. Removing a Worktree removes its Event Log with it.
 
