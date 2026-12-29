@@ -252,6 +252,10 @@ class HookRecord(PersistedRecord):
     # What a turn report says of the turn it names. The turn clock says what
     # became of it, so it is never stored (ADR 0226).
     turn_report: TurnReport | None = Field(default=None, exclude=True)
+    # How many Background Commands this event lists as running, or None where
+    # it lists no tasks. ``backgroundCommands`` says what the session waits on
+    # after it, so it is never stored (ADR 0227).
+    listed_commands: int | None = Field(default=None, exclude=True)
 
     @property
     def unreadable_subagent_hosts(self) -> list[str]:
@@ -322,10 +326,9 @@ def build_hook_record(
 
     ``turnStartedAt``, ``overtakenPromptIds``, ``liveSubagents``,
     ``subagentProcesses``, ``subagentPrompts``, ``subagentParents``,
-    ``permissionAsks``, ``lastSessionStartAt``, ``reportedTurnId`` and
-    ``endedTurnId`` are the store's to derive against the previous record, so
-    they are left at their defaults here. ``backgroundCommands`` holds what the
-    event itself reports, which the store keeps or replaces.
+    ``permissionAsks``, ``backgroundCommands``, ``lastSessionStartAt``,
+    ``reportedTurnId`` and ``endedTurnId`` are the store's to derive against
+    the previous record, so they are left at their defaults here.
     """
     session_id = require_string(event.get("session_id"), "session_id")
     if not SESSION_ID.fullmatch(session_id):
@@ -366,7 +369,7 @@ def build_hook_record(
         ask_id=event.get("ask_id"),
         follow_up=followed_up_subagent(harness, event),
         turn_report=turn_report(event),
-        background_commands=reported_commands(harness, event),
+        listed_commands=reported_commands(harness, event),
         last_activity_at=utc_now(),
         session_process=SessionProcessRecord.of(process) if process else None,
         session_process_unobservable=None if process else process_unobservable,
@@ -847,19 +850,23 @@ def _with_turn_told(record: HookRecord, told: HookRecord) -> HookRecord:
 def _commands_waited_on(current: HookRecord, previous: HookRecord | None) -> int:
     """How many Background Commands the session waits on after this event.
 
-    The session's own ``Stop`` says, and any other event of its own ends the
+    The session's own ``Stop`` says, and any other hook of its own ends the
     wait, save a compaction, which goes on with it (ADR 0100). A sub-agent's
-    event says nothing of it, save its ``SubagentStart``: with no turn running
-    one starts only as a task it waited on ends, which may be a command
-    counted here. A count kept too long tells a person not to answer a session
-    that waits for them, so any doubt drops it (ADR 0227).
+    ``SubagentStop`` lists the session's commands too, so it can lower the
+    count, but never raise it: one more may be that sub-agent's own. Its
+    ``SubagentStart`` may mean that a command counted here has ended and
+    resumed it. A count kept too long tells a person not to answer a session
+    that waits for them, so that doubt drops it (ADR 0227).
     """
-    if previous is not None and (
-        continues_turn(current, previous)
-        or (is_child_record(current) and current.event != "SubagentStart")
-    ):
+    if not is_child_record(current):
+        if previous is not None and continues_turn(current, previous):
+            return previous.background_commands
+        return current.listed_commands or 0
+    if previous is None or current.event == "SubagentStart":
+        return 0
+    if current.listed_commands is None:
         return previous.background_commands
-    return current.background_commands
+    return min(previous.background_commands, current.listed_commands)
 
 
 def _with_ask(

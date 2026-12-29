@@ -37,16 +37,21 @@ secret. The cell needs none of them, so none is read or stored.
   ([ADR 0016](0016-hold-a-session-running-while-its-sub-agents-work.md)).
 
 **The count lasts only while the session is in that wait.** The next `Stop`
-replaces it, with none where it reports none. Any other event of the session's
-own ends it too: a prompt, a turn a goal continues, an interrupt or an API error,
-a `SessionStart`, a `SessionEnd`. Two kinds of event leave it:
+replaces it, with none where it reports none. A prompt, a turn a goal continues,
+an interrupt or an API error, a `SessionStart` and a `SessionEnd` end it too. The
+rest leave it or lower it:
 
-- **A compaction**, whose session goes on in the same wait
+- **A compaction leaves it**: the session goes on in the same wait
   ([ADR 0100](0100-keep-a-compacted-sessions-turn-state.md)).
-- **A Sub-agent's event**, which says nothing of the session's own turn, except
-  a `SubagentStart`. With no turn running, a Sub-agent starts only because a
-  task it waited on has ended, and that can be a command counted here, since the
-  list does not say who started each one.
+- **A permission ask and its answer leave it.** The session reads `asking`
+  meanwhile.
+- **A `SubagentStop` can lower it, never raise it.** It lists the whole
+  session's tasks, as a `Stop` does. Fewer commands than were counted means that
+  one has ended. One more may be the Sub-agent's own, whose end resumes that
+  Sub-agent and not the session.
+- **A `SubagentStart` ends it.** With no turn running, a Sub-agent may start
+  because a command counted here has ended and resumed it, or because another
+  Sub-agent started it. Nothing tells the two apart.
 
 **It does not cross a `/clear` or the exit to the background.** The next session
 reads plainly waiting until its own first `Stop`, which
@@ -84,15 +89,17 @@ qualify.
 - **A command that never ends keeps the note.** The cell says that something
   still runs, not that the session will carry on soon.
 - **A command the person stops in `/tasks` keeps the note until the session's
-  next turn.** Claude Code publishes nothing for it, as measured at 2.1.358. A
-  command killed from outside does wake the session.
+  next turn or compaction.** Claude Code publishes nothing for it, as measured at
+  2.1.358. A command killed from outside does wake the session.
+- **A Sub-agent that starts between turns takes the note away** though the
+  command may still run, until the session's next `Stop`.
 - **After an interrupt or an API error the note is gone though an earlier command
   may still run**, since neither event lists the tasks. The command's end still
   wakes the session.
 - A command started by a Sub-agent counts on its session. Its end resumes the
   Sub-agent, whose `SubagentStart` ends the count.
 - An older Dashpot reads the record as before and shows the session as `idle`.
-  Each hook it stores itself drops the count.
+  Each prompt, stop or start it stores drops the count.
 - Codex and OpenCode sessions read as before, for the reasons ADR 0113 gives.
 - Carries out ADR 0113, whose rule that the flag clears at the next `Stop` this
   narrows.

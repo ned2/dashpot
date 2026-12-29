@@ -214,14 +214,49 @@ def test_a_working_sub_agent_shows_running_and_leaves_the_count(project: Path) -
     stop(project, AGENT, SHELL)
     assert seen(project) == ("running", None)
 
-    # The stop lists the session's tasks too, but only the session's own counts.
-    publish(project, "SubagentStop", agent_id=WORKER, background_tasks=[AGENT, SHELL])
+    # Its stop lists the session's tasks too. One more may be its own command.
+    publish(
+        project,
+        "SubagentStop",
+        agent_id=WORKER,
+        background_tasks=[AGENT, SHELL, {**SHELL, "id": "bgefizqxy"}],
+    )
 
     assert seen(project) == ("waiting", 1)
 
 
+@pytest.mark.parametrize(
+    ("listed", "count"),
+    [({"background_tasks": [AGENT]}, None), ({"background_tasks": "none"}, 1), ({}, 1)],
+)
+def test_a_sub_agents_stop_that_lists_no_command_ends_the_wait(
+    project: Path, listed: dict[str, Any], count: int | None
+) -> None:
+    publish(project, "UserPromptSubmit")
+    publish(project, "SubagentStart", agent_id=WORKER)
+    stop(project, AGENT, SHELL)
+
+    publish(project, "SubagentStop", agent_id=WORKER, **listed)
+
+    assert seen(project) == ("waiting", count)
+
+
+def test_a_compaction_after_the_person_stopped_the_command_ends_the_wait(
+    project: Path,
+) -> None:
+    left_running(project)
+
+    # Stopping it publishes nothing. The compaction's helper is a Sub-agent
+    # that never started, and its stop lists what still runs.
+    publish(project, "SubagentStop", agent_id=WORKER, background_tasks=[])
+    publish(project, "SessionStart", source="compact")
+
+    assert seen(project) == ("waiting", None)
+
+
 def test_a_sub_agent_that_resumes_drops_the_count(project: Path) -> None:
-    # The command may be the sub-agent's own, whose end resumed it.
+    # The command may be the sub-agent's own, whose end resumed it. A working
+    # sub-agent may start another, too: the two cannot be told apart.
     left_running(project)
     publish(project, "SubagentStart", agent_id=WORKER)
     assert seen(project) == ("running", None)
@@ -247,8 +282,11 @@ def test_an_open_permission_ask_shows_instead(project: Path) -> None:
     publish(project, "PermissionAsked", ask_id="session")
     assert seen(project) == ("asking", None)
     publish(project, "PermissionReplied", ask_id="session")
-
     assert seen(project) == ("running", None)
+
+    # An ask changes nothing of what the session waits on.
+    publish(project, "SubagentStop", agent_id=WORKER, background_tasks=[SHELL])
+    assert seen(project) == ("waiting", 1)
 
 
 def test_an_agent_run_shows_the_count_until_its_process_is_gone(project: Path) -> None:

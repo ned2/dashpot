@@ -3104,18 +3104,18 @@ every event Dashpot subscribes going to its real publisher
   end of each wakes it.
 - **So does "Move to background and exit".** The fork's `SessionStart` comes
   from another Host Process, within a second of the first session's `SessionEnd`,
-  and has no field that names that session. Either can come first: the `SessionEnd`
-  did in the retained run, and the `SessionStart` in an earlier one (seen, not
-  retained).
+  and has no field that names that session. Across runs, either came first (seen,
+  not verified).
 - **A `/compact` changes nothing.** The same session waits, and is woken.
 - **An interrupted turn leaves an earlier command running**, and that command's
   end still wakes the session.
 - **A command killed from outside wakes the session**, whose `Stop` then lists
   none. One the person stops in `/tasks` does not: no notice and no `Stop` came
-  within 40 s, and the next prompt's `Stop` listed none.
+  within 40 s, and the next prompt's `Stop` listed none. Nor did the
+  `SubagentStop` that a `/compact` publishes for its helper.
 - **Dashpot showed each of these as
   [ADR 0227](adr/0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md)
-  says**, the last with its count left standing until that `Stop`.
+  says**, the last with its count left standing until that stop.
 
 **Unknown:** the same in a `--bg` session, the Desktop app, an IDE extension or
 an agent team, and for a command stopped with the `TaskStop` tool.

@@ -738,9 +738,10 @@ command line. Three cases show less or more than the truth
 
 - After a `/clear`, or in the session that "Move to background and exit"
   starts, the note is missing until that session's first turn ends.
-- After an interrupt or an API error it is missing until the next turn ends.
-- After you stop the command yourself in `/tasks`, it stays until the next turn,
-  because Claude Code reports nothing.
+- After an interrupt or an API error, or once a sub-agent starts between turns,
+  it is missing until the next turn ends.
+- After you stop the command yourself in `/tasks`, it stays until the next turn
+  or `/compact`, because Claude Code reports nothing.
 
 Codex and OpenCode report no such command, so their sessions read `idle`. In
 Codex that is accurate, since a command's end starts no turn there.

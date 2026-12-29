@@ -65,7 +65,7 @@ const waiting = (seen, count) => {
 };
 const notice = (hook) => hook.prompt?.taskNotification === true;
 
-const names = ["clear", "fork", "compact", "interrupt", "killed", "stopped"];
+const names = ["clear", "fork", "compact", "interrupt", "killed", "stopped", "stopped-compact"];
 check("the run was of Claude Code 2.1.358 and completed every scenario", () => {
   assert.equal(environment.version, "2.1.358 (Claude Code)");
   assert.deepEqual(environment.scenarios, names);
@@ -88,8 +88,11 @@ check("a turn's Stop lists each command it left running as a shell with its comm
     waiting(seen, count);
   }
 });
-check("Dashpot keeps no command line, only a number", () => {
-  for (const probe of records.filter((record) => record.kind === "probe")) for (const { backgroundCommands } of probe.kept) assert(backgroundCommands === null || Number.isInteger(backgroundCommands));
+check("a kept record holds no command line, and its backgroundCommands is only ever a number", () => {
+  for (const probe of records.filter((record) => record.kind === "probe")) for (const { backgroundCommands, holdsCommandLine } of probe.kept) {
+    assert(backgroundCommands === null || Number.isInteger(backgroundCommands));
+    assert.equal(holdsCommandLine, false);
+  }
 });
 check("no SessionStart, SessionEnd, UserPromptSubmit or Interrupt lists background tasks", () => {
   const seen = new Set();
@@ -170,16 +173,29 @@ check("a command killed from outside wakes the session, whose Stop lists none", 
   assert.deepEqual(listed(run.before(seen.receipt, "Stop")), []);
   waiting(seen, 0);
 });
-check("a command the person stops in /tasks publishes nothing for 40 s, so the count stays until the next Stop", () => {
-  const run = scenario("stopped");
-  assert.equal(run.wait("stopped command gone").met, true);
+const unannounced = (run, name) => {
+  assert.equal(run.wait(`${name} command gone`).met, true);
   for (const label of ["stopped notification", "stopped Stop"]) assert.deepEqual([run.wait(label).met, run.wait(label).timeout], [false, 20000]);
   const seen = run.at("stopped");
   assert.deepEqual(seen.commands, [false]);
   waiting(seen, 1);
+  return seen;
+};
+check("a command the person stops in /tasks publishes nothing for 40 s, so the count stays until the next Stop", () => {
+  const run = scenario("stopped");
+  unannounced(run, "stopped");
   const prompted = run.at("prompted");
   assert.deepEqual(listed(run.before(prompted.receipt, "Stop")), []);
   waiting(prompted, 0);
+});
+check("a /compact after that lists no task in its helper's SubagentStop, which ends the count", () => {
+  const run = scenario("stopped-compact");
+  const stopped = unannounced(run, "stopped-compact");
+  const helper = run.after(stopped.receipt, "SubagentStop");
+  const start = run.after(stopped.receipt, "SessionStart", (hook) => hook.payload.source === "compact");
+  assert(helper.receipt < start.receipt);
+  assert.deepEqual(listed(helper), []);
+  waiting(run.at("compacted"), 0);
 });
 for (const claim of checks) console.log(`ok - ${claim}`);
 console.log(`${checks.length} checks passed`);

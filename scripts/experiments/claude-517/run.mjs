@@ -3,8 +3,8 @@
 // commands run, whether the session a `/clear` or "Move to background and
 // exit" starts goes on listing them, and what else ends or changes the wait: a
 // `/compact`, an interrupted turn, and a command that is killed or that the
-// person stops. Beside each step it records what Dashpot's hook record keeps
-// and what `dashpot --json` shows.
+// person stops, with a `/compact` after it. Beside each step it
+// records what Dashpot's hook record keeps and what `dashpot --json` shows.
 // Drives a pinned Claude Code binary against a loopback Messages API fixture
 // with an isolated configuration, outside every Dashpot Project of the user's.
 // Every event `dashpot integrate claude-code` subscribes goes to this
@@ -55,6 +55,7 @@ const trace = (kind, fields = {}) => {
   return record;
 };
 const venv = (name) => path.join(checkout, ".venv", "bin", name);
+const python = venv("python");
 const launcherDirectory = path.join(root, "bin");
 mkdirSync(launcherDirectory);
 const launcher = path.join(launcherDirectory, "claude");
@@ -121,7 +122,7 @@ const sink = await listen(async (req, res) => {
 env.SPIKE_SINK = sink.url;
 
 // The subscriptions `dashpot integrate claude-code` installs, each publishing.
-const integration = JSON.parse(execFileSync(venv("python"), ["-c",
+const integration = JSON.parse(execFileSync(python, ["-c",
   "import json; from dashpot.sessions.integrate import integration; c = integration('claude-code'); print(json.dumps({'events': c.events, 'matched': c.matched_events}))"],
   { encoding: "utf8", env: { ...env, PATH: "/usr/bin:/bin" } }));
 const handler = { type: "command", command: `${process.execPath} ${path.join(shared, "hook.mjs")}`, timeout: 15 };
@@ -203,8 +204,8 @@ const fixtureProcesses = () => readdirSync("/proc").filter((name) => /^\d+$/.tes
 // scenario's commands still run.
 const store = path.join(fixture, ".dashpot", "state", "sessions");
 const probe = (scenario, label, commands) => {
-  const kept = existsSync(store) ? readdirSync(store).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(path.join(store, name), "utf8")))
-    .map(({ sessionId, event, state, backgroundCommands }) => ({ session: sessionId, event, state, backgroundCommands: backgroundCommands ?? null })) : [];
+  const kept = existsSync(store) ? readdirSync(store).filter((name) => name.endsWith(".json")).map((name) => readFileSync(path.join(store, name), "utf8"))
+    .map((text) => { const { sessionId, event, state, backgroundCommands } = JSON.parse(text); return { session: sessionId, event, state, backgroundCommands: backgroundCommands ?? null, holdsCommandLine: text.includes(commandScript) }; }) : [];
   const ran = spawnSync(venv("dashpot"), ["--json"], { cwd: fixture, env, encoding: "utf8", timeout: 60000 });
   let shown;
   try { shown = JSON.parse(ran.stdout).agentRuns.map(({ processOrSession, state, backgroundCommands }) => ({ session: processOrSession.split(" ")[0], state, backgroundCommands })); } catch { shown = { status: ran.status, stderr: retained(ran.stderr ?? "").slice(-400) }; }
@@ -253,6 +254,28 @@ const end = async (scenario, label, after, commands, how = () => { trace("gate",
   await settle(() => hookSince(since, "Stop"), `${after} Stop`, 20000);
   await delay(1000);
   probe(scenario, after, commands);
+};
+const compact = async (client) => {
+  const since = records.length;
+  await client.type("/compact");
+  trace("action", { scenario: client.name, action: "/compact" });
+  if (!await settle(() => hookSince(since, "SessionStart"), `${client.name} SessionStart`, 30000)) client.screen("compact");
+  await delay(2000);
+  probe(client.name, "compacted", [`${client.name}-one`]);
+};
+// The person stops the session's one command in Claude Code's list of tasks.
+const stopInTasks = async (client) => {
+  const only = `${client.name}-one`;
+  await end(client.name, only, "stopped", [only], async () => {
+    await client.type("/tasks");
+    await delay(1500);
+    client.screen("tasks");
+    await client.key("x");
+    trace("action", { scenario: client.name, action: "stopped in /tasks" });
+    await settle(() => !running(command(only).pid), `${client.name} command gone`, 10000);
+    client.screen("after-x");
+    await client.key("\u001b");
+  });
 };
 const close = async (client) => {
   await client.type("/exit");
@@ -310,12 +333,7 @@ const scenarios = {
   compact: async (p) => {
     const client = await interactive(p);
     await begin(client, `${p}-one`);
-    const since = records.length;
-    await client.type("/compact");
-    trace("action", { scenario: p, action: "/compact" });
-    if (!await settle(() => hookSince(since, "SessionStart"), `${p} SessionStart`, 30000)) client.screen("compact");
-    await delay(2000);
-    probe(p, "compacted", [`${p}-one`]);
+    await compact(client);
     await end(p, `${p}-one`, "ended", [`${p}-one`]);
     await close(client);
   },
@@ -347,18 +365,17 @@ const scenarios = {
   stopped: async (p) => {
     const client = await interactive(p);
     await begin(client, `${p}-one`);
-    await end(p, `${p}-one`, "stopped", [`${p}-one`], async () => {
-      await client.type("/tasks");
-      await delay(1500);
-      client.screen("tasks");
-      await client.key("x");
-      trace("action", { scenario: p, action: "stopped in /tasks" });
-      await settle(() => !running(command(`${p}-one`).pid), `${p} command gone`, 10000);
-      client.screen("after-x");
-      await client.key("\u001b");
-    });
+    await stopInTasks(client);
     await client.turn(`${p}-next`);
     probe(p, "prompted", [`${p}-one`]);
+    await close(client);
+  },
+  // So stopped, and then a `/compact` before the session's next turn.
+  "stopped-compact": async (p) => {
+    const client = await interactive(p);
+    await begin(client, `${p}-one`);
+    await stopInTasks(client);
+    await compact(client);
     await close(client);
   },
 };
