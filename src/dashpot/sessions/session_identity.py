@@ -155,28 +155,12 @@ def _identify_agent_session(
             failures.append(str(exc))
     if len(validated) == 1:
         confirmed = validated[0]
-        daemon = ancestry.shell_daemon
-        if daemon is not None and (
-            ancestry.located is None or ancestry.located[0] != daemon
-        ):
-            # The server that ran the daemon is gone, so no harness process is
-            # left to compare: one above the daemon only adopted it. The shell
-            # still runs in the daemon's harness.
-            if daemon != confirmed.harness:
-                raise IssueWorkError(
-                    "the claimed Agent Session Identity does not corroborate the "
-                    f"enclosing harness, {HARNESS_DISPLAY[daemon]}; nothing was written"
-                )
-            return _session_identity(confirmed)
-        if ancestry.located is not None:
-            harness, process = ancestry.located
-            if harness != confirmed.harness or (
-                confirmed.process is not None and confirmed.process.key != process.key
-            ):
-                raise IssueWorkError(
-                    "the claimed Agent Session Identity does not corroborate the "
-                    "enclosing harness process; nothing was written"
-                )
+        mismatch = enclosing_harness_mismatch(confirmed, ancestry)
+        if mismatch is not None:
+            raise IssueWorkError(f"{mismatch}; nothing was written")
+        host = enclosing_host(ancestry)
+        if host is not None:
+            harness, process = host
             return _process_identity(
                 harness, process, confirmed.session_id, confirmed.delegate
             )
@@ -194,6 +178,47 @@ def _identify_agent_session(
     raise IssueWorkError(
         _no_session_message(ancestry, environment) + "; " + "; ".join(failures)
     )
+
+
+def enclosing_host(
+    ancestry: AgentAncestry,
+) -> tuple[Harness, ProcessIdentity] | None:
+    """The harness process this command runs under, where one can be seen.
+
+    ``None`` too below a shell daemon whose server is gone: a harness process
+    above that daemon only adopted it.
+    """
+    located, daemon = ancestry.located, ancestry.shell_daemon
+    if located is None or (daemon is not None and located[0] != daemon):
+        return None
+    return located
+
+
+def enclosing_harness_mismatch(
+    confirmed: ValidatedSessionIdentity, ancestry: AgentAncestry
+) -> str | None:
+    """Say why a claim its hook record confirms is not of the harness enclosing it.
+
+    ``None`` where the two agree, and where no harness can be seen, as from a
+    sandbox: the hook record alone confirms the claim there (ADR 0007). Every
+    ``work`` command refuses a mismatch, and ``integrate --status`` reports it.
+    """
+    mismatch = (
+        "the claimed Agent Session Identity does not corroborate the enclosing harness"
+    )
+    host = enclosing_host(ancestry)
+    if host is not None:
+        harness, process = host
+        if harness != confirmed.harness or (
+            confirmed.process is not None and confirmed.process.key != process.key
+        ):
+            return f"{mismatch} process"
+        return None
+    # With no process to compare, a shell daemon still says whose shell this is.
+    nearest = ancestry.nearest_harness
+    if nearest is not None and nearest != confirmed.harness:
+        return f"{mismatch}, {HARNESS_DISPLAY[nearest]}"
+    return None
 
 
 def _session_claims(environment: Mapping[str, str]) -> list[SessionIdentityClaim]:

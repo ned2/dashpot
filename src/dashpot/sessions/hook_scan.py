@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -211,6 +212,12 @@ class StaleSessionRecord:
     # Each Sub-agent keeping an ended or gone record, with the Host Process
     # that runs it; None means its process is unnamed or unreadable (ADR 0107).
     retained_subagents: tuple[tuple[str, ProcessKey | None], ...] = ()
+    # Likewise each Sub-agent of an older record this one supersedes, for which
+    # observation keeps both (ADR 0230).
+    superseded_subagents: tuple[tuple[str, ProcessKey | None], ...] = ()
+    # Why it is not known whether this one supersedes such a record; None where
+    # every store and record that could say was read.
+    supersession_unknown: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,6 +230,8 @@ class SessionRecordSummary:
     unknown_reasons: tuple[tuple[str, int], ...]
     stale: tuple[StaleSessionRecord, ...]
     unreadable: int
+    # Whether the store itself could not be read, so the counts say nothing.
+    unlistable: bool = False
 
     @property
     def total(self) -> int:
@@ -717,18 +726,26 @@ class SessionHistory:
 
     @property
     def kept_for_superseded(self) -> frozenset[Path]:
-        """The records observation keeps for what a superseded one still lists (ADR 0230).
+        """The records observation keeps for what a superseded one still lists (ADR 0230)."""
+        return frozenset(self.superseded_listings)
 
-        Those are each superseded record that lists a sub-agent tagged with
-        another Host Process than its own, and every record that supersedes
-        it: without those it would be current again.
+    @property
+    def superseded_listings(self) -> Mapping[Path, tuple[ScannedRecord, ...]]:
+        """The superseded records observation keeps each record for, by that record's path.
+
+        Those are the superseded records that list a sub-agent tagged with
+        another Host Process than their own, read as listing none of their
+        others. Each is kept for itself, and so is every record that
+        supersedes it: without those it would be current again (ADR 0230).
         """
-        return frozenset(
-            kept.path
-            for scanned in self.superseded
-            if scanned.record.tagged_subagents
-            for kept in (scanned, *self._superseding(scanned))
-        )
+        kept: dict[Path, tuple[ScannedRecord, ...]] = {}
+        for scanned in self.superseded:
+            listing = self._listing(scanned)
+            if listing is None:
+                continue
+            for one in (scanned, *self._superseding(scanned)):
+                kept[one.path] = (*kept.get(one.path, ()), listing)
+        return kept
 
     @property
     def freshest_current(self) -> ScannedRecord | None:
@@ -992,19 +1009,57 @@ def sessions_with_live_subagents(
 
 
 def summarize_session_records(
-    directory: Path, lookup: ProcessLookup = host_process_lookup
+    directory: Path,
+    lookup: ProcessLookup = host_process_lookup,
+    *,
+    stores: Sequence[Path] | None = None,
 ) -> SessionRecordSummary:
-    """Classify one hook store's records for troubleshooting, without pruning."""
-    probe = LivenessProbe(lookup)
-    live = unknown = unreadable = 0
+    """Classify one hook store's records for troubleshooting, without pruning.
+
+    ``stores`` are the hook stores an observation from here reads, in its
+    order. A session's records may lie in several of them, and only together
+    do they say which records observation keeps for one they supersede
+    (``SessionHistory.superseded_listings``). Without them, where one cannot
+    be read, or for a session of a Worktree whose store is not among them, a
+    stale record says that is unknown.
+    """
+    own = directory.resolve()
+    roots = list(dict.fromkeys([*(one.resolve() for one in stores or ()), own]))
+    unlistable = [root for root in roots if _unlistable(root)]
+    unread: list[Path] = []
+    scanned_records = list(
+        scan_hook_stores(
+            [root for root in roots if root not in unlistable],
+            LivenessProbe(lookup),
+            on_unreadable=lambda path, _exc: unread.append(path),
+        )
+    )
+    superseded_listings = {
+        path: listings
+        for history in group_histories(scanned_records)
+        for path, listings in history.superseded_listings.items()
+    }
+
+    def supersession_unknown(record: HookRecordClassification) -> str | None:
+        if stores is None:
+            return "only this store was read"
+        if session_directory(record.worktree).resolve() not in roots:
+            # As for another Repository's session in the global store.
+            return f"the store of {record.worktree} was not read"
+        named = [
+            path
+            for path in unread
+            if session_record_named(path, record.session_id, record.harness)
+        ]
+        unreadable = ", ".join(str(path) for path in [*unlistable, *named])
+        return f"cannot read {unreadable}" if unreadable else None
+
+    live = unknown = 0
     unknown_by_reason: dict[str, int] = {}
     stale: list[StaleSessionRecord] = []
-
-    def count_unreadable(_path: Path, _exc: Exception) -> None:
-        nonlocal unreadable
-        unreadable += 1
-
-    for scanned in scan_hook_stores([directory], probe, on_unreadable=count_unreadable):
+    for scanned in scanned_records:
+        if scanned.store != own:
+            continue
         record = scanned.record
         if record.outcome == "live":
             live += 1
@@ -1013,7 +1068,6 @@ def summarize_session_records(
             reason = record.reason or "host process identity is unavailable"
             unknown_by_reason[reason] = unknown_by_reason.get(reason, 0) + 1
         else:
-            hosts = subagent_hosts(record.published)
             stale.append(
                 StaleSessionRecord(
                     session_id=record.session_id,
@@ -1022,15 +1076,15 @@ def summarize_session_records(
                     last_activity_at=record.last_activity_at,
                     pid=record.process_key[0] if record.process_key else None,
                     outcome="gone" if record.outcome == "gone" else "ended",
-                    retained_subagents=tuple(
-                        (
-                            agent,
-                            host.identity.key
-                            if isinstance(host := hosts[agent], SessionProcessRecord)
-                            else None,
+                    retained_subagents=_hosted_subagents(record),
+                    superseded_subagents=tuple(
+                        dict.fromkeys(
+                            hosted
+                            for listing in superseded_listings.get(scanned.path, ())
+                            for hosted in _hosted_subagents(listing.record)
                         )
-                        for agent in record.live_subagents
                     ),
+                    supersession_unknown=supersession_unknown(record),
                 )
             )
     return SessionRecordSummary(
@@ -1039,5 +1093,33 @@ def summarize_session_records(
         unknown=unknown,
         unknown_reasons=tuple(sorted(unknown_by_reason.items())),
         stale=tuple(stale),
-        unreadable=unreadable,
+        unreadable=sum(path.parent == own for path in unread),
+        unlistable=own in unlistable,
+    )
+
+
+def _unlistable(store: Path) -> bool:
+    """Whether ``store`` exists and its records cannot be listed, which a scan reads as none."""
+    try:
+        with os.scandir(store):
+            return False
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+
+
+def _hosted_subagents(
+    record: HookRecordClassification,
+) -> tuple[tuple[str, ProcessKey | None], ...]:
+    """Each sub-agent ``record`` lists, with the Host Process that runs it, if known."""
+    hosts = subagent_hosts(record.published)
+    return tuple(
+        (
+            agent,
+            host.identity.key
+            if isinstance(host := hosts[agent], SessionProcessRecord)
+            else None,
+        )
+        for agent in record.live_subagents
     )
