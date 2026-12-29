@@ -147,7 +147,10 @@ def test_permission_verifier_refuses_overstated_evidence(
         for thread in next(r for r in records if r["kind"] == "rollouts")["threads"]:
             for turn in thread["turns"]:
                 turn["permission_profile"]["file_system"]["entries"].append(
-                    {"path": {"type": "path", "path": "/home/ned"}, "access": "write"}
+                    {
+                        "path": {"type": "path", "path": "/home/example"},
+                        "access": "write",
+                    }
                 )
     elif mutation == "missing_wait":
         row = next(

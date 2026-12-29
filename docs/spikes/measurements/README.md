@@ -14,7 +14,8 @@ first record has `"kind": "environment"` and names the harness version,
 platform, and, in most traces, the isolated configuration; the records after it are the lifecycle
 hooks, process ancestry samples, and scenario steps the run observed. The
 earlier traces keep the fixture's temporary paths; the later ones rewrite them
-to placeholders such as `$ROOT`. The same experiment's `verify.mjs` checks the
+to placeholders such as `$ROOT`, and a commit hook refuses a new trace that
+holds a [local path](../../../AGENTS.md#code-conventions). The same experiment's `verify.mjs` checks the
 document's claims against the trace. A trace too large for the repository's
 large-file check is kept gzipped as `.jsonl.gz`; the SHA-256 its document
 gives is of the uncompressed JSONL, and its verifier reads the file as kept.

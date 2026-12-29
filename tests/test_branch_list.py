@@ -190,7 +190,7 @@ def test_branch_cells_carry_every_scan_level_fact() -> None:
         local(
             "main",
             upstream="origin/main",
-            checked_out_at="/home/ned/project:one",
+            checked_out_at="/home/example/project:one",
             unintegrated_commits=0,
         ),
         remote("main", unintegrated_commits=0),
@@ -204,9 +204,9 @@ def test_branch_cells_carry_every_scan_level_fact() -> None:
         local("gone", upstream="origin/gone", gone=True),
         local(long_name, unintegrated_commits=0),
         remote("remote-only", unintegrated_commits=1, content_integrated=True),
-        targets=[target("/home/ned/project:one", role="main", branch="main")],
+        targets=[target("/home/example/project:one", role="main", branch="main")],
     )
-    on_main = session("codex:1", "project:one", "/home/ned/project:one").model_copy(
+    on_main = session("codex:1", "project:one", "/home/example/project:one").model_copy(
         update={"branch": "main"}
     )
     result = WorkspaceObservationStore(
