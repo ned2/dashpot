@@ -135,13 +135,12 @@ def refresh(tmp_path: Path) -> Refresh:
 @pytest.mark.parametrize(
     ("arguments", "message"),
     [
-        ((), "Name each harness"),
         (("--installed",), "not --installed"),
         (("codex", "--remove"), "not --remove"),
         (("claude",), "not claude"),
     ],
 )
-def test_anything_but_named_harnesses_is_refused_before_any_step(
+def test_an_argument_that_names_no_harness_is_refused_before_any_step(
     refresh: Refresh, arguments: tuple[str, ...], message: str
 ) -> None:
     result = refresh.run(*arguments)
@@ -182,6 +181,16 @@ def test_the_fetched_commit_is_installed_then_the_harnesses_refreshed(
     for reminder in ("between Arcs", "/hooks", "restart the dashboard"):
         assert reminder in result.stdout
     assert list(Path(refresh.env["TMPDIR"]).iterdir()) == []
+
+
+def test_no_named_harness_refreshes_every_integrated_one(refresh: Refresh) -> None:
+    result = refresh.run()
+
+    assert result.returncode == 0, result.stderr
+    assert refresh.commands()[1:] == [
+        "dashpot integrate --installed",
+        "dashpot integrate --status",
+    ]
 
 
 def test_a_linked_worktree_installs_from_the_main_working_tree(

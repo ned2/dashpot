@@ -1,16 +1,14 @@
 #!/usr/bin/env bash
 # Refresh the observing tool install, whose Dashpot runs every session's hooks
-# and skills, to the commit at origin/main, then refresh the named harnesses
-# from it (README.md#development-setup).
+# and skills, to the commit at origin/main, then refresh the harnesses from it
+# (README.md#development-setup).
+#
+# usage: scripts/refresh_tool.sh [HARNESS...]
+# With no harness named, it refreshes every one already integrated.
 #
 # Every run does every step, so rerunning after a failure finishes the job.
 set -euo pipefail
 
-if [ $# -eq 0 ]; then
-    echo "usage: scripts/refresh_tool.sh HARNESS..." >&2
-    echo "Name each harness to refresh: claude-code, codex, opencode." >&2
-    exit 2
-fi
 for harness in "$@"; do
     case $harness in
     claude-code | codex | opencode) ;;
@@ -22,6 +20,9 @@ for harness in "$@"; do
         ;;
     esac
 done
+if [ $# -eq 0 ]; then
+    set -- --installed
+fi
 
 echo "Run this only between Arcs: a hook that fires while the tool is swapped can be lost."
 
