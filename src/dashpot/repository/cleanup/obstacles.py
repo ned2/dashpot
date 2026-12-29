@@ -174,6 +174,37 @@ def assess_worktree_safety(
     return obstacles
 
 
+def assess_unknown_checkout(located: LocatedWorktree) -> list[CleanupBlocker]:
+    """The ``checkout-unknown`` blocker where the main checkout cannot be looked at.
+
+    ``git init --separate-git-dir`` leaves a Git directory that does not
+    record its checkout, so what is recorded there is missed unless the caller
+    names it (ADR 0233). A sub-agent there may work in any Worktree, so a
+    linked one is not removed unseen, and no acknowledgement lifts this: it
+    could name no sub-agent (ADR 0235). A bare Repository has no main checkout
+    to miss, and a submodule's Git directory records its own.
+    """
+    main = located.records[0]
+    if located.role == "main" or "bare" in main:
+        return []
+    listed = main["worktree"]
+    if not located.git.records_no_checkout(listed):
+        return []
+    remove = shell_command("dashpot", "worktree", "remove", located.path)
+    return [
+        CleanupBlocker(
+            kind="checkout-unknown",
+            detail=f"the records at the main checkout could not be read: Git "
+            f"lists the Git directory {listed} in its place and does not record "
+            f"where it is. An Agent Session, a sub-agent or a Worker Assignment "
+            f"recorded there may concern this Worktree. So that they are "
+            f"checked, run the Cleanup from the main checkout, with {remove} or "
+            f"in a dashboard started there, or list that checkout as a "
+            f"Repository Anchor.",
+        )
+    ]
+
+
 def session_blocker(record: HookRecordClassification) -> CleanupBlocker:
     """The ``agent-session`` blocker of a live or unknown session placed here.
 

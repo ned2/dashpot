@@ -285,7 +285,10 @@ class Git:
         """Whether a path Git lists is a Git directory that records no checkout.
 
         ``--separate-git-dir`` leaves one. A submodule's records its checkout,
-        also when that is gone, until ``git submodule deinit`` unsets it.
+        also when that is gone, until ``git submodule deinit`` unsets it. A bare
+        Repository has no checkout to record. Git's list says it is bare, but
+        an older Git does not from a linked Worktree where ``core.bare`` is in
+        ``config.worktree``, so the directory itself is asked.
         """
         directory = Path(listed)
         if not _is_git_directory(directory):
@@ -293,7 +296,9 @@ class Git:
         asked = self.at(directory).run("config", "--get", "core.worktree")
         # Exit 1 alone means unset. Git fails otherwise, without reading the
         # key, where the checkout it records is gone.
-        return asked.returncode == 1
+        if asked.returncode != 1:
+            return False
+        return self.at(directory).maybe("rev-parse", "--is-bare-repository") != "true"
 
     def _succeeding(self, args: Sequence[str]) -> CommandResult:
         # A non-zero exit here is a failure rather than an answer, so the

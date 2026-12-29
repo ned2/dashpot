@@ -638,6 +638,30 @@ sub-agents waiting on background work of their own, are not checked." Where a
 Lead assigned such a Worker to that Worktree, they also
 [name it](#an-assigned-worker-that-is-not-listed).
 
+#### A main checkout Dashpot does not know
+
+In a Repository made with `git init --separate-git-dir`, Git does not record
+where the main checkout is. The sub-agents and Worker Assignments recorded
+there can be read only when Dashpot is told the place. Where it is not, every
+linked Worktree has a `checkout-unknown` blocker, whether or not a sub-agent is
+listed. Nothing lifts it, the
+[Sub-agent Override](#the-sub-agent-override) included, and no Worktree of that
+Repository is [finished](#a-finished-worktree)
+([ADR 0235](adr/0235-refuse-a-worktree-removal-while-the-main-checkout-is-unknown.md)).
+
+To have the removal assessed as in any Repository, do one of these:
+
+- Run the Cleanup from the main checkout: `dashpot worktree remove PATH` there,
+  or a dashboard started there.
+- List the main checkout as a
+  [Repository Anchor](../README.md#usage), such as in `workspaces.json`.
+
+While the checkout is unknown, the JSON of `dashpot worktree check` gives
+Dashpot's remove command, not Git's, which would check nothing.
+
+A deinitialised submodule reads the same way, until
+`git submodule update --init` gives it a checkout again.
+
 ### Processes inside a Worktree
 
 The `process` blocker is the one occupancy blocker that does not come from
