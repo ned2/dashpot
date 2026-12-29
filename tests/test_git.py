@@ -171,7 +171,7 @@ def test_worktree_records_parses_the_nul_porcelain() -> None:
     assert runner.calls[0][0] == ["git", "worktree", "list", "--porcelain", "-z"]
 
 
-# --- Optional locks ----------------------------------------------------------
+# --- What each adapter tells Git ----------------------------------------------
 
 
 def _run_with_default_adapter(root: Path) -> None:
@@ -214,31 +214,82 @@ def test_production_git_adapters_turn_optional_locks_off(
     invoke: Callable[[Path], None],
     subcommands: list[str],
 ) -> None:
+    # An inherited setting does not turn the optional locks back on.
+    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
+
+    calls = recorded_calls(tmp_path, monkeypatch, "GIT_OPTIONAL_LOCKS", invoke)
+
+    assert [subcommand for subcommand, _ in calls] == subcommands
+    assert {locks for _, locks in calls} == {"0"}
+
+
+def recorded_calls(
+    root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+    invoke: Callable[[Path], None],
+) -> list[tuple[str, str]]:
+    """Each Git command ``invoke`` runs, with what it finds in ``variable``."""
     # A stand-in ``git`` first on PATH records the environment each production
     # adapter hands it, so the assertion reaches past the runner to the process.
-    bin_directory = tmp_path / "bin"
+    bin_directory = root / "bin"
     bin_directory.mkdir()
-    recorded = tmp_path / "recorded"
+    recorded = root / "recorded"
     stand_in = bin_directory / "git"
     stand_in.write_text(
         f"#!{sys.executable}\n"
         "import os, sys\n"
         f"with open({str(recorded)!r}, 'a') as log:\n"
-        "    print(sys.argv[1], os.environ.get('GIT_OPTIONAL_LOCKS', 'unset'), "
-        "file=log)\n"
+        f"    print(sys.argv[1], repr(os.environ.get({variable!r})), file=log)\n"
         "if sys.argv[1:] == ['remote']:\n"
         "    print('origin')\n"
     )
     stand_in.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_directory}:{os.environ['PATH']}")
-    # An inherited setting does not turn the optional locks back on.
-    monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
+    invoke(root)
+    lines = (line.split() for line in recorded.read_text().splitlines())
+    return [(subcommand, value.strip("'")) for subcommand, value in lines]
 
-    invoke(tmp_path)
 
-    calls = [line.split() for line in recorded.read_text().splitlines()]
-    assert [subcommand for subcommand, _ in calls] == subcommands
-    assert {locks for _, locks in calls} == {"0"}
+def _reach_the_remote_from_each_adapter(root: Path) -> None:
+    request = BranchCleanupRequest(root, "feature")
+    for adapter in (Git(root), cleanup_git(request, 10)):
+        adapter.run("ls-remote", "origin")
+        adapter.run("push", "origin", ":feature")
+
+
+# What a person may have set, to limit the transports their Git uses.
+@pytest.mark.parametrize("own", ["https:ssh", None])
+@pytest.mark.parametrize(
+    ("invoke", "reaches"),
+    [
+        (_run_with_default_adapter, {"status": False}),
+        (_run_with_cleanup_preview, {"status": False}),
+        (_run_with_confirmed_cleanup, {"status": False}),
+        (_ask_whether_the_source_is_dirty, {"status": False}),
+        (_run_a_remote_fetch, {"remote": False, "fetch": True}),
+        (_reach_the_remote_from_each_adapter, {"ls-remote": True, "push": True}),
+    ],
+)
+def test_only_a_command_for_a_remote_may_use_a_transport(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    invoke: Callable[[Path], None],
+    reaches: dict[str, bool],
+    own: str | None,
+) -> None:
+    if own is None:
+        monkeypatch.delenv("GIT_ALLOW_PROTOCOL", raising=False)
+    else:
+        monkeypatch.setenv("GIT_ALLOW_PROTOCOL", own)
+
+    calls = recorded_calls(tmp_path, monkeypatch, "GIT_ALLOW_PROTOCOL", invoke)
+
+    # Every call, since two adapters may run the same subcommand.
+    assert set(calls) == {
+        (subcommand, str(own) if reached else "")
+        for subcommand, reached in reaches.items()
+    }
 
 
 # --- Named mutations and undecodable output ----------------------------------

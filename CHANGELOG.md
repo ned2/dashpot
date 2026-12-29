@@ -511,6 +511,18 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Prefer `gh` 2.108.0 or later, since 2.103.0 to 2.107.0 can lose the login even
   when only asked to stop. A Remote Fetch that timed out reads as unknown, not
   failed, and quitting during one says what it waits for.
+- Never fetch in a partial clone (`git clone --filter`) while observing or
+  cleaning up, where Git could ask `gh` for a login and a Cleanup that timed out
+  could then lose it. What Dashpot cannot read there is now unknown, with a
+  Diagnostic, and blocks a removal that depends on it; see "A GitHub login that
+  expires" for how to bring everything into the clone. `dashpot worktree
+  create` still fetches what it needs, and says when it cannot read the base's
+  configuration, where it said the base had none.
+- Show `⊘`, a comparison unavailable, for a Branch whose commits were counted
+  but whose content Git could not compare. It showed `↑`, as if its work had not
+  landed. A Cleanup preview says the same; in its `--json`, such a target's
+  integration `state` is now `unknown` and its blocker `unknown-integration`,
+  where both were `unintegrated`; it still blocks, and still counts the commits.
 - Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
   message says, as one typed `RATE_LIMITED` is.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in

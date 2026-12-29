@@ -11,7 +11,13 @@ from typing import Literal
 
 from ...core.commands import nonzero_exit_fails
 from ...core.errors import DashpotError
-from ...core.git import Git, GitError, mutation_timeout
+from ...core.git import (
+    Git,
+    GitError,
+    git_runner,
+    last_stderr_line,
+    mutation_timeout,
+)
 from ...core.given_paths import resolve_given_path
 from ...core.issue_profile import IssueProfile
 from ...core.pydantic import LaxSequence, PublishedModel
@@ -106,7 +112,11 @@ def create_issue_worktree(
     called.
     """
     anchor = worktree_root(current, git)
-    git = (git if git is not None else Git(anchor, timeout)).at(anchor)
+    if git is None:
+        # A partial clone lacks files the new Worktree checks out, and may lack
+        # the base's Project configuration (ADR 0237).
+        git = Git(anchor, timeout, git_runner(fetches_missing=True))
+    git = git.at(anchor)
     config = load_project_config(anchor)
     issue = resolve_issue(anchor, hint, timeout)
     environment = environ if environ is not None else os.environ
@@ -265,6 +275,17 @@ def _check_base_compatibility(
     """The base revision must carry the anchor's Project and Repository Identity."""
     shown = git.run("show", f"{base_commit}:{PROJECT_CONFIG_NAME}")
     if shown.returncode != 0:
+        # The base may hold the file and Git still not read it, as when a
+        # partial clone cannot reach its remote.
+        listed = git.run(
+            *("ls-tree", "--full-tree", "--name-only"),
+            *(base_commit, "--", PROJECT_CONFIG_NAME),
+        )
+        if listed.returncode != 0 or listed.stdout.strip():
+            return [
+                f"cannot read {PROJECT_CONFIG_NAME} at base {base_ref} "
+                f"({base_commit[:12]}): {last_stderr_line(shown.stderr)}"
+            ]
         return [
             f"base {base_ref} ({base_commit[:12]}) has no {PROJECT_CONFIG_NAME}; "
             f"a session there could be observed but never opt into Issue work; "

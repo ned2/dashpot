@@ -1511,6 +1511,24 @@ def test_only_an_integration_block_against_a_remote_tracking_branch_hints_at_fet
     )
 
 
+@pytest.mark.parametrize("stop", ["", "."])
+def test_a_blocker_shown_by_its_detail_ends_before_the_hint(stop):
+    detail = "its content could not be compared"
+    blocker = CleanupBlocker(kind="unknown-integration", detail=detail + stop)
+
+    def shown(integration_ref: str) -> str:
+        fact = IntegrationFact(
+            integration_ref=integration_ref,
+            unintegrated_commits=2,
+            content_integrated=None,
+        )
+        return blocker_summary(blocker, LOCAL.model_copy(update={"integration": fact}))
+
+    hint = DEFAULT_KEYS.fill(FETCH_HINT)
+    assert shown("refs/remotes/origin/main") == f"{detail}. {hint}"
+    assert shown("refs/heads/main") == detail + stop
+
+
 @pytest.mark.parametrize(
     "detail",
     [

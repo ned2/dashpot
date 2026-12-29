@@ -620,14 +620,6 @@ def _observe_integration(
                 content = assess_content_integration(
                     git, integration_head, branch.head, branch.committed_at
                 )
-                if content is None:
-                    diagnostics.append(
-                        _integration_diagnostic(
-                            anchor,
-                            f"Cannot compare the content of {branch.refname} with "
-                            f"{integration_ref}",
-                        )
-                    )
             except GitError as exc:
                 diagnostics.append(
                     _integration_diagnostic(
@@ -658,7 +650,7 @@ SQUASH_SCAN_SLACK = timedelta(days=1)
 
 def assess_content_integration(
     git: Git, integration_ref: str, branch_ref: str, committed_at: str | None
-) -> bool | None:
+) -> bool:
     """Tell whether the Integration Branch already holds the Branch's content.
 
     Git answers from what it holds, without a fetch. A clean merge of the Branch into
@@ -675,12 +667,10 @@ def assess_content_integration(
     A Branch that changes nothing against its merge base, or shares no history
     with the Integration Branch and so has no merge base, such as
     ``gh-pages``, has no content to find and is ``False``, as is content these
-    facts cannot find; none of them means it is absent from history. ``None``
-    means Git could not answer.
+    facts cannot find; none of them means it is absent from history. Where Git
+    cannot answer, as when a partial clone lacks an object, this raises.
     """
-    integration_tree = git.maybe("rev-parse", f"{integration_ref}^{{tree}}")
-    if integration_tree is None:
-        return None
+    integration_tree = git.text("rev-parse", f"{integration_ref}^{{tree}}")
     # Asked first because ``merge-tree`` refuses unrelated histories, which
     # would read as Git failing to answer for a Branch that simply has none.
     base = merge_base(git, integration_ref, branch_ref)
@@ -689,18 +679,24 @@ def assess_content_integration(
     merged_tree = _merge_tree(git, integration_ref, branch_ref)
     if merged_tree is not None and merged_tree != integration_tree:
         return False
-    # Not ``maybe``, which would strip a space that starts the first path.
-    changed = git.run("diff", "--name-only", "--no-renames", "-z", base, branch_ref)
+    # Not ``text``, which would strip a space that starts the first path.
+    args = ("diff", "--name-only", "--no-renames", "-z", base, branch_ref)
+    with nonzero_exit_fails(GitError):
+        changed = git.run(*args)
     if changed.returncode != 0:
-        return None
+        raise GitError(
+            args,
+            git.root,
+            returncode=changed.returncode,
+            detail=changed.stderr.strip() or "diff failed",
+        )
     paths = {path for path in changed.stdout.split("\0") if path}
     if not paths:
         return False
-    squashed = _squash_commit_exists(
+    if _squash_commit_exists(
         git, integration_ref, branch_ref, base, paths, committed_at
-    )
-    if squashed is not False:
-        return squashed
+    ):
+        return True
     if merged_tree is None:
         return False
     return _replays_unchanged(git, integration_ref, branch_ref, integration_tree)
@@ -757,7 +753,7 @@ def _merge_tree(
 
 def _replays_unchanged(
     git: Git, integration_ref: str, branch_ref: str, integration_tree: str
-) -> bool | None:
+) -> bool:
     """Whether what the Branch did after each of its own commits has landed.
 
     The tip merge compares the Branch with its merge base, so it cannot see a
@@ -768,9 +764,7 @@ def _replays_unchanged(
     Before Git 2.40 no merge can start from a named commit, and the tip merge
     that brought the question here stands: ``True``.
     """
-    listed = git.maybe("rev-list", f"{integration_ref}..{branch_ref}")
-    if listed is None:
-        return None
+    listed = git.text("rev-list", f"{integration_ref}..{branch_ref}")
     # The tip is listed first, and replays nothing.
     for commit in listed.split()[1:]:
         try:
@@ -791,9 +785,9 @@ def _squash_commit_exists(
     base: str,
     paths: set[str],
     committed_at: str | None,
-) -> bool | None:
+) -> bool:
     since = _since_argument(committed_at)
-    listing = git.maybe(
+    listing = git.text(
         "log",
         "--first-parent",
         # ``log.showSignature`` would print a line before a signed commit's.
@@ -806,18 +800,13 @@ def _squash_commit_exists(
         *since,
         f"{base}..{integration_ref}",
     )
-    if listing is None:
-        return None
     for commit, touched in _commits_with_paths(listing):
         if not paths <= touched:
             continue
         squashed = _merge_tree(git, f"{commit}^", branch_ref)
         if squashed is None:
             continue
-        candidate_tree = git.maybe("rev-parse", f"{commit}^{{tree}}")
-        if candidate_tree is None:
-            return None
-        if squashed == candidate_tree:
+        if squashed == git.text("rev-parse", f"{commit}^{{tree}}"):
             return True
     return False
 

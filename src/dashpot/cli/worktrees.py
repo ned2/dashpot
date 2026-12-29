@@ -61,11 +61,11 @@ worktree = App(
     help=(
         "Prepare, inspect, and remove linked Worktrees for Issue work.\n\n"
         "create mutates: one linked Worktree at one path outside every "
-        "Worktree of the Project, on one new Branch, never fetching (ADR "
-        "0008). remove mutates: one linked Worktree, unforced, after a "
-        "read-only preview, and its Branch — locally, at its push remote — "
-        "only when asked (ADR 0019, ADR 0054). check "
-        "is read-only and removes nothing."
+        "Worktree of the Project, on one new Branch, fetching nothing but "
+        "what a partial clone lacks (ADR 0008, ADR 0237). remove mutates: one "
+        "linked Worktree, unforced, after a read-only preview, and its Branch "
+        "— locally, at its push remote — only when asked (ADR 0019, ADR 0054). "
+        "check is read-only and removes nothing."
     ),
 )
 
