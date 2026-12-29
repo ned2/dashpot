@@ -536,11 +536,22 @@ class AgentAncestry:
     when an ancestor could not be observed, such as ``isolated-namespace``.
     ``complete`` says the walk passed every ancestor up to the first process
     and none was a harness; without it, finding none proves nothing.
+    ``shell_daemon`` is the harness whose shell daemon the walk passed before
+    any harness process. The daemon identifies no session, so it is never
+    ``located``.
     """
 
     located: tuple[Harness, ProcessIdentity] | None
     unobservable_reason: str | None = None
     complete: bool = False
+    shell_daemon: Harness | None = None
+
+    @property
+    def nearest_harness(self) -> Harness | None:
+        """The harness this command runs in, by its process or its shell daemon."""
+        if self.shell_daemon is not None:
+            return self.shell_daemon
+        return None if self.located is None else self.located[0]
 
 
 def observe_agent_ancestry(
@@ -561,24 +572,27 @@ def observe_agent_ancestry(
     probe = recorded_process_lookup(lookup, pid_namespace())
     pid = os.getppid()
     seen: set[int] = set()
+    daemon: Harness | None = None
     for _ in range(12):
         if pid <= 0 or pid in seen:
             break
         seen.add(pid)
         observed = probe(pid)
         if isinstance(observed, ProcessUnobservable):
-            return AgentAncestry(None, observed.reason)
+            return AgentAncestry(None, observed.reason, shell_daemon=daemon)
         if not isinstance(observed, ProcessPresent):
             break
         info = observed.identity
         for name, matches in hosts.items():
             if matches(info):
-                return AgentAncestry((name, info))
+                return AgentAncestry((name, info), shell_daemon=daemon)
+            if daemon is None and ADAPTERS[name].is_shell_daemon(info):
+                daemon = name
         pid = info.parent_pid
     if lookup is host_process_lookup and process_namespace_is_isolated():
         # The harness may run outside the namespace the walk could not leave.
-        return AgentAncestry(None, "isolated-namespace")
-    return AgentAncestry(None, complete=pid <= 0)
+        return AgentAncestry(None, "isolated-namespace", shell_daemon=daemon)
+    return AgentAncestry(None, complete=pid <= 0, shell_daemon=daemon)
 
 
 @cache

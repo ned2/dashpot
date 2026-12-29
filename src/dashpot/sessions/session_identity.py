@@ -196,8 +196,9 @@ def _no_session_message(ancestry: AgentAncestry, environment: Mapping[str, str])
         "no supported agent session encloses this command; Issue work opt-in "
         f"must run from inside a running {harness_alternatives()} session"
     )
-    in_opencode = ancestry.located is not None and ancestry.located[0] == "opencode"
-    refusal = opencode_shell_refusal(environment, in_opencode)
+    refusal = opencode_shell_refusal(
+        environment, in_opencode=ancestry.nearest_harness == "opencode"
+    )
     if refusal is not None:
         message += f" ({refusal})"
     if unobservable_reason == "isolated-namespace":

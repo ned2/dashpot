@@ -489,6 +489,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   when `XDG_CONFIG_HOME` or the `worktree_root` setting names one, on default
   settings, with a Diagnostic that says why, and when `XDG_STATE_HOME` or
   `DASHPOT_STATE_DIR` does, without Agent Runs.
+- Say why `dashpot work start` is refused when a command carries OpenCode's
+  variables without the mark Dashpot's plugin gives an agent's command, also in
+  a shell under an `opencode-pty` daemon whose own server has been replaced, as
+  an update can do. There the refusal said only that no session encloses the
+  command. `dashpot integrate opencode --status` now gives the same reason as a
+  refused command, there and below a running server.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
