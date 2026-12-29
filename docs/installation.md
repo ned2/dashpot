@@ -835,15 +835,30 @@ hosts them:
 | Codex launched with `--disable daemon_auto_start` while no daemon runs (0.160.0) | The launching terminal's environment. While a daemon runs, Codex 0.166.0 and 0.180.0 stop first to ask how to run. |
 | OpenCode, shared service (2.0.22) | The environment of the client that last opened, continued or moved the session. A service restart drops what clients sent, so until a client continues the session, prompts through the HTTP API get the service's own environment, as does a session used only through that API. Whether a TUI can take a variable away, as `opencode run` does, was not measured. |
 | OpenCode, `--standalone` (2.0.22) | The client's environment. |
-| Claude Code, `--bg` (2.1.287, 2.1.289) | The environment of the shell that first started the supervisor, for every later `--bg` session too, whichever session dispatches it. |
-| Claude Code, in a terminal or with `-p` | Not measured in a linked Worktree. The commands are children of the `claude` process. |
+| Claude Code, in a terminal or with `-p` (2.1.358) | The launching terminal's environment, in a linked Worktree too. |
+| Claude Code, `--bg` (2.1.287, 2.1.289, 2.1.358) | The environment of the shell that started the supervisor, for every later `--bg` session too, whichever session dispatches it. A new supervisor takes the environment of the shell whose dispatch starts it. |
+
+A Sub-agent's commands get what its session's do (measured on Claude Code
+2.1.358). Claude Code has three more sources, which reached `-p` and `--bg`
+sessions there. The first and last were measured in a terminal session too:
+
+- **`env` in the main checkout's `.claude/settings.local.json`** applies in its
+  linked Worktrees too. A linked Worktree's own file applies beside it, but for
+  a variable both set, the main checkout's value wins (measured with `-p`).
+- **`env` in a `--settings` file** applies to the one session it is given to.
+- **What a `SessionStart` hook writes to `CLAUDE_ENV_FILE`** reaches the
+  session's commands. A `CwdChanged` hook can write there too, but
+  `EnterWorktree` and `ExitWorktree` do not fire it: a session that moves with
+  them keeps the variables it had.
 
 These were measured on Linux with synthetic variables:
 [Codex 0.160.0 and OpenCode](spikes/linked-worktree-environment-spike.md),
 [Codex 0.166.0](spikes/codex-lead-launch-qualification-spike.md#3-environment-and-host-process)
 and [0.180.0](agent-harness-server-client-reference.md#codex-lead-launches-at-01800),
 [a daemon restart](agent-harness-server-client-reference.md#shell-snapshots-at-01800),
-and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289).
+and Claude Code
+[2.1.287 and 2.1.289](agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)
+and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
 
 #### Risks in each harness
 
@@ -870,8 +885,10 @@ and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-ses
   that has the new one. The restart lets running turns finish and keeps the
   conversations, but
   [orphans the Agent Run](agent-sessions.md#codex-hosting-modes) of every
-  session on the daemon. When a Claude Code supervisor takes a new environment
-  was not measured.
+  session on the daemon. For Claude Code, run `claude daemon stop --any`, then
+  dispatch from a terminal that has the new one. That stops every `--bg`
+  session, unless you add `--keep-workers`, and a session kept that way keeps
+  its old environment until its process is replaced.
 - **OpenCode's shared service takes the token from the client.** Continuing a
   session with `opencode run` from a terminal without the token takes it away;
   continue it from a terminal that has it.
@@ -882,6 +899,10 @@ and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-ses
   `hosts.yml` in a `GH_CONFIG_DIR` directory worked
   ([measured on 0.166.0](spikes/codex-worker-push-transport-spike.md)); a
   keyring was not measured.
+- **Claude Code's commands found a plain `hosts.yml`** from a terminal
+  session, `-p` and `--bg`, and in a `GH_CONFIG_DIR` directory
+  ([measured on 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
+  Its own command sandbox was off, and a keyring was not measured.
 - **Any program you run can read a plain `hosts.yml`.** Other users cannot:
   `gh` creates it with mode `0600`.
 - **A token that a Codex daemon or Claude Code supervisor started with
@@ -898,8 +919,8 @@ and [Claude Code `--bg`](agent-harness-server-client-reference.md#background-ses
   its own terminal's value, and a Claude Code `--bg` session can be given its
   own with `--settings`, since a path is no secret.
 
-Not measured: Claude Code or OpenCode with a stored login, and what either
-writes to disk of its environment.
+Not measured: OpenCode with a stored login, and what it writes to disk of its
+environment. Claude Code 2.1.358 left a token it had only inherited in no file.
 
 #### Keep secrets off the command line
 
@@ -912,9 +933,24 @@ Do not start a harness with a secret among its arguments, as in
   the whole command line of the session's Host Process, in a file only you can
   read (mode `0600`). The file normally goes when the session ends. It stays
   longer when the session leaves a sub-agent working, or crashes.
+  [#854](https://github.com/ned2/dashpot/issues/854) tracks keeping less of it.
+- For a `--bg` session, Claude Code keeps an inline `--settings` value itself,
+  in two files only you can read: `daemon/roster.json` in its configuration
+  directory, until `claude daemon stop --any` ends the sessions (not measured
+  with `--keep-workers`), and `jobs/<job>/state.json` there, until `claude rm`
+  or its clean-up of old sessions, 30 days by default.
 
-Claude Code's `--settings` also takes a file's path. The file then holds the
-secret, so make it private to you.
+A `--bg` session is no exception to the first two. The command that dispatches
+it shows the argument while it runs. The session's own command line often shows
+no `--settings`, because Claude Code hands the session to a process that is
+already running. But the argument is there when no such process is ready, and
+whenever Claude Code replaces a session's process that died
+([measured on 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
+
+Give Claude Code a file instead, with `--settings <file>` and the file's
+absolute path. Only the path is then on the command line and in those records.
+The file holds the secret, so make it private to you with `chmod 600`, and keep
+it for as long as the session may be restarted.
 
 #### Starting a session from another session
 
