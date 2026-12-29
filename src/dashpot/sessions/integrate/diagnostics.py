@@ -31,7 +31,12 @@ from ..hook_scan import (
     StaleSessionRecord,
     summarize_session_records,
 )
-from ..processes import ProcessAbsent, ProcessLookup, ProcessUnobservable
+from ..processes import (
+    ProcessAbsent,
+    ProcessLookup,
+    ProcessUnobservable,
+    observe_agent_ancestry,
+)
 from ..session_exits import named_subagents
 from .registry import HarnessIntegration
 
@@ -92,7 +97,11 @@ def claimed_identity_status(
     if claim is None or claim.harness != spec.harness:
         claim = adapter(spec.harness).claim_session_identity(environ)
     if claim is None and spec.harness == "opencode":
-        refusal = opencode_shell_refusal(environ, in_opencode=False) or (
+        # Asked as a refused ``work`` command asks it, so both say the same.
+        ancestry = observe_agent_ancestry(lookup)
+        refusal = opencode_shell_refusal(
+            environ, in_opencode=ancestry.nearest_harness == "opencode"
+        ) or (
             "only a shell OpenCode ran for its agent, prepared by the plugin, "
             "carries one"
         )

@@ -142,6 +142,10 @@ def _serves_nobody(_process: ProcessIdentity) -> bool:
     return False
 
 
+def _keeps_no_daemon(_process: ProcessIdentity) -> bool:
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class HarnessAdapter:
     """One supported harness's process and session identity contract."""
@@ -195,6 +199,11 @@ class HarnessAdapter:
     # beside the hooks, so it says neither when a turn ended nor where the session
     # is (ADR 0223).
     names_asker: bool = True
+    # Whether a process is a daemon this harness keeps to run its shells under.
+    # It is never a Host Process and identifies no session, but it may outlive
+    # the Host Process that started it, and then it alone says that a shell
+    # below it runs in the harness.
+    is_shell_daemon: Callable[[ProcessIdentity], bool] = _keeps_no_daemon
 
 
 def is_codex_host_process(process: ProcessIdentity) -> bool:
@@ -431,12 +440,33 @@ def is_opencode_host_process(process: ProcessIdentity) -> bool:
     it runs under an ``opencode-pty`` daemon, which is no Host Process: the
     walk passes it and reaches the server that started it. Once another
     release's server has replaced that one, the daemon is an orphan and no
-    server is the shell's ancestor, so only the plugin's claim names it. The
-    curl install names the executable ``opencode`` and the npm one
+    server is the shell's ancestor, so only the plugin's claim names it, and
+    :func:`is_opencode_shell_daemon` only explains a refusal there. The curl
+    install names the executable ``opencode`` and the npm one
     ``opencode.exe``, on Linux too. A client, the TUI included, is never a
     shell's ancestor, so the nearest match is always the server.
     """
     return Path(process.command).name.lower() in {"opencode", "opencode.exe"}
+
+
+# The daemon's own subcommand, at the start of the argument vector. The
+# executable's path is matched up to its name, so a home directory with a
+# space in it still reads as one path.
+OPENCODE_SHELL_DAEMON_ARGUMENTS = re.compile(r"^(?:/.*/)?opencode-pty daemon(?: |$)")
+
+
+def is_opencode_shell_daemon(process: ProcessIdentity) -> bool:
+    """Whether a process is the ``opencode-pty`` daemon OpenCode runs shells under.
+
+    Measured on Linux at 2.6.7, it runs as ``<cache>/opencode-pty daemon
+    --runtime-dir <dir> --name <id>``. Both the executable's name and that
+    subcommand must match, so a process with a similar name, or one that only
+    names the daemon in its arguments, is not taken for it.
+    """
+    return (
+        Path(process.command).name == "opencode-pty"
+        and OPENCODE_SHELL_DAEMON_ARGUMENTS.match(process.arguments or "") is not None
+    )
 
 
 # How an OpenCode Host Process serves its sessions: the shared per-user
@@ -510,10 +540,11 @@ def opencode_shell_refusal(environ: Mapping[str, str], in_opencode: bool) -> str
     shell, run through OpenCode's shell route (the TUI's ``!``),
     keeps the plugin's pid but loses the variables OpenCode sets only for a
     model's shell. A terminal runs no plugin hook, so it carries no pid;
-    ``in_opencode`` says whether an OpenCode server is its ancestor. A
-    model's shell on a server that has not loaded the plugin carries
-    OpenCode's own variables without the pid, as a terminal that inherited
-    them does, so that shell is told both.
+    ``in_opencode`` says whether OpenCode is the nearest harness above it, by
+    its server or by a shell daemon that outlived one. A model's shell on a
+    server that has not loaded the plugin carries OpenCode's own variables
+    without the pid, as a terminal that inherited them does, so that shell is
+    told both.
     """
     if _opencode_claim(environ) is not None:
         return None
@@ -593,6 +624,7 @@ OPENCODE = HarnessAdapter(
     claim_session_identity=_opencode_claim,
     locates=_opencode_locates,
     records_displayed_sessions=True,
+    is_shell_daemon=is_opencode_shell_daemon,
 )
 
 ADAPTERS: dict[Harness, HarnessAdapter] = {

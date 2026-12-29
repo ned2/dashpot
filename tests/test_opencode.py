@@ -18,6 +18,7 @@ import json
 import subprocess
 import time
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,17 @@ SERVER = ProcessIdentity(
 REPLACEMENT = ProcessIdentity(
     4300, 1, "opencode", "Thu Oct 01 10:00:00 2026", SERVER.arguments
 )
+# The daemon a server runs its shells under, as the retained 2.6.7 trace
+# recorded it (``issue-163-opencode-2.6.7-trace.jsonl``).
+SHELL_DAEMON = ProcessIdentity(
+    4110,
+    4100,
+    "opencode-pty",
+    "Thu Oct 01 09:00:05 2026",
+    "/home/person/.cache/opencode/bin/opencode-pty/0.6.1-601fc891dd061e87/"
+    "opencode-pty daemon --runtime-dir /home/person/.local/state/opencode/pty "
+    "--name ef66d0ad-875b-4378-859b-97c7b50dc297",
+)
 ROOT = "ses_f05e57dcaffegJ87K4r5rjvjSs"
 CHILD = "ses_f05e56ef6ffevvmI30laCCAoGe"
 FORK = "ses_f05e56a73ffeklp3IYeT79oPjQ"
@@ -100,7 +112,8 @@ def below(monkeypatch: pytest.MonkeyPatch) -> Callable[..., ProcessLookup]:
     """Build a lookup whose ancestry walk meets ``hosts`` above a shell, nearest first.
 
     The helper and every shell are direct children of the server, as at
-    2.0.22; every PID not named is gone.
+    2.0.22, unless a test names ``SHELL_DAEMON`` first; every PID not named
+    is gone.
     """
     monkeypatch.setattr("dashpot.sessions.processes.os.getppid", lambda: SHELL_PID)
 
@@ -1262,6 +1275,116 @@ def test_opencodes_variables_without_the_plugins_mark_name_both_causes(
         "'dashpot integrate opencode --status', then run 'opencode reload'" in message
     )
     assert "or it runs in an OpenCode terminal" in message
+
+
+# Where a shell OpenCode runs stands: directly below the server at 2.0.22, and
+# at 2.6.7 below the daemon of a running server, or of one another release's
+# TUI replaced, which init adopted. A terminal was measured directly below the
+# server at 2.6.7 too, so a command without variables is here only to show
+# that the daemon changes no explanation.
+BELOW_A_SHELL_DAEMON = pytest.mark.parametrize(
+    "hosts",
+    [
+        pytest.param((SERVER,), id="server"),
+        pytest.param((SHELL_DAEMON, SERVER), id="daemon-of-a-server"),
+        pytest.param((SHELL_DAEMON,), id="orphaned-daemon"),
+    ],
+)
+
+
+@BELOW_A_SHELL_DAEMON
+@pytest.mark.parametrize(
+    ("environ", "explanation"),
+    [
+        pytest.param(
+            {},
+            "this command runs in an OpenCode terminal, which is no agent's "
+            "command; only an agent's command can opt in",
+            id="no-variables",
+        ),
+        pytest.param(
+            {"OPENCODE_SESSION_ID": ROOT, "OPENCODE": "1"},
+            "this command carries OpenCode's session variables but not the mark "
+            "Dashpot's plugin gives an agent's command",
+            id="server-without-the-plugin",
+        ),
+        pytest.param(
+            {"DASHPOT_OPENCODE_PID": str(SERVER.pid)},
+            "this command runs in a shell the user started in OpenCode",
+            id="user-shell",
+        ),
+    ],
+)
+def test_a_shell_daemon_leaves_a_refusals_explanation_as_below_its_server(
+    tmp_path: Path,
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    hosts: tuple[ProcessIdentity, ...],
+    environ: Mapping[str, str],
+    explanation: str,
+) -> None:
+    lookup = below(*hosts)
+
+    with pytest.raises(IssueWorkError) as refused:
+        start_issue_work(project, "build-observer", lookup=lookup, environ=environ)
+
+    assert f"({explanation}" in str(refused.value)
+    # ``--status``, where a refusal sends its reader, explains it the same way.
+    (status,) = claimed_here(tmp_path, project, lookup, environ)
+    assert f"none for OpenCode ({explanation}" in status
+
+
+def test_a_claim_below_an_orphaned_shell_daemon_opts_in(
+    project: Path, below: Callable[..., ProcessLookup], server: Server
+) -> None:
+    server.turn(project)
+    orphaned = below(SHELL_DAEMON)
+
+    def lookup(pid: int) -> ProcessObservation:
+        # The server the claim names runs, but is no ancestor of the shell.
+        return ProcessPresent(SERVER) if pid == SERVER.pid else orphaned(pid)
+
+    start_issue_work(project, "build-observer", lookup=lookup, environ=server.claim())
+
+    (held,) = WorkStore(project).active()[0]
+    assert held.session_process is not None
+    assert held.session_process.pid == SERVER.pid
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        pytest.param(
+            replace(SHELL_DAEMON, command="opencode-pty-notes"), id="another-name"
+        ),
+        pytest.param(
+            replace(SHELL_DAEMON, arguments="opencode-pty --help"),
+            id="another-command",
+        ),
+        pytest.param(
+            replace(SHELL_DAEMON, command="vim", arguments="vim opencode-pty daemon"),
+            id="named-in-arguments",
+        ),
+        # A Claude Code session started in an OpenCode terminal is nearer.
+        pytest.param(CLAUDE, id="nearer-harness"),
+    ],
+)
+def test_a_shell_not_directly_in_opencode_is_not_told_it_is(
+    tmp_path: Path,
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    host: ProcessIdentity,
+) -> None:
+    hosts = (host, SHELL_DAEMON) if host is CLAUDE else (host,)
+    lookup = below(*hosts)
+
+    with pytest.raises(IssueWorkError) as refused:
+        start_issue_work(project, "build-observer", lookup=lookup, environ={})
+
+    assert "no supported agent session encloses this command" in str(refused.value)
+    assert "OpenCode terminal" not in str(refused.value)
+    (status,) = claimed_here(tmp_path, project, lookup, {})
+    assert "only a shell OpenCode ran for its agent" in status
 
 
 @pytest.mark.parametrize(

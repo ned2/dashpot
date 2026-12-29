@@ -338,6 +338,39 @@ def test_opencode_adapter_claims_only_a_models_shell_the_plugin_prepared() -> No
         assert OPENCODE.claim_session_identity({**complete, variable: value}) is None
 
 
+PTY = "/home/a person/.cache/opencode/bin/opencode-pty/0.6.1-601fc891dd061e87"
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments", "daemon"),
+    [
+        (
+            "opencode-pty",
+            f"{PTY}/opencode-pty daemon --runtime-dir /run --name 1",
+            True,
+        ),
+        # macOS reports the executable's whole path as its command.
+        (f"{PTY}/opencode-pty", f"{PTY}/opencode-pty daemon --name 1", True),
+        ("opencode-pty", "opencode-pty daemon", True),
+        ("opencode-pty", None, False),
+        ("opencode-pty", f"{PTY}/opencode-pty attach daemon", False),
+        ("opencode-pty", f"{PTY}/opencode-pty daemonize", False),
+        ("my-opencode-pty", f"{PTY}/opencode-pty daemon", False),
+        ("bash", f"bash {PTY}/opencode-pty daemon", False),
+    ],
+)
+def test_only_opencodes_own_daemon_is_its_shell_daemon(
+    command: str, arguments: str | None, daemon: bool
+) -> None:
+    process = ProcessIdentity(10, 1, command, STARTED, arguments)
+
+    assert OPENCODE.is_shell_daemon(process) is daemon
+    # It never becomes a Host Process, and no other harness claims it.
+    assert not any(found.is_host_process(process) for found in ADAPTERS.values())
+    assert not CODEX.is_shell_daemon(process)
+    assert not CLAUDE_CODE.is_shell_daemon(process)
+
+
 def test_opencode_shell_refusal_says_which_shell_it_is() -> None:
     assert opencode_shell_refusal({}, in_opencode=False) is None
     user = opencode_shell_refusal({"DASHPOT_OPENCODE_PID": "4100"}, in_opencode=True)

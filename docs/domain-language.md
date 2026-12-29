@@ -606,6 +606,10 @@ Relocation. One Host Process can serve several Agent Sessions, which never makes
 Adapter says whether it is exclusive to one session. A supervisor, PTY host,
 client or terminal attached to a server is not a Host Process and is not recorded
 ([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)).
+Nor is a **shell daemon**, a process a harness keeps to run its shells under,
+such as OpenCode's `opencode-pty`, where a PTY host holds one worker: it only
+shows that a shell runs in that harness, even after the server that started
+it has exited.
 _Avoid_: backend, server, runtime, or worker as synonyms without saying which
 process is meant; the supervisor as a session's process
 

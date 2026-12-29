@@ -44,6 +44,39 @@ class ProcessLookupTests(unittest.TestCase):
 
         self.assertEqual(AgentAncestry(("claude-code", claude)), result)
 
+    def test_a_walk_remembers_a_shell_daemon_nearer_than_any_harness(self) -> None:
+        daemon = ProcessIdentity(
+            10, 20, "opencode-pty", "Tue Aug 25 01:00:00 2026", "opencode-pty daemon"
+        )
+        claude = ProcessIdentity(20, 1, "claude", "Tue Aug 25 00:59:00 2026")
+        beneath = replace(claude, pid=10, parent_pid=20)
+        above = replace(daemon, pid=20, parent_pid=1)
+
+        def walk(chain: dict[int, ProcessIdentity], **options: Any) -> AgentAncestry:
+            with mock.patch("dashpot.sessions.processes.os.getppid", return_value=10):
+                return observe_agent_ancestry(table_lookup(chain), **options)
+
+        passed = walk({10: daemon, 20: claude})
+        self.assertEqual(("claude-code", claude), passed.located)
+        self.assertEqual("opencode", passed.nearest_harness)
+        # The harness itself is nearer, so the walk never reaches the daemon.
+        nearer = walk({10: beneath, 20: above})
+        self.assertEqual("claude-code", nearer.nearest_harness)
+        # A walk for one harness knows only that harness's daemon.
+        filtered = walk({10: daemon, 20: claude}, harness="claude-code")
+        self.assertEqual("claude-code", filtered.nearest_harness)
+        # An ancestor that cannot be observed takes nothing from the daemon.
+        with mock.patch("dashpot.sessions.processes.os.getppid", return_value=10):
+            stopped = observe_agent_ancestry(
+                lambda pid: (
+                    ProcessPresent(daemon)
+                    if pid == 10
+                    else ProcessUnobservable(pid, "ps-failed")
+                )
+            )
+        self.assertEqual("ps-failed", stopped.unobservable_reason)
+        self.assertEqual("opencode", stopped.nearest_harness)
+
     def test_a_codex_walk_skips_the_sandbox_helper(self) -> None:
         sandbox = ProcessIdentity(
             10,

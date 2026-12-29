@@ -1233,7 +1233,11 @@ session's claim is refused. A command run with the TUI's `!` and a terminal
 opened in OpenCode carry no claim, and a refused `work` command says which
 one it is. A model's command on a server that has not loaded the plugin
 carries OpenCode's variables without the pid, as a terminal that inherited
-them does, and its refusal names both causes. Each shell waits at most 3 s
+them does, and its refusal names both causes. It still does under a daemon
+whose server has been replaced: the `opencode-pty daemon` process outlives the
+server that started it, the replacement's shells can run under it too, and
+Dashpot recognises it. `dashpot integrate opencode --status` gives the same
+reasons as a refused command. Each shell waits at most 3 s
 for the server's publications already admitted, so a session's first command
 finds its record; a missing or stalled helper delays a command by no more
 than that.
