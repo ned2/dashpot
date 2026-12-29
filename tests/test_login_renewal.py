@@ -177,6 +177,38 @@ def test_the_dashboards_exit_releases_the_thread_and_signals_no_gh(
     wait_for(tmp_path / "stored")
 
 
+def test_a_slow_answer_reaches_the_dashboard_whole(
+    left: LeftRunning, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The thread looks for an exit many times while the answer comes in.
+    monkeypatch.setattr(commands, "_EXIT_CHECK", 0.01)
+    running = RunningCommands()
+    results: list[CommandResult] = []
+    script = (
+        "import sys, time\n"
+        "for part in ('one', 'two', 'three'):\n"
+        "    print(part, flush=True); print(part, file=sys.stderr, flush=True)\n"
+        "    time.sleep(0.1)\n"
+    )
+
+    def request() -> None:
+        running.adopt()
+        results.append(
+            run_command(
+                [sys.executable, "-c", script], Path.cwd(), 60, may_renew_login=True
+            )
+        )
+
+    thread = Thread(target=request)
+    thread.start()
+    thread.join(PROMPT)
+
+    (result,) = results
+    assert (result.returncode, result.stdout) == (0, "one\ntwo\nthree\n")
+    assert result.stderr == result.stdout
+    assert len(left) == 0
+
+
 @pytest.mark.usefixtures("spent_first")
 def test_an_interrupt_of_the_runner_leaves_the_gh_too(
     tmp_path: Path, left: LeftRunning
@@ -320,10 +352,12 @@ while not (here / "ended").exists():
 
     left.add(process, started=time.monotonic())
 
-    # One helper has ended and the other has not, so the group still runs.
-    time.sleep(0.2)
-    assert len(left) == 1
-    (tmp_path / "finish").touch()
+    try:
+        # One helper has ended and the other has not, so the group still runs.
+        time.sleep(0.2)
+        assert len(left) == 1
+    finally:
+        (tmp_path / "finish").touch()
     drained(left)
     assert not (tmp_path / "answer").exists()
 
