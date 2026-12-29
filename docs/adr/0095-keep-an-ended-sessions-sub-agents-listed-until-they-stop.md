@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0132-refuse-a-session-end-only-on-another-named-host-process.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md, 0207-let-a-person-forget-named-sub-agents-of-any-session.md
+amended-by: 0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md, 0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md, 0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md, 0132-refuse-a-session-end-only-on-another-named-host-process.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md, 0207-let-a-person-forget-named-sub-agents-of-any-session.md, 0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md
 ---
 
 # Keep an ended session's sub-agents listed until they stop
@@ -230,3 +230,7 @@ anything for long:
   `work forget-subagents` forgets the sub-agents a person names, of a live
   session too. Without it the command is as decided here, and either form's
   outcome names the sub-agents it forgot.
+- Amended by [ADR 0225](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)
+  ([#595](https://github.com/ned2/dashpot/issues/595)): an end that names no
+  Host Process, beside a record that names none, keeps the sub-agents whose
+  Host Process is recorded unreadably.

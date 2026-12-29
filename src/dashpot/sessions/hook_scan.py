@@ -35,6 +35,7 @@ from .processes import (
     ProcessIdentity,
     ProcessKey,
     ProcessLookup,
+    SessionProcessRecord,
     host_process_lookup,
 )
 from .session_matching import SessionEvidence
@@ -189,7 +190,7 @@ class StaleSessionRecord:
     pid: int | None
     outcome: Literal["gone", "ended"]
     # Each Sub-agent keeping an ended or gone record, with the Host Process
-    # that runs it; None means its process is unreadable (ADR 0107).
+    # that runs it; None means its process is unnamed or unreadable (ADR 0107).
     retained_subagents: tuple[tuple[str, ProcessKey | None], ...] = ()
 
 
@@ -619,8 +620,10 @@ class SessionHistory:
     session may run where it places it, unless a fresher record that is
     over (ended, or gone) ends it. An over record speaks for its own Host
     Process only, so it ends an older record of that process, or of none
-    named, which is no evidence of another (ADR 0132), and never an older
-    record another named process still holds: a Codex client whose resumed
+    named, which is no evidence of another (ADR 0132). One that names no
+    process itself, as an end keeping a sub-agent recorded unreadably may
+    leave, ends only an older record that names none (ADR 0225). It never ends
+    an older record another named process still holds: a Codex client whose resumed
     successor exited, or a Host Process still running after another one's
     ``SessionEnd`` (ADR 0107). The session is placed by its freshest current
     record, and is over when it has none.
@@ -660,10 +663,7 @@ class SessionHistory:
             record = scanned.record
             if record.over:
                 over.append(record)
-            elif all(
-                names_another_process(ended.published, record.published)
-                for ended in over
-            ):
+            elif not any(_supersedes(ended, record) for ended in over):
                 found.append(scanned)
         return tuple(found)
 
@@ -741,6 +741,19 @@ class SessionHistory:
             or scanned.record.retains_subagents
             or scanned.record.retains_other_host_subagents
         )
+
+
+def _supersedes(
+    over: HookRecordClassification, older: HookRecordClassification
+) -> bool:
+    """Whether a fresher record that is ``over`` ends the live or unknown ``older`` one.
+
+    One that names no Host Process says nothing of a process ``older`` names,
+    which may still run the session and its sub-agents (ADR 0225).
+    """
+    if over.process_key is None:
+        return older.process_key is None
+    return not names_another_process(over.published, older.published)
 
 
 def _listed_parents(records: Iterable[ScannedRecord]) -> SubagentParents:
@@ -921,9 +934,9 @@ def summarize_session_records(
                     retained_subagents=tuple(
                         (
                             agent,
-                            None
-                            if (host := hosts[agent]) is None
-                            else host.identity.key,
+                            host.identity.key
+                            if isinstance(host := hosts[agent], SessionProcessRecord)
+                            else None,
                         )
                         for agent in record.live_subagents
                     ),

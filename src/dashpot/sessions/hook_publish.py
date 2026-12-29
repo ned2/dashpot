@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,8 +30,8 @@ from .hook_records import (
     build_hook_record,
     ends_subagent,
     follows_session_record,
-    hosts_subagent,
     is_child_record,
+    may_host_subagent,
     names_another_process,
     project_session_store,
     session_start_kind,
@@ -453,19 +453,25 @@ def _stop_kept_elsewhere(
     the session's own live records as well (ADR 0102); another live
     session's records are left as they are. A record of the stop's own
     session that names another Host Process lists the sub-agent under its
-    own process's tag, and lets it go too (ADR 0107). The record the stop
+    own process's tag, and lets it go too (ADR 0107), as does one that
+    records the sub-agent's process unreadably, whichever process the stop
+    comes from, if any is known (ADR 0225). The record the stop
     was written to is skipped: a start of the same agent may already have
     listed it there again. Each store re-reads its record under its lock.
     """
     agent = record.delegate
-    if identity is None or agent is None:
+    if agent is None:
         return
-    candidates = {
-        item.path: item
-        for item in _process_records(record, identity, worktrees, directory)
-    }
+    candidates = (
+        {}
+        if identity is None
+        else {
+            item.path: item
+            for item in _process_records(record, identity, worktrees, directory)
+        }
+    )
     for item in session_records:
-        if hosts_subagent(item.record, agent, record.session_process):
+        if may_host_subagent(item.record, agent, record.session_process):
             candidates.setdefault(item.path, item)
     for item in candidates.values():
         if agent not in item.record.live_subagents or same_path(item.path, written_to):
@@ -592,14 +598,16 @@ def _release_moved_from(
 
 
 def _freshest_elsewhere(
-    records: Iterable[StoredSessionRecord], *, follows: bool
+    records: Sequence[StoredSessionRecord], *, follows: bool
 ) -> StoredSessionRecord | None:
     """The session's freshest record of ``records``, the session's across its stores.
 
     It routes an event that ``follows`` it, as a Sub-agent's does, and seeds
     a session-scoped event that moves the session to another store. An ended
     record seeds nothing, but one kept for the sub-agents its session left
-    working routes their events to it (ADR 0095).
+    working routes their events to it (ADR 0095). One that names no Host
+    Process does so only where no record that is not ended names one, since it
+    supersedes none of those (ADR 0225).
 
     This differs on purpose from ``SessionHistory.freshest_current``: a hook
     probes no Host Process, so it cannot tell a gone record from a live one,
@@ -607,8 +615,16 @@ def _freshest_elsewhere(
     (``freshest_first``), and a seed counts only when it names the event's
     own process (ADR 0134).
     """
+    held = any(
+        not item.record.ended and item.process_key is not None for item in records
+    )
     return freshest_stored_record(
         item
         for item in records
-        if item.record.state != "ended" or (follows and item.record.live_subagents)
+        if not item.record.ended
+        or (
+            follows
+            and item.record.live_subagents
+            and (item.process_key is not None or not held)
+        )
     )

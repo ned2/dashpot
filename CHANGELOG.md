@@ -495,6 +495,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   an update can do. There the refusal said only that no session encloses the
   command. `dashpot integrate opencode --status` now gives the same reason as a
   refused command, there and below a running server.
+- Keep a sub-agent listed, and its Worktree out of Cleanup, when its session's
+  record says another process runs it but not readably which. The session's next
+  event took the sub-agent as its own process's, or dropped it. It is now listed
+  until it stops, or until you run `dashpot work forget-subagents`.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

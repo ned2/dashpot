@@ -207,6 +207,7 @@ class HookRecord(PersistedRecord):
     # than the one ``sessionProcess`` names, as a second Host Process's
     # events leave it; an agent absent here is the record's own (ADR 0107).
     # One whose entry is malformed maps to None: its Host Process is unknown.
+    # A store writes that entry back as null, which reads the same (ADR 0225).
     subagent_processes: Annotated[
         dict[str, SessionProcessRecord | None], BeforeValidator(_readable_hosts)
     ] = Field(default_factory=dict)
@@ -357,12 +358,12 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
     """The JSON object a store writes for ``record``, fields a newer Dashpot wrote included.
 
     ``subagentProcesses`` is left out while no listed sub-agent runs in
-    another process, so a record of one Host Process keeps the shape it had
-    before ADR 0107, ``lastSessionStartAt`` while the store has seen no
-    ``SessionStart``, ``promptId``, ``overtakenPromptIds`` and
-    ``subagentPrompts`` while there is no such prompt, ``subagentParents``
-    while no listed sub-agent's parent is known, and ``permissionAsks`` while
-    no ask is open.
+    another process or one recorded unreadably, so a record of one Host
+    Process keeps the shape it had before ADR 0107, ``lastSessionStartAt``
+    while the store has seen no ``SessionStart``, ``promptId``,
+    ``overtakenPromptIds`` and ``subagentPrompts`` while there is no such
+    prompt, ``subagentParents`` while no listed sub-agent's parent is known,
+    and ``permissionAsks`` while no ask is open.
     """
     omitted: set[str] = set()
     if not record.subagent_processes:
@@ -453,13 +454,14 @@ def ends_subagent(record: HookRecord) -> bool:
     )
 
 
-# Each listed sub-agent with the Host Process recorded as running it. None is
-# a process no record names, or names unreadably: the publisher takes that
-# sub-agent to be its session's own, as far as anything can tell, so it is
-# written untagged and goes with the session's own process. That differs on
-# purpose from a scan, which reads an unreadable tag as a process not proved
-# gone (ADR 0107): the store writes no tag it cannot read back (ADR 0134).
-SubagentHosts = dict[str, SessionProcessRecord | None]
+# The Host Process recorded as running a listed sub-agent, in three cases kept
+# apart (ADR 0225). A process is the one a record names. ``"unreadable"`` is a
+# recorded process that cannot be read: nothing says which it is, so it is
+# never taken for an event's, nor proved gone. None is a process no record
+# names: that sub-agent is its session's own, as far as anything can tell, so
+# it is written untagged and goes with the session's own process.
+SubagentHost = SessionProcessRecord | Literal["unreadable"] | None
+SubagentHosts = dict[str, SubagentHost]
 
 
 def turn_started_at(current: HookRecord, previous: HookRecord | None) -> str | None:
@@ -501,7 +503,8 @@ def _carried_subagents(
     process among ``gone_hosts``. One whose process no record names carries
     unless the event is a ``SessionStart``: a session whose process cannot be
     named might have restarted unseen (ADR 0097). A starting sub-agent's
-    process is the event's.
+    process is the event's. One whose process is recorded unreadably carries
+    through any event, still so recorded (ADR 0225).
     """
     hosts = (
         {}
@@ -520,6 +523,8 @@ def _crossing_boundary(current: HookRecord, hosts: SubagentHosts) -> SubagentHos
     turn, whichever thread made it, since that turn publishes no start; one
     already listed keeps its entry (ADR 0161). A sub-agent whose tool asks for
     permission is at work, so its ask lists it as its start does (ADR 0219).
+    An event that names no Host Process does not say which one runs a
+    sub-agent recorded unreadably (ADR 0225).
     """
     if current.follow_up is not None:
         hosts.setdefault(current.follow_up, current.session_process)
@@ -527,7 +532,8 @@ def _crossing_boundary(current: HookRecord, hosts: SubagentHosts) -> SubagentHos
     if agent is None:
         return hosts
     if current.event in {"SubagentStart", "PermissionAsked"}:
-        hosts[agent] = current.session_process
+        if current.session_process is not None or hosts.get(agent) != "unreadable":
+            hosts[agent] = current.session_process
     elif ends_subagent(current):
         hosts.pop(agent, None)
     return hosts
@@ -537,11 +543,15 @@ def subagent_hosts(record: HookRecord) -> SubagentHosts:
     """Each sub-agent a stored record lists, with the Host Process recorded as running it.
 
     That is the agent's own entry in ``subagentProcesses``, else the
-    record's ``sessionProcess`` (ADR 0107).
+    record's ``sessionProcess`` (ADR 0107): the process named there, None
+    where the record names no process of its own, and ``"unreadable"`` where
+    the agent's own entry cannot be read (ADR 0225).
     """
-    own = record.session_process
+    unreadable = set(record.unreadable_subagent_hosts)
     return {
-        agent: record.subagent_processes.get(agent, own)
+        agent: "unreadable"
+        if agent in unreadable
+        else record.subagent_processes.get(agent, record.session_process)
         for agent in record.live_subagents
     }
 
@@ -562,7 +572,21 @@ def subagents_hosted_by(
     return sorted(
         agent
         for agent, host in subagent_hosts(record).items()
-        if _same_process(host, process)
+        if host != "unreadable" and _same_process(host, process)
+    )
+
+
+def may_host_subagent(
+    record: HookRecord, agent: str, process: SessionProcessRecord | None
+) -> bool:
+    """Whether ``agent``'s own event from ``process`` may be of the one ``record`` lists.
+
+    It is where the record lists the agent as run by that process, or by one
+    recorded unreadably, which nothing says is another: an agent id names one
+    sub-agent (ADR 0225).
+    """
+    return subagent_hosts(record).get(agent) == "unreadable" or hosts_subagent(
+        record, agent, process
     )
 
 
@@ -576,7 +600,7 @@ def subagent_host_processes(
     return {
         host.identity.key: host
         for host in subagent_hosts(record).values()
-        if host is not None
+        if host is not None and host != "unreadable"
     }
 
 
@@ -589,22 +613,53 @@ def _carried_by_host(
 
     A tagged process the publisher did not probe, because a record named it
     only after the publisher read them, carries: that errs toward blocking
-    Cleanup, and a scan stops listing it once the process is gone.
+    Cleanup, and a scan stops listing it once the process is gone. One
+    recorded unreadably always carries as it is, a ``SessionStart`` included:
+    neither the event's process nor a gone one is known to run it (ADR 0225).
     """
     own = current.session_process
     starting = current.event == "SessionStart"
     carried: SubagentHosts = {}
     for agent, host in hosts.items():
-        if own is not None and host is not None and _same_process(host, own):
+        if host == "unreadable":
+            carried[agent] = host
+        elif own is not None and host is not None and _same_process(host, own):
             carried[agent] = own
         elif host is not None:
             if host.identity.key not in gone_hosts:
                 carried[agent] = host
         elif not starting:
-            # A process no record names, or names unreadably, is the
-            # session's own as far as anything can tell.
+            # A process no record names is the session's own as far as
+            # anything can tell.
             carried[agent] = None
     return carried
+
+
+def _unreadably_hosted(record: HookRecord) -> SubagentHosts:
+    """The sub-agents ``record`` lists whose Host Process is recorded unreadably."""
+    return {
+        agent: host
+        for agent, host in subagent_hosts(record).items()
+        if host == "unreadable"
+    }
+
+
+def _joined(
+    hosts: SubagentHosts, others: SubagentHosts, *, followed_up: str | None = None
+) -> SubagentHosts:
+    """``hosts`` with the sub-agents only ``others`` lists, each with its Host Process.
+
+    One both list has the process ``hosts`` gives it, except that a process
+    nothing names does not stand for one recorded unreadably. Nor does the
+    process of an event whose call newly listed the ``followed_up`` sub-agent:
+    one already listed keeps its entry through that (ADR 0161, ADR 0225).
+    """
+    kept = {
+        agent
+        for agent, host in hosts.items()
+        if others.get(agent) == "unreadable" and (host is None or agent == followed_up)
+    }
+    return others | {agent: hosts[agent] for agent in hosts if agent not in kept}
 
 
 def _with_listing(
@@ -617,6 +672,7 @@ def _with_listing(
 
     The tags are omitted where every listed sub-agent is the record's own,
     so a record of one Host Process keeps the shape it had before ADR 0107.
+    One whose process is recorded unreadably is tagged with null (ADR 0225).
     ``prompts`` are those the record keeps of sub-agents' starts, and
     ``parents`` every parent known, of which it keeps those that trace a
     sub-agent it lists (ADR 0209). An ask goes with the sub-agent that made
@@ -624,9 +680,9 @@ def _with_listing(
     """
     own = record.session_process
     tags = {
-        agent: host
+        agent: None if host == "unreadable" else host
         for agent, host in sorted(hosts.items())
-        if host is not None and not _same_process(host, own)
+        if host is not None and (host == "unreadable" or not _same_process(host, own))
     }
     return record.model_copy(
         update={
@@ -818,23 +874,28 @@ def _retained_subagents(
     A session's end does not end the sub-agents it delegated to: a Codex
     thread the daemon unloads leaves its worker running. They stay listed
     until their ``SubagentStop``, or until the Host Process running them is
-    gone, so only an end that names one keeps any: nothing else could ever
-    clear them. They are those the session's records of that process list,
-    with the process each runs in (ADR 0107). The previous record that the
-    end was accepted beside is the ending process's even when it names no
-    Host Process, since nothing says another runs the session (ADR 0132). So
-    are those of the ``left_behind`` records in other stores that the end
-    speaks for, which the publisher then removes (ADR 0205).
+    gone, so an end that names no process keeps only those whose process is
+    recorded unreadably, which waits on none (ADR 0225). They are those the
+    session's records of that process list, with the process each runs in
+    (ADR 0107). The previous record that the end was accepted beside is the
+    ending process's even when it names no Host Process, since nothing says
+    another runs the session (ADR 0132). So are those of the ``left_behind``
+    records in other stores that the end speaks for, which the publisher then
+    removes (ADR 0205).
     """
-    if ending.session_process is None:
-        return {}
-    kept: SubagentHosts = {}
-    for record in left_behind:
-        kept.update(_carried_by_host(ending, subagent_hosts(record), gone_hosts))
+    sources = list(left_behind)
     if previous is not None and not names_another_process(previous, ending):
-        kept.update(_carried_by_host(ending, subagent_hosts(previous), gone_hosts))
+        sources.append(previous)
     if seed is not None and _same_host_process(seed, ending):
-        kept.update(_carried_by_host(ending, subagent_hosts(seed), gone_hosts))
+        sources.append(seed)
+    kept: SubagentHosts = {}
+    for record in sources:
+        listed = (
+            _unreadably_hosted(record)
+            if ending.session_process is None
+            else _carried_by_host(ending, subagent_hosts(record), gone_hosts)
+        )
+        kept = _joined(listed, kept)
     return kept
 
 
@@ -1330,7 +1391,7 @@ class HookRecordStore(LockedRecordStore):
                 and not _same_host_process(previous, record)
                 and not (
                     record.delegate is not None
-                    and hosts_subagent(
+                    and may_host_subagent(
                         previous, record.delegate, record.session_process
                     )
                 )
@@ -1338,7 +1399,8 @@ class HookRecordStore(LockedRecordStore):
                 # An ended record another Host Process kept for its sub-agents
                 # says nothing about this one's session (ADR 0095), save the
                 # sub-agents it lists by the process each runs in: a child's
-                # event of one this process runs is that agent's (ADR 0107).
+                # event of one this process runs, or may run, is that agent's
+                # (ADR 0107, ADR 0225).
                 ended_elsewhere, previous = previous, None
             if arrives_late(record, previous, seed) or (
                 # A record this store cannot read is no evidence of an end.
@@ -1413,16 +1475,29 @@ class HookRecordStore(LockedRecordStore):
             ended = (
                 previous if previous is not None and previous.ended else ended_elsewhere
             )
+            # A follow-up call lists only a sub-agent the carried record did not.
+            called = current.follow_up
+            if origin is not None and called in origin.live_subagents:
+                called = None
             if ended is not None:
                 # The session goes on in the Host Process that kept its ended
                 # record's sub-agents, which may still be working, even where
                 # a fresher record elsewhere seeded this one; an ended record
                 # of another process keeps those of a process still running
                 # (ADR 0107).
-                hosts = {
-                    **_carried_by_host(current, subagent_hosts(ended), gone_hosts),
-                    **hosts,
-                }
+                hosts = _joined(
+                    hosts,
+                    _carried_by_host(current, subagent_hosts(ended), gone_hosts),
+                    followed_up=called,
+                )
+            starts = dict(adopted or {})
+            if origin is seed and previous is not None:
+                # The fresher record that seeds this one may never have listed
+                # a sub-agent that only the record replaced here does (ADR 0225).
+                unknown = _unreadably_hosted(previous)
+                hosts = _joined(hosts, unknown, followed_up=called)
+                kept = previous.subagent_prompts
+                starts = {agent: kept.get(agent, []) for agent in unknown} | starts
             if not child:
                 hosts.update(dict.fromkeys(adopted or (), current.session_process))
             elif (
@@ -1434,8 +1509,8 @@ class HookRecordStore(LockedRecordStore):
                 # not for its session's process: the record keeps naming the
                 # process its session's own events named (ADR 0107).
                 current = _speaking_for(current, previous)
-            prompts = _start_prompts(current, hosts, origin, ended, adopted=adopted)
-            known = _known_parents(learned, origin, ended)
+            prompts = _start_prompts(current, hosts, origin, ended, adopted=starts)
+            known = _known_parents(learned, origin, ended, previous)
             current = _with_listing(current, hosts, prompts, known)
             started = turn_started_at(current, origin)
             current = current.model_copy(
@@ -1524,7 +1599,9 @@ class HookRecordStore(LockedRecordStore):
         none; a ``left-behind`` record is a live one of ``by``'s own session,
         and stays. Either names ``by``'s harness, and only the agents it
         lists as run by ``by``'s Host Process leave it: those of a record
-        naming that process, and those tagged with it (ADR 0107). ``key``
+        naming that process, and those tagged with it (ADR 0107). One whose
+        process is recorded unreadably leaves it only at its own stop, from
+        whichever process that comes (ADR 0225). ``key``
         must be one of the names of ``session_id``'s record of that harness,
         so the locks taken are those every other writer of it takes. A
         record this store cannot read is left as it is.
@@ -1549,11 +1626,16 @@ class HookRecordStore(LockedRecordStore):
             if not eligible or previous.harness != by.harness:
                 return False
             hosts = subagent_hosts(previous)
-            leaving = set(subagents_hosted_by(previous, by.session_process))
+            stopped = by.delegate if ends_subagent(by) else None
             remaining = {
                 agent: host
                 for agent, host in hosts.items()
-                if agent not in released or agent not in leaving
+                if agent not in released
+                or not (
+                    may_host_subagent(previous, agent, by.session_process)
+                    if agent == stopped
+                    else hosts_subagent(previous, agent, by.session_process)
+                )
             }
             if remaining.keys() == hosts.keys():
                 return False

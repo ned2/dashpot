@@ -653,6 +653,10 @@ Process taking its session on does not end: it stays listed while that
 process lives, and its own events never change the Host Process a parent's
 record names
 ([ADR 0107](adr/0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md)).
+One whose Host Process is recorded unreadably is of an **unknown Host
+Process**, which is never taken for its session's: no process's exit is
+evidence that it ended, while its own stop, or a person, ends its listing
+([ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)).
 Its **parent** is what started it: another Sub-agent, or the session itself.
 Claude Code alone reports it where Dashpot reads, in a metadata file, so on
 another harness, and until that file is read, a Sub-agent is of **unknown
@@ -782,7 +786,9 @@ One Agent Session Identity's readable hook records across every reachable
 hook store, freshest first by `lastActivityAt`; of two stamped alike, the
 first read leads. A record is *current* while it is live or unknown and no
 fresher ended or gone record supersedes it, as one does unless the two name
-different Host Processes. The freshest current record places the session and gives its
+different Host Processes, or it names none and the other names one
+([ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)).
+The freshest current record places the session and gives its
 state; a session with no current record is over
 ([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md)).
 _Avoid_: placing a session by its freshest record whatever its outcome, or by
