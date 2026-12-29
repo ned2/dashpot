@@ -480,9 +480,9 @@ In this Repository:
   non-editable `uv tool install` of a chosen revision, not the main
   checkout's editable `.venv`, so a pull into the main checkout changes
   nothing that observes a live Arc
-  ([development setup](README.md#development-setup)). The operator
-  reinstalls the tool and reruns `dashpot integrate <harness>` only when no
-  Arc has a live Worker, then runs `dashpot integrate <harness> --status`.
+  ([development setup](README.md#development-setup)). The operator refreshes
+  it and the harnesses with `scripts/refresh_tool.sh <harness>...`, only when
+  no Arc has a live Worker.
 
 ## Tracking and notes
 
