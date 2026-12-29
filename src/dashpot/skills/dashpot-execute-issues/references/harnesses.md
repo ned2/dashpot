@@ -119,8 +119,7 @@ call end it, and the goal waits for the user's next prompt. So while CI
 runs, watch it with a background command, such as `gh run watch <id>
 --exit-status`, rather than answering again. Measured on Claude Code 2.1.317
 under `claude -p`, except that a background command defers the goal, which
-is documented. A goal also changes what Dashpot shows ([Known Dashpot
-gaps](../SKILL.md#known-dashpot-gaps)).
+is documented.
 
 **Resume.** `SendMessage` to a finished worker's agentId resumes it with
 its whole transcript, and a second notification follows when it finishes
@@ -652,8 +651,7 @@ a row that end with an empty answer and no tool call. A usage limit stops it
 too (source). Then, as without a goal, nothing re-enters your turn until the
 user sends a message or sets the goal active again: tell them so before the
 first dispatch. Goals were measured on Codex 0.166.0, except where marked; an
-interrupted goal turn was not. A goal turn also changes what Dashpot shows
-([Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)).
+interrupted goal turn was not.
 
 **Keep a client attached.** A daemon-hosted lead with no client attached is
 unloaded about 60 s later, while its workers go on working. Dashpot then

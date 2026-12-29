@@ -164,6 +164,9 @@ and keeping both sides' entries resolves it
 - The [#659 keyring run](#a-keyring-login-in-the-sandbox-at-01800) on `0.180.0`
   (2026-12-29): what a `codex exec` command can reach of an unlocked GNOME
   Keyring in each sandbox, with network access on and off.
+- The [#720 run](#goal-turns-at-01800) on `0.180.0` (2026-12-29): which hooks a
+  goal turn runs, completed, failed and interrupted, and what Dashpot shows of
+  it.
 
 ### Claude Code evidence
 
@@ -244,6 +247,9 @@ and keeping both sides' entries resolves it
   (2026-12-29), through Dashpot's real publisher: whether a `claude -p` client
   publishes `SessionEnd` as it exits, in each output mode, and what a bound one
   leaves when it is killed.
+- The [#720 run](#goal-continuations-at-21358) on `2.1.358` (2026-12-29): what
+  hooks and a mod hear when a goal that is not met continues a turn, and what
+  Dashpot shows of it.
 
 ### OpenCode evidence
 
@@ -1544,6 +1550,35 @@ feature included.
 
 ```bash
 node scripts/experiments/codex-659-keyring/verify.mjs docs/spikes/measurements/issue-659-codex-keyring-trace.jsonl
+```
+
+### Goal turns at 0.180.0
+
+The [#720 run](../scripts/experiments/codex-720/run.mjs) asks which hooks tell of
+a turn that a thread goal starts, and what Dashpot shows of it. It ran on Linux
+on 2026-12-29, on a plain app-server with an isolated configuration and a local
+model server, with Dashpot's own hook publisher
+([trace](spikes/measurements/issue-720-codex-0.180.0-trace.jsonl),
+[verifier](../scripts/experiments/codex-720/verify.mjs)). Measured:
+
+- **A goal turn publishes no `UserPromptSubmit`.** `PostModelRequest` runs after
+  each of its model requests, and `Stop` at its end.
+- **`PostModelRequest` says whose request it was.** It carries the turn's ID and
+  the thread's, and for a Sub-agent also `agent_id`. Codex waits for the hook, so
+  it comes before the turn's `Stop`.
+- **A goal turn whose request fails publishes no `Stop`.** Its last hook is a
+  `PostModelRequest` with status `failed`. An interrupted one publishes
+  `Interrupt` with the turn's ID.
+- **Dashpot showed each goal turn as running** once its first request had
+  completed, and as waiting after its end, however it ended.
+- **Cost.** A hook run that changed nothing took about 30 ms, and one that began
+  or ended a turn about 190 ms.
+
+**Unknown:** the same on a managed daemon or in the terminal, and whether a goal
+turn can fail with no `PostModelRequest` to say so.
+
+```bash
+node scripts/experiments/codex-720/verify.mjs docs/spikes/measurements/issue-720-codex-0.180.0-trace.jsonl
 ```
 
 ### Changes on `main` after `rust-v0.154.0`
@@ -3010,6 +3045,37 @@ was measured, unless marked as seen:
 **Unknown:** the same through Dashpot in the Desktop app, an IDE extension, an
 agent team or auto mode; on a loaded machine, where the publisher takes longer;
 on other operating systems; and on another release.
+
+### Goal continuations at 2.1.358
+
+The [#720 run](../scripts/experiments/claude-720/run.mjs) asks what tells of a
+turn that goes on because its `/goal` is not met, and what Dashpot shows of it.
+It ran on Linux on 2026-12-29, with an isolated configuration, no login, a local
+model server, and Dashpot's hooks and managed mod
+([trace](spikes/measurements/issue-720-claude-2.1.358-trace.jsonl),
+[verifier](../scripts/experiments/claude-720/verify.mjs)). Measured:
+
+- **A continuation publishes no `UserPromptSubmit`.** The turn's `Stop` hooks
+  finish, the model is asked again in the same turn, and the next `Stop` carries
+  the same `prompt_id` and `stop_hook_active: true`.
+- **A mod sees it.** `turn.step` runs again with the turn's ID, after a step that
+  asked for no tool. The report Dashpot's mod makes there runs beside the model's
+  request and does not hold it up.
+- **Dashpot showed the continuation as running**, and as waiting once it stopped.
+- **One cut short ended too.** `StopFailure` ran for an API error, and `Interrupt`
+  for Esc in a terminal, both during a command and as the first request reached
+  the model. The session then read waiting.
+- **A prompt queued in the terminal is another case.** Sent during a turn that
+  calls no tool, it runs `UserPromptSubmit` while that turn still works, then
+  runs as a turn of its own once that one stops. That turn announces nothing and
+  reads waiting.
+
+**Unknown:** the same in a `--bg` session, the Desktop app, an IDE extension or
+an agent team.
+
+```bash
+node scripts/experiments/claude-720/verify.mjs docs/spikes/measurements/issue-720-claude-2.1.358-trace.jsonl
+```
 
 ### The Agent SDK normally owns a CLI subprocess
 

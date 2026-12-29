@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import hashlib
 from dataclasses import dataclass
 from typing import Literal
 
 from ..core.harness_names import Harness
 from .processes import ProcessKey
+from .record_places import session_storage_key
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,9 +42,3 @@ class SessionEvidence:
                 "a new Agent Run requires a confirmed Agent Session Identity"
             )
         return session_storage_key(self.harness, self.session_id)
-
-
-def session_storage_key(harness: str, session_id: str) -> str:
-    """Name the record of a native identity, whatever harness it claims."""
-    digest = hashlib.sha256(session_id.encode()).hexdigest()
-    return f"{harness}-session-{digest}"

@@ -11,6 +11,8 @@ it imports is loaded before the pause.
 from __future__ import annotations
 
 import gc
+import io
+import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 
@@ -36,10 +38,19 @@ def dashpot() -> int:
 
 
 def codex_hook() -> int:
-    """Run the Codex hook publisher."""
+    """Run the Codex hook publisher, unless the event is a report that changes nothing.
+
+    Codex waits for this hook after every model request, so that is settled
+    before the publisher loads (ADR 0226).
+    """
+    with loading():
+        from .sessions.turn_reports import needs_no_publisher
+    given = sys.stdin.buffer.read()
+    if needs_no_publisher(given):
+        return 0
     with loading():
         from .hook import main
-    return main()
+    return main(io.TextIOWrapper(io.BytesIO(given), encoding="utf-8"))
 
 
 def claude_code_hook() -> int:

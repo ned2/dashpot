@@ -25,6 +25,18 @@
         ]
       }
     ],
+    "PostModelRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dashpot-codex-hook",
+            "timeout": 3,
+            "statusMessage": "Dashpot session tracking"
+          }
+        ]
+      }
+    ],
     "Stop": [
       {
         "hooks": [

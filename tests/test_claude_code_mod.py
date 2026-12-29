@@ -32,7 +32,10 @@ from test_integrate import claude_home, claude_publisher
 
 NODE = shutil.which("node")
 QUIET = IntegrationEnvironment(skills=(), agents=(), environ={})
-OFF_EFFECT = "so a permission prompt reads as running; run"
+OFF_EFFECT = (
+    "so a permission prompt reads as running and a turn a goal continues as waiting; "
+    "run"
+)
 not_as_root = pytest.mark.skipif(os.geteuid() == 0, reason="root writes any directory")
 
 
@@ -321,7 +324,9 @@ const { register } = await import(process.argv[2]);
 const steps = JSON.parse(process.argv[3]);
 const hooks = [];
 register((event, hook) => hooks.push([event, hook]));
-const [[event, hook]] = hooks;
+const byEvent = Object.fromEntries(hooks);
+const hook = byEvent["session.state"];
+const order = [];
 const told = [];
 let now;
 let result = "written";
@@ -334,7 +339,11 @@ const $ = {
   clock: { sleep: async (ms) => { slept.push(ms); now = later ?? now; } },
   process: {
     run: async ([helper, ...rest], { stdin, timeoutMs }) => {
-      told.push({ helper, rest, timeoutMs, ...JSON.parse(stdin) });
+      const event = JSON.parse(stdin);
+      told.push({ helper, rest, timeoutMs, ...event });
+      order.push(`${event.hook_event_name} starts`);
+      await new Promise((done) => setTimeout(done, 20));
+      order.push(`${event.hook_event_name} ends`);
       if (result === "rejects") throw new Error("did not start");
       return { exitCode: result === "written" ? 0 : 1, stdout: "", stderr: "" };
     },
@@ -343,13 +352,37 @@ const $ = {
 const slept = [];
 const passed = [];
 let later;
+async function* model(e) {
+  order.push(`request ${e.index}`);
+  yield "chunk";
+  if (e.fails) throw new Error("interrupted");
+  return { index: e.index, toolUses: e.tools };
+}
 for (const step of steps) {
+  if (step.request) {
+    result = step.result ?? "written";
+    const { fails, ...e } = step.request;
+    try {
+      const response = byEvent["turn.step"]($, step.request, model);
+      let chunk;
+      while (!(chunk = await response.next()).done) passed.push(chunk.value);
+      passed.push(chunk.value.index);
+    } catch (error) {
+      passed.push(error.message);
+    }
+    order.push(`step ${e.index} over`);
+    continue;
+  }
+  if (step.complete) {
+    passed.push(await byEvent["turn.complete"]($, step.complete, async (e) => e.reason));
+    continue;
+  }
   now = step.state;
   later = step.later;
   result = step.result ?? "written";
   passed.push(await hook($, step.state, async (e) => ({ status: e.status })));
 }
-console.log(JSON.stringify({ events: hooks.map(([name]) => name), told, slept, passed }));
+console.log(JSON.stringify({ events: hooks.map(([name]) => name), told, slept, passed, order }));
 """
 
 PROMPT = {"status": "waiting", "waitingFor": "permission prompt"}
@@ -375,7 +408,7 @@ def driver(tmp_path: Path) -> tuple[str, ...]:
     return (NODE, str(program), str(module))
 
 
-def drive(driver: tuple[str, ...], *steps: dict[str, Any]) -> dict[str, Any]:
+def run_driver(driver: tuple[str, ...], *steps: dict[str, Any]) -> dict[str, Any]:
     completed = subprocess.run(
         [*driver, json.dumps(steps)],
         capture_output=True,
@@ -385,8 +418,13 @@ def drive(driver: tuple[str, ...], *steps: dict[str, Any]) -> dict[str, Any]:
     )
     assert (completed.returncode, completed.stderr) == (0, "")
     observed: dict[str, Any] = json.loads(completed.stdout)
+    assert observed["events"] == ["session.state", "turn.step", "turn.complete"]
+    return observed
+
+
+def drive(driver: tuple[str, ...], *steps: dict[str, Any]) -> dict[str, Any]:
+    observed = run_driver(driver, *steps)
     # Every event is passed on, whatever became of the helper.
-    assert observed["events"] == ["session.state"]
     assert observed["passed"] == [{"status": one["state"]["status"]} for one in steps]
     return observed
 
@@ -446,3 +484,90 @@ def test_a_helper_that_fails_is_tried_again_at_the_next_change(
         "PermissionReplied",
         "PermissionReplied",
     ]
+
+
+def request(
+    index: int, turn: str = "t1", *, tools: int = 0, result: str = "written", **e: Any
+) -> dict[str, Any]:
+    """One model request of a turn, whose response asks for ``tools`` tools."""
+    called = [{"name": "Bash"}] * tools
+    return {
+        "request": {"turnId": turn, "index": index, "tools": called, **e},
+        "result": result,
+    }
+
+
+def complete(reason: str, turn: str = "t1", **e: Any) -> dict[str, Any]:
+    return {"complete": {"turnId": turn, "reason": reason, **e}}
+
+
+def test_the_mod_tells_the_helper_that_a_turn_goes_on_past_its_stop(
+    driver: tuple[str, ...], tmp_path: Path
+) -> None:
+    observed = run_driver(
+        driver,
+        request(0, tools=1),
+        request(1),
+        # The goal is not met: the same turn asks the model again.
+        request(2, tools=1),
+        request(3),
+        request(4),
+        complete("answer"),
+    )
+
+    assert told(observed) == ["TurnContinued", "TurnContinued"]
+    assert observed["told"][0] == {
+        "helper": str(claude_publisher(tmp_path)),
+        "rest": [],
+        "timeoutMs": 10_000,
+        "hook_event_name": "TurnContinued",
+        "session_id": "the-session",
+        "cwd": "/work",
+        "turn_id": "t1",
+    }
+    # The request does not wait for the helper, and the step's end does.
+    order = observed["order"]
+    assert order.index("request 2") < order.index("TurnContinued ends")
+    assert order.index("TurnContinued ends") < order.index("step 2 over")
+
+
+def test_a_turn_that_does_not_go_on_costs_no_helper_run(
+    driver: tuple[str, ...],
+) -> None:
+    observed = run_driver(
+        driver,
+        request(0, tools=2),
+        request(1),
+        complete("answer"),
+        # The next turn, and a subagent's own steps and end.
+        request(0, "t2"),
+        request(0, "t3", agentId="a1"),
+        request(1, "t3", agentId="a1"),
+        complete("aborted", "t3", agentId="a1"),
+        complete("aborted", "t2"),
+    )
+
+    assert told(observed) == []
+
+
+@pytest.mark.parametrize("reason", ["aborted", "error", "refusal"])
+def test_a_continuation_cut_short_is_told_after_its_report(
+    driver: tuple[str, ...], reason: str
+) -> None:
+    observed = run_driver(driver, request(0), request(1, fails=True), complete(reason))
+
+    assert told(observed) == ["TurnContinued", "TurnCutShort"]
+    order = observed["order"]
+    assert order.index("TurnContinued ends") < order.index("TurnCutShort starts")
+    assert observed["passed"][-2:] == ["interrupted", reason]
+
+
+@pytest.mark.parametrize("result", ["refused", "rejects"])
+def test_a_turn_goes_on_when_its_report_fails(
+    driver: tuple[str, ...], result: str
+) -> None:
+    observed = run_driver(
+        driver, request(0), request(1, result=result), complete("answer")
+    )
+
+    assert observed["passed"] == ["chunk", 0, "chunk", 1, "answer"]

@@ -410,8 +410,15 @@ session has not started again for 30 s
 (asking, running, waiting, or unknown) and activity age (how long its oldest
 open Permission Ask has waited, how long the current turn has run, or how long
 it has been idle) are observations of the session itself, taken at turn
-boundaries and, for OpenCode and Claude Code, as a Permission Ask opens and
-ends.
+boundaries, from a Turn Report, and, for OpenCode and Claude Code, as a
+Permission Ask opens and ends.
+
+**Turn Report**:
+A harness's word, inside a turn, that a session's own turn is at work, or is
+over with no `Stop`. It begins a turn that no prompt announced, such as one a
+goal starts or continues, and ends only a turn that a report began. It changes
+nothing else about the session: not its place, its last event or its Agent Run
+([ADR 0226](adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md))
 
 **Permission Ask**:
 A tool call waiting for a person to grant or refuse it. While one is open its

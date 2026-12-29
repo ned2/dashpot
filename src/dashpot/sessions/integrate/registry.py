@@ -267,6 +267,10 @@ _CODEX = HarnessIntegration(
     events=(
         "SessionStart",
         "UserPromptSubmit",
+        # The one hook of a goal turn before its ``Stop``. It runs after every
+        # model request, and the publisher leaves at once unless the request
+        # tells of a turn no prompt announced (ADR 0226).
+        "PostModelRequest",
         "Stop",
         "Interrupt",
         "SubagentStart",

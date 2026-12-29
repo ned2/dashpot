@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md
 ---
 
 # Load only what a command runs, and read records without models for a key
@@ -110,3 +111,6 @@ read through a model, on these terms:
 - The interpreter and Pydantic are half of a hook's time, and with Cyclopts
   more than half of `work show`'s. Little is left to gain without replacing
   them.
+- [ADR 0226](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md)
+  lets one hook read a record without its model as well: Codex's, after a model
+  request that changes nothing.

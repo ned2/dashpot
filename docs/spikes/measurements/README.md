@@ -165,8 +165,10 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-659-opencode-trace.jsonl`](issue-659-opencode-trace.jsonl) | JSONL trace, OpenCode 2.6.7 | [#659](https://github.com/ned2/dashpot/issues/659) | [`opencode-659`](../../../scripts/experiments/opencode-659/) | [OpenCode and Codex keyring credential reach](../opencode-and-keyring-credential-reach-spike.md) |
 | [`issue-659-codex-keyring-trace.jsonl`](issue-659-codex-keyring-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#659](https://github.com/ned2/dashpot/issues/659) | [`codex-659-keyring`](../../../scripts/experiments/codex-659-keyring/) | [OpenCode and Codex keyring credential reach](../opencode-and-keyring-credential-reach-spike.md) |
 | [`issue-518-claude-trace.jsonl`](issue-518-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#518](https://github.com/ned2/dashpot/issues/518) | [`claude-518`](../../../scripts/experiments/claude-518/) | [Harness reference: how a headless client exits at 2.1.358](../../agent-harness-server-client-reference.md#how-a-headless-client-exits-at-21358) |
+| [`issue-720-codex-0.180.0-trace.jsonl`](issue-720-codex-0.180.0-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#720](https://github.com/ned2/dashpot/issues/720) | [`codex-720`](../../../scripts/experiments/codex-720/) | [Harness reference: goal turns at 0.180.0](../../agent-harness-server-client-reference.md#goal-turns-at-01800) |
+| [`issue-720-claude-2.1.358-trace.jsonl`](issue-720-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#720](https://github.com/ned2/dashpot/issues/720) | [`claude-720`](../../../scripts/experiments/claude-720/) | [Harness reference: goal continuations at 2.1.358](../../agent-harness-server-client-reference.md#goal-continuations-at-21358) |
 
-The #279, #327, #472, #518, #526, #527, #530, #531, #659 shell snapshot, #717 and #775 traces and the #161, #162, #163 and #356 acceptance
+The #279, #327, #472, #518, #526, #527, #530, #531, #659 shell snapshot, #717, #720 and #775 traces and the #161, #162, #163 and #356 acceptance
 traces are the ones whose writeups are not spikes: their findings went straight into the
 living harness reference and agent sessions, which link them. The acceptance traces
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or

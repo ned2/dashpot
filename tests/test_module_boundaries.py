@@ -102,6 +102,11 @@ def without(*loaded: str) -> tuple[str, ...]:
 LIGHT_PATHS = (
     ("dashpot", ("pydantic", "dashpot.core")),
     ("dashpot.entry", ("pydantic", "dashpot.core")),
+    # What Codex runs after every model request (ADR 0226).
+    (
+        "dashpot.sessions.turn_reports",
+        ("pydantic", "dashpot.hook", "dashpot.core.pydantic", "dashpot.core.git"),
+    ),
     (
         "dashpot.composition",
         ("dashpot.cli", *DASHBOARD, "dashpot.observation.collect"),

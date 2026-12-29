@@ -20,6 +20,8 @@ fixture leads only delegate, so they are the skill's Lead and Workers in
 shape only. Where this document capitalises Lead or Worker, it means the
 [domain language's](../domain-language.md) roles under the
 `dashpot-execute-issues` skill.
+Dashpot has shown the turns this document measures as `waiting` as running since
+[ADR 0226](../adr/0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md).
 A **goal turn** is a turn the goal starts rather than a person or a
 notification.
 
