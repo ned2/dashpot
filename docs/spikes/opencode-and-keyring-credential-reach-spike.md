@@ -59,7 +59,7 @@ The OpenCode run takes under a minute, and the keyring run a few seconds.
 | Fact | Tested value |
 | --- | --- |
 | Date | 2026-12-29 |
-| Dashpot base | `60073ed9d53b9360d2fc62b4a7462646d789f7df` |
+| Dashpot base | `8cbbec87b0f948b419eb65544e65f3777091a01e` |
 | Platform | Linux x86-64, umask `0002` for the OpenCode run |
 | OpenCode | `2.6.7`, a copy of the installed binary, with a service, port, password and directories of its own, updater off |
 | Codex | `codex-cli 0.180.0`, through `codex exec`, with its own `CODEX_HOME` |
@@ -85,9 +85,9 @@ nothing is merged, and a variable the new source lacks is gone.
 | Command of | Environment |
 | --- | --- |
 | A session, through `opencode run` | The client's |
+| That session, once a TUI shows it, and once `opencode run` continues it again | The TUI's, then the client's |
 | A session made and prompted only through the HTTP API | The service's |
-| That first session, once a TUI shows it, and once `opencode run` continues it again | The TUI's, then the client's |
-| Its child, during that run or prompted later through the API | The service's |
+| The `opencode run` session's child, during that run or prompted later through the API | The service's |
 | A child made while a TUI shows its parent | The service's |
 | A child that a TUI shows, whether opened on it or moved to it in the TUI | The TUI's; the parent keeps what it had |
 | The child, after that TUI exits | Still the TUI's |
