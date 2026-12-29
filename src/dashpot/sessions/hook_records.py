@@ -1150,7 +1150,9 @@ def _turn_ids(
 
     ``started`` is the turn clock this event leaves. A prompt that joins the
     reported turn leaves it reported, and any other prompt begins a turn of its
-    own (ADR 0226).
+    own. A tool call that starts the clock tells of a turn no prompt announced,
+    as a report does: Codex runs its hook beside the report's, so either may be
+    stored first (ADR 0226).
     """
     reported = None if previous is None else previous.reported_turn_id
     ended = None if previous is None else previous.ended_turn_id
@@ -1158,6 +1160,10 @@ def _turn_ids(
         turn: object = current.turn_id
         if current.event == "UserPromptSubmit" and turn != reported:
             reported = None
+        if current.event == "PostToolUse" and (
+            previous is None or previous.turn_started_at is None
+        ):
+            reported = turn
         if current.event in TURN_ENDS and isinstance(turn, str):
             ended = turn
     return {

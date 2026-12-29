@@ -23,14 +23,16 @@ from dashpot import entry, hook
 from dashpot.core.json_records import HookRecordError
 from dashpot.core.model import AgentRun
 from dashpot.sessions.hook_publish import HookPublication, publish_hook_event
-from dashpot.sessions.hook_records import state_directory
+from dashpot.sessions.hook_records import read_stored_record, state_directory
 from dashpot.sessions.processes import ProcessIdentity
 from dashpot.sessions.turn_reports import needs_no_publisher
+from dashpot.sessions.work_store import WorkStore
 from factories import CLAUDE, CODEX
 from helpers import present
+from test_claude_code_runtime import client_run
 from test_codex_delegated_work import CHILD, recorded
 from test_opencode import runs
-from test_work import CLAUDE_SESSION, CODEX_SESSION, repository
+from test_work import CLAUDE_SESSION, CODEX_SESSION, repository, two_worktrees
 
 PROMPTED, GOAL, NEXT = "turn-prompted", "turn-goal", "turn-next"
 RESUMED = ProcessIdentity(4243, 1, "codex", "Tue Aug 25 04:00:00 2026")
@@ -119,6 +121,7 @@ def test_a_codex_goal_turn_reads_running_until_its_stop(project: Path) -> None:
 
     codex(project, "Stop", GOAL)
     assert (seen(project).state, seen(project).turn_started_at) == ("waiting", None)
+    assert "reportedTurnId" not in recorded(project)
 
     # Each goal turn has an id of its own.
     codex(project, "PostModelRequest", NEXT)
@@ -174,6 +177,23 @@ def test_a_goal_turn_whose_request_fails_does_not_stay_running(
     codex(
         project, "PostModelRequest", GOAL, status=status, kind="foreground_compaction"
     )
+    assert seen(project).state == "waiting"
+
+
+@pytest.mark.parametrize("tool_first", [True, False])
+def test_a_follow_up_stored_beside_the_first_report_leaves_the_turn_the_goals(
+    project: Path, tool_first: bool
+) -> None:
+    # Codex runs both hooks at once, so the store's lock decides their order.
+    codex(project, "UserPromptSubmit", PROMPTED)
+    codex(project, "Stop", PROMPTED)
+    order = ["PostToolUse", "PostModelRequest"]
+    for event in order if tool_first else reversed(order):
+        codex(project, event, GOAL, tool_name="collaborationfollowup_task")
+        assert seen(project).state == "running"
+
+    codex(project, "PostModelRequest", GOAL, status="failed")
+
     assert seen(project).state == "waiting"
 
 
@@ -335,6 +355,26 @@ def test_a_continuation_asks_and_its_ask_ends_with_it(project: Path) -> None:
     assert seen(project, CLAUDE).state == "asking"
 
 
+def test_a_report_from_the_worktree_a_session_left_does_not_take_it_back(
+    tmp_path: Path,
+) -> None:
+    left, entered = two_worktrees(tmp_path)
+    client_run(left)
+    claude(left, "UserPromptSubmit", prompt_id="p1")
+    claude(entered, "PostToolUse", tool_name="EnterWorktree", prompt_id="p1")
+    claude(entered, "Stop", prompt_id="p1")
+    carried = WorkStore(entered).active()
+    assert len(carried[0]) == 1
+
+    claude(left, "TurnContinued", turn_id="t1")
+
+    record = read_stored_record(recorded(entered, CLAUDE_SESSION))
+    assert (record.state, record.reported_turn_id) == ("running", "t1")
+    assert record.cwd == str(entered)
+    assert WorkStore(entered).active() == carried
+    assert WorkStore(left).active() == ([], [])
+
+
 def test_a_report_after_clear_changes_nothing(project: Path) -> None:
     claude(project, "UserPromptSubmit", prompt_id="p1")
     claude(project, "Stop", prompt_id="p1")
@@ -453,6 +493,15 @@ def test_the_early_reading_agrees_with_the_store(
         # The store refuses a record of another identity under this one's name.
         assert quiet
     assert quiet == (path.read_text() == before)
+
+
+def test_a_state_path_that_cannot_be_resolved_is_the_publishers_to_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("DASHPOT_STATE_DIR", "~nosuchuser_dashpot/state")
+    event = codex_event(tmp_path, "PostModelRequest", GOAL)
+
+    assert not needs_no_publisher(as_input(event))
 
 
 def test_the_codex_command_leaves_before_the_publisher_loads(

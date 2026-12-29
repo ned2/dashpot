@@ -3063,8 +3063,10 @@ model server, and Dashpot's hooks and managed mod
   request and does not hold it up.
 - **Dashpot showed the continuation as running**, and as waiting once it stopped.
 - **One cut short ended too.** `StopFailure` ran for an API error, and `Interrupt`
-  for Esc in a terminal, both during a command and as the first request reached
-  the model. The session then read waiting.
+  for Esc in a terminal during a command. The session then read waiting. Esc as
+  the first request reached the model came before any report of the continuation
+  was recorded, so the session read waiting throughout. A report stored after
+  the `Interrupt`, which `TurnCutShort` is there to undo, was not seen.
 - **A prompt queued in the terminal is another case.** Sent during a turn that
   calls no tool, it runs `UserPromptSubmit` while that turn still works, then
   runs as a turn of its own once that one stops. That turn announces nothing and

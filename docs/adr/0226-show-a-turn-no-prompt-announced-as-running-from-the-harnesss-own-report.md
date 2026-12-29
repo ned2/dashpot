@@ -41,7 +41,9 @@ the same turn, comes after that turn's `Stop`.
   and of the turn that ended last, `endedTurnId`.
 - **An end is taken only for the turn a report began.** Codex publishes no
   `Stop` for a goal turn whose model request fails, so the report ends it. A
-  prompt's own turn is left as it was.
+  prompt's own turn is left as it was. A Codex follow-up call's `PostToolUse`
+  that starts the clock counts as a report, since Codex runs it beside the first
+  `PostModelRequest` and either may be stored first.
 - **Every end ADR 0162 knows still ends the turn**: `Stop`, `Interrupt`,
   `StopFailure`, and the next prompt replaces it.
 - **Only the session's own work counts.** Codex names the Sub-agent, or the
@@ -101,7 +103,9 @@ does so beside the model's request, which does not wait.
   person's own `Stop` hook sends on, which keeps the ID of the turn that ended.
 - A Codex goal turn that fails without a failed model request has nothing to
   end it, and reads `running` until the next prompt or end. None was seen.
-- A prompt's own Codex turn that fails still reads `running`, as before.
+- A prompt's own Codex turn that fails still reads `running`, as before. So does
+  a goal turn that a prompt joined before its first model response, which looks
+  the same.
 - Amends [ADR 0006](0006-observe-agent-activity-at-turn-boundaries.md): Codex's
   model requests are observed inside a turn, for the turn's sake alone.
 - Amends ADR 0190 and ADR 0223, as said above: a hook may read a record without

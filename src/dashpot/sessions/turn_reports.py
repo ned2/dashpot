@@ -19,6 +19,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
+from ..core.errors import DashpotError
 from ..core.state_paths import configured_checkout
 from .record_places import (
     SESSION_ID,
@@ -103,7 +104,14 @@ def needs_no_publisher(text: bytes) -> bool:
         if report is None:
             return True
         stored = _stored_record(event["session_id"], event["cwd"])
-    except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+    except (
+        OSError,
+        ValueError,
+        KeyError,
+        TypeError,
+        RuntimeError,
+        DashpotError,
+    ):
         return False
     return stored is None or not changes_turn(
         report,
@@ -126,7 +134,7 @@ def _stored_record(session_id: str, cwd: str) -> dict[str, Any] | None:
     """
     if not SESSION_ID.fullmatch(session_id):
         return None
-    checkout = configured_checkout(Path(cwd).resolve())
+    checkout = configured_checkout(Path(cwd).expanduser().resolve())
     store = state_directory() if checkout is None else session_directory(checkout)
     for key in (session_storage_key("codex", session_id), session_id):
         try:

@@ -71,6 +71,9 @@ check("a continuation cut short is reported so, and its own hook ends it too", (
     assert.deepEqual(views(scenario, label), ["waiting"]);
   }
 });
+check("Esc as the first request reaches the model comes before any report of the continuation is stored", () => {
+  assert.equal(hooks("interrupt-at-once", "TurnContinued").length, 0);
+});
 check("a prompt queued in the terminal runs as a turn of its own, which nothing announces", () => {
   const [first, second] = hooks("queued", "Stop");
   assert.notEqual(first.payload.prompt_id, second.payload.prompt_id);
