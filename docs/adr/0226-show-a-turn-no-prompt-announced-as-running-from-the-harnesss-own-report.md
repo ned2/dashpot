@@ -103,7 +103,7 @@ does so beside the model's request, which does not wait.
   person's own `Stop` hook sends on, which keeps the ID of the turn that ended.
 - A Codex goal turn that fails without a failed model request has nothing to
   end it, and reads `running` until the next prompt or end. So does one whose
-  only request fails after it called a follow-up tool, if that call's hook is
+  last request fails after it called a follow-up tool, if that call's hook is
   stored last. Neither was seen.
 - A prompt's own Codex turn that fails still reads `running`, as before. So does
   a goal turn that a prompt joined before its first model response, which looks

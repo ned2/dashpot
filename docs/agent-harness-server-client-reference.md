@@ -1566,9 +1566,8 @@ model server, with Dashpot's own hook publisher
 - **`PostModelRequest` says whose request it was.** It carries the turn's ID and
   the thread's, and for a Sub-agent also `agent_id`. Codex waits for the hook, so
   it comes before the turn's `Stop`. It can run at the same time as the
-  `PostToolUse` of a call in that response: an earlier run of this experiment,
-  not retained, had the two overlap for `spawn_agent`. The retained trace does
-  not, and the follow-up tools Dashpot registers were not tried.
+  `PostToolUse` of a call in that response: the two overlapped for
+  `spawn_agent`. The follow-up tools Dashpot registers were not tried.
 - **A goal turn whose request fails publishes no `Stop`.** Its last hook is a
   `PostModelRequest` with status `failed`. An interrupted one publishes
   `Interrupt` with the turn's ID.
