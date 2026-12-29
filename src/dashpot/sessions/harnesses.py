@@ -129,6 +129,10 @@ def _knows_no_parent(_event: HookEvent, _agent: str) -> SubagentParent | None:
     return None
 
 
+def _reports_no_commands(_event: HookEvent) -> int:
+    return 0
+
+
 def _defers_nothing(_process: ProcessIdentity) -> bool:
     return False
 
@@ -184,6 +188,10 @@ class HarnessAdapter:
     subagent_parent: Callable[[HookEvent, str], SubagentParent | None] = (
         _knows_no_parent
     )
+    # How many running Background Commands the ``Stop`` that ends a session's
+    # turn reports. Only a harness that wakes the session as one ends, and
+    # says so in that hook, reports any (ADR 0113).
+    background_commands: Callable[[HookEvent], int] = _reports_no_commands
     # Whether this Host Process is a server whose sessions people see through
     # clients elsewhere. Its own terminal, if it has one, is then not where
     # its sessions are shown (ADR 0198).
@@ -381,6 +389,22 @@ def _claude_code_locates(event: HookEvent) -> bool:
         return False
     action: object = tool_input.get("action")
     return action == "keep"
+
+
+def _claude_code_background_commands(event: HookEvent) -> int:
+    # ``background_tasks`` is every task of the session: its sub-agents, whose
+    # own hooks list them, and its monitors are no commands. Only an entry's
+    # type and status are read, since its command line may hold a secret, and
+    # an entry of another shape counts for nothing (ADR 0227).
+    tasks = event.get("background_tasks")
+    if not isinstance(tasks, list):
+        return 0
+    return sum(
+        isinstance(task, Mapping)
+        and task.get("type") == "shell"
+        and task.get("status") == "running"
+        for task in tasks
+    )
 
 
 # Codex's shell tool exports the thread a command runs in and, since
@@ -610,6 +634,7 @@ CLAUDE_CODE = HarnessAdapter(
     locates=_claude_code_locates,
     is_supervised=is_claude_code_background_session,
     subagent_parent=claude_code_subagent_parent,
+    background_commands=_claude_code_background_commands,
     names_asker=False,
 )
 
@@ -655,6 +680,16 @@ def followed_up_subagent(harness: Harness, event: HookEvent) -> str | None:
     """
     target = adapter(harness).follows_up(event)
     return None if target is None or target == event.get("session_id") else target
+
+
+def reported_commands(harness: Harness, event: HookEvent) -> int:
+    """How many Background Commands a hook event says its session's ended turn left running.
+
+    Only the session's own ``Stop`` says so (ADR 0113).
+    """
+    if is_child_scoped(event) or event.get("hook_event_name") != "Stop":
+        return 0
+    return adapter(harness).background_commands(event)
 
 
 def adapter(harness: Harness) -> HarnessAdapter:

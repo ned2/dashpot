@@ -106,6 +106,10 @@ class HookRecordClassification:
         return self.published.event
 
     @property
+    def background_commands(self) -> int:
+        return self.published.background_commands
+
+    @property
     def last_activity_at(self) -> str | None:
         return self.published.last_activity_at
 

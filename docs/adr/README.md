@@ -116,7 +116,7 @@ of date.
 | 0110 | [Check every integrate destination before writing, and carry on past a failed write](0110-check-every-integrate-destination-before-writing-and-carry-on-past-a-failed-write.md) | amended | [0130](0130-write-integrates-configuration-where-each-harness-reads-it.md) |
 | 0111 | [Integrate several harnesses, and every integrated one, in one command](0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md) | amended | [0197](0197-record-the-hook-events-integrate-registers.md), [0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md) |
 | 0112 | [Let a person remove a Worktree despite the sub-agents a preview lists](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md) | amended | [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
-| 0113 | [Name a background command by its process, and show it on a waiting Claude Code session](0113-name-a-background-command-by-its-process-and-show-it-on-a-waiting-claude-code-session.md) | accepted | — |
+| 0113 | [Name a background command by its process, and show it on a waiting Claude Code session](0113-name-a-background-command-by-its-process-and-show-it-on-a-waiting-claude-code-session.md) | amended | [0227](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md) |
 | 0124 | [Keep sub-agent Workers, and qualify root-session Workers one harness at a time](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md) | amended | [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md), [0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) |
 | 0125 | [Block removing a Worktree that holds another Worktree](0125-block-removing-a-worktree-that-holds-another-worktree.md) | accepted | — |
 | 0129 | [Disclose what a Cleanup gates on, and share one removability verdict](0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md) | accepted | — |
@@ -165,4 +165,5 @@ of date.
 | 0224 | [Leave a command that may be renewing a gh login to finish](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) | accepted | — |
 | 0225 | [Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md) | accepted | — |
 | 0226 | [Show a turn no prompt announced as running, from the harness's own report](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) | accepted | — |
+| 0227 | [Say in ACTIVITY that a waiting session waits on its Background Command](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md) | accepted | — |
 | 0229 | [Name a listed Sub-agent's way out by the Host Process that runs it](0229-name-a-listed-sub-agents-way-out-by-the-host-process-that-runs-it.md) | accepted | — |

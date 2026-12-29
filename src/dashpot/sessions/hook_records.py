@@ -24,6 +24,7 @@ from .harnesses import (
     adapter,
     delegate_id,
     followed_up_subagent,
+    reported_commands,
 )
 from .processes import ProcessIdentity, ProcessKey, SessionProcessRecord
 from .record_places import SESSION_ID, session_directory, session_storage_key
@@ -231,6 +232,10 @@ class HookRecord(PersistedRecord):
     # The session's permission asks not yet over, its listed sub-agents'
     # included, by the id the harness gives each (ADR 0219).
     permission_asks: dict[str, PermissionAsk] = Field(default_factory=dict)
+    # How many Background Commands the session's latest ``Stop`` reported
+    # running, kept until anything says that the session has moved on from
+    # that wait. No more of them is kept (ADR 0227).
+    background_commands: Annotated[int, Field(ge=0)] = 0
     # The running turn, where a turn report or a tool call that counts as one
     # began it, and the turn that last ended with an event naming it. Codex and
     # Claude Code's mod name each turn; a Claude Code hook names its prompt
@@ -319,7 +324,8 @@ def build_hook_record(
     ``subagentProcesses``, ``subagentPrompts``, ``subagentParents``,
     ``permissionAsks``, ``lastSessionStartAt``, ``reportedTurnId`` and
     ``endedTurnId`` are the store's to derive against the previous record, so
-    they are left at their defaults here.
+    they are left at their defaults here. ``backgroundCommands`` holds what the
+    event itself reports, which the store keeps or replaces.
     """
     session_id = require_string(event.get("session_id"), "session_id")
     if not SESSION_ID.fullmatch(session_id):
@@ -360,6 +366,7 @@ def build_hook_record(
         ask_id=event.get("ask_id"),
         follow_up=followed_up_subagent(harness, event),
         turn_report=turn_report(event),
+        background_commands=reported_commands(harness, event),
         last_activity_at=utc_now(),
         session_process=SessionProcessRecord.of(process) if process else None,
         session_process_unobservable=None if process else process_unobservable,
@@ -375,8 +382,9 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
     while the store has seen no ``SessionStart``, ``promptId``,
     ``overtakenPromptIds`` and ``subagentPrompts`` while there is no such
     prompt, ``subagentParents`` while no listed sub-agent's parent is known,
-    ``permissionAsks`` while no ask is open, and ``reportedTurnId`` and
-    ``endedTurnId`` while there is no such turn.
+    ``permissionAsks`` while no ask is open, ``backgroundCommands`` while the
+    session waits on none, and ``reportedTurnId`` and ``endedTurnId`` while
+    there is no such turn.
     """
     omitted: set[str] = set()
     if not record.subagent_processes:
@@ -393,6 +401,8 @@ def stored_document(record: HookRecord) -> dict[str, Any]:
         omitted.add("subagent_parents")
     if not record.permission_asks:
         omitted.add("permission_asks")
+    if not record.background_commands:
+        omitted.add("background_commands")
     if record.reported_turn_id is None:
         omitted.add("reported_turn_id")
     if record.ended_turn_id is None:
@@ -816,6 +826,7 @@ def _with_turn_told(record: HookRecord, told: HookRecord) -> HookRecord:
                 "state": "running",
                 "turn_started_at": told.last_activity_at,
                 "reported_turn_id": told.turn_id,
+                "background_commands": 0,
             }
         )
     asks = {
@@ -831,6 +842,24 @@ def _with_turn_told(record: HookRecord, told: HookRecord) -> HookRecord:
             "permission_asks": asks,
         }
     )
+
+
+def _commands_waited_on(current: HookRecord, previous: HookRecord | None) -> int:
+    """How many Background Commands the session waits on after this event.
+
+    The session's own ``Stop`` says, and any other event of its own ends the
+    wait, save a compaction, which goes on with it (ADR 0100). A sub-agent's
+    event says nothing of it, save its ``SubagentStart``: with no turn running
+    one starts only as a task it waited on ends, which may be a command
+    counted here. A count kept too long tells a person not to answer a session
+    that waits for them, so any doubt drops it (ADR 0227).
+    """
+    if previous is not None and (
+        continues_turn(current, previous)
+        or (is_child_record(current) and current.event != "SubagentStart")
+    ):
+        return previous.background_commands
+    return current.background_commands
 
 
 def _with_ask(
@@ -1617,6 +1646,7 @@ class HookRecordStore(LockedRecordStore):
                     **_turn_ids(current, origin, started),
                     "last_session_start_at": last_session_start_at(current, previous),
                     "permission_asks": _open_asks(current, origin),
+                    "background_commands": _commands_waited_on(current, origin),
                 }
             )
             current = current.model_copy(update={"state": observed_state(current)})

@@ -34,6 +34,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   read `waiting`. For Codex, run `dashpot integrate codex` again and approve the
   new `PostModelRequest` hook in `/hooks`. For Claude Code, `dashpot integrate
   --installed` updates the mod, which a session loads when it starts.
+- See which waiting Claude Code session has a background command running, whose
+  end wakes it without you. `ACTIVITY` reads `waiting on command 5m`, or
+  `waiting on 2 commands 5m`, in place of `idle 5m`, and an Agent Run in
+  `dashpot --json` gains `backgroundCommands`, `null` when there is none. Codex
+  and OpenCode sessions read as before.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
 - Read a squash-merged Branch as unintegrated once a later commit undoes some
