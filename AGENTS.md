@@ -393,8 +393,7 @@ harness experiment's fixture runs with isolated configuration and follows
   credentials. Don't work it out by inspecting your own environment.
 - Write the brief to a file outside the checkout and have the session read
   it, rather than passing its text on the command line. `ps` shows a command
-  line, and Dashpot's hook record keeps the Host Process's. Never put a token
-  on a command line or in a brief.
+  line. Never put a token on a command line or in a brief.
 - The brief has the session check its access first. For Issue work the check
   is its `work start`; otherwise it is `gh auth status --hostname github.com`,
   given no short timeout and never interrupted, since it may be renewing the
