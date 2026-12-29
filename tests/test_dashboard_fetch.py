@@ -257,6 +257,30 @@ async def test_a_failed_remote_keeps_the_last_good_observation_and_says_why() ->
 
 
 @pytest.mark.asyncio
+async def test_a_fetch_of_unknown_outcome_is_not_called_failed_and_is_observed() -> (
+    None
+):
+    timed_out = "command timed out after 300s: git"
+    fetcher = RecordingFetcher(
+        FetchReport(ANCHOR, (RemoteFetch("origin", False, timed_out, unknown=True),))
+    )
+    collector = SequenceCollector(BEFORE, freshly_fetched())
+    app = dashboard_app(collector, refresh_seconds=0, fetcher=fetcher)
+
+    async with app.run_test(size=(120, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await pilot.press("f")
+        # What Git had moved by then is observed, not left for the next fetch.
+        await wait_until(lambda: app.store.revision == 2)
+
+        assert app.fetches.errors == {
+            "project:test-repo": (
+                f"Fetch outcome unknown: outcome unknown for origin: {timed_out}"
+            )
+        }
+
+
+@pytest.mark.asyncio
 async def test_a_partial_fetch_is_reported_as_a_failure_but_still_observed() -> None:
     fetcher = RecordingFetcher(
         FetchReport(

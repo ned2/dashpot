@@ -30,7 +30,7 @@ from app_harness import (
 )
 from dashpot import cli, composition
 from dashpot.cli import worktrees as cli_worktrees
-from dashpot.core.commands import CommandResult
+from dashpot.core.commands import AwaitedCommand, CommandResult
 from dashpot.core.event_log import EventLog
 from dashpot.core.git import Git, GitError
 from dashpot.github.github import LatestRateLimit
@@ -1594,13 +1594,16 @@ def test_the_dashboards_own_cleaner_applies_the_check(landed: Landed) -> None:
 
 
 def test_the_dashboards_check_shares_its_rate_limit_pause(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     built: dict[str, Any] = {}
 
     class Dashboard:
         return_code = 0
         finished_cleanups = mock.Mock()
+        running_commands = mock.Mock(
+            awaited=lambda: (AwaitedCommand("git fetch", 300.0),)
+        )
 
         def __init__(self, _collector: object, **options: object) -> None:
             built.update(options)
@@ -1623,3 +1626,8 @@ def test_the_dashboards_check_shares_its_rate_limit_pause(
 
     asking.assert_called_once_with(7, latest_rate_limit=shared)
     assert built["cleaner"].finished is asking.return_value
+    # What holds up the exit is said, since the screen is already gone.
+    assert capsys.readouterr().out == (
+        "Waiting for git fetch to finish before Dashpot exits; it, and each "
+        "command after it, may take up to 300s.\n"
+    )

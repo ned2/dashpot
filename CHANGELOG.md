@@ -469,6 +469,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   preflight still exits 2. An inactive account no longer counts. The
   `dashpot-execute-issues` skill tells a Codex lead, as it told each worker,
   never to interrupt `gh auth status`.
+- Never kill a `gh` that may be renewing your login. A GitHub request that timed
+  out, quitting the dashboard, or a Remote Fetch that timed out could each stop
+  `gh` in the middle and lose the login. Such a command is now left to finish,
+  and asked to stop only after two minutes; quitting no longer waits for one.
+  Prefer `gh` 2.108.0 or later, since 2.103.0 to 2.107.0 can lose the login even
+  when only asked to stop. A Remote Fetch that timed out reads as unknown, not
+  failed, and quitting during one says what it waits for.
 - Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
   message says, as one typed `RATE_LIMITED` is.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in

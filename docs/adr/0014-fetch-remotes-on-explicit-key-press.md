@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-02
+amended-by: 0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md
 ---
 
 # Fetch remotes on an explicit key press
@@ -18,6 +19,10 @@ Amended in place for [#599](https://github.com/ned2/dashpot/issues/599):
 `dashpot worktree create`'s `git worktree add` shares the bound but keeps
 Dashpot's session and terminal, so a timeout stops `git` alone
 ([ADR 0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md#the-add-of-worktree-create-stays-interactive--2026-10-06)).
+
+Amended by [ADR 0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md): a Git command that reaches a
+remote is asked to stop but never killed, since it may have `gh` renewing a
+login, and a Remote Fetch that timed out has an unknown outcome.
 
 The Branches pane lists local Branches and Remote-Tracking Branches as of
 the Repository's last fetch, and its border reports that fetch age

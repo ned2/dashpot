@@ -17,7 +17,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import AbstractContextManager, contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path, PurePath
@@ -36,18 +36,37 @@ CommandFailure = Literal[
     "command-directory-missing",
     "command-timed-out",
     "command-interrupted",
+    "command-not-started",
 ]
 
 # How long a command told to stop has to stop on its own — Git removing its
 # lock files and temporary packs — before whatever is left of it is killed.
 STOP_GRACE = 2.0
 
+# How long after its start a command that may be renewing a GitHub login, and
+# whose own timeout has passed, is asked to stop (ADR 0224). A renewal takes
+# seconds; one still unanswered by then is unlikely to end by waiting on.
+LOGIN_RENEWAL_TIME = 120.0
+
+# How often the commands left running are looked at, and how long until one is
+# asked again to stop: a ``gh`` that is renewing drops the request.
+_LEFT_CHECK = 0.5
+_LEFT_ASK_AGAIN = 30.0
+
+# How many commands may be left running before no other that may renew a login
+# is started. One Project's GitHub refresh asks four queries, so a few refreshes
+# in a row reach it when nothing answers.
+MAX_LEFT_RUNNING = 8
+
+# How soon a command that is not signalled notices the dashboard's exit.
+_EXIT_CHECK = 0.1
+
 
 class CommandError(DashpotError):
     """A command that could not run at all.
 
-    Its binary or its working directory is missing, it timed out, or it was
-    interrupted.
+    Its binary or its working directory is missing, it timed out, it was
+    interrupted, or too many earlier ones were left running.
 
     ``code`` names which, when the runner knows it, so a Runtime Event can
     record the failure without its message.
@@ -71,6 +90,15 @@ class CommandResult:
 CommandRunner = Callable[[Sequence[str], Path, float], CommandResult]
 
 
+@dataclass(frozen=True, slots=True)
+class AwaitedCommand:
+    """A named mutation's command, which runs to completion through an exit."""
+
+    # Its program and subcommand, never its arguments.
+    name: str
+    timeout: float
+
+
 class RunningCommands:
     """The interruptible commands running on the threads that adopted this registry.
 
@@ -86,7 +114,9 @@ class RunningCommands:
     later command on an adopted thread is refused before it starts. The
     dashboard owns one registry and its pools adopt it, so a command run
     on any other thread — a one-shot ``dashpot`` command, a test — is
-    never registered.
+    never registered. A command that may be renewing a GitHub login is never
+    signalled from here: its own runner sees that the registry closed, and
+    leaves it running.
     """
 
     def __init__(self) -> None:
@@ -95,6 +125,8 @@ class RunningCommands:
         # its own, which an interruption then signals as a whole.
         self._running: dict[subprocess.Popen[bytes], bool] = {}
         self._interrupted: set[subprocess.Popen[bytes]] = set()
+        # The commands that run to completion through an exit.
+        self._awaited: dict[subprocess.Popen[bytes], AwaitedCommand] = {}
         self._closed = False
 
     def __len__(self) -> int:
@@ -148,6 +180,24 @@ class RunningCommands:
             with self._lock:
                 self._running.pop(process, None)
                 self._interrupted.discard(process)
+
+    @contextmanager
+    def awaiting(
+        self, process: subprocess.Popen[bytes], command: AwaitedCommand
+    ) -> Generator[None]:
+        """Hold ``process`` for the block as one an exit waits for."""
+        with self._lock:
+            self._awaited[process] = command
+        try:
+            yield
+        finally:
+            with self._lock:
+                del self._awaited[process]
+
+    def awaited(self) -> tuple[AwaitedCommand, ...]:
+        """The running commands that hold up the dashboard's exit."""
+        with self._lock:
+            return tuple(self._awaited.values())
 
     def interrupted(self, process: subprocess.Popen[bytes]) -> bool:
         """Whether ``process`` was told to stop by :meth:`interrupt`."""
@@ -360,6 +410,7 @@ def run_command(
     environment: Mapping[str, str] | None = None,
     non_interactive: bool = False,
     interruptible: bool = True,
+    may_renew_login: bool = False,
 ) -> CommandResult:
     """Run one command to completion with its output captured.
 
@@ -373,6 +424,12 @@ def run_command(
     completion. A command that outlives ``timeout`` is stopped — asked
     first, then killed. Either way a command in its own session is
     signalled with every helper it started.
+
+    A command that ``may_renew_login`` — ``gh``, or a Git command that may ask
+    ``gh`` for a login — is never killed, and always gets its own session. A
+    timeout or an exit fails it for the caller at once, while the command
+    itself may run on, as :func:`_leave_running` says. None is started while
+    :data:`MAX_LEFT_RUNNING` others do.
     """
     with recording_command(args) as record:
         result = _run_command(
@@ -382,6 +439,7 @@ def run_command(
             environment=environment,
             non_interactive=non_interactive,
             interruptible=interruptible,
+            may_renew_login=may_renew_login,
         )
         record.exited(result.returncode)
     return result
@@ -395,11 +453,17 @@ def _run_command(
     environment: Mapping[str, str] | None,
     non_interactive: bool,
     interruptible: bool,
+    may_renew_login: bool,
 ) -> CommandResult:
-    registry = adopted_commands() if interruptible else None
+    adopted = adopted_commands()
+    registry = adopted if interruptible else None
     interrupted = f"command interrupted at shutdown: {args[0]}"
     if registry is not None and registry.closed:
         raise CommandError(interrupted, code="command-interrupted")
+    if may_renew_login:
+        non_interactive = True
+        left_running.refuse_beyond_limit(args)
+    started = time.monotonic()
     try:
         process = subprocess.Popen(
             list(args),
@@ -421,11 +485,20 @@ def _run_command(
         raise CommandError(
             f"command not found: {args[0]}", code="command-not-found"
         ) from exc
-    held = (
-        registry.holding(process, group=non_interactive)
-        if registry is not None
-        else nullcontext()
-    )
+    held: AbstractContextManager[None] = nullcontext()
+    if adopted is not None and not interruptible:
+        name = " ".join(filter(None, command_words(args)))
+        held = adopted.awaiting(process, AwaitedCommand(name, timeout))
+    elif registry is not None and not may_renew_login:
+        held = registry.holding(process, group=non_interactive)
+    if may_renew_login:
+        with held:
+            stdout, stderr = _output_or_leave(
+                process, args[0], timeout, started=started, registry=registry
+            )
+        return CommandResult(
+            list(args), process.returncode, _decoded(stdout), _decoded(stderr)
+        )
     with process, held:
         try:
             stdout, stderr = process.communicate(timeout=timeout)
@@ -445,6 +518,168 @@ def _run_command(
     return CommandResult(
         list(args), process.returncode, _decoded(stdout), _decoded(stderr)
     )
+
+
+def _output_or_leave(
+    process: subprocess.Popen[bytes],
+    program: str,
+    timeout: float,
+    *,
+    started: float,
+    registry: RunningCommands | None,
+) -> tuple[bytes, bytes]:
+    """The output of a command that may renew a login, or its failure, killing nothing.
+
+    The registry cannot release this thread by signalling the command, so the
+    thread looks for the registry's closing while it waits.
+    """
+    deadline = started + timeout
+    while True:
+        remaining = max(deadline - time.monotonic(), 0)
+        wait = remaining if registry is None else min(remaining, _EXIT_CHECK)
+        try:
+            return process.communicate(timeout=wait)
+        except subprocess.TimeoutExpired as exc:
+            if registry is not None and registry.closed:
+                _leave_running(process, program, started=started)
+                raise CommandError(
+                    f"command interrupted at shutdown: {program}",
+                    code="command-interrupted",
+                ) from None
+            if time.monotonic() < deadline:
+                continue
+            runs_on = _leave_running(process, program, started=started)
+            raise CommandError(
+                f"command timed out after {timeout:g}s: {program}"
+                + ("; it is still running and may yet finish" if runs_on else ""),
+                code="command-timed-out",
+            ) from exc
+        except BaseException:
+            _leave_running(process, program, started=started)
+            raise
+
+
+def _leave_running(
+    process: subprocess.Popen[bytes], program: str, *, started: float
+) -> bool:
+    """Stop waiting for a command that may be renewing a login; whether it runs on.
+
+    It is never killed. Before :data:`LOGIN_RENEWAL_TIME` a ``gh`` is not
+    signalled at all, since one older than 2.108.0 dies of a termination
+    request in the middle of a renewal. A Git command is asked to stop, but
+    alone: a ``gh`` it started then finishes its renewal, and ends for want of
+    a reader. After that time the whole group is asked.
+
+    Its output is closed, so a command that runs on ends when it next writes;
+    ``gh`` answers only once a renewal is stored. One that runs on is kept to
+    be reaped, and asked to stop when its time comes. So is a group whose Git
+    command ended before a helper it started.
+    """
+    overdue = time.monotonic() - started >= LOGIN_RENEWAL_TIME
+    if overdue or PurePath(program).name != "gh":
+        _signal(process, signal.SIGTERM, group=overdue)
+        await_exit_unreaped(process, STOP_GRACE)
+    for stream in (process.stdout, process.stderr):
+        if stream is not None:
+            stream.close()
+    runs_on = process.poll() is None
+    if runs_on or _group_runs(process):
+        left_running.add(process, started=started)
+    return runs_on
+
+
+def _group_runs(process: subprocess.Popen[bytes]) -> bool:
+    """Whether any of the group that ``process`` led, itself aside, still runs.
+
+    Only for a command that is reaped and had its own session. The system gives
+    its pid to no other process while the group has a member. Another group could
+    be taken for it only if the last member ended, and that very pid was given
+    out again, between two looks: possible, but very unlikely.
+    """
+    try:
+        os.killpg(process.pid, 0)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+class LeftRunning:
+    """The commands left running, each reaped when it ends and asked to stop when overdue.
+
+    One daemon thread looks after them while there are any. It holds up no
+    exit: a command still running then is left to end on its own.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        # Each command, and when it is next asked to stop.
+        self._ask_at: dict[subprocess.Popen[bytes], float] = {}
+        self._watching = False
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._ask_at)
+
+    def refuse_beyond_limit(self, args: Sequence[str]) -> None:
+        """Refuse to start ``args`` while as many as may be are still running."""
+        # Looked at here too, so the refusals end even if no thread could be
+        # started to look after them.
+        with self._lock:
+            self._look()
+            left = len(self._ask_at)
+        if left >= MAX_LEFT_RUNNING:
+            raise CommandError(
+                f"command not started: {args[0]}; {left} earlier commands timed "
+                "out and are still running, and Dashpot does not kill them "
+                "because one may be renewing a GitHub login",
+                code="command-not-started",
+            )
+
+    def add(self, process: subprocess.Popen[bytes], *, started: float) -> None:
+        """Look after ``process`` until it ends."""
+        now = time.monotonic()
+        due = started + LOGIN_RENEWAL_TIME
+        with self._lock:
+            # One asked already has the usual pause before it is asked again.
+            self._ask_at[process] = due if now < due else now + _LEFT_ASK_AGAIN
+            if self._watching:
+                return
+            self._watching = True
+        try:
+            threading.Thread(
+                target=self._watch, name="dashpot-left-running", daemon=True
+            ).start()
+        except RuntimeError:
+            # No thread to be had, which must not hide the caller's own
+            # failure. The next command left running tries again.
+            with self._lock:
+                self._watching = False
+
+    def _watch(self) -> None:
+        while self._check():
+            time.sleep(_LEFT_CHECK)
+
+    def _check(self) -> bool:
+        """Look once, and say whether any is left to watch."""
+        with self._lock:
+            self._look()
+            self._watching = bool(self._ask_at)
+            return self._watching
+
+    def _look(self) -> None:
+        """Reap what ended and ask what is overdue to stop, with the lock held."""
+        now = time.monotonic()
+        for process, ask_at in list(self._ask_at.items()):
+            if process.poll() is not None and not _group_runs(process):
+                del self._ask_at[process]
+            elif now >= ask_at:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.killpg(process.pid, signal.SIGTERM)
+                self._ask_at[process] = now + _LEFT_ASK_AGAIN
+
+
+# This process's own: what one refresh left running, the next must see.
+left_running = LeftRunning()
 
 
 def _decoded(output: bytes) -> str:

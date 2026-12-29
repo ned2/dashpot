@@ -210,6 +210,9 @@ commands through the app's `RunningCommands` registry in `core/commands.py`,
 which both pools' threads adopt as they start, after shutting the pools down;
 the registry stays closed, and a confirmed mutation opts out and finishes
 ([ADR 0049](adr/0049-interrupt-observation-commands-at-dashboard-exit.md)).
+A `gh` child is not signalled, since it may be renewing a login: its thread sees
+the registry close and lets go of it
+([ADR 0224](adr/0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md)).
 
 ## Updating the `DataTable`
 

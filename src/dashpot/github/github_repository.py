@@ -12,10 +12,10 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.errors import DashpotError
 from ..core.git import Git
-from .github import NOT_FOUND, GitHubGateway, GitHubRequestError
+from .github import NOT_FOUND, GitHubGateway, GitHubRequestError, run_gh
 
 # The hosts a github.com remote names: SSH over port 443 uses the second.
 _GITHUB_HOSTS = frozenset({"github.com", "ssh.github.com"})
@@ -72,7 +72,7 @@ def observe_github_repository_identity(
     root: Path,
     reference: str,
     timeout: float = 10,
-    runner: CommandRunner = run_command,
+    runner: CommandRunner = run_gh,
 ) -> tuple[str, str]:
     """Resolve a mutable GitHub reference to its durable Repository identity."""
     gateway = GitHubGateway(root, timeout=timeout, runner=runner)

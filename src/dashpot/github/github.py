@@ -16,6 +16,7 @@ from collections.abc import Callable, Container, Generator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, replace
 from datetime import MAXYEAR, MINYEAR, UTC, datetime, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any, Literal
 
@@ -461,6 +462,11 @@ class RefreshMeter:
         self.requests += 1
 
 
+# How Dashpot runs ``gh``. Any request may first renew the stored login, and a
+# ``gh`` stopped in the middle can lose it, so none is ever killed (ADR 0224).
+run_gh: CommandRunner = partial(run_command, may_renew_login=True)
+
+
 class GitHubGateway:
     """Run `gh` for one Repository and read GitHub's answer."""
 
@@ -469,7 +475,7 @@ class GitHubGateway:
         root: Path,
         *,
         timeout: float = 10,
-        runner: CommandRunner = run_command,
+        runner: CommandRunner = run_gh,
         latest_rate_limit: LatestRateLimit | None = None,
     ) -> None:
         self.root = root

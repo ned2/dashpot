@@ -311,6 +311,33 @@ Run `dashpot --default-keys` to open the dashboard with every built-in key for
 that run, whatever the settings say. To go back for good, delete the action's
 line, or the whole `[keys]` table.
 
+## A GitHub login that expires
+
+Since 2.103.0, `gh` can store a login that expires, and 2.108.0 makes that the
+default for a new browser login. Any `gh` command renews such a login when it
+is due, and Git does too when it uses `gh` for an HTTPS remote. Stopping `gh`
+in the middle can lose the login, and you then have to run `gh auth login`
+again. A token you supply, a login that does not expire, and `gh` before
+2.103.0 are not affected, nor is Git over SSH.
+
+So Dashpot never kills a `gh` request, or a Git command that reaches a remote:
+
+- A request that outlives `--timeout` fails in the dashboard, while its `gh`
+  runs on. Two minutes after it started, Dashpot asks it to stop.
+- With eight such commands still running, Dashpot starts no other and says so.
+  It tries again at every refresh.
+- Quitting does not wait for a refresh's `gh`, and stops only one more than two
+  minutes old. Quitting during a Remote Fetch or a Cleanup does wait, and says
+  what for.
+- A Remote Fetch or remote deletion that timed out is reported as unknown, since
+  it may have taken effect.
+
+**Prefer `gh` 2.108.0 or later.** From 2.103.0 to 2.107.0, `gh` also loses the
+login when it is only asked to stop during a renewal. That can still happen
+where GitHub leaves one unanswered for two minutes, or where a Git command
+reaches its limit of five minutes or more during one
+([ADR 0224](adr/0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md)).
+
 ## Check a Codex Arc launch profile
 
 After writing a Codex launch profile, check it from the checkout the new

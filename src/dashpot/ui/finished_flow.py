@@ -250,8 +250,8 @@ class FinishedCleanupFlow:
     def wait_out(self, run: FinishedRemoval, say: Callable[[str], None]) -> None:
         """Wait for a run to end through any interrupt, so its outcomes are said.
 
-        An interrupt does not reach a Git command in progress. It can end a
-        request to GitHub, which leaves that Worktree in place and reported.
+        An interrupt reaches neither a Git command in progress nor a request to
+        GitHub, each of which runs in a session of its own.
         """
         while True:
             try:

@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, override
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile, IssueProfileError, conform_issue
 from ..core.model import IssueActivity, LinkedPullRequest, OpenBlocker
@@ -29,6 +29,7 @@ from ..github.github import (
     RefreshBudget,
     RefreshMeter,
     rate_limit_diagnostics,
+    run_gh,
 )
 from ..github.github_wire import ISSUE_NODE_FIELDS, PULL_REQUEST_STATES
 from .issue_sources import (
@@ -157,7 +158,7 @@ class GitHubIssuesSource(IssueSource):
         project_id: str,
         repository_id: str,
         timeout: float = 10,
-        runner: CommandRunner = run_command,
+        runner: CommandRunner = run_gh,
         clock: Clock | None = None,
         budget: RefreshBudget = DEFAULT_REFRESH_BUDGET,
         monotonic: Callable[[], float] | None = None,

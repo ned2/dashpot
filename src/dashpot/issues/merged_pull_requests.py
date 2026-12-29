@@ -16,7 +16,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import Field, HttpUrl, ValidationError
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.errors import DashpotError
 from ..core.pydantic import LaxSequence, NonEmptyString, PublishedModel, WireModel
 from ..github.authentication import diagnostic_text
@@ -28,6 +28,7 @@ from ..github.github import (
     GitHubGateway,
     GitHubRequestError,
     LatestRateLimit,
+    run_gh,
 )
 from ..github.github_wire import PageInfo
 from ..project.project_config import (
@@ -168,7 +169,7 @@ def github_merged_pull_requests(
     timeout: float,
     *,
     latest_rate_limit: LatestRateLimit | None = None,
-    runner: CommandRunner = run_command,
+    runner: CommandRunner = run_gh,
 ) -> MergedPullRequestReader:
     """The reader that asks GitHub, holding to the Rate Limit Pause it shares."""
     shared = latest_rate_limit or LatestRateLimit()
@@ -195,7 +196,7 @@ def read_merged_pull_requests(
     *,
     timeout: float,
     latest_rate_limit: LatestRateLimit | None = None,
-    runner: CommandRunner = run_command,
+    runner: CommandRunner = run_gh,
 ) -> dict[MergeQuestion, MergeAnswer]:
     """Answer every question about the Project at ``root``, in as few requests as pages allow.
 

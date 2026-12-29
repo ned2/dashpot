@@ -112,6 +112,44 @@ def test_a_timed_out_remote_is_reported_and_the_rest_still_fetched() -> None:
     )
 
 
+def test_a_remote_git_was_given_up_on_is_unknown_rather_than_failed() -> None:
+    # Git may have moved refs before it was given up on, or still be doing so.
+    timed_out = CommandError(
+        "command timed out after 7s: git", code="command-timed-out"
+    )
+    runner = SequenceRunner(
+        completed("origin\nfork\n"),
+        timed_out,
+        completed("", stderr="ssh: no route", returncode=128),
+    )
+
+    report = fetch_remotes(Path("/repo"), git=over(runner))
+
+    assert [(item.ok, item.unknown) for item in report.remotes] == [
+        (False, True),
+        (False, False),
+    ]
+    assert not report.succeeded
+    assert report.moved
+    assert report.headline == "Fetch failed"
+    assert report.summary() == (
+        "failed fork: ssh: no route; "
+        "outcome unknown for origin: command timed out after 7s: git"
+    )
+
+
+def test_a_command_that_never_started_is_a_failed_fetch() -> None:
+    runner = SequenceRunner(
+        completed("origin\n"),
+        CommandError("command not started: git", code="command-not-started"),
+    )
+
+    report = fetch_remotes(Path("/repo"), git=over(runner))
+
+    assert not report.moved
+    assert report.headline == "Fetch failed"
+
+
 def test_every_remote_failing_reports_no_fetch() -> None:
     runner = SequenceRunner(
         completed("origin\n"), completed("", stderr="ssh: no route", returncode=128)

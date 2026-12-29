@@ -9,7 +9,7 @@ from typing import Annotated, Any, override
 
 from pydantic import Field
 
-from ..core.commands import CommandRunner, run_command
+from ..core.commands import CommandRunner
 from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
 from ..core.model import PullRequest
@@ -29,6 +29,7 @@ from ..github.github import (
     graphql_failure,
     pause_diagnostics,
     rate_limit_diagnostics,
+    run_gh,
 )
 from ..github.github_wire import (
     ISSUE_NODE_FIELDS,
@@ -207,7 +208,7 @@ class GitHubQuerySource(CachedQuerySource):
         config: ProjectConfig,
         *,
         timeout: float = 10,
-        runner: CommandRunner = run_command,
+        runner: CommandRunner = run_gh,
         budget: RefreshBudget = DEFAULT_REFRESH_BUDGET,
         latest_rate_limit: LatestRateLimit | None = None,
     ) -> None:

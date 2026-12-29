@@ -43,6 +43,9 @@ class RemoteFetch:
     ok: bool
     # The one-line reason when the fetch failed; empty for a success.
     detail: str = ""
+    # Not ``ok``, but not known to have failed either: Git was given up on, and
+    # may have moved refs or, never being killed, may still move them.
+    unknown: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +70,18 @@ class FetchReport:
         return tuple(result for result in self.remotes if not result.ok)
 
     @property
+    def moved(self) -> bool:
+        """Whether refs moved, or may have: some remote answered or is unknown."""
+        return any(result.ok or result.unknown for result in self.remotes)
+
+    @property
+    def headline(self) -> str:
+        """What to call a report that is not a success."""
+        if self.failed and all(result.unknown for result in self.failed):
+            return "Fetch outcome unknown"
+        return "Fetch failed"
+
+    @property
     def succeeded(self) -> bool:
         """Every configured remote was fetched and pruned."""
         return self.refusal is None and not self.failed
@@ -76,12 +91,16 @@ class FetchReport:
         if self.refusal is not None:
             return self.refusal
         fetched = ", ".join(self.fetched)
-        failures = "; ".join(f"{item.remote}: {item.detail}" for item in self.failed)
-        if not failures:
-            return f"fetched and pruned {fetched}"
-        if fetched:
-            return f"fetched and pruned {fetched}; failed {failures}"
-        return f"failed {failures}"
+        parts = [f"fetched and pruned {fetched}"] if fetched else []
+        for word, unknown in (("failed", False), ("outcome unknown for", True)):
+            named = "; ".join(
+                f"{item.remote}: {item.detail}"
+                for item in self.failed
+                if item.unknown is unknown
+            )
+            if named:
+                parts.append(f"{word} {named}")
+        return "; ".join(parts)
 
 
 RemoteFetcher = Callable[[Path], FetchReport]
@@ -105,7 +124,8 @@ def fetch_remotes(anchor: Path, *, git: Git) -> FetchReport:
         try:
             result = scoped.run("fetch", "--prune", "--", remote)
         except GitError as exc:
-            results.append(RemoteFetch(remote, False, exc.detail))
+            unknown = exc.failure == "command-timed-out"
+            results.append(RemoteFetch(remote, False, exc.detail, unknown=unknown))
             continue
         if result.returncode != 0:
             results.append(
