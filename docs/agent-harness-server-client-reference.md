@@ -229,6 +229,10 @@ and keeping both sides' entries resolves it
   `2.1.358` (2026-12-29): what a mod hears of permission prompts and their
   answers, in terminal, `--bg` and stdio sessions, what watching costs, and
   where a mod does not load.
+- The [#531 asking run](#permission-prompts-through-dashpot-at-21358) on
+  `2.1.358` (2026-12-29): what Dashpot keeps and shows of a permission prompt
+  with its managed mod installed, in terminal and `--bg` sessions, with
+  sub-agents, across a Worktree move and after a kill.
 
 ### OpenCode evidence
 
@@ -2694,7 +2698,8 @@ can show a permission prompt opening and being answered. **It can**, wherever
 the mod loads: no prompt was hidden or missed by a mod that only wrote the
 state down, and the state changed within 75 ms of the answer, long before the
 end of a command that takes seconds. It says that the session waits, not which
-prompt or whose. Dashpot ships no mod.
+prompt or whose. Dashpot ships such a mod, which
+[a later run](#permission-prompts-through-dashpot-at-21358) measures.
 
 The run was on Linux on 2026-12-29, with an isolated configuration, made-up
 logins, a loopback model, and no network but local stand-ins. The updater,
@@ -2855,6 +2860,52 @@ in auto mode; several conversations in one process; a nested sub-agent; an
 update to an installed mod; the Desktop app; a real network; a crash of the
 hooks worker by another mod; other operating systems; and releases other than
 these two.
+
+### Permission prompts through Dashpot at 2.1.358
+
+The [#531 asking run](../scripts/experiments/claude-531-asking/run.mjs) installs
+Dashpot's hooks and its managed mod with `dashpot integrate claude-code`, and
+asks what Dashpot shows of a permission prompt. **With the mod loaded, it showed
+every prompt a person had to answer as `asking`, and stopped within half a
+second of the answer.**
+
+The run was on Linux on 2026-12-29, with an isolated configuration, made-up
+logins and a local model server, and read the sessions with `dashpot --json`
+([trace](spikes/measurements/issue-531-claude-asking-trace.jsonl),
+[verifier](../scripts/experiments/claude-531-asking/verify.mjs)). All of this
+was measured, unless marked as seen:
+
+- **Loading.** Claude Code loaded the mod from `skills/dashpot-mod/` in the
+  configuration directory as `dashpot-mod@skills-dir`, with no question asked,
+  both where `CLAUDE_CONFIG_DIR` names the directory and in the default one.
+- **An answer.** Allowed, the session read `running` while the approved command
+  still ran. Denied, or left with Esc, it read `waiting`. The ask was kept
+  1.2 to 1.5 s after the prompt's hook ran, a second of which the mod waits on
+  purpose, and dropped 0.3 to 0.5 s after the key. In an earlier run, on a
+  machine busy with other work, one took 2 s to drop (seen).
+- **Sub-agents.** A background sub-agent's prompt read `asking` with the main
+  turn over, and past the `Stop` of a main turn that ended meanwhile. With the
+  main session's prompt and a sub-agent's open at once, answering one left the
+  session `asking`.
+- **What costs nothing.** Three prompts that a `PermissionRequest` hook allowed,
+  and a turn with none, ran the publisher for no ask.
+- **Moving.** After a shell `cd` the session read `asking` where it was. The
+  prompt that asks to enter a linked Worktree read `asking`, as did one after
+  it there, and the answer did not take the session back. The answer to the
+  first and the `PostToolUse` that says the session moved were recorded
+  19 ms apart, so which comes first is not certain.
+- **An end with a prompt open.** Killed with SIGKILL, the session was no longer
+  listed as live, and read `waiting` once resumed. SIGTERM ended it.
+- **A `--bg` session** answered through `claude attach` read as a terminal's
+  does.
+- **Without the mod.** Turned off with `claude plugin disable`, or with its
+  publisher gone, the prompt read `running`, and was answered and ran its
+  command as usual. `dashpot integrate claude-code --status` named the cause of
+  each.
+
+**Unknown:** the same through Dashpot in the Desktop app, an IDE extension, an
+agent team or auto mode; on a loaded machine, where the publisher takes longer;
+on other operating systems; and on another release.
 
 ### The Agent SDK normally owns a CLI subprocess
 

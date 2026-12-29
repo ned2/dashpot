@@ -186,16 +186,20 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/arguments.py`](../src/dashpot/sessions/integrate/arguments.py) | Refuses `dashpot integrate` arguments that name no one action, and totals its harnesses' reports. |
 | | [`sessions/integrate/installer.py`](../src/dashpot/sessions/integrate/installer.py) | The interface a hook installer implements. |
 | | [`sessions/integrate/hooks_file.py`](../src/dashpot/sessions/integrate/hooks_file.py) | Installs, removes and reports Dashpot's handlers in a Codex or Claude Code hooks file, and records the events it registered there. |
+| | [`sessions/integrate/claude_code_mod.py`](../src/dashpot/sessions/integrate/claude_code_mod.py) | Installs, removes and reports Claude Code's managed mod, beside its hooks file. |
 | | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
 | | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed server and terminal plugins, and the OpenCode they run under. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |
-| | [`sessions/integrate/publisher.py`](../src/dashpot/sessions/integrate/publisher.py) | Reports the hook publisher `integrate` binds, and the linked Worktree it may live in. |
+| | [`sessions/integrate/publisher.py`](../src/dashpot/sessions/integrate/publisher.py) | Binds a managed plugin or mod to the hook publisher, and reports the publisher `integrate` binds and the linked Worktree it may live in. |
 | | [`sessions/integrate/diagnostics.py`](../src/dashpot/sessions/integrate/diagnostics.py) | Reports the session record stores and the Agent Session Identity claimed where `--status` runs. |
-| Bundled skills, agent and plugin | [`skills/dashpot-issue-work/`](../src/dashpot/skills/dashpot-issue-work/) | The model-invoked skill for Issue work: opt-in, Worktree dispatch, handoff, recovery and finish. |
+| Bundled skills, agent, plugins and mod | [`skills/dashpot-issue-work/`](../src/dashpot/skills/dashpot-issue-work/) | The model-invoked skill for Issue work: opt-in, Worktree dispatch, handoff, recovery and finish. |
 | | [`skills/dashpot-execute-issues/`](../src/dashpot/skills/dashpot-execute-issues/) | The user-invoked skill a Lead runs to land an Arc of Issues through Workers. |
 | | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, and every other agent as a Sub-agent. |
+| | [`plugins/claude-code/.claude-plugin/plugin.json`](../src/dashpot/plugins/claude-code/.claude-plugin/plugin.json) | The manifest that names the Claude Code mod. |
+| | [`plugins/claude-code/hooks/hooks.json`](../src/dashpot/plugins/claude-code/hooks/hooks.json) | Names the mod's module to Claude Code. |
+| | [`plugins/claude-code/hooks/register.js`](../src/dashpot/plugins/claude-code/hooks/register.js) | The Claude Code mod that tells the hook publisher when a permission prompt opens, and when none is open. |
 | | [`plugins/opencode.js`](../src/dashpot/plugins/opencode.js) | The OpenCode plugin that hands OpenCode's own session events to the hook publisher, in OpenCode's order. |
 | | [`plugins/opencode-tui.js`](../src/dashpot/plugins/opencode-tui.js) | The OpenCode terminal plugin that keeps the Displayed-Session Record of its own client, and clears those of dead ones. |
 

@@ -270,6 +270,12 @@ A permission ask and its answer are published as well. The record keeps the
 open asks beside the state it stores, and the session reads `asking` while
 there is one
 ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
+Claude Code's hooks do not say when a permission prompt is over, so a managed
+[mod](../src/dashpot/plugins/claude-code/hooks/register.js), run inside Claude
+Code, calls the same publisher as one opens and once none is open. It names no
+asker and runs beside the hooks, so its events go to the session's freshest
+record and never say where the session is
+([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
 
 The publisher builds the hook record, then chooses its store: a child-scoped
 event goes to the store holding the parent's freshest record, whose
@@ -667,8 +673,7 @@ permission ask has waited, `running 14m` is how long the current turn has been
 going, `idle 14m` is how long the session has been quiet since its last
 observed event, and `started 3d ago` is a run nothing has observed yet, whose
 Work Store start time is reported as the different fact it is. Activity is
-observed at turn boundaries and, OpenCode's permission asks aside, not within
-a turn, which is a measured decision rather than an omission
+observed at turn boundaries and, permission asks aside, not within a turn, which is a measured decision rather than an omission
 ([ADR 0006](adr/0006-observe-agent-activity-at-turn-boundaries.md)). The Worktrees pane
 is likewise its own read model
 ([`worktree_list.py`](../src/dashpot/observation/worktree_list.py),

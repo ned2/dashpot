@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -71,6 +72,7 @@ def check_integrations(root: Path) -> None:
         remove_integration,
         skill_directory,
     )
+    from dashpot.sessions.integrate.claude_code_mod import mod_directory, render_mod
 
     assert version("dashpot") == BUNDLED_SKILL_VERSION
     for harness in ("codex", "claude-code"):
@@ -117,6 +119,11 @@ def check_integrations(root: Path) -> None:
             environment=IntegrationEnvironment(environ={}),
         )
         assert not any("publisher missing" in message for message in messages)
+        if harness == "claude-code":
+            # The managed mod's files come from the installed package too.
+            mod = render_mod(Path(shlex.split(command)[0]))
+            for name, text in mod.items():
+                assert (mod_directory(spec, config_home) / name).read_text() == text
         event["hook_event_name"] = "SessionEnd"
         assert (
             run("/bin/sh", "-c", command, cwd=root, input_text=json.dumps(event)) == ""
@@ -124,6 +131,7 @@ def check_integrations(root: Path) -> None:
         remove_integration(harness, config_home)
         assert json.loads(settings.read_text()) == original
         assert not any((skill / "SKILL.md").exists() for skill in skills)
+        assert not mod_directory(spec, config_home).exists()
     check_opencode_integration(root)
 
 
@@ -139,10 +147,10 @@ def check_opencode_integration(root: Path) -> None:
         remove_integration,
     )
     from dashpot.sessions.integrate.opencode_plugin import (
-        PLUGIN_HELPER,
         TERMINAL_PLUGIN_FILE,
         render_terminal_plugin,
     )
+    from dashpot.sessions.integrate.publisher import bound_helper
 
     spec = integration("opencode")
     config_home = root / "harnesses" / "opencode" / spec.home_name
@@ -159,9 +167,8 @@ def check_opencode_integration(root: Path) -> None:
     for bundled, installed in zip(BUNDLED_AGENTS, agents, strict=True):
         assert installed is not None, bundled.name
         assert installed.read_bytes() == bundled.source.read_bytes()
-    bound = PLUGIN_HELPER.search(plugin.read_text())
-    assert bound is not None
-    helper = json.loads(bound.group(1))
+    helper = bound_helper(plugin.read_text())
+    assert helper is not None
     request = {
         "protocol": 2,
         "kind": "register",
@@ -171,7 +178,7 @@ def check_opencode_integration(root: Path) -> None:
         "deadlineMs": 3000,
     }
     # Run outside any OpenCode backend, the helper refuses to corroborate one.
-    answer = run(helper, cwd=root, input_text=json.dumps(request))
+    answer = run(str(helper), cwd=root, input_text=json.dumps(request))
     assert json.loads(answer) == {
         "result": "rejected",
         "reason": "host-process-not-found",

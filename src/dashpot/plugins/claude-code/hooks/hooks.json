@@ -1,0 +1,4 @@
+{
+  "description": "Dashpot's hooks module",
+  "modules": ["./register.js"]
+}

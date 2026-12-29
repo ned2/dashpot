@@ -189,6 +189,11 @@ class HarnessAdapter:
     # Record. A session's pane is then found by those records alone, never by
     # its Host Process, whichever kind of server that is (ADR 0220).
     records_displayed_sessions: bool = False
+    # Whether a permission ask says who asks. One that does not is the
+    # session's as a whole: a listed Sub-agent may be what asks, so the
+    # session's own turn neither begins with it nor ends it, and it is told
+    # beside the hooks, so it does not say where the session is (ADR 0223).
+    names_asker: bool = True
 
 
 def is_codex_host_process(process: ProcessIdentity) -> bool:
@@ -574,6 +579,7 @@ CLAUDE_CODE = HarnessAdapter(
     locates=_claude_code_locates,
     is_supervised=is_claude_code_background_session,
     subagent_parent=claude_code_subagent_parent,
+    names_asker=False,
 )
 
 # One OpenCode server serves every session of every location it has an

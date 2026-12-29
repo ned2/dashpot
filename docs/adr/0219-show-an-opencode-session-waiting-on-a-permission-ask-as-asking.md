@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md
 ---
 
 # Show an OpenCode session waiting on a permission ask as asking
@@ -158,3 +159,6 @@ asks alone. A session with a question open still reads `running`.
   arise.
 - Amends [ADR 0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md):
   the plugin publishes two events that carry no durable sequence.
+- [ADR 0223](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)
+  gives Claude Code the state too, by a mod that does not say who asks, so a
+  session's own boundary leaves its ask open there while a Sub-agent is listed.

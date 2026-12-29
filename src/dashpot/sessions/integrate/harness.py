@@ -1,7 +1,7 @@
 """Install, remove, check and describe one harness's integration.
 
-Each step is its hook installer's, the hooks file or OpenCode's plugin,
-followed by each bundled skill's copy and agent's copy.
+Each step is its hook installer's, the hooks file, Claude Code's mod beside it,
+or OpenCode's plugin, followed by each bundled skill's copy and agent's copy.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from .agent_copies import (
     plan_agent,
     remove_agent,
 )
+from .claude_code_mod import CLAUDE_CODE_HOOKS
 from .diagnostics import claimed_identity_status, record_store_status
 from .environment import PROCESS_ENVIRONMENT, IntegrationEnvironment
 from .hooks_file import HOOKS_FILE
@@ -56,6 +57,7 @@ from .writes import (
 
 _INSTALLERS: Mapping[HookInstallerKind, HookInstaller] = {
     "hooks file": HOOKS_FILE,
+    "hooks file and mod": CLAUDE_CODE_HOOKS,
     "plugin": OPENCODE_PLUGIN,
 }
 

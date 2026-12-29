@@ -11,7 +11,6 @@ also discovers (ADR 0090).
 from __future__ import annotations
 
 import contextlib
-import json
 import os
 import re
 import stat
@@ -37,7 +36,7 @@ from ..processes import (
 )
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
-from .publisher import publisher_status
+from .publisher import bind_helper, bound_helper, publisher_status
 from .registry import (
     BundledSkill,
     HarnessIntegration,
@@ -57,8 +56,6 @@ TERMINAL_PLUGIN_MARKER = "// dashpot-managed-tui-plugin: opencode"
 # A terminal client reads a plugin only from a directory of its own, and finds
 # its entry point by this name.
 TERMINAL_PLUGIN_FILE = Path("plugins", "dashpot-tui", "tui.js")
-PLUGIN_HELPER_PLACEHOLDER = '"__DASHPOT_OPENCODE_HELPER__"'
-PLUGIN_HELPER = re.compile(r'^const HELPER = (".*");$', re.MULTILINE)
 
 
 class OpenCodePlugin(HookInstaller):
@@ -145,7 +142,7 @@ class OpenCodePlugin(HookInstaller):
         # ``integration_presence`` has just read as Dashpot's.
         except IntegrationError:  # pragma: no cover
             return False
-        helper = None if plugin is None else _plugin_helper(plugin)
+        helper = None if plugin is None else bound_helper(plugin)
         if helper is not None and plugin != render_plugin(helper):
             return True
         try:
@@ -202,9 +199,7 @@ def _bundled_plugin(name: str) -> str:
 
 def render_plugin(command: Path) -> str:
     """The managed server plugin, bound to the helper at ``command``."""
-    return _bundled_plugin("opencode.js").replace(
-        PLUGIN_HELPER_PLACEHOLDER, json.dumps(str(command)), 1
-    )
+    return bind_helper(_bundled_plugin("opencode.js"), command)
 
 
 def render_terminal_plugin() -> str:
@@ -324,7 +319,7 @@ def _plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
         return [f"plugin conflict: {exc}"]
     if current is None:
         return [f"not installed: no {path}"]
-    helper = _plugin_helper(current)
+    helper = bound_helper(current)
     if helper is None:
         return [
             f"plugin at {path} names no hook publisher; run 'dashpot integrate "
@@ -355,15 +350,6 @@ def _terminal_plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
             f"integrate {spec.harness}' to repair"
         ]
     return [f"terminal plugin installed in {plugin.path}"]
-
-
-def _plugin_helper(plugin: str) -> Path | None:
-    """The hook publisher a managed plugin's text is bound to, if it names one."""
-    bound = PLUGIN_HELPER.search(plugin)
-    try:
-        return Path(json.loads(bound.group(1))) if bound else None
-    except ValueError:
-        return None
 
 
 # The skill directories in the home directory that OpenCode also reads, and

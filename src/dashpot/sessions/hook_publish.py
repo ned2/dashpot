@@ -29,6 +29,7 @@ from .hook_records import (
     HookRecordStore,
     build_hook_record,
     ends_subagent,
+    follows_session_record,
     hosts_subagent,
     is_child_record,
     names_another_process,
@@ -116,33 +117,34 @@ def publish_hook_event(
 
     A Sub-agent's event is written to the store that holds its parent's
     freshest record, with that record's location, and reconciles nothing: it
-    changes only the parent's live sub-agents (ADR 0067); a stop also leaves
-    every ended record of its Host Process that kept it (ADR 0095, ADR 0101),
-    and every live record its session left behind at another Worktree
-    (ADR 0102). A Conversation Switch's ``SessionStart`` takes over the
-    sub-agents of the session its Host Process switched from, which stop
-    listing them once the new record does (ADR 0101). A ``SessionEnd`` first
-    continues an orphaned run the session holds here (ADR 0075), then ends the
-    session's run before its record is removed, and removes its older records
-    elsewhere in the Repository. One its store refuses reconciles and removes
-    nothing (ADR 0205), unless the refusing record's Host Process is gone and
-    the end continued such a run: it is then the session's own. A
-    ``SessionEnd`` from a managed Codex daemon instead leaves its runs to a
-    settler ``settle`` starts once the record is written, which ends them only
-    if the daemon keeps running (ADR 0086), and so does one from a worker of
-    Claude Code's supervisor, whose settler ends them only if the session does
-    not start again (ADR 0187).
-    Any other event is reconciled by at
-    most one route, in order: a declared relocation's completion (ADR 0029),
-    a Live Relocation (ADR 0067), or an orphan continuation (ADR 0053).
-    The late end of a turn Claude Code cut short reconciles nothing (ADR 0192).
-    A Codex run ended here leaves its session an Ended-Run Notice, which the
-    session's next event that can reach its agent takes (ADR 0176).
-    ``directory``, when given, is the one store every record is written to.
-    ``moved_from``, when given, is the store of another Project that the
-    session's move left: its records are read beside the session's own, so
-    they seed this one with the sub-agents the event's Host Process runs,
-    and once this record lists those they stop listing them (ADR 0109).
+    changes only the parent's live sub-agents (ADR 0067). So is an ask whose
+    harness names no asker, which changes only the session's asks (ADR 0223).
+    A Sub-agent's stop also leaves every ended record of its Host Process
+    that kept it (ADR 0095, ADR 0101), and every live record its session left
+    behind at another Worktree (ADR 0102). A Conversation Switch's
+    ``SessionStart`` takes over the sub-agents of the session its Host
+    Process switched from, which stop listing them once the new record does
+    (ADR 0101). A ``SessionEnd`` first continues an orphaned run the session
+    holds here (ADR 0075), then ends the session's run before its record is
+    removed, and removes its older records elsewhere in the Repository. One
+    its store refuses reconciles and removes nothing (ADR 0205), unless the
+    refusing record's Host Process is gone and the end continued such a run:
+    it is then the session's own. A ``SessionEnd`` from a managed Codex
+    daemon instead leaves its runs to a settler ``settle`` starts once the
+    record is written, which ends them only if the daemon keeps running (ADR
+    0086), and so does one from a worker of Claude Code's supervisor, whose
+    settler ends them only if the session does not start again (ADR 0187).
+    Any other event is reconciled by at most one route, in order: a declared
+    relocation's completion (ADR 0029), a Live Relocation (ADR 0067), or an
+    orphan continuation (ADR 0053). The late end of a turn Claude Code cut
+    short reconciles nothing (ADR 0192). A Codex run ended here leaves its
+    session an Ended-Run Notice, which the session's next event that can
+    reach its agent takes (ADR 0176). ``directory``, when given, is the one
+    store every record is written to. ``moved_from``, when given, is the
+    store of another Project that the session's move left: its records are
+    read beside the session's own, so they seed this one with the sub-agents
+    the event's Host Process runs, and once this record lists those they stop
+    listing them (ADR 0109).
     """
     identity = process
     process_unobservable: str | None = None
@@ -157,13 +159,15 @@ def publish_hook_event(
         process_unobservable=process_unobservable,
     )
     child = is_child_record(record)
+    follows = follows_session_record(record)
     worktrees = event_worktrees(record)
     session_records = _session_records(record, worktrees, directory, moved_from)
-    freshest = _freshest_elsewhere(session_records, child=child)
+    freshest = _freshest_elsewhere(session_records, follows=follows)
     if directory is not None:
         store = HookRecordStore(directory)
-    elif child and freshest is not None:
-        # The parent's freshest record routes its Sub-agent's event.
+    elif follows and freshest is not None:
+        # The session's freshest record routes it, as a parent's does its
+        # Sub-agent's event.
         store = hook_store_at(freshest.store, worktrees)
     else:
         store = route_record_store(record)
@@ -210,7 +214,7 @@ def publish_hook_event(
             reconciled = end_session_work(record, identity, worktrees=worktrees)
     seed = (
         None
-        if child or freshest is None or same_path(freshest.store, store.directory)
+        if follows or freshest is None or same_path(freshest.store, store.directory)
         else freshest.record
     )
     if (
@@ -295,7 +299,7 @@ def publish_hook_event(
             work=work,
             issue_id=None if changed is None else changed.issue_id,
         )
-    if child:
+    if follows:
         if ends_subagent(record):
             _stop_kept_elsewhere(
                 record,
@@ -588,14 +592,14 @@ def _release_moved_from(
 
 
 def _freshest_elsewhere(
-    records: Iterable[StoredSessionRecord], *, child: bool
+    records: Iterable[StoredSessionRecord], *, follows: bool
 ) -> StoredSessionRecord | None:
     """The session's freshest record of ``records``, the session's across its stores.
 
-    It routes a Sub-agent's event and seeds a session-scoped event that
-    moves the session to another store. An ended record seeds nothing, but
-    one kept for the sub-agents its session left working routes their
-    events to it (ADR 0095).
+    It routes an event that ``follows`` it, as a Sub-agent's does, and seeds
+    a session-scoped event that moves the session to another store. An ended
+    record seeds nothing, but one kept for the sub-agents its session left
+    working routes their events to it (ADR 0095).
 
     This differs on purpose from ``SessionHistory.freshest_current``: a hook
     probes no Host Process, so it cannot tell a gone record from a live one,
@@ -606,5 +610,5 @@ def _freshest_elsewhere(
     return freshest_stored_record(
         item
         for item in records
-        if item.record.state != "ended" or (child and item.record.live_subagents)
+        if item.record.state != "ended" or (follows and item.record.live_subagents)
     )

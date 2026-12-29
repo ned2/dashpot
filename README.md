@@ -354,7 +354,7 @@ its complete local query result before pagination, defaulting to latest action,
 and retains local `sort:created` / `sort:updated` qualifiers.
 
 Sessions, Worktrees, Branches, and Issues share a fixed first `◈` column:
-`▲` asking a person for permission (OpenCode only), `●` running, `◐` waiting,
+`▲` asking a person for permission (OpenCode and Claude Code), `●` running, `◐` waiting,
 and `○` unknown. It stays visible when scrolling horizontally. Worktrees and
 Branches summarize the liveliest located Agent Session and show the total in
 the next `SESSIONS` column (`-` when none).
