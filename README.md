@@ -584,19 +584,29 @@ no ADR records it. The commit hooks warn, without failing, while
 Bind the harnesses' hooks to a non-editable tool installation of a chosen
 revision, not to a checkout's editable `.venv`: every session on the machine
 runs that publisher, so a pull into the main checkout then changes nothing
-that observes a running Arc. With the main checkout clean at the revision you
-choose, install it as the tool, then refresh every harness you have integrated
-from that tool's `dashpot` and check them:
+that observes a running Arc.
+[`scripts/refresh_tool.sh`](scripts/refresh_tool.sh) makes that installation,
+and refreshes it later. Name every harness you use:
 
 ```bash
-uv tool install --reinstall --python 3.14 .
-dashpot integrate --installed
-dashpot integrate --status
+scripts/refresh_tool.sh claude-code codex opencode
 ```
 
-Do this only when no Arc has a live Worker
-([AGENTS.md](AGENTS.md#leading-parallel-issue-work)), and never bind from a
-linked Worktree, whose `.venv` is removed with it.
+It fetches, installs the commit at `origin/main` whatever the checkout holds,
+with the dependency versions that commit's `uv.lock` pins, and prints the
+commits it moved from and to and the log between them. uv records the commit
+in the tool's `direct_url.json`; an installation made any other way may have
+none, and reads as unknown. It then runs that tool's `dashpot integrate` for
+the harnesses you named, which also completes a partial one, and
+`dashpot integrate --status`. If a run fails, fix the cause and run it again:
+every run does every step.
+
+Run it only when no Arc has a live Worker
+([AGENTS.md](AGENTS.md#leading-parallel-issue-work)): a hook that fires while
+the tool is swapped can be lost. Afterwards, approve any changed hooks in
+Codex's `/hooks` and restart the dashboard. Never run `dashpot integrate` from
+a linked Worktree's own `.venv`, which is removed with it; the script itself
+can run from any checkout.
 
 Tests run in parallel by default, reserving half the available CPUs and using
 at most eight workers (at least one). The count is `os.process_cpu_count()`,
