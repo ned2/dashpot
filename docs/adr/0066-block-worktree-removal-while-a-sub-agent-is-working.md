@@ -206,3 +206,15 @@ might be working in it.
   [#474](https://github.com/ned2/dashpot/issues/474): still no source says
   which Worktree a sub-agent works in, or rules one out, so the block stands
   ([placement and parentage](../agent-harness-server-client-reference.md#sub-agent-placement-and-parentage-at-21358)).
+- Amended by [ADR 0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md)
+  ([#817](https://github.com/ned2/dashpot/issues/817)): a person may remove a
+  Finished Worktree while sub-agents are listed, and the preview reports them
+  as a warning instead of a blocker. An agent stays blocked.
+- Clarified for [#716](https://github.com/ned2/dashpot/issues/716): ending the
+  session is not the whole way out for one that Codex's managed daemon hosts.
+  The daemon goes on running, so the ended session's sub-agents stay listed
+  (ADR 0095). The blocker says that a person who has checked that none still
+  works ends the session, then runs `dashpot work forget-subagents`. Nor
+  is it the only way out for a live session: a person can forget the sub-agents
+  they name
+  ([ADR 0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md)).
