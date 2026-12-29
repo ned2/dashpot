@@ -44,6 +44,10 @@ those per-ref states (`integration_summary` in
 | Any represented ref has retained commits and content integration has not been detected | `↑` |
 | No ref is known unintegrated, but at least one comparison is unavailable | `⊘` |
 
+*Note, 2026-12-30: content that Git failed to compare is an unavailable
+comparison, `⊘`, not content integration "not detected". Until
+[ADR 0237](0237-let-only-commands-for-a-remote-reach-one.md) it read `↑`.*
+
 Known unintegrated work outranks an unavailable comparison, and an
 unavailable comparison outranks every integrated ref, so an integrated local
 ref never masks unintegrated or unknown remote work and missing evidence

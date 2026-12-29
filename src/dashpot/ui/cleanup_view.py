@@ -157,7 +157,8 @@ def blocker_summary(
     summary = _blocker_text(blocker, target)
     integration = blocker.kind in {"unintegrated", "unknown-integration"}
     if integration and not landed and judged_against_remote_tracking(target):
-        return f"{summary} {keys.fill(FETCH_HINT)}"
+        # A blocker shown as its detail may end without a full stop.
+        return f"{summary.removesuffix('.')}. {keys.fill(FETCH_HINT)}"
     return summary
 
 
