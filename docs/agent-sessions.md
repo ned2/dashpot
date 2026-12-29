@@ -930,12 +930,23 @@ a process of its own, which is its Host Process; its sub-agents share it:
 
 In the dashboard, a Claude Code session's state means:
 
+- **Asking.** A permission prompt of the session's, or of one of its
+  sub-agents', waits for a person, and has since the time `ACTIVITY` shows. The
+  managed mod `dashpot integrate claude-code` installs reports it from inside
+  the session, a second or two after the prompt opens and usually within a
+  second of the answer. It says that a prompt is open, not whose, so several read as one
+  until none is open. If the mod goes quiet with a prompt open, the ask ends
+  with the session's turn, or, while sub-agents are listed, once the last of
+  them stops and no turn runs. Where no mod reports, a session at a prompt
+  reads running: on Claude Code before 2.1.287, in a session started before the
+  mod was installed, with `--safe-mode`, in a directory not trusted, or where
+  you or your organization turned the mod off. A question the agent asks, and a
+  prompt for network access from the sandbox, are not shown
+  ([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md),
+  [measured at 2.1.358](agent-harness-server-client-reference.md#permission-prompts-through-dashpot-at-21358)).
 - **Running or waiting.** Its Host Process is live, and the state is that of
   its current turn; a sub-agent still working holds it running after the
-  main turn stops. A session at a permission prompt reads running: no reliable
-  signal of the answer is in use yet
-  ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md),
-  [#531](https://github.com/ned2/dashpot/issues/531)). A Claude Code turn that
+  main turn stops. A Claude Code turn that
   is interrupted, or that an API error ends, stops as any other does, and so does such a sub-agent
   ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
   Claude Code leaves two cases reading wrong until a later turn ends

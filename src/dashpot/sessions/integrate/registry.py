@@ -116,9 +116,10 @@ BUNDLED_AGENTS: tuple[BundledAgent, ...] = (WORKER_AGENT,)
 
 # How Dashpot's lifecycle hooks reach a harness: handlers it adds to the
 # harness's own hooks file, or a managed plugin the harness loads in place
-# of hook definitions, as OpenCode does (ADR 0079). Each names the hook
-# installer that writes, removes and reports it.
-HookInstallerKind = Literal["hooks file", "plugin"]
+# of hook definitions, as OpenCode does (ADR 0079). Claude Code gets a managed
+# mod beside its hooks file, for what no hook tells (ADR 0223). Each names the
+# hook installer that writes, removes and reports it.
+HookInstallerKind = Literal["hooks file", "hooks file and mod", "plugin"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -306,6 +307,7 @@ _CLAUDE_CODE = HarnessIntegration(
         "SessionEnd",
     ),
     checks_config_toml=False,
+    installer="hooks file and mod",
     # ``EnterWorktree`` moves a running session to another Worktree, and
     # ``ExitWorktree`` moves it back, without firing any lifecycle event, so
     # each completion is observed on its own: one invocation per relocation,

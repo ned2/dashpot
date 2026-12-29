@@ -406,7 +406,8 @@ session has not started again for 30 s
 (asking, running, waiting, or unknown) and activity age (how long its oldest
 open Permission Ask has waited, how long the current turn has run, or how long
 it has been idle) are observations of the session itself, taken at turn
-boundaries and, for OpenCode, as a Permission Ask opens and ends.
+boundaries and, for OpenCode and Claude Code, as a Permission Ask opens and
+ends.
 
 **Permission Ask**:
 A tool call waiting for a person to grant or refuse it. While one is open its
@@ -414,10 +415,12 @@ session's lifecycle state is **asking**, whether the tool is the session's own
 or a Sub-agent's; several open at once read as one. An ask ends when it is
 answered, and otherwise at the next boundary of the execution that made it:
 the session's own for its own ask, the Sub-agent's for a Sub-agent's. It never
-outlives its Host Process. Only OpenCode's are observed; a Claude Code or
-Codex session at a permission prompt reads running, since no reliable signal of
-the answer is in use for either yet
-([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)).
+outlives its Host Process. Claude Code does not say who asks, so all of a
+session's permission prompts are one ask, which the session's own boundary
+leaves open while a Sub-agent is listed. A Codex session at an approval prompt
+reads running, since no reliable signal of the answer is in use yet
+([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md),
+[ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
 _Avoid_: the state name `waiting` for a session that asks, since that state
 means idle between turns; calling OpenCode's `question` tool a Permission Ask
 

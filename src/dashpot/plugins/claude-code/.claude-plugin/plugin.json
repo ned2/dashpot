@@ -1,0 +1,5 @@
+{
+  "name": "dashpot-mod",
+  "description": "Tells Dashpot when this Claude Code session waits on a permission prompt",
+  "author": { "name": "Dashpot" }
+}

@@ -24,6 +24,7 @@ from .harnesses import (
     SESSION_ID,
     HarnessName,
     HookSessionIdentity,
+    adapter,
     delegate_id,
     followed_up_subagent,
 )
@@ -48,8 +49,9 @@ EVENT_STATES: dict[str, StoredState] = {
     # ``session.moved``; a move always falls inside an execution (ADR 0090).
     "SessionMoved": "running",
     # A permission ask opened or over, which the OpenCode helper writes from
-    # ``permission.asked`` and ``permission.replied``. The tool that asks runs
-    # in a turn, and an answer changes no turn (ADR 0219).
+    # ``permission.asked`` and ``permission.replied``, and Claude Code's mod
+    # from ``session.state``. The tool that asks runs in a turn, and an answer
+    # changes no turn (ADR 0219, ADR 0223).
     "PermissionAsked": "running",
     "PermissionReplied": "running",
     "Stop": "waiting",
@@ -151,7 +153,8 @@ OptionalPathText = Annotated[OptionalText, AfterValidator(_path_text)]
 class PermissionAsk(PersistedRecord):
     """A permission ask a person has not answered, as a hook record keeps it."""
 
-    # The sub-agent that asks; None for the session itself.
+    # The sub-agent that asks; None for the session itself, or where its
+    # harness does not say who asks (ADR 0223).
     agent_id: NonEmptyString | None = None
     # When the store first took the ask.
     asked_at: NonEmptyString
@@ -418,6 +421,26 @@ def is_child_record(record: HookRecord) -> bool:
     return record.delegate is not None
 
 
+def tells_only_of_asks(record: HookRecord) -> bool:
+    """Whether an event says that an ask is open or over, and nothing else.
+
+    One whose harness names no asker does: it is told beside the session's
+    hooks and in no order with them, so it may be stored after the turn or
+    the session it speaks of has ended, and name the Worktree the session
+    has just left (ADR 0223).
+    """
+    return record.ask_id is not None and not adapter(record.harness).names_asker
+
+
+def follows_session_record(record: HookRecord) -> bool:
+    """Whether an event belongs in its session's freshest record, wherever that is.
+
+    A Sub-agent's says where the Sub-agent works, not its session (ADR 0067),
+    and one that ``tells_only_of_asks`` says nothing of a place.
+    """
+    return is_child_record(record) or tells_only_of_asks(record)
+
+
 def ends_subagent(record: HookRecord) -> bool:
     """Whether a hook record reports a Sub-agent's end.
 
@@ -616,12 +639,30 @@ def _with_listing(
 
 
 def _asks_left(record: HookRecord, agents: Collection[str]) -> dict[str, PermissionAsk]:
-    """The asks ``record`` keeps once it lists only ``agents``: theirs, and the session's own."""
+    """The asks ``record`` keeps once it lists only ``agents``: theirs, and the session's own.
+
+    An ask its harness names no asker for goes too, once no sub-agent is
+    listed and no turn runs: nobody is left who can be asking (ADR 0223).
+    """
+    unasked = (
+        not agents
+        and record.turn_started_at is None
+        and not adapter(record.harness).names_asker
+    )
     return {
         ask_id: ask
         for ask_id, ask in record.permission_asks.items()
-        if ask.agent_id is None or ask.agent_id in agents
+        if (not unasked if ask.agent_id is None else ask.agent_id in agents)
     }
+
+
+def _subagent_may_ask(record: HookRecord) -> bool:
+    """Whether an ask kept as the session's own may be a listed sub-agent's.
+
+    So it is where the harness does not say who asks. With no sub-agent
+    listed, the session itself is the only one that can (ADR 0223).
+    """
+    return bool(record.live_subagents) and not adapter(record.harness).names_asker
 
 
 def _open_asks(
@@ -634,7 +675,9 @@ def _open_asks(
     that starts, stops or is interrupted leaves its sub-agent's ask open, and
     a sub-agent's ask goes with its listing. A session's own ask also ends
     with the Host Process that held it, since the next one resumes the turn
-    without the ask (ADR 0219).
+    without the ask (ADR 0219). Where the harness does not say who asks, the
+    session's boundaries leave the ask open while a listed sub-agent may be
+    what asks (ADR 0223).
     """
     asks = {} if previous is None else _asks_left(previous, current.live_subagents)
     agent = current.delegate
@@ -642,23 +685,50 @@ def _open_asks(
         asks = {key: ask for key, ask in asks.items() if ask.agent_id != agent}
     elif agent is None and (
         previous is None
-        or current.event not in ASK_KEEPING_EVENTS
         or not _same_host_process(current, previous)
+        or (current.event not in ASK_KEEPING_EVENTS and not _subagent_may_ask(current))
     ):
         asks = {key: ask for key, ask in asks.items() if ask.agent_id is not None}
-    if current.ask_id is None:
-        return asks
-    if current.event == "PermissionReplied":
-        asks.pop(current.ask_id, None)
-    elif current.event == "PermissionAsked":
+    return _with_ask(asks, current)
+
+
+def _with_ask_told(record: HookRecord, told: HookRecord) -> HookRecord:
+    """``record`` with the ask ``told`` says is open, or without the one it says is over.
+
+    The rest of the record is what the session's own events left: its last
+    event and activity, which judge an end, and its turn, which an ask neither
+    begins nor ends (ADR 0223).
+    """
+    asks = _with_ask(record.permission_asks, told)
+    if asks == record.permission_asks:
+        return record
+    at_work = asks or record.live_subagents or record.turn_started_at is not None
+    return record.model_copy(
+        update={
+            "permission_asks": asks,
+            "state": "running" if at_work else "waiting",
+        }
+    )
+
+
+def _with_ask(
+    asks: Mapping[str, PermissionAsk], told: HookRecord
+) -> dict[str, PermissionAsk]:
+    """``asks`` after the ask or the answer ``told`` reports, if it reports one."""
+    after = dict(asks)
+    if told.ask_id is None:
+        return after
+    if told.event == "PermissionReplied":
+        after.pop(told.ask_id, None)
+    elif told.event == "PermissionAsked":
         # One published again while it is kept, as after a reload, keeps its age.
-        asks.setdefault(
-            current.ask_id,
+        after.setdefault(
+            told.ask_id,
             PermissionAsk(
-                agent_id=agent, asked_at=current.last_activity_at or utc_now()
+                agent_id=told.delegate, asked_at=told.last_activity_at or utc_now()
             ),
         )
-    return asks
+    return after
 
 
 def _known_parents(
@@ -1211,6 +1281,18 @@ class HookRecordStore(LockedRecordStore):
             unreadable = stored is not None and previous is None
             destination = self.record_path(key)
             child = is_child_record(record)
+            if tells_only_of_asks(record):
+                if (
+                    previous is None
+                    or previous.ended
+                    or names_another_process(record, previous)
+                ):
+                    # No session is live here for the ask to be of.
+                    return HookRecordWrite(destination, None)
+                told = _with_ask_told(previous, record)
+                if told != previous:
+                    self._replace(key, told)
+                return HookRecordWrite(destination, told.lifecycle_state)
             if record.ended and not child:
                 if previous is not None and refuses_end(record, previous):
                     return HookRecordWrite(destination, None)
@@ -1541,6 +1623,8 @@ class HookRecordStore(LockedRecordStore):
             if record.ended and not remaining:
                 destination.unlink(missing_ok=True)
                 return forgotten
+            if record.permission_asks and not _asks_left(record, remaining):
+                stored.pop("permissionAsks", None)
             if (
                 not remaining
                 and record.state == "running"

@@ -19,6 +19,9 @@ PACKAGE = ROOT / "src" / "dashpot"
 # left out of its registry is still checked against both archives.
 ASSETS = (
     "dashpot.tcss",
+    "plugins/claude-code/.claude-plugin/plugin.json",
+    "plugins/claude-code/hooks/hooks.json",
+    "plugins/claude-code/hooks/register.js",
     "plugins/opencode.js",
     "plugins/opencode-tui.js",
     "py.typed",

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-30
-amended-by: 0016-hold-a-session-running-while-its-sub-agents-work.md, 0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md
+amended-by: 0016-hold-a-session-running-while-its-sub-agents-work.md, 0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md
 ---
 
 # Observe Agent Session activity at turn boundaries
@@ -73,3 +73,6 @@ which age it is showing rather than implying a precision it does not have.
 - [ADR 0219](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)
   observes OpenCode's permission asks inside a turn, one invocation per ask and
   per answer.
+- [ADR 0223](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)
+  observes Claude Code's permission prompts inside a turn too, one invocation as
+  a prompt opens and one once none is open.

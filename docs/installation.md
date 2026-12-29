@@ -1131,6 +1131,20 @@ until it is approved again, so open `/hooks` in Codex and approve Dashpot's
 hooks once after that update. `--status` reports `hook update available` while
 the name is missing.
 
+For Claude Code, the integration also installs a
+[mod](https://code.claude.com/docs/en/plugins/mods/overview), a small module
+that runs inside Claude Code, in `skills/dashpot-mod/` under the configuration
+directory. It tells Dashpot when a session waits for you at a permission
+prompt, and when it no longer does, and changes nothing in the session. It runs
+Dashpot's hook publisher once for each, and never in a turn without a prompt.
+It needs Claude Code 2.1.287 or later, and a session loads it when it starts,
+or when you run `/reload-plugins`. Claude Code lists it as
+`dashpot-mod@skills-dir`; `claude plugin disable dashpot-mod@skills-dir` turns
+it off, which `--status` reports and no later `dashpot integrate` undoes.
+Without it a session at a prompt reads running, and everything else works as it
+did
+([ADR 0223](adr/0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)).
+
 A Claude Code integration installed before Dashpot subscribed `Interrupt` and
 `StopFailure` lists both as missing, and is partial in the same way: a turn
 that is interrupted, or that an API error ends, leaves its session reading
@@ -1203,13 +1217,13 @@ the hooks it moved, which Codex may skip until you approve them again in
 - **Integrated** means every one of Dashpot's lifecycle hooks is registered
   for the harness, or for OpenCode its server plugin, `plugins/dashpot.js`,
   is installed.
-  `--installed` refreshes such a harness even when a skill, agent, plugin,
-  hook name or hook timeout is behind, and installs a skill, agent or hook
-  event a new release adds.
-- **Partial**, with some hooks missing, or a managed skill, agent or OpenCode
-  terminal plugin left without any hook, is left unchanged and reported, naming
-  `dashpot integrate <harness>` to complete it and `dashpot integrate <harness>
-  --remove` to clear it.
+  `--installed` refreshes such a harness even when a skill, agent, plugin, mod,
+  hook name or hook timeout is behind, and installs a skill, agent, mod or
+  hook event a new release adds.
+- **Partial**, with some hooks missing, or a managed skill, agent, OpenCode
+  terminal plugin or Claude Code mod left without any hook, is left unchanged
+  and reported, naming `dashpot integrate <harness>` to complete it and
+  `dashpot integrate <harness> --remove` to clear it.
 - **Not integrated** gets one line. `--installed` never installs into a
   harness you have not integrated, even one on `PATH`.
 
@@ -1266,6 +1280,7 @@ integrated harnesses have an update available, its last line names
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
 | Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
+| A Claude Code session at a permission prompt reads running | Run `dashpot integrate claude-code --status`: the mod must be installed, current, turned on and bound to a publisher that exists. It needs Claude Code 2.1.287 or later. A session started before the mod was installed loads it on `/reload-plugins`. `--safe-mode`, a directory you have not trusted, and an organization's settings that refuse mods or hooks all keep it from loading. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |
 | `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.6.7, check that `opencode --version` prints `opencode v2.6.7`, and run `dashpot integrate opencode` again. |
 | `--status` warns that an OpenCode release is not the accepted release | The plugin observes it, but it was measured on 2.6.7 only. When the warning names the service release, a client of that release replaced the service; run a 2.6.7 client, or restart the service with `opencode service stop` and a 2.6.7 client. |

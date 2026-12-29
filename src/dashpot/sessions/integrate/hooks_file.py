@@ -95,7 +95,7 @@ class HooksFile(HookInstaller):
         path = home / spec.hooks_file
         if not path.is_file():
             return None
-        commands = _installed_commands(_load_hooks_document(spec, path))
+        commands = _installed_commands(load_hooks_document(spec, path))
         if not commands:
             return None
         _added, missing = _lacking(spec, home, commands)
@@ -105,7 +105,7 @@ class HooksFile(HookInstaller):
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
         # Which publisher a refresh would bind is not known here, so only a
         # subscription to add, or a title or timeout to write, counts.
-        document = _load_hooks_document(spec, home / spec.hooks_file)
+        document = load_hooks_document(spec, home / spec.hooks_file)
         added, _missing = _lacking(spec, home, _installed_commands(document))
         if added:
             return True
@@ -123,7 +123,7 @@ class HooksFile(HookInstaller):
         path = home / spec.hooks_file
         if not path.is_file():
             return [f"not installed: no {path}"]
-        commands = _installed_commands(_load_hooks_document(spec, path))
+        commands = _installed_commands(load_hooks_document(spec, path))
         if not commands:
             return [f"not installed: no Dashpot hooks in {path}"]
         events = sorted(commands)
@@ -162,7 +162,7 @@ class HooksFile(HookInstaller):
         if not spec.approves_hooks:
             return []
         path = home / spec.hooks_file
-        registered = _registered_hooks(_load_hooks_document(spec, path))
+        registered = _registered_hooks(load_hooks_document(spec, path))
         if not registered:
             return []
         return approval_report(
@@ -255,7 +255,7 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
             f"cannot install the {spec.display} lifecycle hooks in {path}: the "
             "path is not a file; move it and retry"
         )
-    document = _load_hooks_document(spec, path)
+    document = load_hooks_document(spec, path)
     original = json.dumps(document, sort_keys=True)
     hooks = document.setdefault("hooks", {})
     if not isinstance(hooks, dict):
@@ -413,7 +413,7 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> tuple[str, str]:
     path = home / spec.hooks_file
     if not path.is_file():
         return f"{spec.display} integration is not installed: no {path}", ""
-    document = _load_hooks_document(spec, path)
+    document = load_hooks_document(spec, path)
     hooks = document.get("hooks")
     if not isinstance(hooks, dict):
         return f"{spec.display} integration is not installed: no hooks in {path}", ""
@@ -452,7 +452,11 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> tuple[str, str]:
     return f"removed {path}; it contained only the Dashpot hooks", ""
 
 
-def _load_hooks_document(spec: HarnessIntegration, path: Path) -> dict[str, Any]:
+def load_hooks_document(spec: HarnessIntegration, path: Path) -> dict[str, Any]:
+    """The JSON object in the hooks file at ``path``; one with no hooks where there is none.
+
+    Raises ``IntegrationError`` when the file cannot be read as one.
+    """
     if not path.is_file():
         return {"hooks": {}}
     try:

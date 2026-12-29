@@ -6,11 +6,31 @@ and every hook event fails from then on.
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from pathlib import Path
 
 from ...core.harness_names import Harness
 from ...core.worktree_paths import LinkedWorktree, linked_worktree
+
+# The line of a managed plugin or mod that names the publisher it runs.
+HELPER_BINDING = re.compile(r'^const HELPER = (".*");$', re.MULTILINE)
+
+
+def bind_helper(module: str, command: Path) -> str:
+    """The text of a shipped JavaScript ``module``, bound to the publisher ``command``."""
+    line = f"const HELPER = {json.dumps(str(command))};"
+    return HELPER_BINDING.sub(lambda _: line, module, count=1)
+
+
+def bound_helper(module: str) -> Path | None:
+    """The hook publisher an installed module's text is bound to, if it names one."""
+    bound = HELPER_BINDING.search(module)
+    try:
+        return Path(json.loads(bound.group(1))) if bound else None
+    except ValueError:
+        return None
 
 
 def linked_worktree_binding(command: Path) -> LinkedWorktree | None:

@@ -19,12 +19,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - List the Ready Issues — open, with no blocker still open — from the Issue
   lifecycle selector or `dashpot issue list --state ready`, and see what each
   open Issue waits on in the `WAITING ON` column, with waiting rows dimmed.
-- See which OpenCode session waits for you to answer a permission ask. It
-  reads `asking`, with the Glyph `▲` and how long it has waited, and comes
-  before every other state in the Sessions pane and the `◈` columns. A
-  Sub-agent's ask shows on its session. `dashpot --json` gives an Agent Run
-  the state `asking` and gains `askedAt`. A Claude Code or Codex session at a
-  permission prompt still reads `running`.
+- See which OpenCode or Claude Code session waits for you to answer a
+  permission ask. It reads `asking`, with the Glyph `▲` and how long it has
+  waited, and comes before every other state in the Sessions pane and the `◈`
+  columns. A Sub-agent's ask shows on its session. `dashpot --json` gives an
+  Agent Run the state `asking` and gains `askedAt`. For Claude Code, `dashpot
+  integrate claude-code` installs a small mod in the configuration directory's
+  `skills/dashpot-mod/`, which needs Claude Code 2.1.287 or later and loads
+  when a session starts. An existing integration gains it from `dashpot
+  integrate --installed`. Without the mod, and in Codex, a session at a prompt
+  still reads `running`.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
 - Read a squash-merged Branch as unintegrated once a later commit undoes some
