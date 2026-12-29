@@ -696,7 +696,10 @@ Code 2.1.289, Codex 0.160.0 and OpenCode 2.0.22
     tasks" ends the command. "Move to background and exit" ends the session
     and forks it into a background Host Process, whose session holds the
     Worktree beside the command.
-  - **`claude -p`.** It exits without waiting and ends the command.
+  - **`claude -p`.** At 2.1.289 it exited about 5 s after its turn and ended
+    the command. At 2.1.358 it waits for the command to end, which wakes it
+    for one more turn, and then exits
+    ([measured](agent-harness-server-client-reference.md#how-a-headless-client-exits-at-21358)).
 - **Codex.** The background terminal outlives its turn. Its end starts no
   turn, and no hook Dashpot subscribes to reports it.
   - **`/cd`.** The session stays where it is while a background terminal
@@ -951,7 +954,8 @@ a process of its own, which is its Host Process; its sub-agents share it:
 
 | How the session runs | Host Process | Graceful end |
 | --- | --- | --- |
-| Interactive `claude` terminal, or headless `claude -p` | The `claude` process | `SessionEnd` when it exits |
+| Interactive `claude` terminal | The `claude` process | `SessionEnd` when it exits |
+| Headless `claude -p`, with plain, `json` or `stream-json` output | The `claude` process | `SessionEnd`, with reason `other`, when it exits on its own; with plain or `stream-json` output, also on SIGINT or SIGTERM, and none after SIGKILL ([headless exits](#headless-claude--p-exits)) |
 | Supervised worker, `claude --bg` | The worker the supervisor runs for the session: a versioned executable with `--session-id` or `--resume`, or a claimed `claude bg-spare` | `SessionEnd` at `claude stop` or `claude daemon stop`, and at a SIGTERM, after which the supervisor starts the session again; none when the supervisor retires an idle worker |
 
 In the dashboard, a Claude Code session's state means:
@@ -1069,6 +1073,48 @@ where; `work-session-elsewhere` is answered by `dashpot work start` where the
 session now is; and a run whose session is not coming back is ended with
 `dashpot work stop --session <key>`. A new release becomes supported by
 passing the acceptance run.
+
+#### Headless `claude -p` exits
+
+At 2.1.358 a `claude -p` client publishes `SessionEnd` before it exits, in
+every output mode, and waits for the hook
+([measured](agent-harness-server-client-reference.md#how-a-headless-client-exits-at-21358)).
+That holds after a turn that succeeds or fails. It also holds after a SIGINT or
+SIGTERM while a command of a turn runs, measured with plain and `stream-json`
+output. The end removes the session's record and ends its Agent Run, so a
+bound session that exits without `work stop` leaves nothing behind.
+
+Two exits publish no `SessionEnd`:
+
+- **SIGKILL**, measured at 2.1.358 with plain and `stream-json` output. The
+  client gets no chance to run a hook, so a crash or another release should
+  leave the same, though neither was measured.
+- **At 2.1.289, an exit with a Background Command still running.** That
+  release exited about 5 s after the turn and ended the command
+  ([#466's spike](spikes/background-commands-and-cleanup-spike.md)). A client
+  of that release with nothing left running did publish `SessionEnd`. 2.1.358
+  waits for the command, takes
+  one more turn, and then publishes it.
+
+What such an exit leaves:
+
+- **After SIGKILL, the command it was running** goes on, and blocks Cleanup of
+  the Worktree through a [`process` blocker](#processes-inside-a-worktree)
+  until it ends. Clearing the Agent Run does not end it.
+- **An unbound session's record** still says `running` or `waiting`. No
+  command counts it once the Host Process is gone, and the next observation
+  removes it.
+- **A bound session's run** becomes an
+  [Orphaned Agent Run](domain-language.md) (`◌`), which blocks Cleanup of its
+  Worktree. To clear it, do one of these:
+  - Resume the session in the same Worktree with
+    `claude -p --resume <id> <prompt>`. It continues the run
+    ([ADR 0053](adr/0053-continue-an-orphaned-agent-run-when-its-session-resumes.md)),
+    which ends when that client exits, or earlier if the session runs
+    `dashpot work stop`. A resumed client that is killed too leaves the run
+    orphaned again.
+  - Abandon it with the `dashpot work stop --session <key>` command that
+    Cleanup's `agent-run` blocker gives.
 
 ### OpenCode hosting modes
 
