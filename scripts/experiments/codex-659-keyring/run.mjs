@@ -147,6 +147,9 @@ assert(baseModel, "a bundled model without a tool set or code mode");
 const catalogPath = path.join(codexHome, "fixture-models.json");
 writeFileSync(catalogPath, JSON.stringify({ models: [{ ...baseModel, slug: "fixture", display_name: "Fixture", prefer_websockets: false }] }));
 // Codex's defaults, but for the isolation and the sandbox measured.
+// Nothing here starts the daemon, whose updater this turns off.
+mkdirSync(path.join(codexHome, "app-server-daemon"), { recursive: true });
+writeFileSync(path.join(codexHome, "app-server-daemon", "settings.json"), JSON.stringify({ updater: { autoUpdateEnabled: false } }));
 const configure = (sandbox, network) => writeFileSync(path.join(codexHome, "config.toml"), `model = "fixture"
 model_catalog_json = "${catalogPath}"
 approval_policy = "never"
@@ -185,7 +188,9 @@ const run = (command, args, input) => new Promise((resolve) => {
   const child = spawn(command, args, { cwd: project, env, stdio: ["pipe", "pipe", "pipe"], timeout: 60000 });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
+  child.on("error", (error) => resolve({ status: null, output: String(error) }));
   child.on("close", (status) => resolve({ status, output }));
+  child.stdin.on("error", () => {});
   child.stdin.end(input ?? "");
 });
 // Asks the private bus itself, by its address.
@@ -240,7 +245,8 @@ try {
   trace("stored", { logins, otherSecret: stored, tokenLengthsInHostsFile: [...new Set([...hosts.matchAll(/oauth_token: (\S+)/g)].map((match) => match[1].length))], hostsMode: (statSync(path.join(env.GH_CONFIG_DIR, "hosts.yml")).mode & 0o777).toString(8) });
 
   requests = [];
-  trace("probe", { label: "no-codex", exit: 0, probe: probeOf((await run("bash", ["-c", probeCommand])).output), requests });
+  const outside = await run("bash", ["-c", probeCommand]);
+  trace("probe", { label: "no-codex", exit: outside.status, probe: probeOf(outside.output), requests });
   for (const { label, sandbox, network } of SANDBOXES) {
     configure(sandbox, network);
     requests = [];

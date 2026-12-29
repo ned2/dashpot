@@ -896,13 +896,14 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   its old environment until its process is replaced.
 - **OpenCode's shared service takes the token from the client.** Continuing a
   session from a terminal without the token, with `opencode run` or the TUI,
-  takes it away; continue it from a terminal that has it. A Sub-agent has only
-  the service's token, so start the service with `opencode service start` from
-  a terminal that has it.
-- **OpenCode wrote no token it had only inherited to disk**
-  ([measured on 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)).
-  But what a command prints can stay on disk after you delete its session, so
-  replace a token that was printed.
+  takes it away; continue it from a terminal that has it. A Sub-agent has the
+  service's token, unless a terminal shows its session, so start the service
+  with `opencode service start` from a terminal that has it.
+- **A token that OpenCode or Claude Code had only inherited was found in no
+  file** (measured on [OpenCode 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)
+  and [Claude Code 2.1.358](agent-harness-server-client-reference.md#credentials-at-21358)).
+  But what a command prints in OpenCode can stay on disk after you delete its
+  session, so replace a token that was printed.
 
 **`gh`'s own login**
 
@@ -912,10 +913,10 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   login in GNOME Keyring worked in `workspace-write` with network access on.
   With it off, or in `read-only`, `gh auth status` calls the token invalid
   although the login is sound
-  ([measured on 0.180.0](agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)).
+  ([measured with `codex exec` 0.180.0](agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)).
 - **With network access on, a command in Codex's sandbox can also read what
-  other programs keep in the keyring while it is unlocked**, as any program you
-  run can.
+  other programs keep in GNOME Keyring while it is unlocked**, as any program
+  you run can.
 - **OpenCode's commands found a plain `hosts.yml` at `gh`'s default place**, a
   Sub-agent's too
   ([measured on 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)).
@@ -939,12 +940,10 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   inside the session to check. A Codex launch with `--profile <name>` uses
   its own terminal's value, and a Claude Code `--bg` session can be given its
   own with `--settings`, since a path is no secret.
-- **An OpenCode Sub-agent can use another login than its session.** It gets the
-  service's `GH_CONFIG_DIR`, not the client's. Where the service has none, `gh`
+- **An OpenCode Sub-agent can use another login than its session.** A
+  `GH_CONFIG_DIR` that only the client has does not reach it, so `gh` there
   uses the login at its default place, or finds none
   ([measured on 2.6.7](agent-harness-server-client-reference.md#credentials-at-267)).
-
-Claude Code 2.1.358 left a token it had only inherited in no file.
 
 #### Keep secrets off the command line
 

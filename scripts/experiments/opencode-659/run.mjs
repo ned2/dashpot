@@ -113,7 +113,9 @@ const run = (command, args, extra = {}, input = "") => new Promise((resolve) => 
   const child = spawn(command, args, { cwd: project, env: { ...env, ...extra }, stdio: ["pipe", "pipe", "pipe"], timeout: 120000 });
   let output = "";
   for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => { output += chunk; });
+  child.on("error", (error) => resolve({ status: null, output: String(error) }));
   child.on("close", (status) => resolve({ status, output }));
+  child.stdin.on("error", () => {});
   child.stdin.end(input);
 });
 const listen = async (handler, where) => {
@@ -240,6 +242,14 @@ const clientRun = async (label, child, parent, childName, extra) => {
   trace("client.run", { label, status: ended.status, parent, child: childName, childOfParent: made.parentID === sessions[parent] });
 };
 
+// `opencode run` going on with a session that exists.
+const continued = async (session, label, extra) => {
+  const ended = await run("opencode", ["run", "--session", sessions[session], `PROBE:${label}`], extra);
+  await ran(label);
+  await idle(session);
+  assert.deepEqual([ended.status, command(label).sessionID], [0, sessions[session]], `${label} went on with ${session}`);
+};
+
 // --- The disk ----------------------------------------------------------------
 // The files the runner itself writes a value into.
 const written = new Set([pluginFile, path.join(env.XDG_CONFIG_HOME, "gh", "hosts.yml"), path.join(root, "gh-client", "hosts.yml")]);
@@ -252,19 +262,20 @@ const ownersIn = (file) => {
 const holding = () => {
   const found = [];
   let searched = 0;
+  let unreadable = 0;
   const walk = (dir) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
       if (entry.isDirectory()) walk(file);
       else if (entry.isFile() && file !== opencode && !written.has(file)) {
-        try { const owners = ownersIn(file); searched++; if (owners.length) found.push({ file: named(file), mode: modeOf(file), directoryMode: modeOf(path.dirname(file)), owners }); } catch {}
+        try { const owners = ownersIn(file); searched++; if (owners.length) found.push({ file: named(file), mode: modeOf(file), directoryMode: modeOf(path.dirname(file)), owners }); } catch { unreadable++; }
       }
     }
   };
   walk(root);
-  return { searched, found: found.sort((a, b) => a.file.localeCompare(b.file)) };
+  return { searched, unreadable, found: found.sort((a, b) => a.file.localeCompare(b.file)) };
 };
-// The rows of OpenCode's database that hold a value, with the service stopped.
+// The rows of OpenCode's database that hold a value, read without writing to it.
 const rowsHolding = () => {
   const database = new DatabaseSync(path.join(env.XDG_DATA_HOME, "opencode", "opencode.db"), { readOnly: true });
   try {
@@ -331,6 +342,8 @@ try {
   await startService("first", markers("service"));
   await clientRun("parent-run", "child-first", "parent", "child", markers("run"));
   await prompt("child", "child-no-client");
+  sessions.api = (await api("POST", "/api/session", { title: "api", location: { directory: project }, model: { id: "fixture", providerID: "loop" } })).id;
+  await prompt("api", "api-only");
   await open("terminal", "child");
   await prompt("child", "child-in-tui");
   await prompt("parent", "parent-child-shown");
@@ -355,6 +368,8 @@ try {
   await delay(2000);
   await prompt("second", "second-shown");
   await close("terminal");
+  await prompt("parent", "parent-tui-closed");
+  await continued("parent", "parent-run-again", markers("run"));
   trace("processes", { when: "service running", ptyDaemons: ptyDaemons() });
   await search("after the commands");
   await stopService("first");
@@ -364,6 +379,7 @@ try {
   await startService("restarted", { ...markers("restarted"), OPENCODE_LOG_LEVEL: "DEBUG" });
   await prompt("child", "child-restarted");
   await prompt("parent", "parent-restarted");
+  await continued("parent", "parent-continued", markers("run"));
   await clientRun("logged", "logged-child", "logged", "logged-child", markers("run"));
   const log = readFileSync(path.join(env.XDG_DATA_HOME, "opencode", "log", "opencode.log"), "utf8");
   trace("log", { debugLines: log.match(/level=debug/gi)?.length ?? 0 });
@@ -390,10 +406,11 @@ try {
   await idle("print");
   await search("a command printed a value");
   // What is left of that output once its session is deleted.
+  const before = rowsHolding();
   await api("DELETE", `/api/session/${sessions.print}`);
   const gone = await fetch(`http://127.0.0.1:${servicePort}/api/session/${sessions.print}`, { headers: { authorization }, signal: AbortSignal.timeout(30000) });
   await stopService("last");
-  trace("deleted", { status: gone.status, rowsHoldingValue: rowsHolding() });
+  trace("deleted", { status: gone.status, rowsBefore: before, rowsAfter: rowsHolding() });
   await search("the printing session deleted");
 } catch (error) {
   trace("run.failed", { error: retained(String(error?.stack ?? error)).replaceAll(anyValue, "<synthetic>").slice(0, 2000) });

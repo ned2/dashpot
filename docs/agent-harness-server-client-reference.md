@@ -283,7 +283,7 @@ and keeping both sides' entries resolves it
   suspended, closed, killed and reloaded, and records that cannot be written.
 - The [#659 run](#credentials-at-267) on `2.6.7` (2026-12-29): whose
   environment and which `gh` login the commands of a session and of its
-  Sub-agents get on the shared service, and what reaches the disk.
+  Sub-agents get on the shared service, and which files hold a value.
 
 ## Shared concepts
 
@@ -3477,8 +3477,10 @@ fixture and what was not measured, and its
 lengths and modes, never a value.
 
 - **A session's commands get its last client's environment, whole.** The TUI's
-  replaced what `opencode run` had sent, and a variable the TUI lacked was
-  gone. After a service restart they get the new service's.
+  replaced what `opencode run` had sent, and the reverse, and a variable the
+  new client lacked was gone. After a service restart they get the new
+  service's until a client continues the session, as does a session used only
+  through the HTTP API.
 - **A child session's commands get the service's environment**, whatever the
   parent's client has. A child made while a TUI shows its parent does too.
 - **A TUI that shows a child gives it the TUI's environment**, which stays
@@ -3488,13 +3490,14 @@ lengths and modes, never a value.
 - **A stored `gh` login at the default place** works in a session and a child.
   One in a `GH_CONFIG_DIR` that only the client has works in the session, and
   the child finds none, or uses the login at the default place if there is one.
-- **No inherited variable reached the disk**, nor did the plugin's: not while
-  the service ran, after a stop or a SIGKILL, or with it logging at `DEBUG`.
+- **No file of the fixture held an inherited variable's value**, or the
+  plugin's: not while the service ran, after a stop or a SIGKILL, or with it
+  logging at `DEBUG`. The search was for the plain bytes.
 - **What a command prints is kept**, in `opencode.db` (`0600`) and in
   `shell/<project>/sh_<id>.out` (`0664` under umask `0002`, in a `0700`
   directory), both in OpenCode's data directory. After the session was deleted
   and the service stopped, the `.out` file was still there, and the printed
-  value's bytes were still in the database file, in no row. By the
+  value's bytes were still in the database file, though its row was gone. By the
   [source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/shell.ts#L54),
   a sweep removes `.out` files older than seven days; that was not measured.
 

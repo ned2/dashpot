@@ -28,8 +28,8 @@ Four results matter most to someone choosing an arrangement:
   has does not reach a Sub-agent, unless a TUI shows the child.
 - With a login of its own in the client's `GH_CONFIG_DIR` and another at `gh`'s
   default place, a session and its Sub-agent use **different logins**.
-- OpenCode wrote no inherited variable to disk. It does keep what a command
-  prints, and some of that outlives the session.
+- No file held a variable that OpenCode had only inherited. It does keep what a
+  command prints, and some of that outlives the session.
 - In Codex, the keyring follows the sandbox's network setting: with network
   access off, `gh` cannot reach a login there and reports it as invalid.
 
@@ -37,7 +37,7 @@ Four results matter most to someone choosing an arrangement:
 
 Both runners use Node built-ins and `gh`, refuse to start under a harness
 process, and print where they leave the fixture and its trace. The OpenCode one
-also needs Git and tmux, and the keyring one `dbus-daemon`,
+also needs Git and tmux, and the keyring one Git, `dbus-daemon`, `gdbus`,
 `gnome-keyring-daemon` and the system Python's `dbus` module.
 
 ```bash
@@ -72,8 +72,8 @@ value a command has. The traces
 ([OpenCode](measurements/issue-659-opencode-trace.jsonl),
 [keyring](measurements/issue-659-codex-keyring-trace.jsonl)) hold names,
 lengths, modes and counts, and the runners refuse to write a value to them.
-Before the first write, each run checked that the service or keyring it was
-about to use was the fixture's own.
+Each run checked that the service or keyring was the fixture's own before it
+started a session or stored a login.
 
 ## OpenCode: whose environment a command gets
 
@@ -85,12 +85,14 @@ nothing is merged, and a variable the new source lacks is gone.
 | Command of | Environment |
 | --- | --- |
 | A session, through `opencode run` | The client's |
+| A session made and prompted only through the HTTP API | The service's |
+| That first session, once a TUI shows it, and once `opencode run` continues it again | The TUI's, then the client's |
 | Its child, during that run or prompted later through the API | The service's |
 | A child made while a TUI shows its parent | The service's |
 | A child that a TUI shows, whether opened on it or moved to it in the TUI | The TUI's; the parent keeps what it had |
 | The child, after that TUI exits | Still the TUI's |
 | The parent, after a TUI that was opened on the child exits | The TUI's: `Ctrl+C` in a child's view went to the parent first |
-| Any earlier session, after a service restart | The new service's |
+| Any earlier session, after a service restart | The new service's, until a client continues it |
 
 A global plugin's `shell` `create.before` hook set a variable of its own for
 every command, a child's too.
@@ -107,8 +109,11 @@ No token variable was set anywhere. Both logins were plain `hosts.yml` files.
 
 ## OpenCode: what reaches the disk
 
-The runner searched every file of the fixture for the values, and read each
-file as it changed. It searched while the service ran, after it stopped, with
+The runner searched the fixture's files for the values' plain bytes, and read
+each file it saw change. An encoded copy, a file outside the fixture, or one
+gone before it could be read would not be found. It left out the OpenCode
+binary and the three files it wrote a value into itself: the plugin and the two
+`hosts.yml`. It searched while the service ran, after it stopped, with
 it logging at `DEBUG`, and after a SIGKILL. No file held a value that a process
 had only inherited, or that the plugin had set.
 
@@ -117,7 +122,7 @@ output in two places:
 
 | Where, under OpenCode's data directory | Mode | After the session was deleted through the API and the service stopped |
 | --- | --- | --- |
-| `opencode.db`, first in its `-wal` file | `0600` | The value's bytes were still in the file, in no row of any table |
+| `opencode.db`, first in its `-wal` file | `0600` | The value's bytes were still in the file, though the row that held it was gone |
 | `shell/<project>/sh_<id>.out` | `0664`, in a `0700` directory | The file was still there, with the value |
 
 This is the command's output, not its environment. In the
