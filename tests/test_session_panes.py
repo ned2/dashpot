@@ -404,17 +404,19 @@ def test_a_terminal_whose_device_cannot_be_read_is_refused_on_linux(
         assert process_terminal(42) == observed
 
 
-# Becomes a process whose controlling terminal is the first of the devpts
-# mount at ``sys.argv[1]``, with it or ``/dev/null`` as its descriptors.
+# Becomes a process whose controlling terminal is number ``sys.argv[2]`` of the
+# new devpts mount at ``sys.argv[1]``, with it or ``/dev/null`` as its
+# descriptors. The mount numbers from 0, so the lower numbers are taken first.
 ON_OWN_TERMINAL = """
 import fcntl, os, struct, sys, termios
-master = os.open(sys.argv[1] + "/ptmx", os.O_RDWR | os.O_NOCTTY)
+for _ in range(int(sys.argv[2]) + 1):
+    master = os.open(sys.argv[1] + "/ptmx", os.O_RDWR | os.O_NOCTTY)
 os.set_inheritable(master, True)  # Closing it would hang up the terminal.
 fcntl.ioctl(master, 0x40045431, struct.pack("i", 0))  # TIOCSPTLCK
 terminal = fcntl.ioctl(master, 0x5441, os.O_RDWR | os.O_NOCTTY)  # TIOCGPTPEER
 os.setsid()
 fcntl.ioctl(terminal, termios.TIOCSCTTY, 0)
-held = terminal if sys.argv[2] == "terminal" else os.open("/dev/null", os.O_RDWR)
+held = terminal if sys.argv[3] == "terminal" else os.open("/dev/null", os.O_RDWR)
 print("up", flush=True)
 for descriptor in range(3):
     os.dup2(held, descriptor)
@@ -460,9 +462,11 @@ def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts(
     at = "/dev/pts" if mounted == "host" else str(tmp_path)
     mount = f"mount -t devpts -o newinstance,ptmxmode=0666 devpts {at}"
     command = f'{mount} && exec "$@"'
-    program = [sys.executable, "-c", ON_OWN_TERMINAL, at, descriptors]
-    # The host has a terminal of that number: the lowest free is taken first.
-    controllers = [os.openpty()] if not Path("/dev/pts/0").exists() else []
+    # The host's terminal of that number is this test's own. One it only found
+    # there could be closed under it, as by a case in another pytest worker.
+    controller, terminal = os.openpty()
+    number = Path(os.ttyname(terminal)).name
+    program = [sys.executable, "-c", ON_OWN_TERMINAL, at, number, descriptors]
     with subprocess.Popen(
         ["unshare", "-Urm", "sh", "-c", command, "sh", *program],
         stdout=subprocess.PIPE,
@@ -476,8 +480,8 @@ def test_a_terminal_numbered_in_a_container_is_not_taken_for_the_hosts(
             )
         finally:
             process.kill()
-            for descriptor in (one for pair in controllers for one in pair):
-                os.close(descriptor)
+            os.close(controller)
+            os.close(terminal)
 
 
 @pytest.mark.skipif(shutil.which("unshare") is None, reason="needs unshare")
