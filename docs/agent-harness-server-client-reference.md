@@ -44,7 +44,7 @@ What the evidence leaves unmeasured, by harness:
 | Harness | Limits |
 | --- | --- |
 | Codex | `/cd`, `/new` and `/resume` inside a terminal, `/worktree`, the interactive `codex --worktree`, Codex Desktop's worktree setup and cleanup, Remote Control pairing, the Code Mode remote host, general stdio behavior beyond the linked 0.162.0 permission controls, and other operating systems unmeasured; the pinned source reading remains the only account of those modes |
-| Claude Code | Remote Control attachment, SDK, agent teams, cloud, and plugin-distributed channels untested; supervised process shapes on macOS unmeasured; Remote Control server mode refused to start without a claude.ai login; resume of a mid-turn background session, the desktop app, `--setting-sources` forwarding to spawned sessions, and when a supervisor takes a new environment unmeasured |
+| Claude Code | Remote Control attachment, SDK, agent teams, cloud, and plugin-distributed channels untested; supervised process shapes on macOS unmeasured; Remote Control server mode refused to start without a claude.ai login; resume of a mid-turn background session, the desktop app, and `--setting-sources` forwarding to spawned sessions unmeasured |
 | OpenCode | `opencode web`, ACP, the SDK's own server, `--server <url>`, remote servers, the desktop app, editor extensions and other operating systems unmeasured; OpenCode 1.x is refused, so its measurements describe no supported mode |
 
 Each harness's evidence below is a list, oldest first, with one entry per
@@ -233,6 +233,10 @@ and keeping both sides' entries resolves it
   `2.1.358` (2026-12-29): what Dashpot keeps and shows of a permission prompt
   with its managed mod installed, in terminal and `--bg` sessions, with
   sub-agents, across a Worktree move and after a kill.
+- The [#659 run](#credentials-at-21358) on `2.1.358` (2026-12-29): which
+  sessions' commands get a credential, by where it is kept, when a supervisor
+  takes a new environment, and which command lines and files hold a value that
+  was inherited or given with `--settings`.
 
 ### OpenCode evidence
 
@@ -1750,10 +1754,8 @@ are within a few records.
   (receipts 87 and 88), so a credential such as a `gh` token reaches a
   `--bg` session through the dispatching shell's environment only if that
   shell started the supervisor; otherwise it needs a `--settings` `env`
-  (below). When a supervisor takes a new environment was not measured, so
-  under a long-lived supervisor the credentials a session inherits are, by
-  inference rather than measurement, whatever the supervisor's first shell
-  had.
+  (below). A supervisor keeps the environment it started with
+  ([measured at 2.1.358](#credentials-at-21358)).
 - **A `--settings` `env` is per session.** An `env` given with
   `--settings '{"env":{...}}'` reaches only its own session, in its shells
   and its hooks. One session's shell carried its own `env` (receipt 87) and
@@ -1766,7 +1768,8 @@ are within a few records.
   environment. This is the route for a per-session stamp or path. Never give
   a credential inline this way: `ps` shows the command line and Dashpot
   [records it](installation.md#keep-secrets-off-the-command-line). By Claude
-  Code's help, `--settings` also takes a file, a form this run did not measure.
+  Code's help, `--settings` also takes a file, which
+  [#659 measured](#credentials-at-21358).
 - **Dispatching from a session's own shell.** The bypass session's
   `cd <worktree> && claude --bg …`, into a Worktree outside its Claude Code
   project directory, left its shell at the main checkout (receipt 75), as a
@@ -3000,6 +3003,92 @@ differs from Remote Control attachment. The reviewed page does not establish
 the resulting local-to-cloud native-ID relationship.
 [Source: web sessions and teleport](https://code.claude.com/docs/en/claude-code-on-the-web).
 
+### Credentials at 2.1.358
+
+The [credential reach experiment](spikes/claude-code-credential-reach-spike.md)
+for [#659](https://github.com/ned2/dashpot/issues/659) measured on Linux
+(2026-12-29), with synthetic values, which commands get a credential, and which
+command lines and files hold one that was inherited or given with `--settings`.
+Its [verifier](../scripts/experiments/claude-659/verify.mjs) checks the claims
+below against the
+[trace](spikes/measurements/issue-659-claude-2.1.358-trace.jsonl.gz), except
+two that the trace only shows: the dispatching command's own argument, and that
+`claude daemon stop --any` ends the sessions.
+
+**What reaches a command in a linked Worktree.** A sub-agent's commands got
+the same as its session's, in `-p`, in a terminal and under `--bg`:
+
+| Source | Terminal session and `-p` | `--bg` session, its respawns included |
+| --- | --- | --- |
+| The launching terminal's environment | Reaches it | Does not, unless that terminal started the supervisor |
+| `env` in the main checkout's `.claude/settings.local.json` | Reaches it | Reaches it |
+| What a `SessionStart` hook writes to `CLAUDE_ENV_FILE` | Reaches it, and is written again on a resume (measured with `-p`) | Reaches it, and is written again for a respawn |
+| `env` given with `--settings`, as JSON or as a file | Reaches it (measured with `-p`) | Reaches it, and its respawns |
+
+- A linked Worktree's own `settings.local.json` applied beside the main
+  checkout's. For a variable that both set, the main checkout's value won. It
+  was measured with `-p`.
+- `CLAUDE_ENV_FILE` is set for the `SessionStart` and `CwdChanged` hooks, of
+  those the run subscribed, and never for a command.
+- `gh` found its own stored login from every kind of session, or the one an
+  inherited `GH_CONFIG_DIR` names. A sub-agent's was measured with
+  `GH_CONFIG_DIR` only. A `GH_TOKEN` overrode both. The login was a plain
+  `hosts.yml`; a keyring was not measured.
+
+**Moving.** `EnterWorktree` and `ExitWorktree` fired no `CwdChanged` in `-p`, a
+terminal or a `--bg` session, while a `cd` did. So a hook that loads
+credentials on `CwdChanged` does not run for a move made with those tools. The
+session kept the variables it had, and took none from the `settings.local.json`
+of the Worktree it entered.
+
+**When a supervisor takes a new environment.** Only by being replaced. It kept
+the environment of the terminal whose dispatch started it, and a dispatch from
+another terminal got that one. The next supervisor took the environment of the
+terminal whose dispatch started it, in each of three cases:
+
+- after `claude daemon stop --any`, here with `--keep-workers`;
+- after the supervisor was killed;
+- after it left by itself, seconds after the last session was stopped. The run
+  had no client connected then.
+
+A worker kept across the change kept its old environment. When it was killed,
+its replacement took the new supervisor's.
+
+**Command lines.** Whether a `--bg` session's `--settings` argument is on a
+command line depends on how its process started:
+
+| How the worker started | `--settings` on the worker's and its PTY host's command lines |
+| --- | --- |
+| Claimed a spare: an ordinary dispatch, the first included, or `claude respawn` (its PTY host was not recorded) | No |
+| Spawned by a dispatch that found no live spare | Yes |
+| Started by the supervisor in place of a worker that was killed, whichever way that one had started | Yes |
+
+The `claude --bg` command that dispatches the session has the argument on its
+own command line too, while it runs. Given as JSON, the value is in that
+argument; given as a file, only its path is. Dashpot's hook record held the
+value in exactly the cases where the Host Process's command line did, a `-p`
+launch included. That record is `.dashpot/state/sessions/<session>.json` in the
+Worktree, mode `0600`, and it was gone once the supervisor had stopped.
+Dashpot's Event Log never held it.
+[#854](https://github.com/ned2/dashpot/issues/854) tracks keeping less of the
+command line.
+
+**Files.** At the 13 points where the run looked, no file held a value that a
+process only inherited. A shell snapshot exported `PATH` alone. Claude Code
+copied an inline `--settings` value of a `--bg` session into two files, both
+mode `0600`. It copied nothing from a settings file:
+
+| File in the configuration directory | Holds the value until |
+| --- | --- |
+| `daemon/roster.json` | `claude daemon stop --any`, which also ends the sessions. Not measured with `--keep-workers`, or after the supervisor is killed |
+| `jobs/<job>/state.json` | `claude rm`, or the retention sweep. `claude stop` and the supervisor's stop leave it |
+
+The sweep ran about ten minutes into a terminal session, once the marker of an
+earlier sweep, `.last-cleanup`, had been removed. It removed a stopped job whose
+times were set 31 days back, and kept one set 29 days back, in line with the
+default
+[`cleanupPeriodDays`](https://code.claude.com/docs/en/settings-reference#cleanupperioddays)
+of 30.
 
 ## OpenCode
 
