@@ -676,6 +676,9 @@ One whose Host Process is recorded unreadably is of an **unknown Host
 Process**, which is never taken for its session's: no process's exit is
 evidence that it ended, while its own stop, or a person, ends its listing
 ([ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)).
+So is one listed with no Host Process of its own in a record whose
+`sessionProcess` is unreadable, though not in one that names none
+([ADR 0234](adr/0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)).
 Its **parent** is what started it: another Sub-agent, or the session itself.
 Claude Code alone reports it where Dashpot reads, in a metadata file, so on
 another harness, and until that file is read, a Sub-agent is of **unknown

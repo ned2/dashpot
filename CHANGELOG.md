@@ -531,9 +531,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   command. `dashpot integrate opencode --status` now gives the same reason as a
   refused command, there and below a running server.
 - Keep a sub-agent listed, and its Worktree out of Cleanup, when its session's
-  record says another process runs it but not readably which. The session's next
-  event took the sub-agent as its own process's, or dropped it. It is now listed
-  until it stops, or until you run `dashpot work forget-subagents`.
+  record says another process runs it but not readably which, or names the
+  session's own process unreadably. The session's next event took the sub-agent
+  as its own process's, or dropped it. It is now listed until it stops, or until
+  you run `dashpot work forget-subagents`.
 - Keep a listed sub-agent's block on a finished Worktree for a command in a
   shell under an `opencode-pty` daemon whose own server has been replaced, as
   below a running server. A command there that carried none of OpenCode's

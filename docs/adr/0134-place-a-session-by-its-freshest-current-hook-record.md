@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md, 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
+amended-by: 0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md, 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md, 0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md
 ---
 
 # Place a session by its freshest current hook record
@@ -137,3 +137,7 @@ remain, each named where it is coded:
   ([#866](https://github.com/ned2/dashpot/issues/866)): a superseded record
   still lists the Sub-agents it tags with another Host Process. Observation
   keeps it, and the records that supersede it, until none of those is listed.
+- Amended by [ADR 0234](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)
+  ([#891](https://github.com/ned2/dashpot/issues/891)): a recorded Host Process
+  that cannot be parsed still reads as naming none for the session, but the
+  Sub-agents its record lists untagged are of an unknown Host Process.

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-30
+amended-by: 0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md
 ---
 
 # Keep a Sub-agent of another live Host Process through its session's move, end and supersession
@@ -119,7 +120,10 @@ read by the rules here.
   one whose stop has not come, until that process is gone.
 - **Not covered:** a record whose own `sessionProcess` is malformed is read as
   naming none (ADR 0134), so a Sub-agent it lists untagged is still taken by the
-  next process that is named, or dropped by a `SessionStart`.
+  next process that is named, or dropped by a `SessionStart`. Amended by
+  [ADR 0234](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)
+  ([#891](https://github.com/ned2/dashpot/issues/891)): that Sub-agent is of an
+  unknown Host Process, and neither happens.
 - Amends ADR 0095, ADR 0101, ADR 0107, ADR 0134, ADR 0207 and ADR 0225 as
   above.
 - Extended for [#876](https://github.com/ned2/dashpot/issues/876): a gone record

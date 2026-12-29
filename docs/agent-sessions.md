@@ -1596,7 +1596,11 @@ session's next hook event writes the entry back as `null`, which reads the same:
 no event claims or drops that Sub-agent, and no process's exit unlists it. It
 goes at its own stop, whichever process publishes it, or when a person runs
 `dashpot work forget-subagents`
-([ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)). A
+([ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)).
+The same holds for each Sub-agent that has no entry of its own in a record whose
+`sessionProcess` is malformed, though not in one whose `sessionProcess` is
+`null` or absent, which names no process
+([ADR 0234](adr/0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)). A
 malformed `subagentParents` entry leaves that one Sub-agent's parent unknown,
 and is read again at the session's next hook event. A record without a harness is a Codex one, as before. A Work Store record
 naming such a PID is reported unreadable, as any malformed Work Store record
