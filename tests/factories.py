@@ -128,6 +128,12 @@ def add_submodule(outer: Path, source: Path, name: str) -> Path:
     return (outer / name).resolve()
 
 
+def keep_git_directory_apart(checkout: Path, directory: Path) -> Path:
+    """Move the Git directory of ``checkout`` to ``directory``, which Git then lists."""
+    git(checkout, "init", "-q", "--separate-git-dir", str(directory))
+    return directory.resolve()
+
+
 # --- Project configuration ---------------------------------------------------
 
 

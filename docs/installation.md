@@ -130,7 +130,9 @@ Repository's Worktree occupies a path, `worktree create` refuses it.
 Without the setting, each Repository gets its own default pool,
 `<main name>.worktrees/`, beside its main working tree. A submodule's main
 working tree is its checkout, so its pool lies inside the outer Repository's
-checkout, where Git shows it as untracked.
+checkout, where Git shows it as untracked. In a Repository made with
+`git init --separate-git-dir`, the pool is beside the Git directory, so that
+every Worktree gets the same one.
 
 A Repository-specific value such as `~/projects/.worktrees/dashpot` suits
 only a machine with one Repository. To keep a per-Repository root, leave

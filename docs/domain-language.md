@@ -139,7 +139,12 @@ A configured local checkout through which Dashpot locates a Project and asks Git
 for its linked worktrees. It is also the authoritative checkout for Local Issues.
 An anchor may itself be a linked Worktree; what belongs to the Repository rather
 than to one checkout — the main working tree, and the default Worktree Root
-beside it — is asked of Git, not read from the anchor's path.
+beside it — is asked of Git, not read from the anchor's path. One exception:
+`git init --separate-git-dir` leaves a Git directory that does not record its
+checkout. Unless a person sets `core.worktree` there, Dashpot knows that
+checkout's path only when an anchor, the directory a command runs in, or the
+Worktree path a command takes names it, and Git confirms it
+([ADR 0233](adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
 
 **Worktree**:
 A local working tree of a Project's Git Repository, including its main working

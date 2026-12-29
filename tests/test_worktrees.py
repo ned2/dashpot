@@ -47,6 +47,7 @@ from factories import (
     add_submodule,
     git,
     init_repository,
+    keep_git_directory_apart,
     write_issues,
 )
 from helpers import absent, make_issue, table_lookup
@@ -434,7 +435,7 @@ def test_a_root_inside_a_checkout_with_a_separate_git_directory_is_refused(
     tmp_path: Path,
 ) -> None:
     root = sim(tmp_path)
-    git(root, "init", "-q", "--separate-git-dir", str(tmp_path / "apart.git"))
+    keep_git_directory_apart(root, tmp_path / "apart.git")
 
     plan = create(root, "36", worktree_root_option=root / "pool", dry_run=True)
 
@@ -1435,6 +1436,50 @@ def test_a_submodules_checkout_is_its_repositorys_main_worktree(
         assert report.removable is False
         assert report.obstacles[0].kind == "main-worktree"
         assert check_worktree(current, first).role == "linked"
+
+
+def test_the_default_root_of_a_separate_git_directory_is_one_from_every_checkout(
+    tmp_path: Path,
+) -> None:
+    root = sim(tmp_path)
+    apart = keep_git_directory_apart(root, tmp_path / "apart.git")
+    first = linked(root, tmp_path / "first", "first")
+
+    for plan in (create(root, "36", dry_run=True), create(first, "36", dry_run=True)):
+        assert plan.refusals == ()
+        assert plan.main_worktree == str(apart)
+        assert plan.worktree_root == str(tmp_path / "apart.git.worktrees")
+
+
+def test_the_checkout_of_a_separate_git_directory_is_the_main_worktree(
+    tmp_path: Path,
+) -> None:
+    root = sim(tmp_path)
+    keep_git_directory_apart(root, tmp_path / "apart.git")
+    first = linked(root, tmp_path / "first", "first")
+
+    # Named as the target, it is confirmed from a linked Worktree too.
+    for current in (root, first):
+        report = check_worktree(current, root)
+
+        assert (report.path, report.role) == (str(root), "main")
+        assert report.removable is False
+        assert report.obstacles[0].kind == "main-worktree"
+        assert report.remove_commands == ()
+        assert check_worktree(current, first).role == "linked"
+        assert linked_worktrees(current) == [first]
+
+
+def test_a_clone_is_not_the_checkout_of_a_separate_git_directory(
+    tmp_path: Path,
+) -> None:
+    root = sim(tmp_path)
+    keep_git_directory_apart(root, tmp_path / "apart.git")
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", str(root), str(clone))
+
+    with pytest.raises(CleanupError, match="is not a Worktree of the Repository"):
+        check_worktree(root, clone)
 
 
 def test_check_refuses_a_path_that_is_not_a_worktree(tmp_path: Path) -> None:

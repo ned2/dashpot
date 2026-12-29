@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from collections.abc import Sequence
 from pathlib import Path
@@ -9,7 +10,7 @@ from unittest import mock
 
 import pytest
 
-from dashpot.core.commands import CommandError
+from dashpot.core.commands import CommandError, CommandResult, run_command
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.git import Git
 from dashpot.core.worktree_paths import same_path
@@ -21,6 +22,7 @@ from factories import (
     completed,
     git,
     init_repository,
+    keep_git_directory_apart,
 )
 
 
@@ -198,6 +200,142 @@ def test_a_submodules_checkout_is_observed_as_its_main_worktree(
     assert [
         (target.path, target.role, target.availability) for target in inventory.targets
     ] == [(str(nested), "main", "available"), (str(linked), "linked", "available")]
+
+
+def separate_repository(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """A checkout, the Git directory kept apart from it, and a linked Worktree."""
+    checkout = init_repository(tmp_path / "checkout").resolve()
+    git(checkout, "commit", "-q", "--allow-empty", "-m", "first")
+    apart = keep_git_directory_apart(checkout, tmp_path / "apart.git")
+    linked = (tmp_path / "linked").resolve()
+    git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
+    return checkout, apart, linked
+
+
+@pytest.mark.parametrize("order", [("checkout",), ("linked", "checkout")])
+def test_an_anchor_names_the_checkout_of_a_separate_git_directory(
+    tmp_path: Path, order: Sequence[str]
+) -> None:
+    checkout, _apart, linked = separate_repository(tmp_path)
+
+    inventory = observe_observation_targets([tmp_path / name for name in order])
+
+    assert inventory.diagnostics == ()
+    assert [
+        (target.path, target.role, target.availability, target.dirty)
+        for target in inventory.targets
+    ] == [
+        (str(checkout), "main", "available", False),
+        (str(linked), "linked", "available", False),
+    ]
+
+
+def test_a_separate_git_directory_no_anchor_explains_stays_listed_unavailable(
+    tmp_path: Path,
+) -> None:
+    _checkout, apart, linked = separate_repository(tmp_path)
+
+    inventory = observe_observation_targets([linked])
+
+    main, other = inventory.targets
+    assert (main.path, main.role, main.availability) == (
+        str(apart),
+        "main",
+        "unavailable",
+    )
+    (diagnostic,) = main.diagnostics
+    assert diagnostic.code == "target-checkout-unknown"
+    assert "does not record where its checkout is" in diagnostic.message
+    assert "list it as a Repository Anchor" in diagnostic.message
+    assert (other.path, other.role, other.availability) == (
+        str(linked),
+        "linked",
+        "available",
+    )
+
+
+def test_a_submodule_whose_checkout_is_gone_keeps_gits_own_reason(
+    tmp_path: Path,
+) -> None:
+    source = init_repository(tmp_path / "source")
+    git(source, "commit", "-q", "--allow-empty", "-m", "first")
+    nested = add_submodule(init_repository(tmp_path / "outer"), source, "nested")
+    linked = (tmp_path / "linked").resolve()
+    git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
+    shutil.rmtree(nested)
+
+    main, _other = observe_observation_targets([linked]).targets
+
+    # Its Git directory records where the checkout was, so nothing is unknown.
+    (diagnostic,) = main.diagnostics
+    assert diagnostic.code == "target-inaccessible"
+    assert "nested" in diagnostic.message
+
+
+def test_a_separate_git_directory_that_records_another_place_is_read_as_git_does(
+    tmp_path: Path,
+) -> None:
+    checkout, apart, _linked = separate_repository(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    git(apart, "config", "core.worktree", str(elsewhere))
+
+    main, _other = observe_observation_targets([checkout]).targets
+
+    # Nothing at ``elsewhere`` names the directory, so no checkout is confirmed.
+    assert (main.path, main.availability) == (str(apart), "available")
+    assert main.diagnostics == ()
+
+
+def test_a_git_that_stops_answering_leaves_its_first_failure_as_the_reason(
+    tmp_path: Path,
+) -> None:
+    _checkout, _apart, linked = separate_repository(tmp_path)
+
+    def timing_out(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if args[1] == "config":
+            raise CommandError("git timed out")
+        return run_command(args, cwd, timeout)
+
+    main, _other = observe_observation_targets(
+        [linked], git=Git(linked, runner=timing_out)
+    ).targets
+
+    (diagnostic,) = main.diagnostics
+    assert diagnostic.code == "target-inaccessible"
+    assert "must be run in a work tree" in diagnostic.message
+
+
+def test_an_ordinary_checkout_git_cannot_read_keeps_gits_own_reason(
+    tmp_path: Path,
+) -> None:
+    root = init_repository(tmp_path / "root").resolve()
+    git(root, "commit", "-q", "--allow-empty", "-m", "first")
+    (root / ".git" / "index").write_text("not an index", encoding="utf-8")
+
+    (main,) = observe_observation_targets([root]).targets
+
+    # The checkout is where Git lists it, so its place is never in question.
+    assert (main.path, main.availability) == (str(root), "unavailable")
+    (diagnostic,) = main.diagnostics
+    assert diagnostic.code == "target-inaccessible"
+    assert "index file" in diagnostic.message
+
+
+def test_each_of_two_checkouts_sharing_a_git_directory_is_observed(
+    tmp_path: Path,
+) -> None:
+    checkout, _apart, linked = separate_repository(tmp_path)
+    copy = (tmp_path / "copy").resolve()
+    shutil.copytree(checkout, copy)
+
+    inventory = observe_observation_targets([checkout, copy])
+
+    assert [(target.path, target.role) for target in inventory.targets] == [
+        (str(checkout), "main"),
+        (str(linked), "linked"),
+        (str(copy), "main"),
+    ]
 
 
 def test_combines_all_anchors_deduplicates_paths_and_isolates_discovery_failure(

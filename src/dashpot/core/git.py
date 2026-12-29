@@ -209,7 +209,7 @@ class Git:
             listed.append(tuple(record))
         return listed
 
-    def worktree_records(self) -> list[dict[str, str]]:
+    def worktree_records(self, *checkouts: Path) -> list[dict[str, str]]:
         """Every record of ``git worktree list``, main working tree first.
 
         A record maps Git's porcelain keys to their values: ``worktree`` (the
@@ -217,23 +217,65 @@ class Git:
         flag keys ``bare``, ``detached``, ``locked``, and ``prunable`` with
         their reason or an empty string.
 
-        For a submodule Git lists its Git directory first, inside the outer
-        Repository's own, so Git is asked which checkout that belongs to and
-        the record names the checkout; a failure to ask is a
-        :class:`GitError`. The record stays as listed when that checkout is
-        gone, or another now stands at its path, and when the Git directory
-        is kept apart by ``--separate-git-dir``, which does not record its
-        checkout. No other Repository costs a second command.
+        Where Git lists the Git directory first in place of its checkout, the
+        record names the checkout if :meth:`main_checkout` finds it, among
+        ``checkouts`` where Git does not record it. Only such a Repository
+        costs further commands.
         """
         raw = self.text("worktree", "list", "--porcelain", "-z")
         records = _parse_worktree_records(raw)
         if records and records[0].get("worktree") and "bare" not in records[0]:
-            listed = Path(records[0]["worktree"])
-            if _is_git_directory(listed):
-                checkout = self.at(listed).maybe("rev-parse", "--show-toplevel")
-                if checkout is not None and is_checkout_of(Path(checkout), listed):
-                    records[0]["worktree"] = checkout
+            records[0]["worktree"] = self.main_checkout(
+                records[0]["worktree"], *checkouts
+            )
         return records
+
+    def main_checkout(self, listed: str, *checkouts: Path) -> str:
+        """The checkout behind a path Git lists as a Worktree, or that path itself.
+
+        Git lists a submodule's Git directory, and one kept apart by
+        ``--separate-git-dir``, in place of the checkout. Git is asked which
+        checkout the directory belongs to; a failure to ask is a
+        :class:`GitError`. A submodule's directory records it. One kept apart
+        does not, so its checkout is the first of ``checkouts``, the paths the
+        caller knows, whose own Git directory it is and which Git, asked
+        there, calls a Worktree.
+
+        The path stays as listed when no checkout is confirmed: a submodule's
+        is gone, has moved, or another now stands at its path, or none of
+        ``checkouts`` belongs to the directory. A path that is no Git
+        directory costs no command
+        ([ADR 0233](../../../docs/adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
+        """
+        directory = Path(listed)
+        if not _is_git_directory(directory):
+            return listed
+        recorded = self.at(directory).maybe("rev-parse", "--show-toplevel")
+        if recorded is not None:
+            return recorded if is_checkout_of(Path(recorded), directory) else listed
+        for checkout in checkouts:
+            if not is_checkout_of(checkout, directory):
+                continue
+            # A submodule moved by hand still points at its Git directory,
+            # which records the old path, so Git refuses to run there.
+            root = self.at(checkout).maybe("rev-parse", "--show-toplevel")
+            if root is not None and Path(root).resolve() == checkout.resolve():
+                return root
+        return listed
+
+    def records_no_checkout(self, listed: str) -> bool:
+        """Whether a path Git lists is a Git directory that records no checkout.
+
+        ``--separate-git-dir`` leaves one. A submodule's records its checkout,
+        also when that is gone, until ``git submodule deinit`` unsets it.
+        """
+        directory = Path(listed)
+        if not _is_git_directory(directory):
+            return False
+        asked = self.at(directory).run("config", "--get", "core.worktree")
+        # Exit 1 alone means unset. Git fails otherwise, without reading the
+        # key, where the checkout it records is gone.
+        return asked.returncode == 1
 
     def _succeeding(self, args: Sequence[str]) -> CommandResult:
         # A non-zero exit here is a failure rather than an answer, so the

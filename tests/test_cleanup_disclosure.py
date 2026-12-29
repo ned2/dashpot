@@ -48,7 +48,7 @@ from dashpot.sessions.work_store import (
     SessionProcess,
     WorkStore,
 )
-from factories import git
+from factories import git, keep_git_directory_apart
 from helpers import absent
 from test_cleanup import (
     CODEX,
@@ -125,6 +125,28 @@ def test_a_branch_being_rebased_in_another_worktree_is_in_use(
         ["git", "branch", "-d", "feat"], cwd=root, capture_output=True, text=True
     )
     assert refused.returncode != 0
+
+
+def test_a_branch_in_a_separate_git_directorys_checkout_is_in_use_there(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    keep_git_directory_apart(root, tmp_path / "apart.git")
+    branch(root, "feat")
+    integrate(root, "feat")
+    git(root, "switch", "-q", "feat")
+
+    linked_too = tmp_path / "wt"
+    git(root, "worktree", "add", "-q", "--detach", str(linked_too))
+
+    for current, protected in ((root, []), (linked_too, [linked_too, root])):
+        preview = inspect_cleanup(
+            BranchCleanupRequest(current, "feat"), protected=protected
+        )
+
+        assert [
+            blocker.detail for blocker in by_identity(preview)[LOCAL_FEAT].blockers
+        ] == [f"checked out at {root.resolve()}; remove that Worktree first"]
 
 
 def test_a_branch_being_rebased_in_the_main_worktree_is_in_use(

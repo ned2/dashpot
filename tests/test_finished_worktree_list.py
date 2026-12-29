@@ -50,7 +50,7 @@ from dashpot.sessions.working_directories import (
     ProcessScan,
     WorkingDirectories,
 )
-from factories import git
+from factories import git, keep_git_directory_apart
 from helpers import scan_of
 from test_cleanup import branch, commit, publish_subagent, repo, serve, track
 from test_cleanup_scenarios import refs, squash_merge, worktree_paths
@@ -318,6 +318,40 @@ def test_the_main_worktree_is_never_listed_nor_explained(three: Finished) -> Non
     found = three.list()
 
     assert "repo" not in {*listed(found), *left_out(found)}
+
+
+def test_the_checkout_of_a_separate_git_directory_is_never_listed_nor_explained(
+    three: Finished, tmp_path: Path
+) -> None:
+    keep_git_directory_apart(three.root, tmp_path / "apart.git")
+    # Each linked Worktree still names the Git directory where it was.
+    git(three.root, "worktree", "repair", *(str(three.path(n)) for n in three.names))
+
+    # Dashpot may run in the checkout, or know it only as a later anchor.
+    for anchors in ([three.root], [three.path("zed"), three.root], [three.path("zed")]):
+        found = three.list(anchors=anchors, protected=[three.path("zed"), three.root])
+
+        assert listed(found) == ["one", "two"]
+        assert set(left_out(found)) == {"zed"}
+        assert found.notes == ()
+
+
+def test_an_assignment_at_a_separate_checkout_leaves_a_worktree_out_unasked(
+    three: Finished, tmp_path: Path
+) -> None:
+    keep_git_directory_apart(three.root, tmp_path / "apart.git")
+    git(three.root, "worktree", "repair", *(str(three.path(n)) for n in three.names))
+    bind_lead(three.root, assignment("alate", 472, three.path("two")))
+
+    found = three.list(
+        anchors=[three.path("zed")], protected=[three.path("zed"), three.root]
+    )
+
+    assert listed(found) == ["one"]
+    assert left_out(found)["two"][0].startswith("1 Worker assigned to this Worktree")
+    assert [[one.branch for one in asked] for asked in three.github.together] == [
+        ["one"]
+    ]
 
 
 def test_a_protected_checkout_is_never_listed(three: Finished) -> None:
