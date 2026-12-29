@@ -588,18 +588,24 @@ revision, not to a checkout's editable `.venv`: every session on the machine
 runs that publisher, so a pull into the main checkout then changes nothing
 that observes a running Arc.
 [`scripts/refresh_tool.sh`](scripts/refresh_tool.sh) makes that installation,
-and refreshes it later. Name every harness you use:
+and refreshes it later:
 
 ```bash
-scripts/refresh_tool.sh claude-code codex opencode
+scripts/refresh_tool.sh
 ```
+
+With no arguments it refreshes every harness
+[already integrated](docs/installation.md#integrate-several-harnesses). Name
+harnesses, as in `scripts/refresh_tool.sh claude-code codex opencode`, to
+integrate one for the first time, to complete a partial one, or to refresh
+only those.
 
 It fetches, installs the commit at `origin/main` whatever the checkout holds,
 with the dependency versions that commit's `uv.lock` pins, and prints the
 commits it moved from and to and the log between them. uv records the commit
 in the tool's `direct_url.json`; an installation made any other way may have
 none, and reads as unknown. It then runs that tool's `dashpot integrate` for
-the harnesses you named, which also completes a partial one, and
+the harnesses you named, or `dashpot integrate --installed`, and
 `dashpot integrate --status`. If a run fails, fix the cause and run it again:
 every run does every step.
 

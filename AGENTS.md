@@ -481,7 +481,7 @@ In this Repository:
   checkout's editable `.venv`, so a pull into the main checkout changes
   nothing that observes a live Arc
   ([development setup](README.md#development-setup)). The operator refreshes
-  it and the harnesses with `scripts/refresh_tool.sh <harness>...`, only when
+  it and the harnesses with `scripts/refresh_tool.sh`, only when
   no Arc has a live Worker.
 
 ## Tracking and notes
