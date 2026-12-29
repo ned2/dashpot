@@ -13,16 +13,17 @@ from typing import Any, Literal
 from pydantic import ValidationError
 
 from ..core.harness_names import HARNESS_DISPLAY, Harness
-from ..core.pydantic import describe_validation_error, validate_degrading
+from ..core.pydantic import describe_validation_error
 from ..core.runtime_events import HookRecordState
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
 from .harnesses import is_codex_managed_daemon
 from .hook_records import (
-    HOOK_RECORD_FATAL,
     HOOK_RECORD_VERSION,
     HookRecord,
     names_another_process,
+    read_degraded_record,
+    read_stored_record,
     session_directory,
     state_directory,
     subagent_host_processes,
@@ -168,10 +169,10 @@ class HookRecordClassification:
 
     @property
     def tagged_subagents(self) -> tuple[str, ...]:
-        """The listed sub-agents the record says another Host Process than its own runs.
+        """The listed sub-agents of another Host Process than the record's own, or of an unknown one.
 
-        That process is not proved gone, or is recorded unreadably (ADR 0225),
-        so nothing said of the record's own process speaks for them.
+        That process is not proved gone, or is recorded unreadably (ADR 0225,
+        ADR 0234), so nothing said of the record's own process speaks for them.
         """
         return tuple(
             agent
@@ -304,16 +305,9 @@ def _validated_hook_record(
 ) -> tuple[HookRecord, tuple[str, ...]]:
     """Validate the record and its filename before any process is probed."""
     try:
-        record, degraded = validate_degrading(HookRecord, raw, fatal=HOOK_RECORD_FATAL)
+        record, degraded = read_degraded_record(raw)
     except ValidationError as exc:
         raise ValueError(describe_validation_error(exc)) from exc
-    degraded = (
-        *degraded,
-        *(
-            f"subagentProcesses.{agent} names no readable Host Process"
-            for agent in record.unreadable_subagent_hosts
-        ),
-    )
     if expected_session_id is not None and expected_session_id not in {
         record.session_id,
         SessionEvidence(record.harness, record.session_id).storage_key(),
@@ -398,7 +392,7 @@ def _subagent_living(
     """Whether the Host Process running ``record``'s ``agent`` is not gone (ADR 0107).
 
     That is the record's own process unless the agent is tagged with another.
-    One tagged with a malformed process is not known to be gone, so it stays.
+    One tagged with an unreadable process is not known to be gone, so it stays.
     """
     if agent not in record.subagent_processes:
         return own_living
@@ -552,9 +546,7 @@ def stored_session_records(
             path = store / f"{name}.json"
             try:
                 raw = read_hook_record(path)
-                record, _degraded = validate_degrading(
-                    HookRecord, raw, fatal=HOOK_RECORD_FATAL
-                )
+                record = read_stored_record(raw)
             except FileNotFoundError:
                 continue
             except (OSError, ValueError):

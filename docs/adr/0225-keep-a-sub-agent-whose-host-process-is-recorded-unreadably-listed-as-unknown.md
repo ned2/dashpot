@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-29
-amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md
+amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md, 0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md
 ---
 
 # Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown
@@ -69,7 +69,9 @@ listed Sub-agent with one of three values: the process a record names,
 This covers a malformed `subagentProcesses` entry only. A Sub-agent with no
 entry of its own, in a record whose `sessionProcess` is malformed, is treated
 as before: ADR 0134 has the publisher read that as naming no process, so the
-next named process takes the Sub-agent, and a `SessionStart` drops it.
+next named process takes the Sub-agent, and a `SessionStart` drops it. Amended by
+[ADR 0234](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md):
+such a Sub-agent is now of an unknown Host Process too.
 
 ## Compatibility
 

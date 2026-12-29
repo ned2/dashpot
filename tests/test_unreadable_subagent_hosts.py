@@ -1,10 +1,13 @@
-"""A Sub-agent whose Host Process is recorded unreadably stays listed as unknown (#595).
+"""A Sub-agent whose Host Process is recorded unreadably stays listed as unknown (#595, #891).
 
 A malformed ``subagentProcesses`` entry says another process than the
 record's own runs the Sub-agent, and not which. Nothing but the Sub-agent's
 own stop, or a person, then says it is over, so each test damages the entry
 of a working one, publishes what follows, and reads the listing back through
 the record, the scan and ``assess_worktree_occupancy`` (ADR 0225).
+
+A malformed ``sessionProcess`` says as much of each Sub-agent the record lists
+with no entry of its own (ADR 0234).
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from dashpot.sessions.hook_records import (
     session_directory,
     subagent_hosts,
 )
-from dashpot.sessions.hook_scan import classify_hook_record
+from dashpot.sessions.hook_scan import HookRecordClassification, classify_hook_record
 from dashpot.sessions.liveness import LivenessProbe
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.work import forget_named_subagents
@@ -107,6 +110,11 @@ def assert_unknown(
         found = classify_hook_record(stored, LivenessProbe(lookup))
         assert WORKER in found.live_subagents
         assert DEGRADED in found.degraded
+
+
+def classify(at: Path, lookup: ProcessLookup) -> HookRecordClassification:
+    """What a scan makes of the session's record in ``at``'s store."""
+    return classify_hook_record(record(at, CLAUDE_SESSION), LivenessProbe(lookup))
 
 
 def blocked(worktrees: list[Path], lookup: ProcessLookup) -> bool:
@@ -433,3 +441,198 @@ def test_a_person_can_forget_it(worktrees: list[Path]) -> None:
 
     assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
     assert not blocked(worktrees, BOTH)
+
+
+# --- The record's own process, recorded unreadably (ADR 0234) -----------------------
+
+
+# ``sessionProcess`` left out of a record altogether, rather than set to null.
+ABSENT = object()
+
+
+def delegating_from_a_lost_process(at: Path, *, process: object = MALFORMED) -> None:
+    """The Lead's turn at ``at`` has ended and ``WORKER`` goes on; ``process`` is recorded."""
+    publish(at, "UserPromptSubmit", lookup=BOTH)
+    publish(at, "SubagentStart", WORKER, lookup=BOTH)
+    publish(at, "Stop", lookup=BOTH)
+    path = session_directory(at) / f"{CLAUDE_SESSION}.json"
+    stored = json.loads(path.read_text())
+    assert "subagentProcesses" not in stored
+    del stored["sessionProcess"]
+    named = {} if process is ABSENT else {"sessionProcess": process}
+    path.write_text(json.dumps({**stored, **named}))
+
+
+@pytest.mark.parametrize("process", [{}, "", 0, "claude"], ids=repr)
+def test_any_other_value_than_null_is_an_unreadable_process(
+    worktrees: list[Path], process: object
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main, process=process)
+
+    publish(main, "SessionStart", host=RESUMED, lookup=BOTH, source="resume")
+
+    assert_unknown(main)
+
+
+@pytest.mark.parametrize("host", [LEAD, RESUMED], ids=["its-own", "another"])
+@pytest.mark.parametrize("event", ["SessionStart", "UserPromptSubmit"])
+def test_no_process_takes_or_drops_the_worker_of_a_lost_session_process(
+    worktrees: list[Path], event: str, host: ProcessIdentity
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+    assert blocked(worktrees, BOTH)
+
+    publish(main, event, host=host, lookup=BOTH)
+
+    assert_unknown(main, host=host)
+    assert record(main, CLAUDE_SESSION)["subagentProcesses"] == {WORKER: None}
+    # The process that published exits, and the one that runs the worker may not have.
+    observed(alive(), *worktrees)
+    assert blocked(worktrees, alive())
+
+    publish(main, "SubagentStop", WORKER, lookup=BOTH)
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+    assert not blocked(worktrees, BOTH)
+
+
+@pytest.mark.parametrize("taken", [True, False], ids=["next-event", "damaged"])
+def test_a_person_can_forget_the_worker_of_a_lost_session_process(
+    worktrees: list[Path], taken: bool
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+    if taken:
+        publish(main, "UserPromptSubmit", host=RESUMED, lookup=BOTH)
+
+    forget_named_subagents(main, CLAUDE_SESSION, [WORKER])
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+    assert not blocked(worktrees, BOTH)
+
+
+def test_its_own_stop_clears_the_worker_from_a_damaged_record(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+
+    publish_unnamed(main, "SubagentStop", WORKER)
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+    assert not blocked(worktrees, BOTH)
+
+
+@pytest.mark.parametrize("process", [None, ABSENT], ids=["null", "absent"])
+def test_a_record_that_names_no_process_still_gives_up_its_worker(
+    worktrees: list[Path], process: object
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main, process=process)
+    assert classify(main, BOTH).degraded == ()
+
+    # Nothing names another process, so the next one to publish takes it.
+    publish(main, "UserPromptSubmit", host=RESUMED, lookup=BOTH)
+    assert "subagentProcesses" not in record(main, CLAUDE_SESSION)
+    assert blocked(worktrees, BOTH)
+    assert not blocked(worktrees, alive(LEAD))
+
+    delegating_from_a_lost_process(main, process=process)
+    publish(main, "SessionStart", host=RESUMED, lookup=BOTH, source="resume")
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+
+
+def test_a_damaged_record_says_which_field_is_unreadable(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+
+    found = classify(main, BOTH)
+
+    # The record has no entry for the worker, so none is called malformed.
+    (degraded,) = found.degraded
+    assert degraded.startswith("sessionProcess.pid ")
+    assert subagent_hosts(found.published) == {WORKER: "unreadable"}
+
+
+def test_a_sibling_tagged_readably_keeps_its_process_beside_a_lost_one(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+    publish(main, "SubagentStart", SECOND, host=RESUMED, lookup=BOTH)
+    # The Sub-agent's event named the record's process, which is lost again.
+    path = session_directory(main) / f"{CLAUDE_SESSION}.json"
+    stored = json.loads(path.read_text())
+    hosts = {SECOND: stored["sessionProcess"]}
+    path.write_text(
+        json.dumps({**stored, "sessionProcess": MALFORMED, "subagentProcesses": hosts})
+    )
+
+    assert set(classify(main, BOTH).live_subagents) == {WORKER, SECOND}
+    assert classify(main, alive(LEAD)).live_subagents == (WORKER,)
+
+
+def test_a_turn_report_keeps_the_worker_of_a_lost_session_process_unknown(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+
+    # It changes only the turn, and yet writes the whole record back.
+    publish(main, "TurnContinued", lookup=BOTH, turn_id="turn-2")
+
+    assert record(main, CLAUDE_SESSION)["turnStartedAt"] is not None
+    assert_unknown(main, host=None)
+
+
+def test_an_ended_record_keeps_the_worker_of_a_lost_session_process(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+    path = session_directory(main) / f"{CLAUDE_SESSION}.json"
+    ended = {**json.loads(path.read_text()), "state": "ended", "event": "SessionEnd"}
+    path.write_text(json.dumps(ended))
+
+    observed(alive(), *worktrees)
+    assert blocked(worktrees, alive())
+
+    publish(main, "SubagentStop", WORKER, lookup=BOTH)
+    assert not blocked(worktrees, BOTH)
+    observed(BOTH, *worktrees)
+    assert not path.exists()
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["named", "unnamed"])
+def test_an_end_keeps_the_worker_of_a_lost_session_process(
+    worktrees: list[Path], known: bool
+) -> None:
+    main, _linked = worktrees
+    delegating_from_a_lost_process(main)
+
+    if known:
+        publish(main, "SessionEnd", host=RESUMED, lookup=BOTH, reason="exit")
+    else:
+        publish_unnamed(main, "SessionEnd")
+
+    assert record(main, CLAUDE_SESSION)["state"] == "ended"
+    assert_unknown(main, host=RESUMED if known else None)
+
+
+def test_a_superseded_record_lists_the_worker_of_a_lost_session_process(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating_from_a_lost_process(main)
+    publish(linked, "UserPromptSubmit", host=RESUMED, lookup=BOTH)
+
+    # The second process exits: its record is over and the damaged one is older.
+    observed(alive(LEAD), *worktrees)
+    assert blocked(worktrees, alive(LEAD))
+
+    publish(main, "SubagentStop", WORKER, lookup=BOTH)
+    assert not blocked(worktrees, alive(LEAD))
