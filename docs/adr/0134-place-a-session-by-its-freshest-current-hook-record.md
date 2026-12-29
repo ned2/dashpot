@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md
 ---
 
 # Place a session by its freshest current hook record
@@ -42,7 +43,9 @@ reader of placement asks it.
   process ([ADR 0132](0132-refuse-a-session-end-only-on-another-named-host-process.md)).
   It never ends an older record another named process holds: that process
   may still run the session, as a Codex client does after the client it
-  resumed beside exits.
+  resumed beside exits. Amended by
+  [ADR 0225](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md):
+  an over record that names no process ends only an older one naming none.
 - **The freshest current record places the session** and gives its state.
   A session with no current record is over, and its freshest record says how.
 - **Its Sub-agents are listed by every current record, and by every record
@@ -91,7 +94,10 @@ remain, each named where it is coded:
   own process. It shares the tie-break.
 - **A Sub-agent's unreadable Host Process.** The publisher treats it as the
   session's own and writes it untagged, while the scan reads it as unknown
-  ([#573](https://github.com/ned2/dashpot/issues/573)).
+  ([#573](https://github.com/ned2/dashpot/issues/573)). Amended by
+  [ADR 0225](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md):
+  the publisher now keeps it listed as unknown too, when its own
+  `subagentProcesses` entry is the unreadable one.
 
 ## Considered options
 
@@ -115,6 +121,9 @@ remain, each named where it is coded:
   the store reads a recorded Host Process it cannot parse as naming none, as
   the scan does, so a newer end beside it is accepted. A rewrite drops such a
   value, and a malformed Sub-agent host tag, rather than copying it through.
+  Amended by
+  [ADR 0225](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md):
+  a rewrite now records a malformed tag as `null`, an unknown Host Process.
   A previous record no scan can read, as one without a `cwd`, is no evidence:
   the store carries nothing from it and refuses no end beside it.
 - The dashboard observes a session only where its freshest current record

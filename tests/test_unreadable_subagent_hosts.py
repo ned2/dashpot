@@ -1,0 +1,431 @@
+"""A Sub-agent whose Host Process is recorded unreadably stays listed as unknown (#595).
+
+A malformed ``subagentProcesses`` entry says another process than the
+record's own runs the Sub-agent, and not which. Nothing but the Sub-agent's
+own stop, or a person, then says it is over, so each test damages the entry
+of a working one, publishes what follows, and reads the listing back through
+the record, the scan and ``assess_worktree_occupancy`` (ADR 0225).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from dashpot.sessions.hook_publish import publish_hook_event
+from dashpot.sessions.hook_records import (
+    HookRecord,
+    HookRecordStore,
+    build_hook_record,
+    session_directory,
+    subagent_hosts,
+)
+from dashpot.sessions.hook_scan import classify_hook_record
+from dashpot.sessions.liveness import LivenessProbe
+from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
+from dashpot.sessions.work import forget_named_subagents
+from helpers import unobservable
+from test_second_host_process_subagents import (
+    LEAD,
+    RESUMED,
+    SECOND,
+    WORKER,
+    alive,
+    observed,
+    publish,
+    record,
+    sub_agent_blockers,
+)
+from test_work import CLAUDE_SESSION, linked_worktree, repository
+
+BOTH = alive(LEAD, RESUMED)
+THIRD = "a1b2c3d4e5f607184"
+MALFORMED = {**LEAD.as_record(), "pid": 2**40}
+DEGRADED = f"subagentProcesses.{WORKER} names no readable Host Process"
+
+
+@pytest.fixture(autouse=True)
+def _global_hook_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the global hook store in the test's own directory."""
+    monkeypatch.setenv("DASHPOT_STATE_DIR", str(tmp_path / "global-state"))
+
+
+@pytest.fixture
+def worktrees(tmp_path: Path) -> list[Path]:
+    """A Project's main checkout and the linked Worktree Cleanup is asked about."""
+    main = repository(tmp_path / "repo").resolve()
+    return [main, linked_worktree(main, tmp_path / "linked", "linked").resolve()]
+
+
+def damage(at: Path, **fields: Any) -> None:
+    """Record ``WORKER``'s Host Process unreadably in ``at``'s store, and set ``fields``."""
+    path = session_directory(at) / f"{CLAUDE_SESSION}.json"
+    stored = json.loads(path.read_text())
+    hosts = {**stored.get("subagentProcesses", {}), WORKER: MALFORMED}
+    path.write_text(json.dumps({**stored, "subagentProcesses": hosts, **fields}))
+
+
+def delegating(at: Path, *agents: str) -> None:
+    """The Lead's turn at ``at`` has ended, and its workers go on; ``WORKER``'s host is lost."""
+    publish(at, "UserPromptSubmit", lookup=BOTH)
+    for agent in (WORKER, *agents):
+        publish(at, "SubagentStart", agent, lookup=BOTH)
+    publish(at, "Stop", lookup=BOTH)
+    damage(at)
+
+
+def publish_unnamed(at: Path, event: str, agent: str | None = None) -> None:
+    """Publish an event whose hook could not name its Host Process."""
+    publish_hook_event(
+        {
+            "session_id": CLAUDE_SESSION,
+            "cwd": str(at),
+            "hook_event_name": event,
+            **({} if agent is None else {"agent_id": agent}),
+        },
+        harness="claude-code",
+        lookup=unobservable("isolated-namespace"),
+    )
+
+
+def assert_unknown(
+    at: Path, *others: str, host: ProcessIdentity | None = RESUMED
+) -> None:
+    """``at``'s record lists ``WORKER`` as unknown, with its ``host`` alive and gone."""
+    stored = record(at, CLAUDE_SESSION)
+    assert stored["liveSubagents"] == sorted([WORKER, *others])
+    named = stored["sessionProcess"]
+    assert (None if named is None else named["pid"]) == (host and host.pid)
+    assert subagent_hosts(HookRecord.model_validate(stored))[WORKER] == "unreadable"
+    for lookup in (BOTH, alive()):
+        found = classify_hook_record(stored, LivenessProbe(lookup))
+        assert WORKER in found.live_subagents
+        assert DEGRADED in found.degraded
+
+
+def blocked(worktrees: list[Path], lookup: ProcessLookup) -> bool:
+    """Whether ``WORKER`` keeps Cleanup from the linked Worktree."""
+    return any(
+        WORKER in agents
+        for agents, _liveness in sub_agent_blockers(worktrees[1], worktrees, lookup)
+    )
+
+
+def test_another_processs_events_keep_it_unknown_until_its_stop(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+
+    publish(main, "Stop", host=RESUMED, lookup=BOTH)
+    assert_unknown(main)
+    # The store writes back no value it cannot read, only that there was one.
+    assert record(main, CLAUDE_SESSION)["subagentProcesses"] == {WORKER: None}
+    publish(main, "SessionStart", host=RESUMED, lookup=BOTH, source="resume")
+    assert_unknown(main)
+
+    # Every process named exits: nothing says the worker's own did.
+    assert observed(alive(), *worktrees) == []
+    assert_unknown(main)
+    assert blocked(worktrees, alive())
+
+    publish(main, "SubagentStop", WORKER, lookup=BOTH)
+
+    settled = record(main, CLAUDE_SESSION)
+    assert (settled["state"], settled["liveSubagents"]) == ("waiting", [])
+    assert "subagentProcesses" not in settled
+    assert not blocked(worktrees, BOTH)
+
+
+@pytest.mark.parametrize("event", ["Stop", "SessionStart"])
+def test_its_sessions_own_events_do_not_claim_it(
+    worktrees: list[Path], event: str
+) -> None:
+    main, _linked = worktrees
+    delegating(main, SECOND)
+
+    publish(main, event, lookup=BOTH)
+
+    assert_unknown(main, SECOND, host=LEAD)
+    assert SECOND not in record(main, CLAUDE_SESSION)["subagentProcesses"]
+
+
+@pytest.mark.parametrize("event", ["Stop", "SessionStart"])
+def test_an_event_naming_no_process_keeps_it(worktrees: list[Path], event: str) -> None:
+    main, _linked = worktrees
+    delegating(main)
+
+    publish_unnamed(main, event)
+    assert_unknown(main, host=None)
+    # Nor does the next named process take it.
+    publish(main, "SessionStart", host=RESUMED, lookup=BOTH, source="resume")
+    assert_unknown(main)
+
+
+def test_its_own_start_names_its_process_only_where_the_hook_knew_it(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+
+    publish_unnamed(main, "SubagentStart", WORKER)
+    assert_unknown(main, host=LEAD)
+
+    publish(main, "SubagentStart", WORKER, host=RESUMED, lookup=BOTH)
+
+    started = record(main, CLAUDE_SESSION)
+    assert started["subagentProcesses"][WORKER]["pid"] == RESUMED.pid
+
+
+def test_an_ended_session_keeps_it_and_its_next_start_carries_it(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+    publish(main, "Stop", host=RESUMED, lookup=BOTH)
+
+    publish(main, "SessionEnd", host=RESUMED, lookup=BOTH, reason="exit")
+    assert record(main, CLAUDE_SESSION)["state"] == "ended"
+    assert_unknown(main)
+    observed(alive(), *worktrees)
+    assert blocked(worktrees, alive())
+
+    publish(main, "SessionStart", lookup=BOTH, source="resume")
+    assert record(main, CLAUDE_SESSION)["state"] == "running"
+    assert_unknown(main, host=LEAD)
+
+
+def test_an_end_naming_no_process_keeps_it_alone(worktrees: list[Path]) -> None:
+    main, _linked = worktrees
+    delegating(main, SECOND)
+    # No record names a process either, so nothing could ever clear SECOND.
+    damage(main, sessionProcess=None)
+
+    publish_unnamed(main, "SessionEnd")
+
+    assert record(main, CLAUDE_SESSION)["state"] == "ended"
+    assert_unknown(main, host=None)
+
+
+def test_an_end_naming_no_process_leaves_a_live_processs_record_current(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating(main, SECOND)
+    publish(linked, "UserPromptSubmit", lookup=BOTH)
+    publish_unnamed(linked, "Stop")
+    publish_unnamed(linked, "SessionEnd")
+    assert record(linked, CLAUDE_SESSION)["state"] == "ended"
+    assert_unknown(linked, host=None)
+
+    # The end names no process, so it says nothing of the Lead's, which still
+    # runs the other worker: observation keeps the record that lists it.
+    observed(BOTH, *worktrees)
+    assert_unknown(main, SECOND, host=LEAD)
+    # Its Sub-agents' events go on reaching that record too.
+    publish(main, "SubagentStart", THIRD, lookup=BOTH)
+    assert_unknown(main, SECOND, THIRD, host=LEAD)
+    assert_unknown(linked, host=None)
+    publish(main, "SubagentStop", WORKER, lookup=BOTH)
+
+    (blocker,) = sub_agent_blockers(linked, worktrees, BOTH)
+    assert blocker == ((SECOND, THIRD), "live")
+
+
+def test_an_unnamed_listing_does_not_replace_the_unknown_one(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating(main)
+    publish(linked, "UserPromptSubmit", lookup=BOTH)
+    # The fresher record lists the worker with no process and no entry.
+    path = session_directory(linked) / f"{CLAUDE_SESSION}.json"
+    fresher = json.loads(path.read_text()) | {"sessionProcess": None}
+    del fresher["subagentProcesses"]
+    path.write_text(json.dumps(fresher))
+
+    publish(linked, "SessionEnd", lookup=BOTH, reason="exit")
+
+    assert_unknown(linked, host=LEAD)
+
+
+@pytest.mark.parametrize("ended", [True, False], ids=["ended", "live"])
+def test_a_follow_up_call_leaves_its_process_unknown(
+    worktrees: list[Path], ended: bool
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+    if ended:
+        publish(main, "SessionEnd", lookup=BOTH, reason="exit")
+    call = build_hook_record(
+        {
+            "session_id": CLAUDE_SESSION,
+            "cwd": str(main),
+            "hook_event_name": "PostToolUse",
+        },
+        process=RESUMED,
+        harness="claude-code",
+    )
+
+    HookRecordStore(session_directory(main)).write(
+        call.model_copy(update={"follow_up": WORKER})
+    )
+
+    assert_unknown(main)
+
+
+def test_a_follow_up_call_keeps_the_process_a_fresher_record_names(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating(main)
+    publish(linked, "UserPromptSubmit", lookup=BOTH)
+    publish(linked, "SubagentStart", WORKER, lookup=BOTH)
+    fresher = HookRecord.model_validate(record(linked, CLAUDE_SESSION))
+    call = build_hook_record(
+        {
+            "session_id": CLAUDE_SESSION,
+            "cwd": str(main),
+            "hook_event_name": "PostToolUse",
+        },
+        process=LEAD,
+        harness="claude-code",
+    )
+
+    HookRecordStore(session_directory(main)).write(
+        call.model_copy(update={"follow_up": WORKER}), seed=fresher
+    )
+
+    back = HookRecord.model_validate(record(main, CLAUDE_SESSION))
+    assert subagent_hosts(back)[WORKER] == back.session_process
+
+
+def test_an_api_errors_end_clears_it(worktrees: list[Path]) -> None:
+    main, _linked = worktrees
+    delegating(main)
+
+    publish(main, "StopFailure", WORKER, host=RESUMED, lookup=BOTH)
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["named", "unnamed"])
+def test_a_stop_from_any_process_clears_an_ended_record(
+    worktrees: list[Path], known: bool
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+    publish(main, "SessionEnd", lookup=BOTH, reason="exit")
+    assert_unknown(main, host=LEAD)
+
+    if known:
+        publish(main, "SubagentStop", WORKER, host=RESUMED, lookup=BOTH)
+    else:
+        publish_unnamed(main, "SubagentStop", WORKER)
+
+    assert not (session_directory(main) / f"{CLAUDE_SESSION}.json").exists()
+
+
+def test_a_start_from_another_process_leaves_the_session_ended(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating(main)
+    publish(main, "SessionEnd", lookup=BOTH, reason="exit")
+
+    publish(main, "SubagentStart", WORKER, host=RESUMED, lookup=BOTH)
+
+    ended = record(main, CLAUDE_SESSION)
+    assert ended["state"] == "ended"
+    assert ended["subagentProcesses"][WORKER]["pid"] == RESUMED.pid
+
+
+@pytest.mark.parametrize("known", [True, False], ids=["named", "unnamed"])
+def test_a_move_lists_it_in_both_records_until_its_stop(
+    worktrees: list[Path], known: bool
+) -> None:
+    main, linked = worktrees
+    delegating(main, SECOND)
+    publish(linked, "UserPromptSubmit", lookup=BOTH)
+    assert_unknown(main, SECOND, host=LEAD)
+    assert_unknown(linked, SECOND, host=LEAD)
+
+    # Another worker's stop takes only that worker from the record left behind.
+    publish(linked, "SubagentStop", SECOND, lookup=BOTH)
+    assert_unknown(main, host=LEAD)
+
+    if known:
+        publish(linked, "SubagentStop", WORKER, host=RESUMED, lookup=BOTH)
+    else:
+        publish_unnamed(linked, "SubagentStop", WORKER)
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+    assert record(linked, CLAUDE_SESSION)["liveSubagents"] == []
+    assert not blocked(worktrees, BOTH)
+
+
+def test_an_end_elsewhere_keeps_it_from_the_record_left_behind(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating(main)
+    publish(linked, "UserPromptSubmit", lookup=BOTH)
+
+    publish(linked, "SessionEnd", lookup=BOTH, reason="exit")
+
+    assert not (session_directory(main) / f"{CLAUDE_SESSION}.json").exists()
+    assert_unknown(linked, host=LEAD)
+
+
+def test_a_fresher_record_that_never_listed_it_does_not_drop_it(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    delegating(main)
+    # A second process begins at the linked Worktree, seeded by nothing of the
+    # first one's, then moves to the record that alone lists the worker.
+    publish(linked, "UserPromptSubmit", host=RESUMED, lookup=BOTH)
+    assert record(linked, CLAUDE_SESSION)["liveSubagents"] == []
+
+    publish(main, "UserPromptSubmit", host=RESUMED, lookup=BOTH)
+
+    assert_unknown(main)
+
+
+def test_a_conversation_switch_leaves_it_with_the_session_that_listed_it(
+    worktrees: list[Path],
+) -> None:
+    main, _linked = worktrees
+    delegating(main, SECOND)
+    publish(main, "SessionEnd", lookup=BOTH, reason="clear")
+
+    publish_hook_event(
+        {
+            "session_id": "11111111-2222-3333-4444-555555555555",
+            "cwd": str(main),
+            "hook_event_name": "SessionStart",
+            "source": "clear",
+        },
+        process=LEAD,
+        harness="claude-code",
+        lookup=BOTH,
+    )
+
+    # The switch took the worker its process is known to run, and not this one.
+    adopted = record(main, "11111111-2222-3333-4444-555555555555")
+    assert adopted["liveSubagents"] == [SECOND]
+    assert_unknown(main, host=LEAD)
+
+
+def test_a_person_can_forget_it(worktrees: list[Path]) -> None:
+    main, _linked = worktrees
+    delegating(main)
+    publish(main, "Stop", host=RESUMED, lookup=BOTH)
+
+    forget_named_subagents(main, CLAUDE_SESSION, [WORKER])
+
+    assert record(main, CLAUDE_SESSION)["liveSubagents"] == []
+    assert not blocked(worktrees, BOTH)

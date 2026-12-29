@@ -329,7 +329,10 @@ records and never writes beyond pruning. One `SessionHistory` per Agent
 Session Identity decides which record places a session, for observation,
 Cleanup, the `work` commands and claim validation alike: its freshest current
 record, one live or unknown that no fresher ended or gone record superseded,
-as one does unless the two name different Host Processes ([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md)).
+as one does unless the two name different Host Processes, or it names none
+and the other names one
+([ADR 0134](adr/0134-place-a-session-by-its-freshest-current-hook-record.md),
+[ADR 0225](adr/0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md)).
 A run left at another Worktree is reported as `work-session-elsewhere`, and a
 pending Relocation Intent is diagnosed from that record first. Liveness that cannot be observed stays unknown and never
 becomes gone. Classification
