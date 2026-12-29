@@ -300,6 +300,7 @@ holds the design they implement.
 | | [`core/record_store.py`](../src/dashpot/core/record_store.py) | The locked, atomic JSON record store beneath the hook and Work stores. |
 | | [`core/file_locks.py`](../src/dashpot/core/file_locks.py) | Per-record lock files a pruner may delete without breaking exclusion. |
 | Errors | [`core/errors.py`](../src/dashpot/core/errors.py) | The CLI error contract: `DashpotError`, the one-line refusal every seam's error derives from. |
+| Given path | [`core/given_paths.py`](../src/dashpot/core/given_paths.py) | Expands a path from an option, a variable or a setting, or refuses it by name on one line. |
 | Working directory | [`core/working_directory.py`](../src/dashpot/core/working_directory.py) | Reads a command's working directory, refusing once it no longer exists. |
 | Time and wording | [`core/timestamps.py`](../src/dashpot/core/timestamps.py) | Stamps and reads the RFC 3339 UTC instants Dashpot records, and shows them on the local clock. |
 | | [`core/ages.py`](../src/dashpot/core/ages.py) | Says how long ago an observed timestamp was. |

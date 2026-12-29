@@ -12,11 +12,12 @@ Run or Issue Binding.
 from __future__ import annotations
 
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.commands import CommandRunner, run_command
 from ..core.errors import DashpotError
+from ..core.given_paths import GivenPathError
 from ..core.harness_names import HARNESS_DISPLAY
 from ..core.model import AgentRun
 from ..core.tmux import DashboardClient, Tmux, enclosing_pane
@@ -84,8 +85,10 @@ class SessionPaneSwitcher:
     runner: CommandRunner = run_command
     lookup: ProcessLookup = host_process_lookup
     terminal: TerminalLookup = process_terminal
-    # Where terminal clients keep their Displayed-Session Records.
-    displayed: Path = field(default_factory=displayed_sessions_directory)
+    # Where terminal clients keep their Displayed-Session Records; by default
+    # found when a session needs them, so that a directory that cannot be
+    # found refuses that session alone and never stops the dashboard opening.
+    displayed: Path | None = None
 
     def __call__(self, run: AgentRun) -> None:
         """Show the one pane ``run``'s session is in, or say why none is shown."""
@@ -159,8 +162,10 @@ class SessionPaneSwitcher:
         session by now, or nothing.
         """
         try:
-            records = fresh_displayed_sessions(self.displayed)
-        except OSError as exc:
+            records = fresh_displayed_sessions(
+                self.displayed or displayed_sessions_directory()
+            )
+        except (OSError, GivenPathError) as exc:
             raise SessionPaneError(
                 f"Cannot read which session each {HARNESS_DISPLAY[run.harness]} "
                 f"terminal shows: {exc}"

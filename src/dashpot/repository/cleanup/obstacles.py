@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...core.git import Git, GitError
+from ...core.given_paths import resolve_given_path
 from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.shell import in_directory, shell_command, then
 from ...core.text import counted
@@ -84,8 +85,9 @@ def locate_worktree(
 
     A path Git does not list is a ``CleanupError``: every assessment is about
     a registered Worktree, never about a directory that merely looks like one.
+    So is a path that cannot be resolved.
     """
-    path = target.expanduser().resolve()
+    path = resolve_given_path(target, "Worktree path", error=CleanupError)
     try:
         anchor = worktree_root(current, git)
     except GitError:

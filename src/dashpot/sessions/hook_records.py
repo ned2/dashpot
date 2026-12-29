@@ -13,6 +13,7 @@ from typing import Annotated, Any, Literal, get_args
 from pydantic import AfterValidator, BeforeValidator, Field, ValidationError
 
 from ..core.git import Git, GitError
+from ..core.given_paths import expand_given_path
 from ..core.harness_names import Harness
 from ..core.json_records import HookRecordError, require_string
 from ..core.pydantic import NonEmptyString, PersistedRecord, validate_degrading
@@ -110,7 +111,7 @@ LIVE_STATES = frozenset({"running", "waiting"})
 def state_directory() -> Path:
     override = os.environ.get("DASHPOT_STATE_DIR")
     if override:
-        return Path(override).expanduser()
+        return expand_given_path(override, "DASHPOT_STATE_DIR")
     return machine_state_directory() / "runs"
 
 

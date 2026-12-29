@@ -15,6 +15,7 @@ from pydantic import AfterValidator, ConfigDict, ValidationError
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
 from ..core.git import Git
+from ..core.given_paths import resolve_given_path
 from ..core.pydantic import (
     LaxSequence,
     NonBlankString,
@@ -154,19 +155,12 @@ def load_workspaces(path: Path) -> WorkspaceInventory:
         for raw_anchor in entry.anchors:
             # Path resolution is policy, not validation: ``~`` expands, and a
             # relative anchor is taken from the inventory file's directory.
-            try:
-                anchor_path = Path(raw_anchor).expanduser()
-                if not anchor_path.is_absolute():
-                    anchor_path = path.parent / anchor_path
-                anchor_path = anchor_path.resolve()
-            # An unknown user's home raises ``RuntimeError``, and a path no
-            # system call accepts, such as one holding a NUL, ``ValueError``.
-            except (OSError, RuntimeError, ValueError) as exc:
-                # ``repr`` escapes what a terminal would act on or not show.
-                raise WorkspaceConfigError(
-                    f"workspace config {path}: Workspace {entry.name!r} anchor "
-                    f"{raw_anchor!r} cannot be resolved: {exc}"
-                ) from exc
+            anchor_path = resolve_given_path(
+                raw_anchor,
+                f"workspace config {path}: Workspace {entry.name!r} anchor",
+                base=path.parent,
+                error=WorkspaceConfigError,
+            )
             resolved.append(RepositoryAnchor(str(anchor_path)))
         workspaces.append(Workspace(entry.name, tuple(resolved)))
     diagnostics = (

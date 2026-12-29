@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from .core.diagnostics import Diagnostic
 from .core.git import GitError
+from .core.given_paths import expand_given_path
 from .core.pydantic import build_deferred_models
 from .core.state_paths import is_configured_checkout
 from .core.working_directory import current_directory
@@ -182,19 +183,18 @@ def cleanup_protection() -> list[Path]:
     Cleanup rather than proceeding unaware.
     """
     anchors: list[Path] = []
-    inventory = default_workspace_config()
-    if inventory.is_file():
-        try:
-            workspaces = load_workspaces(inventory).workspaces
-        except WorkspaceConfigError as exc:
-            raise CleanupError(
-                f"cannot tell which Repository Anchors to protect: {exc}"
-            ) from exc
-        anchors = [
-            Path(anchor.path)
-            for workspace in workspaces
-            for anchor in workspace.anchors
-        ]
+    try:
+        inventory = default_workspace_config()
+        if inventory.is_file():
+            anchors = [
+                Path(anchor.path)
+                for workspace in load_workspaces(inventory).workspaces
+                for anchor in workspace.anchors
+            ]
+    except (SettingsError, WorkspaceConfigError) as exc:
+        raise CleanupError(
+            f"cannot tell which Repository Anchors to protect: {exc}"
+        ) from exc
     return protected_checkouts(anchors)
 
 
@@ -210,11 +210,17 @@ def create_collector(
     for source in ("github_queries", "markdown_queries"):
         import_module(f"{__package__}.queries.{source}")
     build_deferred_models()
+    # Refused before anything is observed, as every other path option is.
+    state_dir = (
+        expand_given_path(options.state_dir, "--state-dir")
+        if options.state_dir
+        else None
+    )
     inventory_diagnostics: Sequence[Diagnostic] = ()
     if options.workspaces:
         workspaces = merge_workspaces(list(options.workspaces))
     elif options.config is not None:
-        inventory = load_workspaces(options.config.expanduser())
+        inventory = load_workspaces(expand_given_path(options.config, "--config"))
         workspaces = list(inventory.workspaces)
         inventory_diagnostics = inventory.diagnostics
     else:
@@ -250,7 +256,7 @@ def create_collector(
     return ObservationCoordinator(
         resolution.projects,
         timeout=options.timeout,
-        state_dir=options.state_dir.expanduser() if options.state_dir else None,
+        state_dir=state_dir,
         diagnostics=[*inventory_diagnostics, *resolution.diagnostics],
         query_driven=recurring,
     )

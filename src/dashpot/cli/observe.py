@@ -14,6 +14,7 @@ from typing import Annotated
 
 from cyclopts import Parameter, Token, validators
 
+from ..core.given_paths import expand_given_path
 from ..core.working_directory import current_directory
 from ..project.anchors import RepositoryAnchor, Workspace
 from .shared import EVENT_LOG, Timeout
@@ -24,7 +25,7 @@ def parse_workspace_argument(value: str) -> Workspace:
     named, raw_root = value.split("=", 1) if "=" in value else ("", value)
     if not raw_root.strip():
         raise ValueError("workspace must be PATH or NAME=PATH")
-    given = Path(raw_root).expanduser()
+    given = expand_given_path(raw_root, "--workspace")
     # Only a relative path needs the working directory, which may be gone.
     root = (given if given.is_absolute() else current_directory() / given).resolve()
     name = named if "=" in value else root.name

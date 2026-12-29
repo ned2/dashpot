@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..core.command_outcomes import OutcomeNote
+from ..core.given_paths import resolve_given_path
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
 from .harnesses import SESSION_ID, adapter
@@ -56,14 +57,11 @@ def assign_worker(
             f"{worker_id!r} is not a Sub-agent identity a harness publishes; "
             "nothing was written"
         )
+    target = resolve_given_path(worktree, "--worktree")
     root = worktree_root(current)
     worktrees = repository_worktrees(root)
     intended = next(
-        (
-            candidate
-            for candidate in worktrees
-            if same_path(candidate, worktree.expanduser().resolve())
-        ),
+        (candidate for candidate in worktrees if same_path(candidate, target)),
         None,
     )
     if intended is None:

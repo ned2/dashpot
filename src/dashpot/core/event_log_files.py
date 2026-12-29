@@ -35,6 +35,7 @@ from .event_log import (
     EventLogError,
     event_log_file_day,
 )
+from .given_paths import GivenPathError
 from .harness_names import Harness
 from .pydantic import LaxSequence, PublishedModel
 from .runtime_events import (
@@ -139,13 +140,14 @@ def event_log_files(directory: Path) -> list[EventLogFile]:
 def event_log_directories(worktrees: Iterable[Path]) -> tuple[Path, ...]:
     """The Event Log directory of each Worktree, then the machine-local fallback.
 
-    With no home directory to hold the fallback, there is none.
+    With no home directory to hold the fallback, or an ``XDG_STATE_HOME``
+    that cannot be resolved, there is none.
     """
     directories = [
         project_state_directory(worktree) / EVENTS_DIRECTORY for worktree in worktrees
     ]
     # ``RuntimeError``: no home directory to hold the fallback.
-    with suppress(RuntimeError):
+    with suppress(RuntimeError, GivenPathError):
         directories.append(machine_state_directory() / EVENTS_DIRECTORY)
     return tuple(dict.fromkeys(directories))
 

@@ -23,6 +23,7 @@ from pydantic import (
 
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError
+from ..core.given_paths import expand_given_path
 from ..core.pydantic import (
     LaxSequence,
     NonBlankString,
@@ -152,9 +153,13 @@ def machine_config_directory() -> Path:
     empty ``XDG_CONFIG_HOME`` is ignored, as the XDG Base Directory
     specification requires: it would put each process's configuration under
     its own working directory, so a dashboard and a command started in
-    different directories would read different settings.
+    different directories would read different settings. One naming a user with
+    no home directory is refused as a ``SettingsError``, as unreadable settings
+    are: what reads the settings reports it the same way.
     """
-    xdg = Path(os.environ.get("XDG_CONFIG_HOME", "")).expanduser()
+    xdg = expand_given_path(
+        os.environ.get("XDG_CONFIG_HOME", ""), "XDG_CONFIG_HOME", error=SettingsError
+    )
     base = xdg if xdg.is_absolute() else Path.home() / ".config"
     return base / "dashpot"
 
@@ -212,7 +217,9 @@ def load_settings(path: Path | None = None) -> Settings:
     if file.worktree_root is not None:
         # Path resolution is policy, not validation: ``~`` expands, and a
         # relative root is anchored at the settings file's own directory.
-        root = Path(file.worktree_root).expanduser()
+        root = expand_given_path(
+            file.worktree_root, f"{settings_path} worktree_root", error=SettingsError
+        )
         if not root.is_absolute():
             root = settings_path.parent / root
     return Settings(
