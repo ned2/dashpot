@@ -588,6 +588,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   and why, where `dashpot work start` refuses it because the command runs in
   another harness, such as Codex's identity in a shell OpenCode runs. The report
   called it confirmed.
+- Say in `dashpot integrate <harness> --status` that an identity is confirmed
+  only where `dashpot work` goes by it. When the environment claims live
+  sessions of two harnesses, the report calls each ambiguous, names both, and
+  gives the `DASHPOT_AGENT_SESSION` setting that chooses one. When
+  `DASHPOT_AGENT_SESSION` names another harness's session, it calls the
+  harness's own identity overridden and names the session that `work` goes by
+  instead. It could call any of these confirmed.
 - Say in `dashpot integrate <harness> --status` when the record of an ended or
   exited session is kept because it supersedes an older one that still lists a
   working sub-agent, and name that sub-agent. The report called every ended
