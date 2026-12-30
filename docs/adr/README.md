@@ -141,7 +141,7 @@ of date.
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | accepted | — |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
 | 0188 | [Leave a Claude Code Sub-agent unlisted while it waits on its own background work](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md) | amended | [0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md), [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
-| 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | accepted | — |
+| 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | amended | [0240](0240-support-only-linux-in-the-first-release.md) |
 | 0190 | [Load only what a command runs, and read records without models for a key](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) | amended | [0226](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) |
 | 0192 | [Ignore a cut-short turn's end once its session has moved on](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) | accepted | — |
 | 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |

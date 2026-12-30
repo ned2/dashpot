@@ -136,14 +136,16 @@ Issue does not by itself waive acceptance.
 
 ### macOS acceptance
 
-These checks do not hold up 0.1.0. They gate the later release that supports
-macOS on Apple Silicon ([#911](https://github.com/ned2/dashpot/issues/911)),
-which claims it only once they pass on a real host. CI's macOS jobs do not
-replace them. On an Apple Silicon host, complete the whole checklist above, and:
+These checks do not hold up 0.1.0. The later release that adds macOS on Apple
+Silicon ([#911](https://github.com/ned2/dashpot/issues/911)) must pass them on a
+real host before it claims support. CI's macOS jobs do not replace them. On an
+Apple Silicon host, complete the whole checklist above, and:
 
 - [ ] Install the locked development environment with
   `uv sync --locked --group dev`, then run the complete test suite and the
   package build.
+- [ ] Collect a real Git Repository from its main checkout and from a linked
+  Worktree, and confirm that every Worktree is listed.
 - [ ] Verify BSD `ps -o` process identity against a live Codex Agent Session.
 - [ ] Capture each failure that only macOS has in an Issue, then fix it or
   narrow what the release claims.

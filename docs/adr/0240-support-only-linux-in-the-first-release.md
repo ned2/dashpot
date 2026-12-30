@@ -35,9 +35,10 @@ gives it. A person can try Dashpot on macOS, without support.
 This amends ADR 0034's platform target and the host evidence its publication
 gate requires. Its Python target, as
 [ADR 0105](0105-raise-the-python-floor-to-3-13.md) raised it, its Git and gh
-targets and its interface guarantees stand. Where ADR 0189 calls Apple Silicon
-a release target whose host acceptance stays with #5, read the later release
-and the checklist above.
+targets and its interface guarantees stand. It also amends ADR 0189, which says
+that Apple Silicon is a release target and that its host acceptance stays with
+#5: both now belong to the later release and #911. ADR 0189's decision on CI
+stands.
 
 ## Considered options
 
