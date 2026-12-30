@@ -144,7 +144,9 @@ source, and the ten used were fixed before any trial: Dashpot's first seven and
 snek's first three. Four other agents then answered them using the map, file names and
 documentation, without grep or reading source directly. The implementing agent
 graded their answers against the keys, and the reviewer graded them again.
-"Yes" needs both the key's required points and the map as the main means.
+"Yes" needs both the key's required points and the agent's own verdict that it
+had answered the question with the prototype, which includes its function list
+and code pane.
 
 | Question | Answered? | What did the work, or was missing |
 | --- | --- | --- |
@@ -161,11 +163,12 @@ graded their answers against the keys, and the reviewer graded them again.
 
 The two gradings differ on one answer. The new game option's meets every
 required point of its key, which alone would make seven; it is graded partly
-because the map did little of the work and the agent could not tell whether
-its list was complete.
+because the agent judged it so: it could not tell whether its list was
+complete.
 
-The six are generous in other ways. In two of the six, the agents
-credited the function list and code pane more than the links. In two others,
+The six are generous in other ways. In two of them, the agents credited the
+function list and code pane more than the links, so counting only what the
+picture itself answered gives four. In two others,
 documentation read beforehand gave away part of the answer, and the agent
 asked about `work start` already knew some of its rules from `AGENTS.md`. Two
 agents in the first round used terminals of 400 and 600 rows. Both projects also
@@ -282,8 +285,9 @@ Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
 - **An independent agent reviewed the prototype.** It found false "none found"
   wording, missing imports, stale pictures after an edit and an invented caller
   for decorator factories, which were fixed. The hand trace, sweep and timings
-  above were run again afterwards; the wider check and the runs without
-  annotations were not.
+  above were run again afterwards, and the reviewer repeated snek's runs without
+  annotations with the same result. The wider check and Dashpot's runs without
+  annotations were not repeated.
 - **The full coverage run was waived** by the operator for the prototype's
   branch, since its code is thrown away. Focused tests and every commit hook ran.
 - Two Python projects on one Linux machine, by one author, are not a sample of
