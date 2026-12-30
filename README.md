@@ -49,7 +49,7 @@ Each source remains independent in the read model. A failed Pull Request
 refresh, for example, retains its last good collection without degrading a
 healthy Issue Source or hiding repository facts. A Local Issue Markdown
 Project reports Pull Requests as not configured rather than inferring a host
-from its Git remotes.
+from its Git remotes, unless it [names their GitHub repository](#pull-requests-of-a-local-markdown-project).
 
 ## Supported harnesses
 
@@ -154,7 +154,9 @@ Two Refresh Periods pace automatic refresh
 Local observation (Worktrees, Branches, Agent Sessions, and a Local Markdown
 Issue Source) refreshes every 15 seconds, set by `--refresh-seconds`. GitHub queries
 (both pages, Project Totals and bound Issues) refresh every 60 seconds, set by
-`--github-refresh-seconds`. Each can also be set in the
+`--github-refresh-seconds`. Each query follows its own source, so a Local
+Markdown Project with Pull Requests on GitHub refreshes its Issues on the first
+period and its Pull Requests on the second. Each can also be set in the
 [machine-local settings](docs/installation.md#machine-local-settings) as
 `refresh_seconds` and `github_refresh_seconds`. A flag overrides its setting,
 and zero disables that period's automatic refresh; `r` refreshes both at once.
@@ -333,7 +335,8 @@ leaves the rest in place. If you quit meanwhile, Dashpot finishes that Worktree
 and then prints the result in the terminal.
 
 There is no command for this, and a dashboard an agent may have started lists
-nothing. A Local Markdown Project has no Pull Requests, so its list is empty
+nothing. The list of a Local Markdown Project is empty unless it
+[names the GitHub repository of its Pull Requests](#pull-requests-of-a-local-markdown-project)
 ([ADR 0214](docs/adr/0214-remove-finished-worktrees-together-after-one-confirmation.md)).
 
 Both source queries submit on `Enter`; typing leaves the submitted query intact.
@@ -1017,15 +1020,19 @@ Issue Markdown source instead:
 ```bash
 dashpot init
 dashpot init --markdown issues
+dashpot init --markdown issues --pull-requests OWNER/NAME
 ```
+
+The last also declares the GitHub repository the Project's
+[Pull Requests](#pull-requests-of-a-local-markdown-project) are in.
 
 `dashpot init` never overwrites an existing configuration, and running
 `dashpot` in an unconfigured repository never writes anything; it reports how
 to proceed.
 
 Every Repository Anchor has a tracked `.dashpot/config.json` containing stable
-Project and Repository identities, a mutable display label, and the active
-Issue Source. The `.dashpot/state/` directory holds local runtime state,
+Project and Repository identities, a mutable display label, the active Issue
+Source and, in some Projects, a Pull Request source. The `.dashpot/state/` directory holds local runtime state,
 including the Work Store. It ignores itself: Dashpot writes a `.gitignore`
 containing `*` into it whenever it writes state there, as `.venv` does, so it
 never dirties the worktree or gets committed whatever the repository's own
@@ -1071,6 +1078,37 @@ The owned file grammar is documented in
 Both adapters collect the complete source inventory, including open and
 closed Issues; source collection does not apply a lifecycle filter. The TUI
 defaults its Issues pane to open Issues. Both adapters are currently read-only.
+
+### Pull Requests of a Local Markdown Project
+
+A Local Issue Markdown Project whose code is on GitHub can name the repository
+of its Pull Requests, beside `issueSource`
+([ADR 0246](docs/adr/0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md)):
+
+```json
+"pullRequestSource": {
+  "kind": "github",
+  "repositoryId": "R_kgDOUEerrg"
+}
+```
+
+`repositoryId` is GitHub's durable id, which a rename does not change;
+`OWNER/NAME` is refused. `dashpot init --markdown issues --pull-requests
+OWNER/NAME` looks the id up and writes the key. To add it to an existing
+configuration, print the id with:
+
+```bash
+gh api repos/OWNER/NAME --jq .node_id
+```
+
+The Pull Requests pane, `dashpot pr list`, `⚑`, `X`, and the merged Pull Request
+check of `dashpot worktree check` and `dashpot worktree remove` then work as in a
+GitHub Project. If `gh` is missing, logged out or refused, only the Pull
+Requests are affected: the Issues stay readable and fresh.
+
+Without the key Dashpot never asks GitHub about such a Project, whatever its
+`origin` is. A GitHub Project refuses the key, since its Pull Requests come from
+its own `repositoryId`.
 
 ## Agent session observation
 

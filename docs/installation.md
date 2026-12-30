@@ -100,6 +100,17 @@ An existing empty directory is a valid empty Issue Source. Add Issues using the
 [Local Issue Markdown grammar](../conformance/issue/local-markdown.md); Dashpot
 does not create or edit them. This mode requires Git but does not require gh.
 
+If the Project's Pull Requests are on GitHub, name their repository too. This
+needs `gh`, [authenticated](../README.md#github-authentication), and changes
+nothing about the Issues:
+
+```bash
+dashpot init --markdown issues --pull-requests OWNER/NAME
+```
+
+In a Project that is already configured, [add the key by
+hand](../README.md#pull-requests-of-a-local-markdown-project).
+
 Track `.dashpot/config.json` in the Project. The `.dashpot/state/` directory
 beside it ignores itself: Dashpot writes a `.gitignore` containing `*` into it
 whenever it writes state there, so it needs no rule in the Project's own
@@ -1466,6 +1477,8 @@ integrated harnesses have an update available, its last line names
 | GitHub observations stopped refreshing, with `github-unattended-paused` in the Diagnostics | Nobody attended the dashboard for `unattended_seconds`, or every tmux client detached, so GitHub refreshes paused. Press any key to resume at once; lengthen `unattended_seconds` (or `--unattended-seconds`), or set it to 0, to pause later or only on detach; see [Machine-local settings](#machine-local-settings). |
 | GitHub Issues or Pull Requests lag a change by up to a minute | GitHub queries refresh on their own period, 60 seconds by default, while Worktrees and Agent Sessions refresh every 15. Press `r`, or lower `github_refresh_seconds`; see [Machine-local settings](#machine-local-settings). |
 | The repository is unconfigured | Run `dashpot init`, or `dashpot init --markdown issues`, and commit `.dashpot/config.json`. |
+| Pull Requests are reported as `pull-requests-not-configured` | The Project's Issues are in Markdown and it names no GitHub repository for its Pull Requests. If they are on GitHub, [add `pullRequestSource`](../README.md#pull-requests-of-a-local-markdown-project). |
+| A `github-pull-requests` Diagnostic says the repository `pullRequestSource` names no longer exists or cannot be seen | GitHub gives the same answer for both. Check that `gh auth status` names an account that can see the repository, and that `gh api repos/OWNER/NAME --jq .node_id` prints the `repositoryId` in `.dashpot/config.json`. |
 | An Issue Source is unavailable | Inspect Diagnostics in the TUI or `dashpot --json`; a bad Markdown file fails the complete collection. |
 | Sessions are missing or Issue opt-in is refused | Run `dashpot integrate <harness> --status` inside the session's Worktree; inspect hook approval, publisher path, skill version, and the confirmed Agent Session Identity. |
 | `--status` reports the hooks installed, yet the harness's sessions are missing, while `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set where the harness runs | `integrate` writes the configuration directory its own environment names. Run `dashpot integrate <harness>` and `--status` with the same variable the harness runs with: `--status` names the variable when it chose the directory, and shows the default directory when it did not. |

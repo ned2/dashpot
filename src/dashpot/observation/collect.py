@@ -95,8 +95,9 @@ class ProjectObserver(Protocol):
 class ProjectCollector:
     """Observe one Project's sources and its Repository State independently.
 
-    Issues and Pull Requests are enumerated through the Project's Query
-    Source, the one source the dashboard queries pages from too.
+    Issues and Pull Requests are enumerated through the Query Sources the
+    dashboard queries pages from too: one for both, unless the Project names
+    a ``pull_request_source`` of its own.
     """
 
     def __init__(
@@ -105,9 +106,12 @@ class ProjectCollector:
         query_source: QuerySource,
         target_observer: ObservationTargetObserver = observe_observation_targets,
         branch_observer: BranchObserver = observe_branches,
+        *,
+        pull_request_source: QuerySource | None = None,
     ) -> None:
         self.project = project
         self.query_source = query_source
+        self.pull_request_source = pull_request_source or query_source
         self.target_observer = target_observer
         self.branch_observer = branch_observer
 
@@ -132,7 +136,7 @@ class ProjectCollector:
 
     def observe_pull_requests(self) -> PullRequestSourceObservation:
         """Enumerate the Project's Pull Requests as their independent half."""
-        result = self.query_source.enumerate_source("pull-requests")
+        result = self.pull_request_source.enumerate_source("pull-requests")
         return PullRequestSourceObservation(
             status=result.status,
             attempted_at=result.attempted_at,
@@ -180,12 +184,17 @@ def create_project_collector(
     integration_cache = IntegrationCache()
     return ProjectCollector(
         project,
-        configured_query_source(root, timeout=timeout),
+        configured_query_source(root, "issues", timeout=timeout),
         target_observer=lambda anchors: observe_observation_targets(
             anchors, git=adapter, process_lookup=lock_holder_probe
         ),
         branch_observer=lambda anchors: observe_branches(
             anchors, git=adapter, cache=integration_cache
+        ),
+        pull_request_source=(
+            configured_query_source(root, "pull-requests", timeout=timeout)
+            if config.pull_request_source is not None
+            else None
         ),
     )
 

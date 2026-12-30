@@ -26,6 +26,7 @@ from ..github.authentication import diagnostic_text
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,
+    NOT_FOUND,
     RATE_LIMIT_SELECTION,
     CursorTrail,
     GitHubGateway,
@@ -269,6 +270,12 @@ class GitHubPullRequestsSource(PullRequestSource):
             raise PullRequestSourceRefreshError(
                 "github-repository",
                 f"GitHub Repository identity {self.repository_id} was not found",
+            )
+        if node == {}:
+            # What GitHub answers for the id of something else, such as a user.
+            raise PullRequestSourceRefreshError(
+                NOT_FOUND,
+                f"GitHub has no repository with the id {self.repository_id}",
             )
         try:
             repository = _RepositoryPage.model_validate(node)

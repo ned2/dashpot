@@ -203,6 +203,11 @@ class QuerySource(Protocol):
     def enumerate_source(self, kind: ResourceKind) -> SourceEnumeration: ...
 
 
+def asks_github(source: QuerySource) -> bool:
+    """Whether the source spends the allowance GitHub meters, rather than reading files."""
+    return source.context is not None and source.context.source == "github"
+
+
 class InvalidContinuation(DashpotError, ValueError):
     """Refuse a malformed, mismatched or expired continuation."""
 

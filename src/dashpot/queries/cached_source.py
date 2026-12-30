@@ -224,10 +224,15 @@ class CachedQuerySource(ABC):
         """
         return ()
 
+    @property
+    def diagnostic_source(self) -> str:
+        """What the source's Diagnostics say they speak for."""
+        return self.context.source
+
     def diagnostic(self, exc: Exception) -> Diagnostic:
         """Report an adapter failure without manufacturing empty success."""
         return Diagnostic(
-            source=self.context.source,
+            source=self.diagnostic_source,
             severity="warning",
             code=getattr(exc, "code", "source-query-unavailable"),
             message=failure_text(exc),
@@ -337,12 +342,15 @@ class UnresolvedQuerySource:
 
 def configured_query_source(
     root: Path,
+    kind: ResourceKind,
     *,
     timeout: float = 10,
     latest_rate_limit: LatestRateLimit | None = None,
 ) -> CachedQuerySource:
-    """Build the configured source for both dashboard and CLI query consumers.
+    """Build the configured source of one kind, for the dashboard and the commands.
 
+    One source answers for both kinds, except in a Project with Local Markdown
+    Issues that names the GitHub repository of its Pull Requests (ADR 0246).
     A GitHub source records its rate limit readings into
     ``latest_rate_limit``, which the dashboard shares among its sources.
     """
@@ -350,12 +358,16 @@ def configured_query_source(
         GitHubIssueSourceConfig,
         load_project_config,
     )
-    from .github_queries import GitHubQuerySource
+    from .github_queries import GitHubPullRequestsQuerySource, GitHubQuerySource
     from .markdown_queries import MarkdownQuerySource
 
     config = load_project_config(root)
     if isinstance(config.issue_source, GitHubIssueSourceConfig):
         return GitHubQuerySource(
+            root, config, timeout=timeout, latest_rate_limit=latest_rate_limit
+        )
+    if kind == "pull-requests" and config.pull_request_source is not None:
+        return GitHubPullRequestsQuerySource(
             root, config, timeout=timeout, latest_rate_limit=latest_rate_limit
         )
     return MarkdownQuerySource(root, config)

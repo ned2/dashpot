@@ -144,8 +144,13 @@ def write_project_config(
     display_label: str = "Test",
     repository_id: str = "repository:test",
     issue_source: dict[str, Any] | None = None,
+    pull_request_source: dict[str, Any] | None = None,
 ) -> None:
-    """Write a complete ``.dashpot/config.json`` for the Project at ``root``."""
+    """Write a complete ``.dashpot/config.json`` for the Project at ``root``.
+
+    ``pullRequestSource`` is written only when one is given, as most Projects
+    have none.
+    """
     (root / ".dashpot").mkdir(parents=True, exist_ok=True)
     (root / ".dashpot" / "config.json").write_text(
         json.dumps(
@@ -154,6 +159,11 @@ def write_project_config(
                 "displayLabel": display_label,
                 "repositoryId": repository_id,
                 "issueSource": issue_source or {"kind": "markdown", "path": "issues"},
+                **(
+                    {"pullRequestSource": pull_request_source}
+                    if pull_request_source is not None
+                    else {}
+                ),
             }
         )
     )

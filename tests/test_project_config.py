@@ -28,13 +28,18 @@ from factories import completed, fake_git, init_repository, write_project_config
 PROJECT_ID = "project:01947e42-3f67-7c38-a41c-218df18a169b"
 
 
-def write_config(root: Path, issue_source: dict[str, Any]) -> None:
+def write_config(
+    root: Path,
+    issue_source: dict[str, Any],
+    pull_request_source: dict[str, Any] | None = None,
+) -> None:
     write_project_config(
         root,
         project_id=PROJECT_ID,
         display_label="Dashpot",
         repository_id="R_dashpot",
         issue_source=issue_source,
+        pull_request_source=pull_request_source,
     )
 
 
@@ -153,6 +158,80 @@ def test_rejects_invalid_issue_source_configuration(
     write_config(tmp_path, source)
 
     with pytest.raises(ProjectConfigError, match=message):
+        load_project_config(tmp_path)
+
+
+def test_a_local_markdown_project_may_name_the_repository_of_its_pull_requests(
+    tmp_path: Path,
+) -> None:
+    write_config(tmp_path, {"kind": "markdown", "path": "issues"})
+    assert load_project_config(tmp_path).pull_request_repository_id is None
+
+    write_config(
+        tmp_path,
+        {"kind": "markdown", "path": "issues"},
+        {"kind": "github", "repositoryId": " R_code "},
+    )
+    config = load_project_config(tmp_path)
+    assert config.pull_request_repository_id == "R_code"
+    # The Project's own identity stays its own.
+    assert config.repository_id == "R_dashpot"
+
+    write_config(tmp_path, {"kind": "github"})
+    assert load_project_config(tmp_path).pull_request_repository_id == "R_dashpot"
+
+
+@pytest.mark.parametrize(
+    ("source", "message"),
+    [
+        ("ned2/dashpot", "pullRequestSource must be an object"),
+        ({"kind": "github"}, "pullRequestSource is missing fields: repositoryId"),
+        ({"repositoryId": "R_code"}, "pullRequestSource is missing fields: kind"),
+        (
+            {"kind": "gitlab", "repositoryId": "R_code"},
+            "pullRequestSource.kind Input should be 'github'",
+        ),
+        (
+            {"kind": "github", "repositoryId": " "},
+            "pullRequestSource.repositoryId must be a non-empty string",
+        ),
+        (
+            {"kind": "github", "repositoryId": 7},
+            "pullRequestSource.repositoryId must be a string",
+        ),
+        (
+            {"kind": "github", "repositoryId": "ned2/dashpot"},
+            "pullRequestSource.repositoryId must be GitHub's durable repository id, "
+            "not OWNER/NAME; 'gh api repos/OWNER/NAME --jq .node_id' prints it",
+        ),
+        (
+            {"kind": "github", "repositoryId": "R_code", "host": "example.com"},
+            "pullRequestSource has unexpected fields: host",
+        ),
+    ],
+)
+def test_a_malformed_pull_request_source_is_refused_by_its_key(
+    tmp_path: Path, source: Any, message: str
+) -> None:
+    write_config(tmp_path, {"kind": "markdown", "path": "issues"}, source)
+
+    with pytest.raises(ProjectConfigError) as refused:
+        load_project_config(tmp_path)
+
+    assert str(refused.value) == f"{tmp_path / PROJECT_CONFIG_NAME} {message}"
+
+
+def test_a_github_project_refuses_a_second_repository_for_its_pull_requests(
+    tmp_path: Path,
+) -> None:
+    write_config(
+        tmp_path, {"kind": "github"}, {"kind": "github", "repositoryId": "R_dashpot"}
+    )
+
+    with pytest.raises(
+        ProjectConfigError,
+        match="pullRequestSource is only for a Project with Local Markdown Issues",
+    ):
         load_project_config(tmp_path)
 
 

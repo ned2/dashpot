@@ -17,13 +17,24 @@ from ..core.worktree_paths import worktree_root
 from ..github.github import run_gh
 from ..github.github_repository import (
     github_repo_from_remote,
+    is_github_reference,
     observe_github_repository_identity,
 )
 from .project_config import (
+    PROJECT_CONFIG_NAME,
+    PULL_REQUEST_SOURCE_KEY,
     GitHubIssueSourceConfig,
     IssueSourceConfig,
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
+)
+
+# Printed for every Local Markdown Project created without the key: Dashpot does
+# not read the remote to guess which of them is on GitHub (ADR 0246).
+PULL_REQUEST_SOURCE_HINT = (
+    "if its Pull Requests are on GitHub, add "
+    f'"{PULL_REQUEST_SOURCE_KEY}": {{"kind": "github", "repositoryId": "ID"}} to '
+    f"{PROJECT_CONFIG_NAME}; 'gh api repos/OWNER/NAME --jq .node_id' prints the ID"
 )
 
 
@@ -35,15 +46,20 @@ def initialize_project(
     current: Path,
     *,
     markdown_path: str | None = None,
+    pull_requests: str | None = None,
     timeout: float = 10,
     runner: CommandRunner = run_gh,
     git: Git | None = None,
 ) -> list[str]:
     """Write a new Project configuration and return messages to display.
 
-    ``git`` answers every Git question; ``runner`` runs only ``gh``, which
-    keeps its own seam.
+    ``pull_requests`` is the ``OWNER/NAME`` of the GitHub repository a Project
+    with Local Markdown Issues has its Pull Requests in, declared by the
+    durable id GitHub gives for it. ``git`` answers every Git question;
+    ``runner`` runs only ``gh``, which keeps its own seam.
     """
+    if pull_requests is not None:
+        _check_pull_requests(pull_requests, markdown_path)
     adapter = git if git is not None else Git(current, timeout)
     try:
         root = worktree_root(current, adapter)
@@ -53,7 +69,7 @@ def initialize_project(
     config_path = root / PROJECT_CONFIG_PATH
     if config_path.is_file():
         raise InitError(f"already configured: {config_path}")
-    reference = github_repo_from_remote(root, adapter)
+    declared: dict[str, object] = {}
     if markdown_path is not None:
         try:
             issue_source: IssueSourceConfig = LocalMarkdownIssueSourceConfig(
@@ -63,7 +79,15 @@ def initialize_project(
             raise InitError(f"--markdown {describe_validation_error(exc)}") from exc
         repository_id = f"repository:{uuid.uuid4()}"
         display_label = root.name
-    elif reference is not None:
+        if pull_requests is not None:
+            pull_request_repository, _ = observe_github_repository_identity(
+                root, pull_requests, timeout, runner
+            )
+            declared[PULL_REQUEST_SOURCE_KEY] = {
+                "kind": "github",
+                "repositoryId": pull_request_repository,
+            }
+    elif (reference := github_repo_from_remote(root, adapter)) is not None:
         repository_id, observed_reference = observe_github_repository_identity(
             root, reference, timeout, runner
         )
@@ -83,6 +107,7 @@ def initialize_project(
                 "displayLabel": display_label,
                 "repositoryId": repository_id,
                 "issueSource": issue_source,
+                **declared,
             }
         )
     except ValidationError as exc:
@@ -103,4 +128,22 @@ def initialize_project(
         raise InitError(
             f"cannot write Project configuration {config_path}: {failure_text(exc)}"
         ) from exc
-    return [f"created {config_path}"]
+    messages = [f"created {config_path}"]
+    if markdown_path is not None and pull_requests is None:
+        messages.append(PULL_REQUEST_SOURCE_HINT)
+    return messages
+
+
+def _check_pull_requests(reference: str, markdown_path: str | None) -> None:
+    """Refuse a ``--pull-requests`` that no request to GitHub could satisfy."""
+    if markdown_path is None:
+        raise InitError(
+            "--pull-requests is only for a Project with Local Markdown Issues, "
+            "declared with --markdown PATH; a GitHub Project's Pull Requests come "
+            "from the same repository as its Issues"
+        )
+    if not is_github_reference(reference):
+        raise InitError(
+            f"--pull-requests must be OWNER/NAME, naming a GitHub repository, "
+            f"not {reference!r}"
+        )

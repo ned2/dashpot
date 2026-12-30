@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md
 ---
 
 # Remove Finished Worktrees together after one confirmation
@@ -113,3 +114,7 @@ and it says "looks finished". The list decides.
 - A Local Markdown Project has no Pull Requests, so its rows are never marked
   and its list is empty
   ([#833](https://github.com/ned2/dashpot/issues/833)).
+- Amended by [ADR 0246](0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md):
+  a Local Markdown Project that names the GitHub repository of its Pull Requests
+  has them, so its rows are marked and its list is filled as a GitHub Project's
+  are.

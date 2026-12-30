@@ -176,7 +176,7 @@ def observe(
         sources,
         rate_limit=latest_rate_limit,
         refresh_seconds=periods.local,
-        query_refresh_seconds=periods.query_seconds(sources),
+        query_refresh_seconds=periods.github,
         # Only GitHub refreshes spend anything while nobody watches.
         unattended_seconds=periods.unattended if reads_github(sources) else None,
         timeout=timeout,

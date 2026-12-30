@@ -14,7 +14,7 @@ it is dropped, and a tick that finds its key busy is skipped.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from functools import partial
 from typing import TYPE_CHECKING
 
@@ -36,6 +36,7 @@ from ..queries.pages import (
     QueryRequest,
     QuerySource,
     ResourceKind,
+    asks_github,
 )
 from .messages import (
     IdentitiesFinished,
@@ -98,14 +99,28 @@ class PageRunner:
             for kind in PAGED_KINDS
         }
 
-    def refresh(self, *, restart: bool, refresh: Refresh | None = None) -> None:
-        """Re-query every page, and with it every kind's Project Totals.
+    def keys_asking(self, *, github: bool) -> frozenset[str]:
+        """The query keys whose source asks GitHub, or those whose source does not."""
+        return frozenset(
+            key for key, source in self.sources.items() if asks_github(source) is github
+        )
+
+    def refresh(
+        self,
+        *,
+        restart: bool,
+        refresh: Refresh | None = None,
+        keys: Collection[str] = QUERY_SOURCE_KEYS,
+    ) -> None:
+        """Re-query each page among ``keys``, and with it the kind's Project Totals.
 
         A restart begins each navigation at page one; otherwise the displayed
         page is repeated unless its query is still running, and that query
         brings the totals.
         """
         for kind in PAGED_KINDS:
+            if kind not in keys:
+                continue
             navigation = self.navigation[kind]
             if restart:
                 self.request_page(kind, navigation.restart(), refresh=refresh)

@@ -228,8 +228,8 @@ Exceptional state is summarized in a
 one-line alert above Diagnostics that takes no space while everything is
 healthy: refresh failures, unavailable Projects and failed Pull Request
 observations are errors; unavailable or stale worktrees and stale Issue or
-Pull Request sources are warnings. A Local Markdown Project's intentionally
-unconfigured Pull Request source is not an alert. A refresh that has
+Pull Request sources are warnings. A Local Markdown Project that names no
+Pull Request source has no alert for it. A refresh that has
 been running longer than a moment, or a Remote Fetch from the moment it
 starts, is shown as information. The alert is
 derived from current observations and clears itself on recovery; toasts are

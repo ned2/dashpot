@@ -87,7 +87,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | --- | --- | --- |
 | Query Source, Query Page | [`queries/pages.py`](../src/dashpot/queries/pages.py) | Query Pages, their requests, and the Query Source contract. |
 | | [`queries/cached_source.py`](../src/dashpot/queries/cached_source.py) | Keeps a Query Source's failures and bounded last-good observations behind one seam. |
-| | [`queries/github_queries.py`](../src/dashpot/queries/github_queries.py) | The GitHub Query Source: pages, Project Totals and Resolved Issues without reading whole history. |
+| | [`queries/github_queries.py`](../src/dashpot/queries/github_queries.py) | The GitHub Query Source: pages, Project Totals and Resolved Issues without reading whole history; and the one for only the Pull Requests of a Local Markdown Project. |
 | | [`queries/markdown_queries.py`](../src/dashpot/queries/markdown_queries.py) | The Local Markdown Query Source, over a deterministic revision of the Local Issue documents. |
 | Page navigation | [`queries/page_navigation.py`](../src/dashpot/queries/page_navigation.py) | Retains the bounded accepted pages a person moves between, never reconstructing evicted ones. |
 

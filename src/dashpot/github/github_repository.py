@@ -34,6 +34,11 @@ def github_repo_from_remote(root: Path, git: Git | None = None) -> str | None:
     return None if remote is None else github_repo_from_remote_url(remote)
 
 
+def is_github_reference(text: str) -> bool:
+    """Whether ``text`` is an ``owner/name`` GitHub could hold a repository under."""
+    return _REFERENCE.fullmatch(text) is not None
+
+
 def github_repo_from_remote_url(remote: str) -> str | None:
     """The ``owner/name`` a github.com remote URL names, or None for any other.
 

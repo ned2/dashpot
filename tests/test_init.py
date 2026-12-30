@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -9,9 +10,14 @@ import pytest
 
 from dashpot.core.commands import CommandResult, CommandRunner
 from dashpot.github.github import GitHubRequestError
-from dashpot.project.init import InitError, initialize_project
+from dashpot.project.init import (
+    PULL_REQUEST_SOURCE_HINT,
+    InitError,
+    initialize_project,
+)
 from dashpot.project.project_config import (
     GitHubIssueSourceConfig,
+    GitHubPullRequestSourceConfig,
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
     load_project_config,
@@ -29,12 +35,18 @@ def gh_runner(payload: dict[str, Any]) -> tuple[list[list[str]], CommandRunner]:
     return calls, runner
 
 
-def load_config(root: Path) -> ProjectConfig:
+def load_config(root: Path, *declared: str) -> ProjectConfig:
     """Read what init wrote the way every reader does, and check its keys."""
     raw = json.loads((root / ".dashpot" / "config.json").read_text())
     # Only the fields init chose: no default the loader supplies, such as the
     # retired reconciliationSeconds, is written into the file.
-    assert set(raw) == {"projectId", "displayLabel", "repositoryId", "issueSource"}
+    assert set(raw) == {
+        "projectId",
+        "displayLabel",
+        "repositoryId",
+        "issueSource",
+        *declared,
+    }
     return load_project_config(root)
 
 
@@ -109,6 +121,98 @@ def test_markdown_takes_precedence_over_github_origin(tmp_path: Path) -> None:
 
     assert load_config(root).issue_source.kind == "markdown"
     assert not [call for call in calls if call[0] == "gh"]
+
+
+@pytest.mark.parametrize(
+    "origin", [None, "https://github.com/ned2/dashpot.git", "https://example.com/a/b"]
+)
+def test_markdown_says_how_to_add_pull_requests_whatever_the_remote(
+    tmp_path: Path, origin: str | None
+) -> None:
+    root = init_repository(tmp_path / "repo", origin=origin)
+    calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
+
+    messages = initialize_project(root, markdown_path="issues", runner=runner)
+
+    # The remote is no evidence that the Project's Pull Requests are there.
+    assert messages[1:] == [PULL_REQUEST_SOURCE_HINT]
+    assert load_config(root).pull_request_source is None
+    assert calls == []
+
+    # What the line says to add is what the configuration accepts.
+    path = root / ".dashpot" / "config.json"
+    example = re.search(r'"pullRequestSource": (\{.*?\})', PULL_REQUEST_SOURCE_HINT)
+    assert example is not None
+    raw = json.loads(path.read_text())
+    path.write_text(json.dumps(raw | {"pullRequestSource": json.loads(example[1])}))
+    assert load_project_config(root).pull_request_repository_id == "ID"
+
+
+def test_pull_requests_are_declared_by_the_durable_id_github_gives(
+    git_repository: Path,
+) -> None:
+    calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
+
+    messages = initialize_project(
+        git_repository,
+        markdown_path="issues",
+        pull_requests="ned2/dashpot",
+        runner=runner,
+    )
+
+    config = load_config(git_repository, "pullRequestSource")
+    assert config.pull_request_source == GitHubPullRequestSourceConfig(
+        kind="github", repository_id="R_dashpot"
+    )
+    # The Project keeps an identity of its own.
+    assert config.repository_id.startswith("repository:")
+    assert config.issue_source.kind == "markdown"
+    assert calls == [["gh", "api", "repos/ned2/dashpot"]]
+    assert messages == [f"created {git_repository / '.dashpot' / 'config.json'}"]
+
+
+@pytest.mark.parametrize(
+    ("markdown_path", "reference", "message"),
+    [
+        (None, "ned2/dashpot", "--pull-requests is only for a Project with Local"),
+        ("issues", "dashpot", "--pull-requests must be OWNER/NAME"),
+        ("issues", "https://github.com/ned2/dashpot", "must be OWNER/NAME"),
+    ],
+)
+def test_pull_requests_no_request_could_resolve_are_refused_before_asking(
+    tmp_path: Path, markdown_path: str | None, reference: str, message: str
+) -> None:
+    root = init_repository(
+        tmp_path / "repo", origin="https://github.com/ned2/dashpot.git"
+    )
+    calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
+
+    with pytest.raises(InitError, match=message):
+        initialize_project(
+            root, markdown_path=markdown_path, pull_requests=reference, runner=runner
+        )
+
+    assert calls == []
+    assert not (root / ".dashpot").exists()
+
+
+def test_pull_requests_github_cannot_resolve_leave_no_configuration(
+    git_repository: Path,
+) -> None:
+    def runner(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        return CommandResult(list(args), 1, "", "gh: Not Found")
+
+    with pytest.raises(
+        GitHubRequestError, match="cannot resolve GitHub repository ned2/gone"
+    ):
+        initialize_project(
+            git_repository,
+            markdown_path="issues",
+            pull_requests="ned2/gone",
+            runner=runner,
+        )
+
+    assert not (git_repository / ".dashpot").exists()
 
 
 @pytest.mark.parametrize(
@@ -207,7 +311,10 @@ def test_gives_no_ignore_advice_since_the_state_directory_ignores_itself(
 
     messages = initialize_project(root, markdown_path="issues")
 
-    assert messages == [f"created {root / '.dashpot' / 'config.json'}"]
+    assert messages == [
+        f"created {root / '.dashpot' / 'config.json'}",
+        PULL_REQUEST_SOURCE_HINT,
+    ]
     assert not (root / ".gitignore").exists()
     assert not (root / ".dashpot" / "state").exists()
 

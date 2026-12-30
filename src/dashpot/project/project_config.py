@@ -7,7 +7,13 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 from warnings import deprecated
 
-from pydantic import AfterValidator, Field, FiniteFloat, ValidationError
+from pydantic import (
+    AfterValidator,
+    Field,
+    FiniteFloat,
+    ValidationError,
+    model_validator,
+)
 
 from ..core.errors import DashpotError
 from ..core.pydantic import (
@@ -21,6 +27,8 @@ from ..core.state_paths import PROJECT_CONFIG_PATH
 # The configuration's path as text, for a message or a path within a commit.
 PROJECT_CONFIG_NAME = PROJECT_CONFIG_PATH.as_posix()
 DEFAULT_RECONCILIATION_SECONDS = 300.0
+# The key naming where a Project with Local Markdown Issues has its Pull Requests.
+PULL_REQUEST_SOURCE_KEY = "pullRequestSource"
 
 
 class ProjectConfigError(DashpotError):
@@ -60,6 +68,23 @@ IssueSourceConfig = Annotated[
 ]
 
 
+def _durable_repository_id(value: str) -> str:
+    """Refuse ``OWNER/NAME``, which can come to name another repository."""
+    if "/" in value:
+        raise ValueError(
+            "must be GitHub's durable repository id, not OWNER/NAME; "
+            "'gh api repos/OWNER/NAME --jq .node_id' prints it"
+        )
+    return value
+
+
+class GitHubPullRequestSourceConfig(ConfigModel):
+    """Pull Requests come from the GitHub repository with this durable id."""
+
+    kind: Literal["github"]
+    repository_id: Annotated[NonBlankString, AfterValidator(_durable_repository_id)]
+
+
 class ProjectConfig(ConfigModel):
     """What ``.dashpot/config.json`` declares about one Project."""
 
@@ -67,9 +92,38 @@ class ProjectConfig(ConfigModel):
     display_label: NonBlankString
     repository_id: NonBlankString
     issue_source: IssueSourceConfig
+    pull_request_source: GitHubPullRequestSourceConfig | None = None
+
+    @model_validator(mode="after")
+    def refuse_a_second_repository(self) -> ProjectConfig:
+        """Refuse a Pull Request source where the Issue Source already gives one."""
+        if self.pull_request_source is not None and isinstance(
+            self.issue_source, GitHubIssueSourceConfig
+        ):
+            raise ValueError(
+                f"{PULL_REQUEST_SOURCE_KEY} is only for a Project with Local "
+                "Markdown Issues; a GitHub Project's Pull Requests come from the "
+                "repository its repositoryId names"
+            )
+        return self
+
+    @property
+    def pull_request_repository_id(self) -> str | None:
+        """The GitHub repository the Project's Pull Requests are in, if it has one."""
+        if isinstance(self.issue_source, GitHubIssueSourceConfig):
+            return self.repository_id
+        if self.pull_request_source is not None:
+            return self.pull_request_source.repository_id
+        return None
 
 
-_FIELD_ORDER = ("projectId", "displayLabel", "repositoryId", "issueSource")
+_FIELD_ORDER = (
+    "projectId",
+    "displayLabel",
+    "repositoryId",
+    "issueSource",
+    PULL_REQUEST_SOURCE_KEY,
+)
 
 
 def load_project_config(root: Path) -> ProjectConfig:

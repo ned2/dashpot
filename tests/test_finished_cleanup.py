@@ -11,7 +11,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, Literal
 from unittest import mock
 
 import pytest
@@ -35,7 +35,12 @@ from app_harness import (
     workspace_snapshot,
 )
 from dashpot.core.commands import RunningCommands
-from dashpot.core.model import AssignedWorker, Branch, WorkspaceSnapshot
+from dashpot.core.model import (
+    AssignedWorker,
+    Branch,
+    SourceStatus,
+    WorkspaceSnapshot,
+)
 from dashpot.github.github import LatestRateLimit
 from dashpot.issues.merged_pull_requests import MergedPullRequest
 from dashpot.observation.issue_list import row_key
@@ -882,28 +887,42 @@ def test_a_session_a_worker_a_nested_worktree_and_an_anchor_leave_it_unmarked() 
         assert looks(held)["/wt/feat"] is False
 
 
-def test_a_project_with_local_markdown_issues_marks_none() -> None:
+@pytest.mark.parametrize(
+    ("source", "status", "marked"),
+    [
+        ("local-markdown", "unavailable", False),
+        ("github", "fresh", True),
+        # As in a GitHub Project: the mark is Git's, and a Cleanup asks GitHub.
+        ("github", "stale", True),
+        ("github", "unavailable", True),
+    ],
+)
+def test_a_local_markdown_project_marks_only_with_a_pull_request_source(
+    source: Literal["github", "local-markdown"], status: SourceStatus, marked: bool
+) -> None:
     store = PagedObservationStore(_snapshot(LANDED))
     assert [row.looks_finished for row in store.query_worktrees().rows] == [False, True]
 
-    store.accept_totals(
-        ProjectTotals(
-            context=SourceContext(
-                project_id=PROJECT,
-                repository_id="repository",
-                source="local-markdown",
-                location="docs/issues",
-            ),
-            kind="issues",
-            open_count=0,
-            closed_count=0,
-            status="fresh",
-            attempted_at="2026-08-25T00:00:00Z",
-            last_good_at="2026-08-25T00:00:00Z",
+    # The Issues are local either way, which says nothing of the Pull Requests.
+    for kind, asked in (("issues", "local-markdown"), ("pull-requests", source)):
+        store.accept_totals(
+            ProjectTotals(
+                context=SourceContext(
+                    project_id=PROJECT,
+                    repository_id="repository",
+                    source=asked,
+                    location="somewhere",
+                ),
+                kind=kind,
+                open_count=0,
+                closed_count=0,
+                status="fresh" if kind == "issues" else status,
+                attempted_at="2026-08-25T00:00:00Z",
+                last_good_at="2026-08-25T00:00:00Z",
+            )
         )
-    )
 
-    assert not any(row.looks_finished for row in store.query_worktrees().rows)
+    assert any(row.looks_finished for row in store.query_worktrees().rows) is marked
 
 
 def test_the_mark_is_a_shape_and_not_only_a_colour() -> None:
