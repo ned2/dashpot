@@ -46,8 +46,9 @@ attestations using the same OIDC identity. Only its top-level publish jobs have
   Relock after a version or dependency change as
   [AGENTS.md](../AGENTS.md#code-conventions) describes.
 - Write the matching `## X.Y.Z` changelog entry and update support evidence.
-  Before tagging, remove the “not yet published” qualification in the changelog
-  and installation guide and set the intended publication date.
+  Before tagging, update the changelog, the installation guide and the README so
+  that they no longer say the release is unpublished, and set the intended
+  publication date.
 - Land the reviewed preparation on `main` through the repository's normal
   workflow. Do not close #5 just because preparation has landed.
 
@@ -94,8 +95,8 @@ Installed-artifact jobs download those files, verify the hashes, and install
 each independently. They run outside the source checkout with fresh runtime
 dependency resolution, exercise a Local Issue Markdown Project without gh,
 open the TUI at two sizes, and execute all three hook publishers from an
-environment whose path contains spaces. Unrelated harness settings survive install/remove.
-These tests do not replace real-host acceptance.
+environment whose path contains spaces. Unrelated harness settings survive
+install/remove. These tests do not replace real-host acceptance.
 
 ## Host acceptance
 
