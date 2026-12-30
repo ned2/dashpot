@@ -2533,10 +2533,11 @@ def test_a_record_that_cannot_be_written_does_not_stop_the_installation(
     finally:
         home.chmod(0o755)
 
+    named = f"{home / 'hooks.json'}, a link to {managed}"
     lead = (
-        f"Codex lifecycle hooks already installed in {home / 'hooks.json'}"
+        f"Codex lifecycle hooks already installed in {named}"
         if current
-        else f"installed Codex lifecycle hooks in {home / 'hooks.json'}"
+        else f"installed Codex lifecycle hooks in {named}"
     )
     assert messages[0].startswith(
         f"{lead}, but could not record their events in {home / HOOKS_RECORD}, so a "
@@ -2960,16 +2961,24 @@ def test_install_and_remove_write_through_a_linked_hooks_file(
     managed = dotfiles / spec.hooks_file
     managed.write_text('{\n  "statusLine": "café → ✓"\n}\n', encoding="utf-8")
     managed.chmod(0o644)
+    # The file written is the last one a chain of links leads to.
+    hop = tmp_path / "hop.json"
+    hop.symlink_to(managed)
     link = home / spec.hooks_file
-    link.symlink_to(managed)
+    link.symlink_to(hop)
+    named = f"{link}, a link to {managed}"
 
-    installed = install_integration(
-        harness, home, command_path=publishers(tmp_path)[harness]
-    )
+    def install() -> list[str]:
+        return install_integration(
+            harness, home, command_path=publishers(tmp_path)[harness]
+        )
 
-    assert f"installed {spec.display} lifecycle hooks in {link}" in installed
+    installed = install()
+
+    assert installed[0] == f"installed {spec.display} lifecycle hooks in {named}"
     assert link.is_symlink()
-    assert link.readlink() == managed
+    assert link.readlink() == hop
+    assert hop.readlink() == managed
     text = managed.read_text(encoding="utf-8")
     assert '"statusLine": "café → ✓"' in text
     assert set(json.loads(text)["hooks"]) == {
@@ -2979,12 +2988,61 @@ def test_install_and_remove_write_through_a_linked_hooks_file(
     assert stat.S_IMODE(managed.stat().st_mode) == 0o644
     assert list(dotfiles.iterdir()) == [managed]
 
+    rerun = install()
+
+    assert rerun[0] == f"{spec.display} lifecycle hooks already installed in {named}"
+    assert managed.read_text(encoding="utf-8") == text
+    reported = integration_status(
+        harness, home, state_dir=tmp_path / "state", current=tmp_path
+    )
+    events = ", ".join(sorted(spec.hook_labels))
+    assert reported[0] == f"installed in {named} for: {events}"
+
     removed = remove_integration(harness, home)
 
-    assert f"removed the Dashpot hooks from {link}" in removed
+    assert removed[0] == f"removed the Dashpot hooks from {named}"
     assert link.is_symlink()
     assert managed.read_text(encoding="utf-8") == '{\n  "statusLine": "café → ✓"\n}\n'
     assert stat.S_IMODE(managed.stat().st_mode) == 0o644
+
+
+@pytest.mark.parametrize("harness", ["codex", "claude-code"])
+def test_status_names_the_file_a_linked_hooks_file_with_an_update_leads_to(
+    tmp_path: Path, harness: Harness
+) -> None:
+    spec = integration(harness)
+    home = tmp_path / spec.home_name
+    home.mkdir()
+    managed = tmp_path / "dotfiles" / spec.hooks_file
+    managed.parent.mkdir()
+    managed.write_text("{}\n")
+    link = home / spec.hooks_file
+    link.symlink_to(managed)
+    install_integration(harness, home, command_path=publishers(tmp_path)[harness])
+    named = f"hook update available in {link}, a link to {managed}"
+
+    def reported() -> str:
+        return integration_status(
+            harness, home, state_dir=tmp_path / "state", current=tmp_path
+        )[1]
+
+    # As a release with another timeout left it.
+    document = json.loads(managed.read_text())
+    for handler in hook_handlers(document):
+        handler["timeout"] = 1
+    managed.write_text(json.dumps(document))
+    assert reported() == f"{named}; run 'dashpot integrate {harness}' to update"
+
+    # As a release that did not subscribe ``SubagentStop`` left it.
+    del document["hooks"]["SubagentStop"]
+    managed.write_text(json.dumps(document))
+    record = home / HOOKS_RECORD
+    events = json.loads(record.read_text())
+    events["subscriptions"].remove("SubagentStop")
+    record.write_text(json.dumps(events))
+    assert reported() == (
+        f"{named}, adding SubagentStop; run 'dashpot integrate {harness}' to update"
+    )
 
 
 def test_remove_keeps_a_linked_hooks_file_that_held_only_dashpot_hooks(
@@ -2999,8 +3057,9 @@ def test_remove_keeps_a_linked_hooks_file_that_held_only_dashpot_hooks(
 
     messages = remove_integration("codex", home)
 
-    assert f"removed the Dashpot hooks from {home / 'hooks.json'}" in messages
-    assert (home / "hooks.json").is_symlink()
+    link = home / "hooks.json"
+    assert messages[0] == f"removed the Dashpot hooks from {link}, a link to {managed}"
+    assert link.is_symlink()
     assert managed.read_text() == "{}\n"
 
 

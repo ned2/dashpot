@@ -127,11 +127,12 @@ class HooksFile(HookInstaller):
         if not commands:
             return [f"not installed: no Dashpot hooks in {path}"]
         events = sorted(commands)
-        messages = [f"installed in {path} for: {', '.join(events)}"]
+        named = named_with_target(path)
+        messages = [f"installed in {named} for: {', '.join(events)}"]
         added, missing = _lacking(spec, home, commands)
         if added:
             messages.append(
-                f"hook update available in {path}, adding {', '.join(added)}; run "
+                f"hook update available in {named}, adding {', '.join(added)}; run "
                 f"'dashpot integrate {spec.harness}' to update"
             )
         elif missing:
@@ -141,7 +142,7 @@ class HooksFile(HookInstaller):
             )
         elif self.has_update(spec, home):
             messages.append(
-                f"hook update available in {path}; run 'dashpot integrate "
+                f"hook update available in {named}; run 'dashpot integrate "
                 f"{spec.harness}' to update"
             )
         for command in sorted({c for cs in commands.values() for c in cs}):
@@ -284,10 +285,11 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         hooks[event] = _place_handlers(groups, matchers, handler)
     moved = _moved_hooks(spec, others, document)
     current = json.dumps(document, sort_keys=True) == original
+    named = named_with_target(path)
     message = (
-        f"{spec.display} lifecycle hooks already installed in {path}"
+        f"{spec.display} lifecycle hooks already installed in {named}"
         if current
-        else f"installed {spec.display} lifecycle hooks in {path}"
+        else f"installed {spec.display} lifecycle hooks in {named}"
     )
     earlier = _read_record(home)
     updated = _updated_record(spec, earlier)
@@ -320,12 +322,12 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
 
     # The hooks are written to the file a link names, so the check is of
     # the directory that file is replaced in.
-    target = _link_target(path)
-    subject = f"the {spec.display} lifecycle hooks in {path}"
-    if target != path:
-        subject += f", a link to {target}"
-    directories = () if current else (target.parent,)
-    return PendingWrite(subject=subject, directories=directories, perform=write)
+    directories = () if current else (_link_target(path).parent,)
+    return PendingWrite(
+        subject=f"the {spec.display} lifecycle hooks in {named}",
+        directories=directories,
+        perform=write,
+    )
 
 
 def _place_handlers(
@@ -443,7 +445,7 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> tuple[str, str]:
             if not hooks:
                 del document["hooks"]
             _write_json(path, document)
-            return f"removed the Dashpot hooks from {path}", moved
+            return f"removed the Dashpot hooks from {named_with_target(path)}", moved
         path.unlink()
     except OSError as exc:
         raise IntegrationError(
@@ -607,6 +609,15 @@ def _config_toml_coexistence_warning(spec: HarnessIntegration, home: Path) -> li
 def _link_target(path: Path) -> Path:
     """The file a symbolic link at ``path`` names, through every link; else ``path``."""
     return path.resolve() if path.is_symlink() else path
+
+
+def named_with_target(path: Path) -> str:
+    """How a report names the hooks file at ``path``: for a link, the file it leads to too.
+
+    That file is the one changed, and may be tracked in a dotfiles repository.
+    """
+    target = _link_target(path)
+    return str(path) if target == path else f"{path}, a link to {target}"
 
 
 def _write_json(path: Path, document: dict[str, Any]) -> None:

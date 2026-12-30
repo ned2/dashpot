@@ -128,6 +128,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   the session. Rerun `dashpot integrate claude-code` to update an existing
   integration; until then `--status` reports a hook update. Codex's hooks keep
   3 seconds, because another timeout would need approving again in `/hooks`.
+- Name the file a linked hooks file leads to. `dashpot integrate`, its
+  `--status` and its `--remove` name both paths, as `…/settings.json, a link to
+  …`, so a change to a file in a dotfiles repository is not missed. The
+  installation guide says why hooks in a file shared between machines break.
+- Say when Claude Code's hooks are turned off: `dashpot integrate claude-code
+  --status` warns when `disableAllHooks` is true in your user settings. It does
+  not read a project's settings, `--settings` or managed settings, which take
+  precedence and can set it either way.
 - Ask Codex whether it runs Dashpot's hooks: `dashpot integrate codex` and its
   `--status` name each hook that is unapproved, changed since it was approved,
   disabled or not loaded, or say that approval could not be checked. `--status`

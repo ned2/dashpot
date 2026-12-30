@@ -1113,6 +1113,15 @@ ASCII. A link into a directory Dashpot cannot write, such as the Nix store,
 is refused before anything is written; add the hooks where that file is
 generated instead
 ([ADR 0130](adr/0130-write-integrates-configuration-where-each-harness-reads-it.md)).
+When they change or find the hooks in a linked file, `integrate`, `--status`
+and `--remove` name both the link and the file it leads to. The hooks hold the
+absolute path of this machine's hook publisher, so they break on any machine
+where that path differs. If you share the linked file between machines, as in a
+dotfiles repository, keep the hooks file as a regular file on each machine
+instead of a link: run `dashpot integrate <harness> --remove` if the hooks are
+already in the shared file, replace the link with a copy of that file, and run
+`dashpot integrate <harness>` on each machine. For Claude Code that file is the
+whole `settings.json`, so your other settings are then no longer shared either.
 A directory of a bundled skill's name that Dashpot did not write is never
 overwritten or removed: installation is refused until it is moved, `--status`
 reports it as a conflict, and `--remove` leaves it in place. One that cannot
@@ -1403,6 +1412,7 @@ integrated harnesses have an update available, its last line names
 | An Issue Source is unavailable | Inspect Diagnostics in the TUI or `dashpot --json`; a bad Markdown file fails the complete collection. |
 | Sessions are missing or Issue opt-in is refused | Run `dashpot integrate <harness> --status` inside the session's Worktree; inspect hook approval, publisher path, skill version, and the confirmed Agent Session Identity. |
 | `--status` reports the hooks installed, yet the harness's sessions are missing, while `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set where the harness runs | `integrate` writes the configuration directory its own environment names. Run `dashpot integrate <harness>` and `--status` with the same variable the harness runs with: `--status` names the variable when it chose the directory, and shows the default directory when it did not. |
+| Claude Code sessions are missing, and `--status` says that `disableAllHooks` is true, or finds nothing wrong | Claude Code's [`disableAllHooks`](https://code.claude.com/docs/en/settings-reference#disableallhooks) turns off Dashpot's hooks and its mod. Remove it from the file `--status` names. Dashpot reads only the `settings.json` in the configuration directory. A project's `.claude/settings.json` or `.claude/settings.local.json`, `--settings` and an organization's managed settings [take precedence](https://code.claude.com/docs/en/settings#settings-precedence) and can also set it, so check those too. |
 | Codex sessions are missing, and `--status` reports hooks not approved, changed since they were approved, or disabled in Codex | Codex skips those hooks, silently under `codex exec`. Open `/hooks` in Codex, approve or enable each of Dashpot's hooks, and run `dashpot integrate codex --status` again; see [Approve Codex's hooks](#approve-codexs-hooks). |
 | `--status` reports hooks not loaded by Codex, or could not check whether they are approved | Fix the file Codex names, or remove `hooks = false` under `[features]` in its `config.toml`. A check that could not run says why: no `codex` on PATH, a release without the call, or a configuration directory Codex cannot write, as in some sandboxes; run `--status` outside the sandbox. |
 | Every hook event fails after a Worktree was removed, or `--status` warns that the publisher lives in a linked Worktree | The hooks were bound to a publisher in that Worktree's `.venv`, which the Cleanup removed. Rerun `dashpot integrate <harness>` from the Repository's main working tree or from an installed tool environment; `integrate` refuses to bind a linked Worktree's publisher in the first place. |
