@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 from textual.widgets import Static
+from textual.widgets._footer import FooterKey
 from textual.widgets._toast import Toast
 
 from app_harness import (
@@ -22,9 +23,10 @@ from dashpot.repository.worktree_launcher import (
     WorktreeLaunchError,
     configure_worktree_launcher,
 )
+from dashpot.ui.app import current_screen
 from dashpot.ui.worktree_table import WorktreeTable
 from factories import target
-from helpers import wait_until
+from helpers import required, wait_until
 from test_app_query_pages import LocalOnlyCollector, application
 
 
@@ -69,7 +71,7 @@ async def test_worktree_enter_and_copy_are_scoped_and_mouse_does_not_launch(tmp_
         clipboard.assert_called_once_with(str(path))
         app.dashboard.branches_pane().table.focus()
         await pilot.press("enter", "y")
-        assert app.screen is app.dashboard
+        assert current_screen(app) is app.dashboard
         assert opener.call_count == 1 and clipboard.call_count == 1
         await show_query_peer(app, pilot)
         search = app.query_screen.issue_filter_bar.search
@@ -139,7 +141,7 @@ async def test_bad_settings_leave_observation_and_copy_available(tmp_path):
         assert "worktree_open_command" in str(
             app.query_one("#diagnostics", Static).render()
         )
-        assert app.screen is app.dashboard
+        assert current_screen(app) is app.dashboard
 
 
 @pytest.mark.asyncio
@@ -170,7 +172,7 @@ async def test_paged_launch_keeps_path_through_refresh_and_empty_footer(tmp_path
             assert bindings["enter"].binding.description == "Open Worktree"
             assert bindings["y"].binding.description == "Copy path"
             assert bindings["enter"].enabled and bindings["y"].enabled
-            old_key, _ = app.dashboard.worktrees_pane().highlighted()
+            old_key = required(app.dashboard.worktrees_pane().highlighted()[0])
             await pilot.press("enter")
             await wait_until(lambda: captured == [first])
             assert not app.screen.active_bindings["enter"].enabled
@@ -200,9 +202,7 @@ async def test_paged_launch_keeps_path_through_refresh_and_empty_footer(tmp_path
             assert not app.screen.active_bindings["y"].enabled
 
             def footer_actions_disabled():
-                footer_actions = {
-                    widget.key: widget for widget in app.query("FooterKey")
-                }
+                footer_actions = {widget.key: widget for widget in app.query(FooterKey)}
                 return all(
                     key in footer_actions and footer_actions[key].has_class("-disabled")
                     for key in ("enter", "y")

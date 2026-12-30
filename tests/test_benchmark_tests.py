@@ -13,7 +13,9 @@ from scripts import benchmark_tests
 sys.path.pop(0)
 
 
-def fake_suite(monkeypatch, *, fail=False, change=False):
+def fake_suite(
+    monkeypatch, *, fail=False, change=False
+) -> list[tuple[list[str], dict[str, str]]]:
     commands = []
     original_run = subprocess.run
     monkeypatch.delenv("PYTEST_ADDOPTS", raising=False)

@@ -61,9 +61,10 @@ from dashpot.repository.cleanup import (
 from dashpot.repository.fetch import FetchReport
 from dashpot.sessions.hook_records import session_directory, state_directory
 from dashpot.sessions.processes import ProcessLookup
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.cleanup_view import (
     FETCH_HINT,
+    CleanupChoice,
     CleanupReportScreen,
     CleanupScreen,
     CleanupTargetView,
@@ -76,7 +77,7 @@ from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.list_pane import ListPane
 from dashpot.ui.marked_widgets import MarkedCheckbox
-from helpers import required, table_lookup, wait_until
+from helpers import required, reread, table_lookup, wait_until
 from test_cleanup import (
     CLAUDE,
     CLAUDE_CODE_STEPS,
@@ -332,15 +333,15 @@ def confirm_button(app: DashpotApp) -> Button:
     return cleanup_screen(app).query_one("#cleanup-confirm", Button)
 
 
-def choices(app):
+def choices(app) -> dict[str, CleanupChoice | None]:
     return {one.target.identity: one.choice() for one in cleanup_screen(app).targets()}
 
 
-def marks(targets):
+def marks(targets) -> list[str]:
     return [one.render().plain[:3] for one in targets.values()]
 
 
-def details(app):
+def details(app) -> str:
     return "\n".join(
         str(one.render())
         for one in cleanup_screen(app).query("#cleanup-targets Static")
@@ -388,7 +389,7 @@ async def test_x_on_a_branch_row_previews_selects_performs_and_notifies() -> Non
         )
         targets = choices(app)
         assert targets[LOCAL.identity] is None
-        assert targets[REMOTE.identity].disabled is True
+        assert required(targets[REMOTE.identity]).disabled is True
         assert screen.selected() == (LOCAL.identity,)
         assert confirm_button(app).variant == "error"
         assert problem_text(app) == ""
@@ -406,7 +407,7 @@ async def test_x_on_a_branch_row_previews_selects_performs_and_notifies() -> Non
         assert toasts(app) == ["Deleted Local Branch"]
         assert toast_titles(app) == ["Test Repository cleanup"]
         assert app.cleanups.cleaning == {}
-        assert not isinstance(app.screen, CleanupReportScreen)
+        assert not isinstance(current_screen(app), CleanupReportScreen)
         # What the deletion changed is observed passively afterwards.
         assert collector.calls == 2
 
@@ -430,7 +431,7 @@ async def test_a_refused_cleanup_keeps_its_detailed_report() -> None:
         await await_cleanup_preview(app)
         await pilot.press("space")
         await pilot.click("#cleanup-confirm")
-        await wait_until(lambda: isinstance(app.screen, CleanupReportScreen))
+        await wait_until(lambda: isinstance(current_screen(app), CleanupReportScreen))
 
         report_text = str(app.screen.query_one("#cleanup-report", Static).render())
         assert "refused        Local Branch refs/heads/feat" in report_text
@@ -461,7 +462,7 @@ async def test_a_report_carrying_git_text_and_bracketed_paths_shows_them_verbati
         await await_cleanup_preview(app)
         await pilot.press("space")
         await pilot.click("#cleanup-confirm")
-        await wait_until(lambda: isinstance(app.screen, CleanupReportScreen))
+        await wait_until(lambda: isinstance(current_screen(app), CleanupReportScreen))
 
         report_text = str(app.screen.query_one("#cleanup-report", Static).render())
         assert f"{REJECTED} at {BRACKETED}" in report_text
@@ -525,7 +526,7 @@ async def test_an_unavailable_target_can_never_stay_selected() -> None:
         await pilot.pause()
 
         targets = choices(app)
-        targets[REMOTE.identity].value = True
+        required(targets[REMOTE.identity]).value = True
         await pilot.pause()
 
         assert cleanup_screen(app).selected() == (LOCAL.identity,)
@@ -547,7 +548,7 @@ async def test_escape_cancels_and_performs_nothing() -> None:
         await pilot.press("escape")
         await pilot.pause()
 
-        assert not isinstance(app.screen, CleanupScreen)
+        assert not isinstance(current_screen(app), CleanupScreen)
         assert cleaner.confirmations == []
         assert app.cleanups.cleaning == {}
         assert collector.calls == 1
@@ -606,7 +607,7 @@ async def test_a_changed_preview_reopens_for_another_confirmation() -> None:
         await wait_until(lambda: app.cleanups.cleaning == {})
         assert cleaner.confirmations[1].fingerprint == "fedcba9876543210"
         assert toasts(app)[-1] == "Deleted Local Branch"
-        assert not isinstance(app.screen, CleanupReportScreen)
+        assert not isinstance(current_screen(app), CleanupReportScreen)
 
 
 @pytest.mark.asyncio
@@ -670,7 +671,7 @@ async def test_a_worktree_starts_with_its_branch_and_discloses_ignored_content()
             )
         ]
         assert toasts(app) == ["Removed Worktree\nDeleted Local Branch"]
-        assert not isinstance(app.screen, CleanupReportScreen)
+        assert not isinstance(current_screen(app), CleanupReportScreen)
 
 
 BLOCKED_TREE = target(
@@ -732,7 +733,7 @@ async def test_a_blocked_worktree_holds_its_branch_unavailable() -> None:
         targets = choices(app)
         assert len(targets) == 2
         assert targets[BLOCKED_TREE.identity] is None
-        assert targets[HELD.identity].disabled is True
+        assert required(targets[HELD.identity]).disabled is True
         shown = details(app)
         assert "1 changed path" in shown
         assert f"checked out at {WORKTREE}, whose removal is blocked" in shown
@@ -749,7 +750,7 @@ async def test_a_blocked_worktree_holds_its_branch_unavailable() -> None:
         assert marks({HELD.identity: targets[HELD.identity]}) == ["▐ ▌"]
         assert cleaner.confirmations == []
         await pilot.press("enter")
-        await wait_until(lambda: not isinstance(app.screen, CleanupScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), CleanupScreen))
         assert app.cleanups.cleaning == {}
 
 
@@ -779,7 +780,7 @@ async def test_a_removable_worktree_says_its_processes_went_unchecked() -> None:
         assert scope.region.y < unchecked.region.y
         assert unchecked.region.y < screen.query_one("#cleanup-targets").region.y
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, CleanupScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), CleanupScreen))
 
 
 @pytest.mark.asyncio
@@ -820,7 +821,7 @@ async def test_a_process_inside_the_worktree_is_named_beside_it() -> None:
         # A blocked Worktree claims no absence of occupants to qualify.
         assert not screen.query("#cleanup-unchecked-processes")
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, CleanupScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), CleanupScreen))
 
 
 @dataclass(frozen=True, slots=True)
@@ -906,7 +907,7 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
 
         await pilot.click("#cleanup-confirm")
         await pilot.pause()
-        assert isinstance(app.screen, CleanupScreen)
+        assert isinstance(current_screen(app), CleanupScreen)
         assert toasts(app) == [
             "Wait for the listed sub-agents to finish, or confirm that none of "
             "them works in this Worktree."
@@ -915,7 +916,7 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
 
         await pilot.click("#cleanup-despite-subagents")
         await wait_until(lambda: problem_text(app) == "")
-        assert toggle.value is True
+        assert reread(lambda: toggle.value) is True
         assert callout_text(app) == (
             f"Confirming will:\nremove Worktree {target_path}\n"
             "  despite 1 sub-agent listed as working in 1 session"
@@ -1013,7 +1014,7 @@ async def test_a_removable_worktree_says_which_sub_agents_go_unchecked(
         # No blocker: the session is placed outside the Repository.
         assert not screen.query(".cleanup-blocker")
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, CleanupScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), CleanupScreen))
     assert target_path.exists()
 
 
@@ -1048,7 +1049,7 @@ async def test_a_live_session_here_is_named_with_its_way_out(tmp_path: Path) -> 
         assert "still recorded" not in details(app)
         assert not screen.query("#cleanup-confirm")
         await pilot.press("enter")
-        await wait_until(lambda: not isinstance(app.screen, CleanupScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), CleanupScreen))
     assert target_path.exists()
 
 
@@ -1065,7 +1066,7 @@ async def test_x_is_refused_where_no_deletable_row_has_focus() -> None:
 
         assert toasts(app) == ["Highlight a Branch or a Worktree to delete"]
         assert cleaner.requests == []
-        assert not isinstance(app.screen, CleanupScreen)
+        assert not isinstance(current_screen(app), CleanupScreen)
 
 
 @pytest.mark.asyncio
@@ -1095,7 +1096,7 @@ async def test_an_inspection_failure_is_a_toast_and_releases_the_project() -> No
 
         assert toasts(app) == ["Test Repository: git vanished"]
         assert app.cleanups.cleaning == {}
-        assert not isinstance(app.screen, CleanupScreen)
+        assert not isinstance(current_screen(app), CleanupScreen)
 
 
 @pytest.mark.asyncio
@@ -1138,7 +1139,7 @@ async def test_cleanup_and_fetch_exclude_each_other_per_project() -> None:
 
             cleaner.release.set()
             await wait_until(lambda: app.store.revision == 2)
-            assert not isinstance(app.screen, CleanupReportScreen)
+            assert not isinstance(current_screen(app), CleanupReportScreen)
     finally:
         cleaner.release.set()
 
@@ -1190,7 +1191,7 @@ async def test_x_is_listed_in_the_footer_and_the_legend() -> None:
 
         await pilot.press("question_mark")
         await pilot.pause()
-        assert isinstance(app.screen, LegendScreen)
+        assert isinstance(current_screen(app), LegendScreen)
         assert "Delete Branch/Worktree" in legend_keys_text(app)
 
 
@@ -1237,7 +1238,7 @@ async def test_the_keyboard_alone_reaches_delete_in_a_small_terminal() -> None:
             )
         ]
         assert toasts(app) == ["Removed Worktree\nDeleted Local Branch"]
-        assert not isinstance(app.screen, CleanupReportScreen)
+        assert not isinstance(current_screen(app), CleanupReportScreen)
 
 
 @pytest.mark.asyncio
@@ -1271,7 +1272,7 @@ async def test_pressing_delete_too_early_explains_and_focuses_what_is_missing() 
         assert confirm_button(app).disabled is False
         await pilot.click("#cleanup-confirm")
         await pilot.pause()
-        assert isinstance(app.screen, CleanupScreen)
+        assert isinstance(current_screen(app), CleanupScreen)
         assert cleaner.confirmations == []
         assert toasts(app) == ["Select what to delete."]
         assert app.focused is not None
@@ -1327,8 +1328,8 @@ async def test_unticking_a_default_branch_retains_it_and_keeps_the_label():
             "delete Branch feat at origin",
         ]
 
-        choices(app)[ATTACHED.identity].value = False
-        choices(app)[PUSHED.identity].value = False
+        required(choices(app)[ATTACHED.identity]).value = False
+        required(choices(app)[PUSHED.identity]).value = False
         await pilot.pause()
         assert screen.selected() == (TREE.identity,)
         assert str(confirm_button(app).label) == "Remove Worktree"
@@ -1433,7 +1434,7 @@ async def test_blocked_choices_keep_all_reasons_and_keyboard_access_to_full_evid
         await wait_until(lambda: content.region.bottom <= body.region.bottom)
         assert screen.query_one("#cleanup-cancel").region.bottom <= 24
         await pilot.press("escape")
-        assert not isinstance(app.screen, CleanupScreen)
+        assert not isinstance(current_screen(app), CleanupScreen)
 
 
 @pytest.mark.asyncio

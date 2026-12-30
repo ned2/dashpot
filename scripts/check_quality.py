@@ -176,6 +176,7 @@ def run_quality_gates(*, include_tests: bool = True) -> None:
     run_gate("Ruff lint", uv_run("ruff", "check", "."))
     run_gate("Ruff format", uv_run("ruff", "format", "--check", "."))
     run_gate("Type checking", uv_run("ty", "check"))
+    run_gate("Code ty skips", uv_run("python", "scripts/check_unreachable.py"))
     run_gate("Documents", uv_run("python", "scripts/maintain_docs.py"))
     run_gate(
         "Local paths", uv_run("python", "scripts/check_local_paths.py", "--tracked")

@@ -192,6 +192,16 @@ def peer_surfaces_mounted(
     return all(widget.is_mounted for widget in widgets)
 
 
+def current_screen(app: App[Any]) -> object:
+    """The screen the app is showing, for a check of which one it is.
+
+    Textual types ``App.screen`` as ``Screen[object]``, and ``Screen`` is
+    invariant, so ty takes a check of ``app.screen`` against a screen with
+    another result type to be impossible, and leaves what follows unchecked.
+    """
+    return app.screen
+
+
 def cycle_table_focus(
     tables: tuple[FocusCursorTable[Any], ...], focused: Widget | None, step: int
 ) -> bool:
@@ -396,7 +406,7 @@ class DashboardScreen(PeerScreen):
         focused = self.focused
         if (
             not clear
-            and self.app.screen is self
+            and current_screen(self.app) is self
             and isinstance(focused, FocusCursorTable)
         ):
             key, _index = capture_selection(focused)
@@ -1080,7 +1090,7 @@ class DashpotApp(App[None]):
 
     def show_peer(self, peer: PeerName) -> None:
         """Replace the active peer directly without adding Back history."""
-        leaving = self.screen
+        leaving = current_screen(self)
         if not isinstance(leaving, PeerScreen):
             return
         if self.current_mode != peer:
@@ -1126,7 +1136,7 @@ class DashpotApp(App[None]):
         direct_actions = {"show_dashboard", "show_issues_pull_requests"}
         peer_actions = {*direct_actions, "previous_peer", "next_peer"}
         if action in peer_actions:
-            peer = self.screen
+            peer = current_screen(self)
             available = isinstance(peer, DashboardScreen | IssuesPullRequestsScreen)
             if action in direct_actions:
                 available = available and not isinstance(peer.focused, Input)
@@ -1198,17 +1208,19 @@ class DashpotApp(App[None]):
     def action_focus_next(self) -> None:
         # Textual's tab binding names `app.focus_next`, so list-focus cycling
         # is forwarded to the dashboard whenever it is the visible screen.
-        if isinstance(self.screen, DashboardScreen | IssuesPullRequestsScreen) and (
-            self.screen.cycle_list_focus(1)
-        ):
+        screen = current_screen(self)
+        if isinstance(
+            screen, DashboardScreen | IssuesPullRequestsScreen
+        ) and screen.cycle_list_focus(1):
             return
         super().action_focus_next()
 
     @override
     def action_focus_previous(self) -> None:
-        if isinstance(self.screen, DashboardScreen | IssuesPullRequestsScreen) and (
-            self.screen.cycle_list_focus(-1)
-        ):
+        screen = current_screen(self)
+        if isinstance(
+            screen, DashboardScreen | IssuesPullRequestsScreen
+        ) and screen.cycle_list_focus(-1):
             return
         super().action_focus_previous()
 
@@ -1221,7 +1233,7 @@ class DashpotApp(App[None]):
 
     def action_legend(self) -> None:
         """Explain every Glyph on screen; a second ``?`` is absorbed by the Legend."""
-        if isinstance(self.screen, LegendScreen):
+        if isinstance(current_screen(self), LegendScreen):
             return
         self.push_screen(LegendScreen(legend_keys()))
 
@@ -1652,8 +1664,10 @@ class DashpotApp(App[None]):
             self.refresh_queries(restart=False, refresh=refresh, keys=local)
         refresh.seal()
         self.measure_event_log()
-        if not self.closing and isinstance(self.screen, RuntimeScreen):
-            self.screen.check_files()
+        if not self.closing and isinstance(
+            screen := current_screen(self), RuntimeScreen
+        ):
+            screen.check_files()
 
     def timer_query_refresh(self) -> None:
         """One automatic GitHub tick, repeating each displayed page that asks GitHub.
@@ -1827,10 +1841,11 @@ class DashpotApp(App[None]):
         if not self.is_running:
             return
         self.redraw_peers(lists=True)
-        if isinstance(self.screen, IssueScreen):
-            context = self.store.detail_for(self.screen.context)
+        screen = current_screen(self)
+        if isinstance(screen, IssueScreen):
+            context = self.store.detail_for(screen.context)
             if context:
-                self.screen.show(context)
+                screen.show(context)
 
     def request_fetch(self) -> None:
         """Fetch every observed Project's remotes, except where a Cleanup holds one."""

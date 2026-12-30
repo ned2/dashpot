@@ -41,6 +41,7 @@ from dashpot.ui.observation_runner import (
     refresh_pool_size,
 )
 from dashpot.ui.refresh_spans import KeySpan, Refresh
+from helpers import reread
 
 ALPHA = ObservationKey("issues", "alpha")
 BETA = ObservationKey("issues", "beta")
@@ -310,7 +311,7 @@ def test_the_indicator_shows_the_keys_still_in_flight_after_its_delay() -> None:
     landed(observations, alpha.land())
     assert observations.indicator_timer is not None
     host.fire_timer()
-    assert observations.indicator_timer is None
+    assert reread(lambda: observations.indicator_timer) is None
     assert observations.refreshing == (BETA,)
 
 
@@ -736,7 +737,7 @@ def test_a_key_ended_twice_counts_once_for_its_refresh() -> None:
 
     assert not refresh.ended
     second.end("landed")
-    assert refresh.ended
+    assert reread(lambda: refresh.ended)
     assert keys_of(log, refresh_of(log, "manual")) == [
         ("issues", "landed"),
         ("issues", "landed"),

@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -23,28 +24,28 @@ STRICT_VERIFIER = 'const strict = process.argv.includes("--strict");\n'
 PLAIN_VERIFIER = "// checks the trace's claims, with no strict mode\n"
 
 
-def git(root, *args):
+def git(root, *args) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def write(root, name, text):
+def write(root, name, text) -> None:
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
 
-def commit(root, message):
+def commit(root, message) -> str:
     git(root, "add", "-A")
     git(root, "commit", "-qm", message)
     return git(root, "rev-parse", "HEAD")
 
 
-def sha(text):
+def sha(text) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
 @pytest.fixture
-def checkout(tmp_path, monkeypatch):
+def checkout(tmp_path, monkeypatch) -> SimpleNamespace:
     """A run at one commit, main moving on, and a PR branched from the new main."""
     root = tmp_path / "repository"
     git(tmp_path, "init", "-q", "-b", "main", str(root))
@@ -63,7 +64,7 @@ def checkout(tmp_path, monkeypatch):
     return SimpleNamespace(root=root, run_head=run_head)
 
 
-def environment(**extra):
+def environment(**extra) -> dict[str, Any]:
     return {
         "kind": "environment",
         "sourceSHA256": {
@@ -76,7 +77,7 @@ def environment(**extra):
     }
 
 
-def record_trace(root, *records, name=TRACE):
+def record_trace(root, *records, name=TRACE) -> None:
     path = root / name
     path.parent.mkdir(parents=True, exist_ok=True)
     text = "".join(json.dumps(record) + "\n" for record in records)
@@ -87,14 +88,16 @@ def record_trace(root, *records, name=TRACE):
         path.write_text(text)
 
 
-def uncaught(message):
+def uncaught(message) -> str:
     return (
         "node:internal/modules/run_main:123\n    triggerUncaughtException(\n"
         f"AssertionError [ERR_ASSERTION]: {message}\n    at file:///verify.mjs:1:1\n"
     )
 
 
-def fake_node(monkeypatch, *, strict=None, lenient=None, stdout="ok - claim\n"):
+def fake_node(
+    monkeypatch, *, strict=None, lenient=None, stdout="ok - claim\n"
+) -> list[list[str]]:
     """Stand in for Node: each run fails with the stderr the test names, if any."""
     original = subprocess.run
     calls = []
@@ -112,7 +115,7 @@ def fake_node(monkeypatch, *, strict=None, lenient=None, stdout="ok - claim\n"):
     return calls
 
 
-def check(*arguments, trace=TRACE):
+def check(*arguments, trace=TRACE) -> int:
     return trace_drift.main(["--main", "main", VERIFIER, trace, *arguments])
 
 

@@ -23,6 +23,7 @@ import factories
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
+    current,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -65,7 +66,7 @@ from dashpot.repository.cleanup.finished_worktrees import (
 )
 from dashpot.repository.cleanup.targets import FinishedVerdict, SubagentListing
 from dashpot.ui import launch
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.cleanup_view import CleanupChoice
 from dashpot.ui.finished_view import (
     FinishedRemovalScreen,
@@ -199,9 +200,8 @@ async def open_list(
     await wait_until(lambda: first_load_landed(app))
     await focus_row(app, pilot, "worktrees-pane", key)
     await pilot.press("X")
-    await wait_until(lambda: isinstance(app.screen, FinishedWorktreesScreen))
-    screen = app.screen
-    assert isinstance(screen, FinishedWorktreesScreen)
+    await wait_until(lambda: isinstance(current_screen(app), FinishedWorktreesScreen))
+    screen = current(app, FinishedWorktreesScreen)
     await wait_until(lambda: bool(screen.query("#finished-cancel")))
     await settle_screen(app, pilot, "the finished Worktrees")
     return screen
@@ -210,9 +210,8 @@ async def open_list(
 async def confirm(app: DashpotApp, pilot: Pilot[None]) -> FinishedRemovalScreen:
     """Confirm the open list and wait for the removals' own screen."""
     app.screen.query_one("#finished-confirm", Button).press()
-    await wait_until(lambda: isinstance(app.screen, FinishedRemovalScreen))
-    screen = app.screen
-    assert isinstance(screen, FinishedRemovalScreen)
+    await wait_until(lambda: isinstance(current_screen(app), FinishedRemovalScreen))
+    screen = current(app, FinishedRemovalScreen)
     await wait_until(lambda: bool(screen.query("#finished-leave")))
     return screen
 
@@ -269,7 +268,7 @@ async def test_one_confirmation_removes_exactly_what_is_left_selected() -> None:
         await wait_until(lambda: collector.calls == 2)
 
         await pilot.press("enter")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -282,7 +281,7 @@ async def test_cancelling_removes_nothing_and_lets_the_project_go() -> None:
     async with app.run_test(size=(120, 50)) as pilot:
         await open_list(app, pilot)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
         assert cleaner.confirmed == []
         assert app.cleanups.cleaning == {}
@@ -446,7 +445,7 @@ async def test_an_empty_list_says_why_and_offers_nothing_to_confirm() -> None:
         assert not screen.query("#finished-confirm")
         assert app.focused is screen.query_one("#finished-cancel", Button)
         await pilot.press("a", "enter")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         assert app.cleanups.cleaning == {}
 
 
@@ -480,13 +479,13 @@ async def test_leaving_while_removals_run_stops_after_the_one_in_progress() -> N
         await pilot.press("escape")
         await wait_until(lambda: screen.stopping)
         # It stays open: what happened to each must still be shown.
-        assert app.screen is screen
+        assert current_screen(app) is screen
         assert text_of(app, "#finished-progress") == (
             "Removing 1 of 3: one; stopping after it"
         )
         assert app.cleanups.cleaning == {PROJECT: "finished Worktrees"}
         await pilot.press("escape")
-        assert app.screen is screen
+        assert current_screen(app) is screen
         cleaner.release.set()
         await wait_until(lambda: screen.finished)
 
@@ -496,7 +495,7 @@ async def test_leaving_while_removals_run_stops_after_the_one_in_progress() -> N
         assert "left     /repo.worktrees/zed" in text_of(app, "#finished-report")
         assert str(screen.query_one("#finished-leave", Button).label) == "Close"
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -627,7 +626,7 @@ async def test_a_second_press_of_the_button_confirms_nothing_more() -> None:
         close = removing.query_one("#finished-leave", Button)
         close.press()
         close.press()
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         await pilot.pause()
 
 
@@ -765,7 +764,7 @@ async def test_the_key_is_in_the_footer_and_the_legend_under_a_stable_id() -> No
         assert binding.id == "worktrees.remove-finished"
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         await wait_until(lambda: "Remove finished" in legend_keys_text(app))
 
 

@@ -31,7 +31,7 @@ from dashpot.observation.issue_list import row_key
 from dashpot.ui.app import DashpotApp
 from dashpot.ui.issue_table import DEFAULT_COLUMNS
 from dashpot.ui.list_pane import ListRow
-from helpers import settled, wait_until
+from helpers import reread, settled, wait_until
 
 
 @pytest.mark.asyncio
@@ -610,22 +610,26 @@ async def test_o_cycles_the_lifecycle_filter_through_the_select() -> None:
                 == row_key("issue", closed_issue.id)
             )
         )
-        assert app.query_screen.list_queries.issues.lifecycle == "closed"
-        assert app.queries.navigation["issues"].request.state == "closed"
+        assert (
+            reread(lambda: app.query_screen.list_queries.issues.lifecycle) == "closed"
+        )
+        assert (
+            reread(lambda: app.queries.navigation["issues"].request.state) == "closed"
+        )
         assert str(count.render()) == page_summary(1)
         assert pane_title(app.query_screen, "#issues-pane") == inventory
 
         await pilot.press("o")
         await wait_until(lambda: state.value == "all")
         await wait_until(lambda: table.row_count == 3)
-        assert app.queries.navigation["issues"].request.state == "all"
+        assert reread(lambda: app.queries.navigation["issues"].request.state) == "all"
         assert str(count.render()) == page_summary(3)
         assert pane_title(app.query_screen, "#issues-pane") == inventory
 
         await pilot.press("o")
         await wait_until(lambda: state.value == "open")
         await wait_until(lambda: table.row_count == 2)
-        assert app.queries.navigation["issues"].request.state == "open"
+        assert reread(lambda: app.queries.navigation["issues"].request.state) == "open"
         assert str(count.render()) == page_summary(2)
         assert pane_title(app.query_screen, "#issues-pane") == inventory
 

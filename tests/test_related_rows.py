@@ -1,18 +1,34 @@
+from collections.abc import Iterable
 from dataclasses import replace
 
 import pytest
 
 from app_harness import issue, issue_rows
-from dashpot.core.model import AgentRun
-from dashpot.observation.issue_list import IssueListQuery
+from dashpot.core.model import AgentRun, WorkspaceSnapshot
+from dashpot.observation.issue_list import (
+    IssueListQuery,
+    IssueListRow,
+    IssueListSummary,
+)
+from dashpot.observation.list_result import ListResult
 from dashpot.observation.observation_store import WorkspaceObservationStore
 from dashpot.observation.paged_store import PagedObservationStore
-from dashpot.observation.related_rows import query_related_rows
+from dashpot.observation.related_rows import (
+    FocusedSource,
+    RelatedRows,
+    query_related_rows,
+)
 from factories import agent_run, project, target, workspace
+from helpers import snapshot_of
 from test_branch_list import local
 
 
-def records(store, query=IssueListQuery(), *, issues=None):
+def records(
+    store: WorkspaceObservationStore,
+    query=IssueListQuery(),
+    *,
+    issues: Iterable[IssueListRow] | None = None,
+) -> tuple[FocusedSource, ...]:
     """Every pane's rows from ``store``, as the dashboard hands them over."""
     return (
         *store.query_sessions().rows,
@@ -22,7 +38,9 @@ def records(store, query=IssueListQuery(), *, issues=None):
     )
 
 
-def listed_issues(store, query=IssueListQuery()):
+def listed_issues(
+    store, query=IssueListQuery()
+) -> ListResult[IssueListRow, IssueListSummary]:
     """The Issue page's rows over what ``store`` holds, as the dashboard lists them.
 
     A dashboard's store lists the page it accepted; a seeded store lists the
@@ -33,7 +51,7 @@ def listed_issues(store, query=IssueListQuery()):
     return issue_rows(store.checkpoint(), query)
 
 
-def query_source(store, source, *, issues=None):
+def query_source(store, source, *, issues=None) -> RelatedRows:
     return query_related_rows(source, records(store, issues=issues))
 
 
@@ -143,7 +161,7 @@ def test_branch_highlights_all_checked_out_worktrees_without_sessions():
     alpha = snapshot.projects[0]
     alpha = alpha.model_copy(
         update={
-            "snapshot": alpha.snapshot.model_copy(
+            "snapshot": snapshot_of(alpha).model_copy(
                 update={
                     "observation_targets": (
                         target("/alpha", branch="main"),
@@ -172,7 +190,7 @@ def test_branch_highlights_all_checked_out_worktrees_without_sessions():
     assert not result.sessions and not result.issues
 
 
-def related_snapshot(*, runs=None, bindings=None):
+def related_snapshot(*, runs=None, bindings=None) -> WorkspaceSnapshot:
     first = issue("alpha#1", "First", projectId="project:alpha")
     second = issue("alpha#2", "Second", projectId="project:alpha")
     alpha = project(
@@ -202,7 +220,7 @@ def related_snapshot(*, runs=None, bindings=None):
     return workspace(alpha, beta, runs=runs, issue_runs=bindings)
 
 
-def related(store, run_id, query=IssueListQuery()):
+def related(store, run_id, query=IssueListQuery()) -> RelatedRows:
     return query_related_rows(
         next(
             (row for row in store.query_sessions().rows if row.session.id == run_id),

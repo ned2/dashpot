@@ -15,11 +15,13 @@ import json
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from threading import Event, Lock
-from typing import Protocol
+from typing import Any, Protocol
 
+from textual.app import App
 from textual.dom import DOMNode
 from textual.geometry import Region
 from textual.pilot import Pilot
+from textual.screen import Screen
 from textual.widgets import Select
 from textual.widgets._footer import FooterKey
 
@@ -74,7 +76,7 @@ from dashpot.repository.cleanup import CleanupAdapter, FinishedCleanupAdapter
 from dashpot.repository.fetch import RemoteFetcher
 from dashpot.repository.worktree_launcher import LauncherConfiguration
 from dashpot.sessions.session_panes import PaneShower
-from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen
+from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen, current_screen
 from dashpot.ui.attendance import Attendance
 from dashpot.ui.cleanup_view import CleanupScreen
 from dashpot.ui.detail_fields import detail_items_text
@@ -710,7 +712,7 @@ async def show_query_peer(
     test reading geometry once the switch is seen could read a passing layout.
     """
     await pilot.press("2")
-    await wait_until(lambda: app.screen is app.query_screen)
+    await wait_until(lambda: current_screen(app) is app.query_screen)
     await settle_screen(app, pilot, "the query peer")
     return app.query_screen
 
@@ -745,16 +747,21 @@ async def open_issue_view(app: DashpotApp, pilot: Pilot[None]) -> IssueScreen:
     updates its panes once they land; a test that read them earlier would
     read the projection before them.
     """
-    if app.screen is not app.query_screen:
+    if current_screen(app) is not app.query_screen:
         await show_query_peer(app, pilot)
     app.query_screen.issue_table().focus()
     await pilot.press("enter")
     await wait_until(
-        lambda: isinstance(app.screen, IssueScreen) and not app.queries.busy
+        lambda: isinstance(current_screen(app), IssueScreen) and not app.queries.busy
     )
     await settle_screen(app, pilot, "the Issue view")
-    screen = app.screen
-    assert isinstance(screen, IssueScreen)
+    return current(app, IssueScreen)
+
+
+def current[S: Screen[Any]](app: App[Any], kind: type[S]) -> S:
+    """The screen the app is showing, which the test expects to be a ``kind``."""
+    screen = current_screen(app)
+    assert isinstance(screen, kind)
     return screen
 
 
@@ -766,7 +773,7 @@ def mounted_cleanup_preview(app: DashpotApp) -> CleanupScreen | None:
     its mount handler, so a test that read the preview as soon as it became
     the current screen could read it half built.
     """
-    screen = app.screen
+    screen = current_screen(app)
     return screen if isinstance(screen, CleanupScreen) and screen.is_mounted else None
 
 
@@ -784,7 +791,7 @@ def mounted_runtime_screen(app: DashpotApp) -> RuntimeScreen | None:
     every widget it composes, and it has drawn the tab it opened on. The
     Footer's keys come later: wait on them with ``footer_showing``.
     """
-    screen = app.screen
+    screen = current_screen(app)
     return screen if isinstance(screen, RuntimeScreen) and screen.is_mounted else None
 
 

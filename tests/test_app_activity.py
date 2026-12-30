@@ -1,14 +1,19 @@
+from collections.abc import Iterable
 from dataclasses import replace
 from threading import Event
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from rich.segment import Segment
+from rich.style import Style
 from rich.text import Text
 from textual.widgets._toast import Toast
 
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
+    current,
     dashboard_app,
     first_load_landed,
     footer_keys,
@@ -24,32 +29,36 @@ from dashpot.sessions.hook_records import HookRecord, HookRecordStore
 from dashpot.sessions.processes import ProcessIdentity
 from dashpot.sessions.session_panes import SessionPaneError
 from dashpot.sessions.work_store import ActiveWork, SessionProcess, WorkStore
+from dashpot.ui.app import current_screen
 from dashpot.ui.column_editor import IssueColumnEditor
+from dashpot.ui.focus_table import FocusCursorTable
 from dashpot.ui.glyphs import SESSION_STATE_GLYPHS
 from dashpot.ui.issue_table import IssueTableViewState
 from dashpot.ui.keyed_table import capture_selection
 from dashpot.ui.marked_widgets import MarkedSelectionList
 from dashpot.ui.session_table import SessionTable
 from factories import agent_run, hook_record_document, target
-from helpers import present, settled, wait_until
-from test_app_query_pages import application
+from helpers import present, required, settled, snapshot_of, wait_until
+from test_app_query_pages import application, coordinator_of
 from test_app_worktree_launcher import WorktreeCollector
 from test_related_rows import query_source, related, related_snapshot
 
 RELATED_ACTIVITY_BACKGROUNDS = {"textual-dark": "#3c1e70", "textual-light": "#e2d9ff"}
 
 
-def background(style):
+def background(style: Style | None) -> str | None:
     """The hex background a rendered style paints, or nothing unpainted."""
     if style is None or style.bgcolor is None or style.bgcolor.triplet is None:
         return None
     return style.bgcolor.triplet.hex
 
 
-def activity_cell(table, line):
+def activity_cell(
+    table: FocusCursorTable[Any], line: Iterable[Segment]
+) -> list[Segment]:
     """The segments of a rendered row's first cell, its agent-activity cell."""
     width = table.ordered_columns[0].get_render_width(table)
-    cell = []
+    cell: list[Segment] = []
     for segment in line:
         if width <= 0:
             break
@@ -211,18 +220,18 @@ async def test_refresh_for_each_new_source_follows_visible_key_and_clears_remove
         assert not any(target.related_rows for target in tables.values())
 
 
-def destination_tables(app):
+def destination_tables(app) -> tuple[FocusCursorTable[Any], ...]:
     return (
         app.dashboard.worktrees_pane().table,
         app.dashboard.branches_pane().table,
     )
 
 
-def emphasis(app):
+def emphasis(app) -> tuple[frozenset[str], ...]:
     return tuple(table.related_rows for table in destination_tables(app))
 
 
-def expected(app, run_id):
+def expected(app, run_id) -> tuple[frozenset[str], frozenset[str]]:
     rows = related(app.store, run_id, app.query_screen.list_queries.issues)
     return rows.worktrees, rows.branches
 
@@ -331,13 +340,14 @@ async def test_activity_alignment_freezing_and_theme_colors(size):
     # the binding, and the two only agree on an observation shaped like that.
     snapshot = related_snapshot(bindings={"I_alpha#2": ["one"]})
     project = snapshot.projects[0]
-    targets = list(project.snapshot.observation_targets)
+    observed = snapshot_of(project)
+    targets = list(observed.observation_targets)
     targets[0] = targets[0].model_copy(update={"path": "/" + "long-path-" * 35})
     runs = list(snapshot.agent_runs)
     runs[0] = runs[0].model_copy(update={"observation_target": targets[0].path})
     project = project.model_copy(
         update={
-            "snapshot": project.snapshot.model_copy(
+            "snapshot": observed.model_copy(
                 update={"observation_targets": tuple(targets)}
             )
         }
@@ -545,13 +555,12 @@ async def test_column_editor_normalizes_old_choices_and_keeps_activity_fixed():
         app.query_screen.issue_table().focus()
         await pilot.pause()
         await pilot.press("c")
-        editor = app.screen
-        assert isinstance(editor, IssueColumnEditor)
+        editor = current(app, IssueColumnEditor)
         assert "agent_state" not in editor.column_order
         assert editor.column_order[:2] == ["title", "number"]
         editor.query_one(MarkedSelectionList).deselect_all()
         await pilot.click("#column-apply")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         assert app.query_screen.issue_table_controller.issue_view.columns == (
             "agent_state",
         )
@@ -563,7 +572,7 @@ async def test_offscreen_related_worktree_is_styled_only_when_person_scrolls():
     project = snapshot.projects[0]
     project = project.model_copy(
         update={
-            "snapshot": project.snapshot.model_copy(
+            "snapshot": snapshot_of(project).model_copy(
                 update={
                     "observation_targets": tuple(
                         target(f"/tree-{index:02}") for index in range(20)
@@ -601,11 +610,11 @@ async def test_issue_pages_never_join_dashboard_relationship_emphasis(
     app = application(tmp_path, collector=WorktreeCollector(tmp_path))
     run = agent_run(
         "run",
-        app.queries.sources["issues"].context.project_id,
+        required(app.queries.sources["issues"].context).project_id,
         issue_id="I_1",
         target_path=str(tmp_path),
     )
-    app.observations.scheduler.agent_observer = lambda targets: ([run], [])
+    coordinator_of(app).agent_observer = lambda targets: ([run], [])
     async with app.run_test(size=(150, 55)) as pilot:
         await wait_until(lambda: "I_1" in app.store.resolved and not app.queries.busy)
         request_identities = Mock(wraps=app.request_identities)
@@ -621,13 +630,15 @@ async def test_issue_pages_never_join_dashboard_relationship_emphasis(
         app.query_screen.issue_table().focus()
         await pilot.press("n")
         await wait_until(
-            lambda: app.queries.navigation["issues"].page.issues[0].id == "I_2"
+            lambda: (
+                required(app.queries.navigation["issues"].page).issues[0].id == "I_2"
+            )
         )
         await pilot.press("1")
         await pilot.pause()
         assert not app.query_screen.issue_table().related_rows
         assert app.dashboard.worktrees_pane().table.related_rows
-        assert app.queries.navigation["issues"].page.issues[0].id == "I_2"
+        assert required(app.queries.navigation["issues"].page).issues[0].id == "I_2"
 
 
 @pytest.mark.asyncio
@@ -650,7 +661,7 @@ async def test_paged_cursor_survives_observed_hook_session_starting_issue_work(
         )
     )
     app = application(tmp_path, collector=WorktreeCollector(tmp_path))
-    app.observations.scheduler.agent_observer = lambda targets: observe_agent_runs(
+    coordinator_of(app).agent_observer = lambda targets: observe_agent_runs(
         targets, hooks, lookup=present(process)
     )
     async with app.run_test(size=(150, 55)):

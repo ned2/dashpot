@@ -19,6 +19,7 @@ from app_harness import (
     PROJECT_ID,
     SequenceCollector,
     await_runtime_screen,
+    current,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -50,7 +51,7 @@ from dashpot.core.runtime_events import (
     read_runtime_event,
 )
 from dashpot.core.timestamps import observed_instant
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.detail_fields import DetailFields
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.marked_widgets import MarkedCheckbox
@@ -60,7 +61,7 @@ from dashpot.ui.runtime_events_view import (
     event_summary,
 )
 from dashpot.ui.runtime_view import RuntimeScreen
-from helpers import settled, wait_until
+from helpers import reread, settled, wait_until
 from test_runtime_stats import (
     Clock,
     end_after,
@@ -168,22 +169,22 @@ async def test_e_and_s_open_one_full_screen_on_their_tab_and_switch_between_them
 
         # A tab's own key does nothing; the other's switches to it.
         await pilot.press("e")
-        assert app.screen is screen and screen.tab == "events"
+        assert current_screen(app) is screen and screen.tab == "events"
         await pilot.press("s")
         await wait_until(lambda: screen.tab == "stats")
         await footer_showing(app, ["e"], without=["s"])
         await pilot.press("s")
-        assert app.screen is screen and screen.tab == "stats"
+        assert current_screen(app) is screen and reread(lambda: screen.tab) == "stats"
         await pilot.press("e")
         await wait_until(lambda: screen.tab == "events")
 
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
         stats = await open_runtime(app, pilot, "s")
         assert stats.tab == "stats"
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -198,25 +199,25 @@ async def test_the_runtime_screen_opens_from_either_peer_screen_and_over_no_popu
         await pilot.press("e")
         await await_runtime_screen(app)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         await pilot.press("e", "s")
         await pilot.pause()
-        assert isinstance(app.screen, LegendScreen)
+        assert isinstance(current_screen(app), LegendScreen)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         issue_view = await open_issue_view(app, pilot)
         await footer_showing(app, ["escape"], without=["e", "s"])
         await pilot.press("e", "s")
         await pilot.pause()
-        assert app.screen is issue_view
+        assert current_screen(app) is issue_view
         # Nor does the action open it when something calls it there directly.
         app.action_runtime_stats()
         await pilot.pause()
-        assert app.screen is issue_view
+        assert current_screen(app) is issue_view
 
 
 @pytest.mark.asyncio
@@ -237,16 +238,15 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
         await show_query_peer(app, pilot)
         assert runtime <= titles()
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         assert not runtime & titles()
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         await pilot.press("ctrl+p")
-        await wait_until(lambda: isinstance(app.screen, CommandPalette))
+        await wait_until(lambda: isinstance(current_screen(app), CommandPalette))
         await pilot.press(*"runtimestats")
-        palette = app.screen
-        assert isinstance(palette, CommandPalette)
+        palette = current(app, CommandPalette)
         matches = palette.query_one(CommandList)
 
         def highlighted() -> str:
@@ -260,7 +260,7 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
         screen = await await_runtime_screen(app)
         assert screen.tab == "stats"
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
 
 @pytest.mark.asyncio
@@ -400,7 +400,7 @@ async def test_the_filters_narrow_the_rows_and_last_the_run(tmp_path: Path) -> N
         assert detail(app) == {"": "no events match these filters"}
 
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         reopened = await open_runtime(app, pilot)
         assert reopened.query_one("#runtime-kind", Select).value == "hook.outcome"
         assert reopened.query_one("#runtime-errors", MarkedCheckbox).value
@@ -764,7 +764,7 @@ async def test_the_legend_lists_the_runtime_keys(tmp_path: Path) -> None:
     async with app.run_test(size=(120, 60)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         keys = squeezed(legend_keys_text(app))
         assert "e Runtime Events" in keys
         assert "s Runtime Stats" in keys

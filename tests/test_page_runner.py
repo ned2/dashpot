@@ -34,6 +34,7 @@ from dashpot.ui.messages import IdentitiesFinished, PageFinished
 from dashpot.ui.page_runner import PageRunner
 from dashpot.ui.refresh_spans import Refresh
 from factories import local_issue_document, write_project_config
+from helpers import reread
 
 
 @dataclass
@@ -197,8 +198,9 @@ def test_a_request_for_a_busy_key_waits_and_only_the_latest_runs() -> None:
     assert isinstance(latest, PageFinished)
     assert latest.ticket.request.query == "Sec"
     pages.finish_page(latest)
-    assert pages.navigation["issues"].page is not None
-    assert pages.navigation["issues"].page.issues[0].title == "Second"
+    page = reread(lambda: pages.navigation["issues"].page)
+    assert page is not None
+    assert page.issues[0].title == "Second"
     assert pages.queued == {}
 
 
@@ -291,7 +293,7 @@ def test_a_refresh_after_a_local_issue_edit_restarts_at_page_one(
     restarted = _landed(host.pop_call("issues"))
     assert restarted.ticket.request.cursor is None
     pages.finish_page(restarted)
-    page = navigation.page
+    page = reread(lambda: navigation.page)
     assert page is not None and page.status == "fresh"
     assert [issue.number for issue in page.issues] == [1]
     assert navigation.index == 0 and navigation.error is None
@@ -476,7 +478,7 @@ def test_a_refresh_tick_skips_a_busy_key_and_ends_with_its_last_query() -> None:
         landed = call.land()
         assert isinstance(landed, PageFinished)
         pages.finish_page(landed)
-    assert first.ended
+    assert reread(lambda: first.ended)
 
     by_parent = {
         refresh.span.span_id: sorted(
@@ -561,7 +563,7 @@ def test_a_queued_request_keeps_the_refresh_that_asked_for_it() -> None:
     pages.finish_page(latest)
     pages.finish_page(_landed(host.pop_call("pull-requests")))
 
-    assert pressed.ended
+    assert reread(lambda: pressed.ended)
 
     def under(refresh: Refresh) -> list[tuple[str, str | None]]:
         spans = query_spans(log)

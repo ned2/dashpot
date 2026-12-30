@@ -225,9 +225,14 @@ def test_a_hook_process_failure_is_recorded_and_never_blocks(
         destination=EventLogDestination(tmp_path),
     )
 
+    # ty would take a bare `raise` here to end the test: it does not see that
+    # the context manager suppresses the exception.
+    def fail() -> None:
+        raise failure
+
     with hook.hook_process(log, label="Codex") as run:
         run.event = {"hook_event_name": "Stop"}
-        raise failure
+        fail()
 
     assert run.exit_code == hook.NON_BLOCKING_FAILURE_EXIT_CODE
     assert capsys.readouterr().err == f"dashpot Codex hook: {failure}\n"

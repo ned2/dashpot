@@ -30,7 +30,7 @@ from app_harness import (
     workspace_snapshot,
 )
 from dashpot.queries.page_navigation import PageTicket
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.item_filter import ItemFilterBar
 from dashpot.ui.list_pane import ListColumn, ListPane, ListRow
 from dashpot.ui.pane_layout import PANE_MARGIN
@@ -747,7 +747,7 @@ async def test_an_issue_pane_below_its_minimum_collapses_to_its_frame() -> None:
             await pilot.pause()
             # The only shown table keeps focus rather than losing it.
             assert pull_requests.has_focus, key
-        assert app.screen is screen
+        assert current_screen(app) is screen
 
         await pilot.resize_terminal(120, 12)
         await wait_until(lambda: all(widget.display for widget in contents))

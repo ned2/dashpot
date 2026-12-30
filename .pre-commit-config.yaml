@@ -66,6 +66,17 @@ repos:
         pass_filenames: false
         require_serial: true
 
+      # ty reports nothing in code it takes to be unreachable, so this asks it
+      # what it skipped. Whole-project for the same reason as ty.
+      - id: unreachable-code
+        name: no code that ty skips as unreachable
+        entry: uv run --locked python scripts/check_unreachable.py
+        language: system
+        types_or: [python, pyi, jupyter]
+        always_run: true
+        pass_filenames: false
+        require_serial: true
+
       - id: check-docs
         name: links in Markdown and in Python docstrings and comments, document frontmatter, ADR numbering, the generated indexes, and the code map
         entry: uv run --locked python scripts/maintain_docs.py

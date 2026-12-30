@@ -29,7 +29,7 @@ from dashpot.ui.review_table import ReviewTable
 from dashpot.ui.session_table import SessionTable
 from dashpot.ui.worktree_table import WorktreeTable
 from factories import agent_run
-from helpers import wait_until
+from helpers import reread, wait_until
 
 WORKTREE = "/work/fix[bold]x"
 
@@ -95,7 +95,7 @@ async def test_one_review_opens_at_a_time_whichever_pane_asks() -> None:
             release.set()
             await wait_until(lambda: not (sessions.reviewing or worktrees.reviewing))
             assert asked == [Path(WORKTREE)]
-            assert app.screen.active_bindings["d"].enabled
+            assert reread(lambda: app.screen.active_bindings["d"].enabled)
     finally:
         release.set()
 

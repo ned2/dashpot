@@ -4,12 +4,13 @@ import json
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import override
+from typing import Any, override
 from unittest.mock import patch
 
 import pydantic
 import pytest
 
+from dashpot.core.commands import CommandResult
 from dashpot.core.model import OpenBlocker
 from dashpot.github.github import (
     RATE_LIMIT_SELECTION,
@@ -19,18 +20,24 @@ from dashpot.github.github import (
 from dashpot.project.project_config import load_project_config
 from dashpot.queries.github_queries import GitHubQuerySource, validate_grouping
 from dashpot.queries.markdown_queries import MarkdownQuerySource
-from dashpot.queries.pages import InvalidContinuation, QueryPage, QueryRequest
+from dashpot.queries.pages import (
+    InvalidContinuation,
+    QueryPage,
+    QueryRequest,
+    ResolvedIssue,
+)
 from factories import (
     SequenceRunner,
     completed,
     local_issue_document,
     write_project_config,
 )
+from helpers import required
 from test_github_issues import PROJECT_ID, REPOSITORY_ID, issue_record
 from test_github_pull_requests import pull_request_node
 
 
-def context(principal="U_1", name="ned2/dashpot"):
+def context(principal="U_1", name="ned2/dashpot") -> dict[str, Any]:
     return {
         "repository": {"id": REPOSITORY_ID, "nameWithOwner": name},
         "viewer": {"id": principal},
@@ -45,7 +52,7 @@ def search(
     name="ned2/dashpot",
     opened=3,
     closed=5,
-):
+) -> dict[str, Any]:
     return {
         **context(principal, name),
         "totals": {
@@ -60,11 +67,11 @@ def search(
     }
 
 
-def batch(*nodes, principal="U_1"):
+def batch(*nodes, principal="U_1") -> dict[str, Any]:
     return {**context(principal), "nodes": list(nodes)}
 
 
-def hit(number):
+def hit(number) -> dict[str, Any]:
     return {
         "__typename": "Issue",
         "id": f"I_issue_{number}",
@@ -72,13 +79,13 @@ def hit(number):
     }
 
 
-def node(number):
+def node(number) -> dict[str, Any]:
     raw = issue_record(number)
     raw["__typename"] = "Issue"
     return raw
 
 
-def github(tmp_path, *answers, **options):
+def github(tmp_path, *answers, **options) -> tuple[GitHubQuerySource, SequenceRunner]:
     write_project_config(
         tmp_path,
         project_id=PROJECT_ID,
@@ -93,7 +100,7 @@ def github(tmp_path, *answers, **options):
     ), runner
 
 
-def markdown(tmp_path):
+def markdown(tmp_path) -> MarkdownQuerySource:
     write_project_config(
         tmp_path,
         project_id=PROJECT_ID,
@@ -486,8 +493,8 @@ def test_attributable_github_errors_preserve_siblings_and_auxiliary_failure(tmp_
         "unavailable",
         "resolved",
     ]
-    assert results[0].auxiliary.status == "unavailable"
-    assert results[2].auxiliary.status == "fresh"
+    assert required(results[0].auxiliary).status == "unavailable"
+    assert required(results[2].auxiliary).status == "fresh"
 
 
 def test_unattributable_error_never_becomes_known_absence(tmp_path):
@@ -622,7 +629,7 @@ def test_query_programmer_faults_escape_instead_of_becoming_stale(tmp_path, oper
             source.resolve_identities(["I_1"])
 
 
-def arguments(runner, prefix):
+def arguments(runner, prefix) -> list[str]:
     """Every recorded ``gh`` argument starting with ``prefix``, without it, in order."""
     return [
         argument.removeprefix(prefix)
@@ -632,7 +639,7 @@ def arguments(runner, prefix):
     ]
 
 
-def operations(runner):
+def operations(runner) -> list[str]:
     """The GraphQL operation each recorded ``gh`` call sent, in order."""
     return [query.split("(")[0] for query in arguments(runner, "query=query ")]
 
@@ -863,7 +870,7 @@ def test_a_pull_request_page_counts_merged_pull_requests_as_closed(tmp_path):
     assert "closed: pullRequests(states: [CLOSED, MERGED])" in query
 
 
-def refused(answer, *errors):
+def refused(answer, *errors) -> CommandResult:
     """A ``gh`` result carrying ``answer`` beside GraphQL ``errors``, as gh exits."""
     return completed(json.dumps({"data": answer, "errors": list(errors)}), returncode=1)
 
@@ -1056,7 +1063,7 @@ def test_only_an_issue_query_can_ask_for_ready_issues():
     assert QueryRequest(kind="issues", state="ready").state == "ready"
 
 
-def resolve_with_blocker_error(tmp_path, *path):
+def resolve_with_blocker_error(tmp_path, *path) -> ResolvedIssue:
     """Resolve Issue 1 while GitHub reports an error at one blockedBy path."""
     raw = node(1)
     node_path = ["nodes", 0, "blockedBy", *path]
@@ -1100,8 +1107,9 @@ def resolve_with_blocker_error(tmp_path, *path):
 def test_an_unreadable_blocker_fact_fails_only_the_auxiliary_facts(tmp_path, path):
     result = resolve_with_blocker_error(tmp_path, *path)
     assert result.outcome == "resolved"
-    assert result.auxiliary.status == "unavailable"
-    assert result.auxiliary.open_blockers is None
+    auxiliary = required(result.auxiliary)
+    assert auxiliary.status == "unavailable"
+    assert auxiliary.open_blockers is None
 
 
 @pytest.mark.parametrize(
@@ -1149,7 +1157,9 @@ def test_blockers_past_the_first_page_carry_their_facts(tmp_path):
     )
 
 
-def markdown_issue(directory, number, *, state="open", blocked_by=(), blocking=()):
+def markdown_issue(
+    directory, number, *, state="open", blocked_by=(), blocking=()
+) -> None:
     closed = state == "closed"
     (directory / f"{number}.md").write_text(
         local_issue_document(
@@ -1219,7 +1229,7 @@ def test_markdown_counts_a_blocker_that_only_the_blocking_issue_names(tmp_path):
 
     everything = source.query_page(QueryRequest(state="all")).page
     assert {
-        identity: tuple(auxiliary.open_blockers)
+        identity: tuple(required(auxiliary.open_blockers))
         for identity, auxiliary in everything.auxiliary.items()
     } == {
         "I_1": (),
@@ -1242,10 +1252,9 @@ def test_a_resolved_local_issue_carries_its_open_blockers_as_its_page_does(tmp_p
     page = source.query_page(QueryRequest()).page
     second, missing = source.resolve_identities(["I_2", "I_elsewhere"])
 
-    assert second.auxiliary.open_blockers == (
-        OpenBlocker(id="I_1", reference="issue-1", number=1),
-    )
-    assert second.auxiliary.open_blockers == page.auxiliary["I_2"].open_blockers
+    open_blockers = required(second.auxiliary).open_blockers
+    assert open_blockers == (OpenBlocker(id="I_1", reference="issue-1", number=1),)
+    assert open_blockers == page.auxiliary["I_2"].open_blockers
     assert missing.outcome == "not-resolved" and missing.auxiliary is None
 
 
@@ -1291,7 +1300,7 @@ def test_markdown_source_that_cannot_observe_has_no_last_good_page(tmp_path):
     assert source.query_page(QueryRequest()).page.status == "unavailable"
 
 
-def _refuse_markdown_collection(tmp_path, refusal):
+def _refuse_markdown_collection(tmp_path, refusal) -> OSError | None:
     """Leave ``markdown(tmp_path)``'s collection in the state ``refusal`` names.
 
     A refusal the files cannot produce returns the read failure to raise.
@@ -1498,7 +1507,9 @@ def test_continuation_under_an_edited_configuration_keeps_no_old_page(tmp_path):
     assert source.query_page(later).page.status == "unavailable"
 
 
-def reading(answer, remaining, *, limit=5000, reset_at="2026-09-27T13:00:00Z"):
+def reading(
+    answer, remaining, *, limit=5000, reset_at="2026-09-27T13:00:00Z"
+) -> dict[str, Any]:
     """``answer`` with the rate limit GitHub reports beside it."""
     return {
         **answer,

@@ -11,7 +11,7 @@ from textual import events
 from textual.pilot import Pilot
 from textual.widgets import Select
 
-from app_harness import footer_showing, legend_keys_text, settle_screen
+from app_harness import current, footer_showing, legend_keys_text, settle_screen
 from dashpot.core.event_filter import (
     FAILED_REFRESHES,
     LAST_REFRESH_REQUESTS,
@@ -26,13 +26,13 @@ from dashpot.core.runtime_events import (
     GitHubRequestAttributes,
     QueryAttributes,
 )
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.marked_widgets import MarkedCheckbox
 from dashpot.ui.runtime_events_view import EventsPane
 from dashpot.ui.runtime_stats_view import RuntimeStatsPane, StatsSection
 from dashpot.ui.runtime_view import RuntimeScreen
-from helpers import settled, wait_until
+from helpers import reread, settled, wait_until
 from test_runtime_stats import (
     HOUR,
     Clock,
@@ -184,8 +184,7 @@ async def click_figure(
 
 
 async def events_shown(app: DashpotApp, pilot: Pilot[None]) -> None:
-    screen = app.screen
-    assert isinstance(screen, RuntimeScreen)
+    screen = current(app, RuntimeScreen)
     await wait_until(lambda: screen.tab == "events" and app.focused is event_table(app))
     await settle_screen(app, pilot, "the Events tab")
 
@@ -253,7 +252,7 @@ async def test_a_figure_of_zero_opens_no_events(
             assert rows(app) == []
             assert match_text(app).startswith("0 of ")
             await pilot.press("escape")
-            await wait_until(lambda: app.screen is app.dashboard)
+            await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -560,7 +559,7 @@ async def test_a_section_neither_filled_nor_laid_out_takes_no_cursor(
         # Filled while its tab is hidden, a section's rows lie nowhere yet.
         pane.update_stats()
         pane.action_move_row(1)
-        assert pane.sections[0].highlighted == 0
+        assert reread(lambda: pane.sections[0].highlighted) == 0
         assert pane.sections[0].row_region() is None
 
 
@@ -641,9 +640,9 @@ async def test_the_legend_lists_the_figure_and_filter_keys(tmp_path: Path) -> No
     async with app.run_test(size=(120, 60)) as pilot:
         screen = await open_runtime(app, pilot, "s")
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Show Events") for line in lines)
         assert any(line.endswith("Clear Filters") for line in lines)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is screen)
+        await wait_until(lambda: current_screen(app) is screen)

@@ -2,6 +2,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from threading import Barrier
 from types import SimpleNamespace
 
@@ -17,6 +18,7 @@ from dashpot.sessions.hook_scan import (
     read_hook_record,
     sessions_at_worktree,
 )
+from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.session_identity import IssueWorkError, identify_agent_session
 from dashpot.sessions.work import start_issue_work, stop_issue_work
 from dashpot.sessions.work_store import (
@@ -34,7 +36,7 @@ A = "session-a"
 B = "session-b"
 
 
-def setup_sessions(tmp_path):
+def setup_sessions(tmp_path: Path) -> tuple[Path, Path, list[Path]]:
     a, b = tmp_path / "a", tmp_path / "b"
     hook_record(a, A, "codex", CODEX, at=EARLIER)
     hook_record(b, B, "codex", CODEX, at=LATER)
@@ -147,7 +149,7 @@ def test_session_end_distinct_process_is_a_passing_control(tmp_path):
 
 
 @pytest.fixture
-def roots(tmp_path, monkeypatch):
+def roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     a, b, stores = setup_sessions(tmp_path)
     monkeypatch.setattr(work_module, "worktree_root", lambda path: path)
     monkeypatch.setattr(work_module, "repository_worktrees", lambda root: [a, b])
@@ -167,13 +169,15 @@ def roots(tmp_path, monkeypatch):
     return a, b
 
 
-def start(root, session_id, issue="I_a"):
+def start(root, session_id, issue="I_a") -> list[str]:
     return start_issue_work(
         root, issue, lookup=present(CODEX), environ={"CODEX_THREAD_ID": session_id}
     )
 
 
-def recorded(root, session_id=A, *, key="legacy-process-key", process=CODEX):
+def recorded(
+    root, session_id=A, *, key="legacy-process-key", process=CODEX
+) -> ActiveWork:
     return ActiveWork(
         session_key=key,
         harness="codex",
@@ -637,7 +641,9 @@ def test_work_store_start_cannot_overwrite_occupied_state(tmp_path):
         assert store.active()[0] == [before]
 
 
-def resumed_at_a_loop(roots, tmp_path):
+def resumed_at_a_loop(
+    roots, tmp_path: Path
+) -> tuple[Path, HookRecord, ProcessIdentity, ProcessLookup]:
     """A resumed Codex client whose hook record, kept at B, names a symlink loop."""
     _a, b = roots
     loop = tmp_path / "loop"

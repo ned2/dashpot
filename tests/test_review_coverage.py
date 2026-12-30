@@ -17,12 +17,12 @@ from scripts import review_coverage
 del sys.path[:2]
 
 
-def commit_checkout(root, message):
+def commit_checkout(root, message) -> None:
     subprocess.run(["git", "-C", str(root), "commit", "-qm", message], check=True)
 
 
 @pytest.fixture
-def checkout(tmp_path, monkeypatch):
+def checkout(tmp_path: Path, monkeypatch) -> Path:
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     (tmp_path / ".gitignore").write_text(".review-coverage/\nignored/\n")
     (tmp_path / "module.py").write_text("value = 1\n")
@@ -32,7 +32,7 @@ def checkout(tmp_path, monkeypatch):
     return tmp_path
 
 
-def fake_pytest(monkeypatch, action):
+def fake_pytest(monkeypatch, action) -> None:
     original = subprocess.run
 
     def run(command, *args, **kwargs):
@@ -45,7 +45,7 @@ def fake_pytest(monkeypatch, action):
     monkeypatch.setattr(review_coverage.subprocess, "run", run)
 
 
-def report(root):
+def report(root) -> None:
     (root / review_coverage.REPORT_DIRECTORY / "coverage.json").write_text(
         '{"totals": {}}\n'
     )
