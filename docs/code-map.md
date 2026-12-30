@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-31
 ---
 
 # Code map
@@ -214,6 +214,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | --- | --- | --- |
 | Dashboard | [`ui/launch.py`](../src/dashpot/ui/launch.py) | Assembles the dashboard around one collector and runs it until it closes. |
 | Peer Screen | [`ui/app.py`](../src/dashpot/ui/app.py) | `DashpotApp` and its two Peer Screens, `DashboardScreen` and `IssuesPullRequestsScreen`, with their panes. |
+| | [`ui/peer_screen.py`](../src/dashpot/ui/peer_screen.py) | What both Peer Screens share so a switch neither restyles a screen nor rebuilds a Footer that has not changed. |
 | | [`dashpot.tcss`](../src/dashpot/dashpot.tcss) | The dashboard's stylesheet, which `ui/app.py` loads from the package root. |
 | | [`ui/messages.py`](../src/dashpot/ui/messages.py) | The messages the dashboard posts to itself: off-loop outcomes and a layout. |
 | | [`ui/status_bar.py`](../src/dashpot/ui/status_bar.py) | Renders navigation and exact Project Totals on both Peer Screens. |

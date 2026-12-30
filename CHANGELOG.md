@@ -682,6 +682,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   managed daemon. A record written before loses the rest when Dashpot next writes
   or removes it, once you have upgraded. `ps` can still show a command line, so
   keep secrets off it.
+- Switch between the Dashboard and Issues & Pull Requests with much less lag.
+  Each switch rebuilt both screens' Footers and restyled every widget of the screen
+  it showed, though neither had usually changed.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

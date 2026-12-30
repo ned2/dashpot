@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-06
+date: 2026-12-31
 ---
 
 # Textual implementation notes for Dashpot
@@ -35,7 +35,7 @@ DashpotApp
 │   │   │   └── branches-pane (ListPane)
 │   │   └── alert (layer: readout, dock: bottom)
 │   ├── diagnostics
-│   └── Footer
+│   └── PeerFooter
 └── IssuesPullRequestsScreen
     ├── PeerStatusBar
     ├── query-body (PeerBody)
@@ -46,7 +46,7 @@ DashpotApp
     │   │       └── IssueTable (#issues)
     │   └── alert (layer: readout, dock: bottom)
     ├── diagnostics
-    └── Footer
+    └── PeerFooter
 ```
 
 The list panes come from `DASHBOARD_PANE_SPECS` and `QUERY_PANE_SPECS` in
@@ -55,6 +55,16 @@ combined Legend catalogue. Every `ListPane` also holds the `Static` it shows
 while empty. Issue Detail is pushed over the active mode, not composed as a
 pane, so dismissing it returns to the Peer Screen that opened it. Peer switches
 use `switch_mode`, not `push_screen`, and therefore create no Back history.
+
+Left alone, a switch costs far more than drawing the other screen. Textual
+restyles every widget of the screen a mode switch resumes, which also empties each table's
+render caches, and rebuilds the `Footer` of both the suspended and the resumed
+screen. `ui/peer_screen.py` holds back both: `PeerScreen` restyles on resume
+only when the theme, or an application class or pseudo-class, changed while the
+screen was inactive, and `PeerFooter` recomposes only when the keys it shows
+have changed. A class change or a breakpoint still restyles an inactive
+screen's widgets as it happens or as the screen is laid out again
+([#957](https://github.com/ned2/dashpot/issues/957)).
 
 Keep the headless `ObservationCoordinator` and its snapshots independent of
 Textual. Each pane read model is therefore two modules: the query half
