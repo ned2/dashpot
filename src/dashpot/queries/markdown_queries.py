@@ -5,14 +5,14 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import override
+from typing import TypeGuard, override
 
 from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
-from ..core.model import ProjectObservation
+from ..core.model import OpenBlocker, ProjectObservation
 from ..issues.lifecycle import collection_open_blockers, in_lifecycle
 from ..issues.local_markdown_issues import LocalMarkdownIssuesSource
-from ..issues.ordering import is_issue_sort_column, sort_issues
+from ..issues.ordering import IssueSortColumn, is_issue_sort_column, sort_issues
 from ..issues.search import IssueSearchField, matches_issue_search, parse_search
 from ..project.project_config import (
     PROJECT_CONFIG_NAME,
@@ -52,6 +52,19 @@ PULL_REQUESTS_NOT_CONFIGURED = Diagnostic(
 )
 
 
+def is_local_sort_column(column: str) -> TypeGuard[IssueSortColumn]:
+    """Tell whether Local Issues can be ordered by a column.
+
+    They keep no comments, so an ordering by them would order by nothing.
+    """
+    return is_issue_sort_column(column) and column != "comments"
+
+
+def pull_requests_not_configured(page: QueryPage) -> bool:
+    """Tell whether a Pull Request page is empty because its Project names no source."""
+    return PULL_REQUESTS_NOT_CONFIGURED in page.diagnostics
+
+
 class MarkdownQuerySource(CachedQuerySource):
     def __init__(self, root: Path, config: ProjectConfig) -> None:
         assert isinstance(config.issue_source, LocalMarkdownIssueSourceConfig)
@@ -73,14 +86,14 @@ class MarkdownQuerySource(CachedQuerySource):
             )
         )
 
-    @property
     @override
-    def search_prompt(self) -> str:
-        return "Local text search (Enter)"
+    def search_prompt(self, kind: ResourceKind) -> str | None:
+        """Offer a search of the Local Issues, which are all the source holds."""
+        return "Local text search (Enter)" if kind == "issues" else None
 
     @override
     def supports_sort(self, request: QueryRequest, column: str) -> bool:
-        return is_issue_sort_column(column) and parse_search(request.query).sort is None
+        return is_local_sort_column(column) and parse_search(request.query).sort is None
 
     @override
     def query_page(self, request: QueryRequest) -> PageObservation:
@@ -206,7 +219,7 @@ class MarkdownQuerySource(CachedQuerySource):
             ordering = column + (":desc" if parsed.sort.descending else ":asc")
         if ordering != "provider-default":
             column, _, direction = ordering.rpartition(":")
-            if not is_issue_sort_column(column) or direction not in {"asc", "desc"}:
+            if not is_local_sort_column(column) or direction not in {"asc", "desc"}:
                 raise ValueError("Unsupported local column ordering")
             records = sort_issues(
                 records, project, column, descending=direction == "desc"
@@ -238,12 +251,7 @@ class MarkdownQuerySource(CachedQuerySource):
             last_good_at=attempted,
             issues=page,
             auxiliary={
-                issue.id: AuxiliaryObservation(
-                    status="fresh",
-                    attempted_at=attempted,
-                    last_good_at=attempted,
-                    open_blockers=open_blockers[issue.id],
-                )
+                issue.id: _auxiliary(open_blockers[issue.id], attempted)
                 for issue in page
             },
             returned_count=len(page),
@@ -257,13 +265,20 @@ class MarkdownQuerySource(CachedQuerySource):
     def fetch_identities(
         self, context: SourceContext, identities: Sequence[str], attempted: str
     ) -> tuple[ResolvedIssue, ...]:
-        """Resolve opaque identities independently of local page membership."""
+        """Resolve opaque identities independently of local page membership.
+
+        Each Issue carries its Open Blockers, as it does on a page.
+        """
         records = {issue.id: issue for issue in self.records}
+        open_blockers = collection_open_blockers(self.records)
         return tuple(
             ResolvedIssue(
                 context=context,
                 issue_id=identity,
                 issue=records.get(identity),
+                auxiliary=_auxiliary(open_blockers[identity], attempted)
+                if identity in records
+                else None,
                 outcome="resolved" if identity in records else "not-resolved",
                 status="fresh",
                 attempted_at=attempted,
@@ -299,3 +314,15 @@ class MarkdownQuerySource(CachedQuerySource):
                 for d in observation.diagnostics
             ),
         )
+
+
+def _auxiliary(
+    open_blockers: Sequence[OpenBlocker], attempted: str
+) -> AuxiliaryObservation:
+    """The one fact Local Issue files answer beside a Profile: its Open Blockers."""
+    return AuxiliaryObservation(
+        status="fresh",
+        attempted_at=attempted,
+        last_good_at=attempted,
+        open_blockers=open_blockers,
+    )

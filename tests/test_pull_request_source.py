@@ -16,8 +16,16 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from textual.widgets import Static
 
-from app_harness import first_load_landed
+from app_harness import (
+    await_runtime_screen,
+    first_load_landed,
+    issue_metadata_text,
+    open_issue_view,
+    pane_title,
+    show_query_peer,
+)
 from dashpot import cli
 from dashpot.composition import (
     ObservationOptions,
@@ -26,8 +34,9 @@ from dashpot.composition import (
     reads_github,
 )
 from dashpot.ui.app import DashpotApp
+from dashpot.ui.runtime_stats_view import StatsSection
 from factories import git, init_repository, local_issue_document, write_project_config
-from helpers import wait_until
+from helpers import required, wait_until
 from test_github_pull_requests import pull_request_node
 from test_runtime_spans import executable
 
@@ -275,6 +284,90 @@ async def test_without_the_key_no_dashboard_refresh_asks_github(
     assert gh.calls == []
 
 
+@pytest.mark.asyncio
+async def test_without_the_key_the_dashboard_says_what_the_project_does_not_have(
+    project: Path, gh: Gh
+) -> None:
+    app = dashboard(project)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        screen = await show_query_peer(app, pilot)
+        pane = screen.pull_requests_pane()
+
+        assert pane_title(screen, "#pull-requests-pane") == (
+            "PULL REQUESTS · not configured"
+        )
+        assert pane.border_subtitle is None
+        assert str(pane.query_one(".list-pane-empty", Static).render()) == (
+            "Pull Requests are not configured: .dashpot/config.json has no "
+            "pullRequestSource"
+        )
+        controls = required(pane.controls)
+        assert str(controls.count.render()) == "not configured"
+        assert controls.search.placeholder == "Nothing to search"
+        assert controls.search.disabled
+
+        # The search key goes to the one search there is.
+        pane.table.focus()
+        await pilot.press("slash")
+        await wait_until(lambda: app.focused is screen.issue_filter_bar.search)
+
+        # A header that cannot order carries no sort marker.
+        controller = screen.issue_table_controller
+        assert controller.column_label("comments").plain == "COMMENTS"
+        assert controller.column_label("last_action").plain != "LAST ACTION"
+    assert gh.calls == []
+
+
+@pytest.mark.asyncio
+async def test_without_the_key_runtime_stats_waits_for_no_rate_limit(
+    project: Path, gh: Gh
+) -> None:
+    app = dashboard(project)
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await pilot.press("s")
+        screen = await await_runtime_screen(app)
+
+        section = screen.query_one("#stats-allowance", StatsSection)
+        assert [row.text.plain for row in section.rows] == [
+            "this dashboard asks GitHub nothing"
+        ]
+
+
+@pytest.mark.asyncio
+async def test_the_issue_view_says_what_a_local_issue_keeps_and_what_blocks_it(
+    project: Path, gh: Gh
+) -> None:
+    (project / "issues" / "2.md").write_text(
+        local_issue_document(
+            issue_id="I_2",
+            number=2,
+            reference="issue-2",
+            title="The blocker",
+            updatedAt="2020-01-01T00:00:00Z",
+            relationships={
+                "parent": None,
+                "subIssues": [],
+                "blockedBy": [],
+                "blocking": ["I_1"],
+            },
+        )
+    )
+    app = dashboard(project)
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        view = await open_issue_view(app, pilot)
+        assert view.issue.id == "I_1"
+
+        lines = issue_metadata_text(view.context).splitlines()
+        assert "Comments: not kept by the Issue Source" in lines
+        assert "Linked Pull Requests: not kept by the Issue Source" in lines
+        # Its identity was resolved with the Issue's, so it is named in full.
+        assert "  Blocked by: #2 The blocker (open)" in lines
+    assert gh.calls == []
+
+
 # --- With the key -------------------------------------------------------------
 
 
@@ -392,8 +485,12 @@ async def test_the_dashboard_shows_its_pull_requests_and_keeps_them_when_github_
     app = dashboard(project)
     async with app.run_test(size=(150, 55)):
         await wait_until(lambda: first_load_landed(app))
-        table = app.query_screen.pull_requests_pane().table
+        pane = app.query_screen.pull_requests_pane()
+        table = pane.table
         await wait_until(lambda: table.row_count == 1)
+        search = required(pane.controls).search
+        assert search.placeholder == "GitHub advanced query (Enter)"
+        assert not search.disabled
         assert app.query_screen.issue_table().row_count == 1
         assert list(app.store.diagnostics()) == []
 

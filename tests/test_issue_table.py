@@ -586,6 +586,40 @@ def test_waiting_on_is_hidden_while_no_listed_issue_waits() -> None:
     assert not COLUMNS_BY_KEY["waiting_on"].sortable
 
 
+def test_a_local_issues_comments_read_as_not_kept_whatever_was_observed() -> None:
+    subject = issue(
+        "test/repo#1",
+        "Local",
+        origin={"kind": "markdown"},
+        location={"kind": "markdown", "path": "issues/1.md", "line": 1},
+    )
+    [row] = issue_rows(workspace_snapshot(subject)).rows
+    fresh = AuxiliaryObservation(status="fresh", attempted_at=NOW, last_good_at=NOW)
+    failed = AuxiliaryObservation(
+        status="unavailable", attempted_at=NOW, last_good_at=None
+    )
+
+    for auxiliary in (None, fresh, failed):
+        _contexts, cells = build_rows(
+            ListResult(
+                rows=(replace(row, auxiliary=auxiliary),),
+                summary=IssueListSummary(1, 1, 1),
+            ),
+            columns=("comments",),
+        )
+        assert cells[row.key] == ("not kept",)
+
+
+def test_the_column_descriptions_are_true_of_both_issue_sources() -> None:
+    comments = COLUMNS_BY_KEY["comments"].description
+    assert "not kept for a Local Issue" in comments
+    assert "not fetched while" in comments and "unavailable when" in comments
+
+    last_action = COLUMNS_BY_KEY["last_action"].description
+    assert "on GitHub any edit, comment, or state change moves it" in last_action
+    assert "a Local Issue's is the updatedAt written in its file" in last_action
+
+
 def test_rows_read_open_blockers_from_their_auxiliary_facts() -> None:
     subject = issue("test/repo#1", "Subject", relationships=blocked_by("I_x"))
     [row] = issue_rows(workspace_snapshot(subject)).rows

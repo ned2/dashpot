@@ -58,6 +58,21 @@ def row_open_blockers(row: IssueListRow) -> tuple[OpenBlocker, ...] | None:
     return tuple(row.auxiliary.open_blockers)
 
 
+def row_blockers(row: IssueListRow) -> tuple[str, ...]:
+    """The identities of the Issues that block the row's, each named once.
+
+    A Local Issue's own file need not name every one: an Open Blocker that
+    only the blocking Issue's file names is among them too. GitHub keeps both
+    sides in step, so a GitHub Issue's relationships name them all.
+    """
+    named = row.issue.relationships.blocked_by
+    if row.issue.origin.kind != "markdown":
+        return tuple(named)
+    observed = (blocker.id for blocker in row_open_blockers(row) or ())
+    # The Profile's own order of identities, whichever side named them.
+    return tuple(sorted({*named, *observed}))
+
+
 def is_waiting(row: IssueListRow) -> bool:
     """Tell whether the row's Issue is open and waits on some Open Blocker."""
     return row.issue.state == "open" and bool(row_open_blockers(row))
@@ -111,6 +126,19 @@ def unobserved_auxiliary(row: IssueListRow) -> str:
     return "not fetched"
 
 
+# What a fact reads where the Issue Source does not keep it.
+NOT_KEPT = "not kept"
+
+
+def keeps_engagement(issue: IssueProfile) -> bool:
+    """Tell whether the Issue Source keeps comments and Linked Pull Requests.
+
+    A Local Issue's file has neither, so there they are not missing: nothing
+    was to be fetched, and no count of them, zero included, is known.
+    """
+    return issue.origin.kind != "markdown"
+
+
 def row_sort_value(row: IssueListRow, column: IssueSortColumn) -> SortValue:
     """Derive the value ``column`` orders the row by, or nothing when it has none."""
     return issue_sort_value(
@@ -136,8 +164,8 @@ def row_tie_break(row: IssueListRow) -> tuple[str, int, str]:
 
 
 def _comment_count(row: IssueListRow) -> int | None:
-    # A row whose activity was never fetched has no count to order by; the
-    # table shows ``not fetched`` there.
+    # A row whose activity was never fetched, or whose Issue Source keeps
+    # none, has no count to order by; the table says which there.
     if row.auxiliary is not None and row.auxiliary.activity is not None:
         return row.auxiliary.activity.comment_count
     return None

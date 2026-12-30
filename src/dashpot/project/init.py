@@ -129,6 +129,12 @@ def initialize_project(
             f"cannot write Project configuration {config_path}: {failure_text(exc)}"
         ) from exc
     messages = [f"created {config_path}"]
+    if markdown_path is not None and not (root / markdown_path).exists():
+        messages.append(
+            f"{markdown_path} does not exist yet; create it as a directory of "
+            "Local Issue Markdown files, or as one such file: until then the "
+            "Project's Issues are unavailable"
+        )
     if markdown_path is not None and pull_requests is None:
         messages.append(PULL_REQUEST_SOURCE_HINT)
     return messages

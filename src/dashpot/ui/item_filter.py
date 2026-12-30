@@ -115,6 +115,11 @@ class ItemFilterBar(Horizontal):
             markup=False,
         )
 
+    def offer_search(self, prompt: str | None) -> None:
+        """Say what the search box searches; without a prompt it takes no search."""
+        self.search.placeholder = prompt or "Nothing to search"
+        self.search.disabled = prompt is None
+
     @property
     def state(self) -> Select[str]:
         return self.query_one(f"#{self.item}-state", Select)

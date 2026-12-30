@@ -45,6 +45,7 @@ from ..core.event_log_index import IndexedFile
 from ..core.runtime_events import EventLevel, UnattendedPauseChanged
 from ..github.github import LatestRateLimit
 from ..observation.collect import ObservationScheduler
+from ..observation.issue_list import row_blockers
 from ..observation.observation_store import ObservedDiagnostic
 from ..observation.paged_store import PagedObservationStore
 from ..observation.related_rows import FocusedSource, query_related_rows
@@ -647,9 +648,16 @@ class IssuesPullRequestsScreen(Screen[None]):
         )
 
     def action_focus_search(self) -> None:
-        """Focus the search of the focused pane's controls, else the Issue search."""
+        """Focus the search of the focused pane's controls, else the Issue search.
+
+        A pane whose source has nothing to search offers no search to focus.
+        """
         for pane in self.list_panes():
-            if pane.has_focus_within and pane.controls is not None:
+            if (
+                pane.has_focus_within
+                and pane.controls is not None
+                and not pane.controls.search.disabled
+            ):
                 pane.controls.search.focus()
                 return
         self.issue_filter_bar.search.focus()
@@ -678,7 +686,8 @@ class IssuesPullRequestsScreen(Screen[None]):
         self.pull_requests_pane().table.focus()
         self.app.theme_changed_signal.subscribe(self, self.on_theme_changed)
         for kind, bar in self.filter_bars.items():
-            bar.search.placeholder = self.dashpot.queries.sources[kind].search_prompt
+            prompt = self.dashpot.queries.sources[kind].search_prompt(kind)
+            bar.offer_search(prompt)
         if self.dashpot.store.pages:
             self.redraw(lists=True)
         else:
@@ -1765,6 +1774,8 @@ class DashpotApp(App[None]):
     ) -> None:
         """Resolve the bound Issues, the selected one and its direct relationships.
 
+        They include an Open Blocker that only the other Local Issue names.
+
         With ``changed_only`` they are resolved only when they differ from the
         ones last requested; the same ones wait for the next query refresh.
         Outside a refresh — a selection, a change of bound Issues — the
@@ -1781,7 +1792,7 @@ class DashpotApp(App[None]):
                 ids.extend(
                     (
                         *relationships.sub_issues,
-                        *relationships.blocked_by,
+                        *row_blockers(row),
                         *relationships.blocking,
                     )
                 )

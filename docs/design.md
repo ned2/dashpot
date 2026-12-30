@@ -504,8 +504,9 @@ active on a temporary screen. Temporary screens cover the peer status bar and
 
 Within either peer, `Tab`, `Shift+Tab` and an arrow move at a table's row
 boundary through only that peer's tables, wrapping in composition order. On the
-query peer, `/` enters the focused pane's search; normal Textual traversal then
-moves through that pane's lifecycle selector, search and table. A refresh never
+query peer, `/` enters the focused pane's search, or the Issue search where that
+pane has nothing to search; normal Textual traversal then moves through the
+entered pane's lifecycle selector, search and table. A refresh never
 steals focus.
 
 | State | Owner | Screen-switch behaviour |
@@ -627,10 +628,13 @@ Dashboard lists every active Agent Session, observed Worktree and Branch in
 three full-width panes. Issues & Pull Requests keeps both query panes visible:
 Pull Requests is content-sized to its cap and Issues receives the remaining
 height. Both query pane titles show Project Totals, whatever the page's query.
+In a Local Markdown Project without a Pull Request Source, the Pull Requests
+pane instead says that Pull Requests are not configured, in its title, its count
+and its table, and its search box is disabled.
 Lifecycle selection, Ready Issues included, constrains source results before
 pagination. Draft filtering uses `draft:true` or `draft:false` in the query.
-Both search boxes
-submit on Enter; clearing search submits the default source query. GitHub owns
+A search box
+submits on Enter; clearing search submits the default source query. GitHub owns
 advanced syntax and ordering; Markdown uses local lexical matching and local
 ordering before pagination.
 
@@ -813,8 +817,8 @@ list panes' `ListColumn` and the Issue table's `ColumnSpec` through the
 [`list_rows.py`](../src/dashpot/ui/list_rows.py) — so neither can drift.
 The descriptions are derived from the read models: each names the absent or
 unknown value (`-`, `detached`, `no active Issue work`, `not fetched`,
-`n/a`), which time an `ACTIVITY` or `UPDATED` age or a `LAST ACTION` date
-names, and how fresh the fact is, and the Pull Requests `REVIEW`, `CHECKS`,
+`not kept`, `n/a`), which time an `ACTIVITY` or `UPDATED` age or a
+`LAST ACTION` date names, and how fresh the fact is, and the Pull Requests `REVIEW`, `CHECKS`,
 and `MERGE` descriptions say what each observation establishes and what it
 leaves to the base Branch's protection rules. The Legend also lists every
 shipped key, grouped by where it is pressed — global keys, each peer, each

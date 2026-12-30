@@ -30,7 +30,13 @@ from ..core.ages import relative_age
 from ..core.issue_profile import IssueProfile, issue_location
 from ..core.model import ProjectObservation
 from ..issues.ordering import is_priority_label, issue_priority
-from ..observation.issue_list import IssueListRow, unobserved_auxiliary
+from ..observation.issue_list import (
+    NOT_KEPT,
+    IssueListRow,
+    keeps_engagement,
+    row_blockers,
+    unobserved_auxiliary,
+)
 from .detail_fields import DetailFields, DetailItem
 from .issue_cells import (
     cells_match,
@@ -323,7 +329,11 @@ def issue_metadata_items(
 
     activity = context.auxiliary.activity if context.auxiliary else None
     if activity is None:
-        availability = unobserved_auxiliary(context)
+        availability = (
+            unobserved_auxiliary(context)
+            if keeps_engagement(issue)
+            else f"{NOT_KEPT} by the Issue Source"
+        )
         items.append(DetailItem(availability, "Comments"))
         items.append(DetailItem(availability, "Linked Pull Requests"))
     else:
@@ -348,7 +358,7 @@ def issue_metadata_items(
     related: list[tuple[str, tuple[str, ...]]] = [
         ("Parent", (relationships.parent,) if relationships.parent else ()),
         ("Sub-issues", relationships.sub_issues),
-        ("Blocked by", relationships.blocked_by),
+        ("Blocked by", row_blockers(context)),
         ("Blocking", relationships.blocking),
     ]
     if not any(ids for _label, ids in related):

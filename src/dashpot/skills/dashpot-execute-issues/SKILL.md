@@ -39,7 +39,12 @@ you act on it, and leave alone what you did not create.
   a Dashpot Project with GitHub as its Issue Source. Use the Dashpot
   invocation the repository prescribes, otherwise `dashpot`. If
   `<dashpot> issue show <n>` finds no Project, ask the user whether to run
-  `<dashpot> init`; do not run it unasked.
+  `<dashpot> init`; do not run it unasked. If `issueSource` in the
+  repository's `.dashpot/config.json` has a `kind` other than `github`, stop
+  before you set anything up and tell the user that this skill cannot run
+  this Project's Issues, because it reads, comments on and closes Issues on
+  GitHub. Do not change the Issue Source or copy the Issues to GitHub to get
+  past this.
 - The `dashpot-issue-work` skill, which `integrate` installs beside this
   one. It owns resolving an Issue and starting, checking and ending Issue
   work. Use it for those steps; this skill does not repeat them.

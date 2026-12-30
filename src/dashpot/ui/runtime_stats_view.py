@@ -219,6 +219,7 @@ def points_text(points: int) -> str:
 def allowance_rows(
     reading: RateLimit | None,
     *,
+    asks_github: bool,
     others: int | None,
     window: str,
     now: datetime,
@@ -232,7 +233,7 @@ def allowance_rows(
     in force, which leads while GitHub queries are held, as does an
     Unattended Pause while ``attendance`` holds one. The reading says when it
     was taken, since it stays shown until a newer one arrives, even past its
-    reset.
+    reset. Where no Query Source ``asks_github`` there is no limit to report.
     """
     paused: list[tuple[str, str]] = []
     if pause is not None:
@@ -244,6 +245,8 @@ def allowance_rows(
     if reading is None:
         if paused:
             return labelled_rows(paused)
+        if not asks_github:
+            return note("this dashboard asks GitHub nothing")
         return note("no GitHub response has reported the rate limit yet")
     as_of = f"as of {local_clock_text(reading.read_at)}"
     return labelled_rows(
@@ -707,6 +710,7 @@ class RuntimeStatsPane(VerticalScroll, can_focus=False):
             "allowance",
             allowance_rows(
                 None if shared is None else shared.reading,
+                asks_github=shared is not None,
                 others=account_spend(window),
                 window=covered,
                 now=now,

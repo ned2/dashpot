@@ -96,7 +96,12 @@ _Avoid_: unblocked, which GitHub also uses for an Issue whose blockers are all
 closed but which may itself be closed
 
 **Local Issue**:
-The local Markdown representation of an Issue.
+The local Markdown representation of an Issue. Its file keeps no comments and
+no Linked Pull Requests, so Dashpot shows each as **not kept**: the Issue Source
+has no such fact, so nothing was to be fetched and no value, zero included, is
+known.
+_Avoid_: not fetched or unavailable for a fact the Issue Source does not keep;
+they say that a fact it keeps did not arrive
 
 **Issue Source**:
 The authoritative representation through which a Project declares its Issues.

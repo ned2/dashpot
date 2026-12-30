@@ -70,6 +70,15 @@ def section(text: str, heading: str) -> str:
     return " ".join(body.split())
 
 
+def test_a_lead_stops_where_the_issues_are_not_on_github() -> None:
+    needs = section(shipped("SKILL.md"), "What this skill needs")
+
+    assert (
+        "If `issueSource` in the repository's `.dashpot/config.json` has a `kind` "
+        "other than `github`, stop before you set anything up and tell the user"
+    ) in needs
+
+
 def frontmatter(text: str) -> str:
     match = re.match(r"---\n(.*?)\n---\n", text, re.DOTALL)
     assert match is not None

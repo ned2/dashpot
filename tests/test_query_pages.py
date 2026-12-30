@@ -1233,6 +1233,39 @@ def test_markdown_counts_a_blocker_that_only_the_blocking_issue_names(tmp_path):
     assert third.relationships.blocked_by == ()
 
 
+def test_a_resolved_local_issue_carries_its_open_blockers_as_its_page_does(tmp_path):
+    source = markdown(tmp_path)
+    directory = tmp_path / "issues"
+    markdown_issue(directory, 1, blocking=["I_2"])
+    markdown_issue(directory, 2)
+
+    page = source.query_page(QueryRequest()).page
+    second, missing = source.resolve_identities(["I_2", "I_elsewhere"])
+
+    assert second.auxiliary.open_blockers == (
+        OpenBlocker(id="I_1", reference="issue-1", number=1),
+    )
+    assert second.auxiliary.open_blockers == page.auxiliary["I_2"].open_blockers
+    assert missing.outcome == "not-resolved" and missing.auxiliary is None
+
+
+def test_markdown_offers_no_ordering_by_the_comments_it_does_not_keep(tmp_path):
+    source = markdown(tmp_path)
+
+    assert not source.supports_sort(QueryRequest(), "comments")
+    assert source.supports_sort(QueryRequest(), "last_action")
+    page = source.query_page(QueryRequest(ordering="comments:desc")).page
+    assert page.status == "unavailable"
+    assert page.diagnostics[0].message == "Unsupported local column ordering"
+
+
+def test_markdown_offers_a_search_of_its_issues_alone(tmp_path):
+    source = markdown(tmp_path)
+
+    assert source.search_prompt("issues") == "Local text search (Enter)"
+    assert source.search_prompt("pull-requests") is None
+
+
 def test_markdown_judges_a_page_against_blockers_outside_it(tmp_path):
     source = markdown(tmp_path)
     directory = tmp_path / "issues"
