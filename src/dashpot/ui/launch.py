@@ -41,10 +41,10 @@ def run_dashboard(
 
     ``rate_limit`` is the reading the Query Sources share, which Runtime
     Stats shows. ``query_refresh_seconds`` paces the Query Sources that ask
-    GitHub; the others keep the local period. ``unattended_seconds`` is how long without a key or mouse
-    event pauses the automatic GitHub refreshes, or ``None`` when no Query
-    Source reads GitHub and nothing needs pausing. ``default_keys`` opens it on
-    the built-in keys, whatever the settings say.
+    GitHub; the others keep the local period. ``unattended_seconds`` is how
+    long without a key or mouse event pauses the automatic GitHub refreshes, or
+    ``None`` when no Query Source reads GitHub and nothing needs pausing.
+    ``default_keys`` opens it on the built-in keys, whatever the settings say.
     """
     # The dashboard's modules define models that its thread pools share.
     build_deferred_models()

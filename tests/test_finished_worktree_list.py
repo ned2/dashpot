@@ -11,6 +11,7 @@ import json
 import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import Any, override
 from unittest import mock
@@ -23,6 +24,8 @@ from dashpot.issues.merged_pull_requests import (
     MergedPullRequest,
     MergeLookupError,
     MergeQuestion,
+    github_merged_pull_requests,
+    read_merged_pull_requests,
 )
 from dashpot.repository.cleanup import (
     FinishedCheck,
@@ -50,11 +53,24 @@ from dashpot.sessions.working_directories import (
     ProcessScan,
     WorkingDirectories,
 )
-from factories import git, keep_git_directory_apart
+from factories import (
+    completed,
+    git,
+    keep_git_directory_apart,
+    write_project_config,
+)
 from helpers import scan_of
 from test_cleanup import branch, commit, publish_subagent, repo, serve, track
 from test_cleanup_scenarios import refs, squash_merge, worktree_paths
-from test_finished_worktree import AGENT, DOUBT, Merges, a_person, an_agent
+from test_finished_worktree import (
+    AGENT,
+    DECLARED,
+    DOUBT,
+    Merges,
+    a_person,
+    an_agent,
+)
+from test_merged_pull_requests import FakeGitHub, connection, node, page, pages
 from test_sub_agent_blocker import LIVE, assignment, bind_lead, list_agents
 
 UNREACHABLE = "gh could not reach api.github.com"
@@ -562,6 +578,64 @@ def test_the_production_check_asks_about_several_together(tmp_path: Path) -> Non
 
     assert isinstance(answer, MergeLookupError)
     assert "repository could not be read" in answer.reason
+
+
+def asking(three: Finished, github: FakeGitHub) -> None:
+    """Have the list and the removals ask ``github`` as the shipped check asks ``gh``."""
+    three.check = FinishedCheck(
+        github_merged_pull_requests(5, runner=github),
+        a_person,
+        merged_together=partial(read_merged_pull_requests, timeout=5, runner=github),
+    )
+
+
+def test_a_local_markdown_project_lists_and_removes_by_the_repository_it_names(
+    three: Finished,
+) -> None:
+    write_project_config(
+        three.root, pull_request_source={"kind": "github", "repositoryId": DECLARED}
+    )
+    merged = {
+        name: node(headRefName=name, headRefOid=git(three.root, "rev-parse", name))
+        for name in three.names
+    }
+    # "zed" is a fork's Branch of the same name, at the same commit.
+    merged["zed"]["isCrossRepository"] = True
+    together = pages(
+        b0=connection(merged["one"]),
+        b1=connection(merged["two"]),
+        b2=connection(merged["zed"]),
+        repository=DECLARED,
+    )
+    alone = [page(merged[name], repository=DECLARED) for name in ("one", "two")]
+    # Each Worktree is asked about once more before its removal, then GitHub is gone.
+    offline = completed("", returncode=1, stderr="error connecting to api.github.com")
+    github = FakeGitHub(together, alone[0], offline)
+    asking(three, github)
+
+    found = three.list()
+    assert listed(found) == ["one", "two"]
+    assert "no merged Pull Request of the Branch zed" in left_out(found)["zed"][0]
+
+    removed = three.remove(found.worktrees)
+    assert came_to(removed) == [("one", "removed"), ("two", "not-attempted")]
+    assert not three.path("one").exists()
+    assert three.path("two").exists()
+    assert all(f"repositoryId={DECLARED}" in asked for asked in github.asked)
+
+
+def test_a_local_markdown_project_naming_no_repository_lists_nothing_unasked(
+    three: Finished,
+) -> None:
+    write_project_config(three.root)
+    github = FakeGitHub()
+    asking(three, github)
+
+    found = three.list()
+
+    assert listed(found) == []
+    assert "no pullRequestSource has no Pull Requests to read" in str(found)
+    assert github.asked == []
 
 
 # --- Removing the confirmed ones ----------------------------------------------

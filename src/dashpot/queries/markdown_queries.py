@@ -15,6 +15,8 @@ from ..issues.local_markdown_issues import LocalMarkdownIssuesSource
 from ..issues.ordering import is_issue_sort_column, sort_issues
 from ..issues.search import IssueSearchField, matches_issue_search, parse_search
 from ..project.project_config import (
+    PROJECT_CONFIG_NAME,
+    PULL_REQUEST_SOURCE_KEY,
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
     load_project_config,
@@ -36,13 +38,17 @@ from .pages import (
     encode_continuation,
 )
 
-# A Markdown Project has no Pull Request source: a fact of its configuration,
-# not a fault, which every Pull Request observation reports the same way.
+# A Local Markdown Project need not name a Pull Request Source: a fact of its
+# configuration, not a fault, which every Pull Request observation reports the
+# same way.
 PULL_REQUESTS_NOT_CONFIGURED = Diagnostic(
     source="pull-requests",
     severity="info",
     code="pull-requests-not-configured",
-    message="Pull Requests are not configured for a Markdown Project",
+    message=(
+        f"Pull Requests are not configured: {PROJECT_CONFIG_NAME} has no "
+        f"{PULL_REQUEST_SOURCE_KEY}"
+    ),
 )
 
 

@@ -1032,7 +1032,7 @@ to proceed.
 
 Every Repository Anchor has a tracked `.dashpot/config.json` containing stable
 Project and Repository identities, a mutable display label, the active Issue
-Source and, in some Projects, a Pull Request source. The `.dashpot/state/` directory holds local runtime state,
+Source and, in some Projects, a Pull Request Source. The `.dashpot/state/` directory holds local runtime state,
 including the Work Store. It ignores itself: Dashpot writes a `.gitignore`
 containing `*` into it whenever it writes state there, as `.venv` does, so it
 never dirties the worktree or gets committed whatever the repository's own

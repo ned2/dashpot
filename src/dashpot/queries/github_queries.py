@@ -858,7 +858,11 @@ class GitHubPullRequestsQuerySource(GitHubQuerySource):
     @override
     def diagnostic(self, exc: Exception) -> Diagnostic:
         """Report a failure, naming the key when its repository was not found."""
-        return _explain_missing_repository(super().diagnostic(exc))
+        reported = super().diagnostic(exc)
+        if isinstance(exc, GitHubRequestError) and len(exc.path) > 1:
+            # Something inside the answer was not found, not the repository.
+            return reported
+        return _explain_missing_repository(reported)
 
     @override
     def _verify(

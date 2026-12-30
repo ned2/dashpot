@@ -28,6 +28,7 @@ def write_project(
     display_label: str = "Dashpot",
     repository_id: str = "repository:dashpot",
     source: dict[str, Any] | None = None,
+    pull_request_source: dict[str, Any] | None = None,
 ) -> None:
     write_project_config(
         root,
@@ -35,6 +36,7 @@ def write_project(
         display_label=display_label,
         repository_id=repository_id,
         issue_source=source,
+        pull_request_source=pull_request_source,
     )
 
 
@@ -336,6 +338,31 @@ def test_conflicting_issue_sources_never_form_a_project(tmp_path: Path) -> None:
     assert result.projects == []
     assert result.diagnostics[0].code == "project-source-conflict"
     assert PROJECT_ID in result.diagnostics[0].message
+
+
+@pytest.mark.parametrize(
+    "other",
+    [None, {"kind": "github", "repositoryId": "R_other"}],
+    ids=["only-one", "different"],
+)
+def test_conflicting_pull_request_sources_never_form_a_project(
+    tmp_path: Path, other: dict[str, Any] | None
+) -> None:
+    # The dashboard would show one repository while a Cleanup asked another.
+    clones = tmp_path / "one", tmp_path / "two"
+    declared = {"kind": "github", "repositoryId": "R_code"}
+    for clone, source in zip(clones, (declared, other), strict=True):
+        write_project(clone, pull_request_source=source)
+
+    result = resolve_workspace_projects(
+        [workspace("personal", *clones)], root_observer=root_observer
+    )
+
+    assert result.projects == []
+    (diagnostic,) = result.diagnostics
+    assert diagnostic.code == "project-pull-request-source-conflict"
+    assert "conflicting pullRequestSource values" in diagnostic.message
+    assert all(str(clone) in diagnostic.message for clone in clones)
 
 
 def test_github_fork_retaining_project_identity_is_diagnosed(

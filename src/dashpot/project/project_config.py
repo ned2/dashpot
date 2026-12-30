@@ -95,8 +95,20 @@ class ProjectConfig(ConfigModel):
     pull_request_source: GitHubPullRequestSourceConfig | None = None
 
     @model_validator(mode="after")
+    def refuse_a_null_pull_request_source(self) -> ProjectConfig:
+        """Refuse ``null``: a Project that names no repository leaves the key out."""
+        if (
+            self.pull_request_source is None
+            and "pull_request_source" in self.model_fields_set
+        ):
+            raise ValueError(
+                f"{PULL_REQUEST_SOURCE_KEY} must be an object, or be left out"
+            )
+        return self
+
+    @model_validator(mode="after")
     def refuse_a_second_repository(self) -> ProjectConfig:
-        """Refuse a Pull Request source where the Issue Source already gives one."""
+        """Refuse a Pull Request Source where the Issue Source already gives one."""
         if self.pull_request_source is not None and isinstance(
             self.issue_source, GitHubIssueSourceConfig
         ):

@@ -38,6 +38,10 @@ one GitHub repository, and Dashpot reads the Project's Pull Requests from there.
   `OWNER/NAME` is refused with the command that prints the id.
 - **It is declared, never guessed.** Dashpot does not compare it with `origin`,
   and the Project's own `repositoryId` is unchanged.
+- **Every Repository Anchor of the Project declares the same one.** Anchors that
+  differ, or of which only some have the key, are refused as anchors with
+  different Issue Sources are. Otherwise the dashboard would show the Pull
+  Requests of one repository while a Cleanup asked another.
 - **A GitHub Project refuses it.** Its Pull Requests come from the repository
   its `repositoryId` names. The key could only repeat that or contradict it. It
   can be allowed later without breaking a configuration; taking it back could
@@ -48,7 +52,7 @@ one GitHub repository, and Dashpot reads the Project's Pull Requests from there.
 - `dashpot init --markdown PATH --pull-requests OWNER/NAME` asks GitHub for the
   repository's id through `gh` and writes the key. If GitHub does not answer,
   nothing is written.
-- Without `--pull-requests`, `init` writes no key and asks GitHub nothing. It
+- `dashpot init --markdown PATH` alone writes no key and asks GitHub nothing. It
   prints the same line for every Local Markdown Project, saying how to add the
   key. It does not read the remote to decide whether to.
 - `--pull-requests` without `--markdown` is refused, for the reason above.
@@ -76,9 +80,9 @@ Project with one source:
 - GitHub gives one answer for a repository that no longer exists and for one the
   login cannot see. The Diagnostic says it is one or the other, and names the
   key.
-- Cleanup's conditions are those of a GitHub Project. Every Cleanup asks GitHub
-  itself, about the declared repository, and a lookup that fails is a condition
-  not met. The Pull Requests the dashboard shows, fresh or stale, are never
+- Cleanup's conditions are those of a GitHub Project. A Cleanup that needs a
+  merged Pull Request asks GitHub itself, about the declared repository, and a
+  lookup that fails is a condition not met. The Pull Requests the dashboard shows, fresh or stale, are never
   evidence, and a Pull Request from a fork still does not count.
 
 ## Consequences

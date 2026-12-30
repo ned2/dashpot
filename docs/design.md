@@ -54,7 +54,9 @@ generation per key so a superseded observation can never overwrite a newer
 one, retains the last good result per key when a refresh fails, and composes
 each Project from its latest accepted parts. A Project's collector observes
 its Issues and Pull Requests through the Project's Query Source alone, the
-source the dashboard pages too.
+source the dashboard pages too. A Local Markdown Project that names the GitHub
+repository of its Pull Requests has a second Query Source for them, so either
+can fail without the other ([ADR 0246](adr/0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md)).
 [`source_factories.py`](../src/dashpot/issues/source_factories.py) checks that
 the Repository Anchor can serve the configured Issue Source before the
 collector is built, and builds the Issue Source that Issue resolution reads,
@@ -73,11 +75,12 @@ An automatic tick queues nothing further, the next tick being its rerun; a
 key press, a Remote Fetch or Cleanup that changed the Repository, and a
 follow-up of a publish each queue one more observation of the key for when
 the running one lands. Two timers tick
-([ADR 0056](adr/0056-refresh-github-queries-on-their-own-period.md)). The
-local one observes every key. The query one repeats each displayed page and
-its totals, and resolves the bound and selected Issues. The query timer runs
-on the GitHub Refresh Period for a GitHub Query Source and on the local one
-otherwise. An Agent Runs landing resolves the bound Issues only when they
+([ADR 0056](adr/0056-refresh-github-queries-on-their-own-period.md)). Each
+displayed page and its totals, and the bound and selected Issues, are repeated by
+the timer of the source that answers them. The local timer, on the local Refresh
+Period, observes every key and repeats the queries that read files. The GitHub
+timer, on the GitHub Refresh Period, repeats the queries that ask GitHub, and
+runs only where one does. An Agent Runs landing resolves the bound Issues only when they
 changed. `r` refreshes every key in the Workspace, which with
 one Project per run is the observed Project, and restarts both submitted source queries from page one, refreshing totals
 and relevant identities. It never fetches: `f`
@@ -229,7 +232,7 @@ one-line alert above Diagnostics that takes no space while everything is
 healthy: refresh failures, unavailable Projects and failed Pull Request
 observations are errors; unavailable or stale worktrees and stale Issue or
 Pull Request sources are warnings. A Local Markdown Project that names no
-Pull Request source has no alert for it. A refresh that has
+Pull Request Source has no alert for it. A refresh that has
 been running longer than a moment, or a Remote Fetch from the moment it
 starts, is shown as information. The alert is
 derived from current observations and clears itself on recovery; toasts are

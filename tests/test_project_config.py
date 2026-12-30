@@ -221,6 +221,22 @@ def test_a_malformed_pull_request_source_is_refused_by_its_key(
     assert str(refused.value) == f"{tmp_path / PROJECT_CONFIG_NAME} {message}"
 
 
+def test_a_null_pull_request_source_is_refused_rather_than_read_as_absent(
+    tmp_path: Path,
+) -> None:
+    write_config(tmp_path, {"kind": "markdown", "path": "issues"})
+    path = tmp_path / PROJECT_CONFIG_NAME
+    path.write_text(
+        json.dumps({**json.loads(path.read_text()), "pullRequestSource": None})
+    )
+
+    with pytest.raises(
+        ProjectConfigError,
+        match="pullRequestSource must be an object, or be left out",
+    ):
+        load_project_config(tmp_path)
+
+
 def test_a_github_project_refuses_a_second_repository_for_its_pull_requests(
     tmp_path: Path,
 ) -> None:

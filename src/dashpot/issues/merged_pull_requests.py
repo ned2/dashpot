@@ -23,6 +23,7 @@ from ..github.authentication import diagnostic_text
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,
+    NOT_FOUND,
     RATE_LIMIT_SELECTION,
     CursorTrail,
     GitHubGateway,
@@ -292,6 +293,11 @@ def _pages(
     """One page for each alias, from an answer holding those and nothing else."""
     expected = set(aliases)
     repository = data.get("node")
+    if repository == {}:
+        # What GitHub answers for the id of something else, such as a user.
+        raise GitHubRequestError(
+            NOT_FOUND, f"GitHub has no repository with the id {repository_id}"
+        )
     if not isinstance(repository, dict) or set(repository) != {"id", *expected}:
         raise _malformed()
     if repository["id"] != repository_id:

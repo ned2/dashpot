@@ -227,16 +227,14 @@ def printed(capsys: pytest.CaptureFixture[str]) -> Printed:
     ids=" ".join,
 )
 def test_without_the_key_no_command_asks_github(
-    project: Path, gh: Gh, argv: tuple[str, ...], capsys: pytest.CaptureFixture[str]
+    project: Path, gh: Gh, argv: tuple[str, ...]
 ) -> None:
     linked = project.parent / "linked"
     git(project, "worktree", "add", "-q", "-b", "feat", str(linked))
 
-    cli.main([one.format(linked=linked) for one in argv])
+    assert cli.main([one.format(linked=linked) for one in argv]) == 0
 
     assert gh.calls == []
-    # The command ran, rather than being refused as misspelt.
-    assert "Usage" not in capsys.readouterr().err
 
 
 def test_without_the_key_init_asks_github_nothing(
@@ -329,6 +327,8 @@ def test_a_github_that_does_not_answer_leaves_the_issues_fresh(
 
     page = printed("pr", "list")["page"]
     assert page["status"] == "unavailable"
+    # A refusal for the rate limit also reports the pause it starts.
+    assert {one["source"] for one in page["diagnostics"]} == {"github-pull-requests"}
     reported = page["diagnostics"][0]
     for diagnostic in (headless, reported):
         assert diagnostic["source"] == "github-pull-requests"
@@ -358,6 +358,29 @@ def test_an_id_of_something_other_than_a_repository_is_not_found(
         assert diagnostic["code"] == "github-not-found"
         assert "pullRequestSource names" in diagnostic["message"]
         assert f"no repository with the id {DECLARED}" in diagnostic["message"]
+
+
+def test_something_else_not_found_is_not_said_of_the_repository(
+    project: Path, gh: Gh, printed: Printed
+) -> None:
+    configure(project, SOURCE)
+    gh.answer(granted())
+    answers = json.loads((gh.directory / "answers").read_text())
+    _, answered, _ = answers["DashpotQueryPage"]
+    error = {
+        "type": "NOT_FOUND",
+        "path": ["search", "nodes", 0, "headRef"],
+        "message": "Could not resolve to a Ref",
+    }
+    partial = json.dumps({**json.loads(answered), "errors": [error]})
+    answers["DashpotQueryPage"] = (1, partial, "")
+    (gh.directory / "answers").write_text(json.dumps(answers))
+
+    (reported,) = printed("pr", "list")["page"]["diagnostics"]
+
+    assert reported["code"] == "github-not-found"
+    assert "Could not resolve to a Ref" in reported["message"]
+    assert "pullRequestSource" not in reported["message"]
 
 
 @pytest.mark.asyncio

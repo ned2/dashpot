@@ -1129,8 +1129,12 @@ def test_another_pull_request_of_the_same_branch_name_finishes_nothing(
         (completed("", returncode=4, stderr="run gh auth login"), "gh auth login"),
         (completed("", returncode=1, stderr="API rate limit exceeded"), "rate limit"),
         (NOT_VISIBLE, "Could not resolve to a node"),
+        (
+            completed(json.dumps({"data": {"node": {}}})),
+            f"GitHub has no repository with the id {DECLARED}",
+        ),
     ],
-    ids=["network", "logged-out", "rate-limited", "not-visible"],
+    ids=["network", "logged-out", "rate-limited", "not-visible", "not-a-repository"],
 )
 def test_a_declared_repository_github_does_not_answer_for_finishes_nothing(
     landed: Landed, failure: CommandResult, reason: str
