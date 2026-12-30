@@ -49,15 +49,19 @@ from .registry import (
     integration,
     user_skills_directory,
 )
-from .releases import VersionProbe, VersionUnreadable
+from .releases import (
+    RELEASE_PATTERN,
+    RUNNING_ELSEWHERE,
+    VersionProbe,
+    VersionUnreadable,
+    release_line,
+)
 from .skill_copies import SKILL_FILE, is_current, is_managed
 from .writes import IntegrationError, PendingWrite, Planned, file_mode
 
 # ``opencode --version`` prints ``opencode v2.0.22`` from v2 and a bare
 # ``1.18.30`` from v1; the service's registration names a bare release.
-OPENCODE_RELEASE = re.compile(
-    r"(?:opencode )?v?(?P<release>\d+\.\d+\.\d+\S*)", re.IGNORECASE
-)
+OPENCODE_RELEASE = re.compile(rf"(?:opencode )?v?{RELEASE_PATTERN}", re.IGNORECASE)
 PLUGIN_MARKER = "// dashpot-managed-plugin: opencode"
 TERMINAL_PLUGIN_MARKER = "// dashpot-managed-tui-plugin: opencode"
 # A terminal client reads a plugin only from a directory of its own, and finds
@@ -102,7 +106,7 @@ class OpenCodePlugin(HookInstaller):
                 "and retry"
             )
         return [
-            *_opencode_release_status("OpenCode release on PATH", reported),
+            *_path_release_status(reported),
             _plan_plugin(_server_plugin(spec, home), render_plugin(command)),
             _plan_plugin(_terminal_plugin(spec, home), render_terminal_plugin()),
         ]
@@ -462,10 +466,22 @@ def _major(release: str) -> int:
     return int(release.split(".", 1)[0])
 
 
+def _path_release_status(reported: str | VersionUnreadable | None) -> list[str]:
+    """Report the OpenCode release on PATH, which a running session need not use."""
+    return _opencode_release_status(
+        "OpenCode release on PATH", reported, observed_note=RUNNING_ELSEWHERE
+    )
+
+
 def _opencode_release_status(
-    label: str, reported: str | VersionUnreadable | None
+    label: str, reported: str | VersionUnreadable | None, *, observed_note: str = ""
 ) -> list[str]:
-    """Report one OpenCode release: accepted, another v2, refused v1, or unknown."""
+    """Report one OpenCode release: a v2, refused v1, another major, or unknown.
+
+    A v2 release is only compared with the last verified one, whichever it is,
+    since a newer one is expected to work (ADR 0245). ``observed_note`` ends
+    that line.
+    """
     if reported is None:
         return [f"{label}: none found"]
     if isinstance(reported, VersionUnreadable):
@@ -481,8 +497,6 @@ def _opencode_release_status(
             f"warning: Dashpot cannot read an OpenCode release in {reported!r}, "
             "so cannot tell whether the plugin observes it",
         ]
-    if release == OPENCODE_ACCEPTED_VERSION:
-        return [f"{label}: {release}, the accepted release"]
     if _major(release) == 1:
         return [
             f"{label}: {release}, refused",
@@ -491,12 +505,7 @@ def _opencode_release_status(
             f"OpenCode {OPENCODE_ACCEPTED_VERSION} and run 'dashpot integrate opencode'",
         ]
     if _major(release) == 2:
-        return [
-            f"{label}: {release}",
-            f"warning: OpenCode {release} is not the accepted release "
-            f"{OPENCODE_ACCEPTED_VERSION}; the plugin observes it, but another "
-            "release may change what it observes",
-        ]
+        return [f"{release_line(label, 'opencode', release)}{observed_note}"]
     return [
         f"{label}: {release}",
         f"warning: OpenCode {release} is not v2, so the plugin observes nothing "
@@ -582,9 +591,7 @@ def _opencode_service_status(
 def _opencode_runtime_status(environment: IntegrationEnvironment) -> list[str]:
     """Report the OpenCode releases and the settings that keep the plugin out."""
     messages = [
-        *_opencode_release_status(
-            "OpenCode release on PATH", environment.version_probe("opencode")
-        ),
+        *_path_release_status(environment.version_probe("opencode")),
         *_opencode_service_status(environment.environ, environment.lookup),
     ]
     if flag_enabled(environment.environ.get("OPENCODE_PURE")):

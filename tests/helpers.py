@@ -42,7 +42,7 @@ _GITHUB_FIXTURE: dict[str, Any] = json.loads(
 
 
 def accepted_version(harness: Harness) -> str:
-    """What ``--version`` of a harness prints at its accepted release."""
+    """What ``--version`` of a harness prints at its last verified release."""
     release = ACCEPTED_RELEASES[harness]
     return {
         "codex": f"codex-cli {release}",

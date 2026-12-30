@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md
+amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md, 0245-expect-newer-harness-releases-to-work.md
 ---
 
 # Observe OpenCode v2 through its own session identity and event order
@@ -414,6 +414,9 @@ it.
 - Amended by [ADR 0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)
   ([#840](https://github.com/ned2/dashpot/issues/840)): a move made while no
   instance was loaded is published, with no sequence, once one finds it.
+- Amended by [ADR 0245](0245-expect-newer-harness-releases-to-work.md)
+  ([#939](https://github.com/ned2/dashpot/issues/939)): a 2.x release newer than
+  the last verified one is expected to work, and no 2.x release is warned about.
 - **Supersessions.** This ADR supersedes ADR 0078 and ADR 0081, and amends:
   - ADR 0077: generations no longer fence publication; OpenCode's sequence
     orders it; the Publisher Record is per hook store; the translation

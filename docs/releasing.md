@@ -127,10 +127,10 @@ that evidence in [#5](https://github.com/ned2/dashpot/issues/5).
   integration; confirm repaired publisher paths and matching managed skills.
   Remove integration and verify unrelated hooks remain.
 
-Validate each harness at the accepted release that the README's
+Validate each harness at the last verified release that the README's
 [Supported harnesses](../README.md#supported-harnesses) table names. If the host
-has moved on to a newer release, that one is not accepted until its
-[acceptance run](../README.md#harness-acceptance-runs) passes. Failures in a
+has moved on to a newer release, that one is not the last verified release until
+its [acceptance run](../README.md#harness-acceptance-runs) passes. Failures in a
 claimed contract block publication until fixed or the supported surface is
 explicitly narrowed and the docs/metadata updated. A newly filed follow-up
 Issue does not by itself waive acceptance.

@@ -19,17 +19,22 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | macOS | Not supported by the first release. Apple Silicon is planned for a later release, once its [acceptance checklist](releasing.md#macos-acceptance) passes on a real host, tracked in [#911](https://github.com/ned2/dashpot/issues/911) ([ADR 0240](adr/0240-support-only-linux-in-the-first-release.md)). Until then you can try Dashpot there without support: it has code for macOS, and CI runs there for each release ([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)). |
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. Before 2.40, a landed Branch that later undid some of its work still reads as integrated ([ADR 0222](adr/0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md)). |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
-| Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported; `integrate` and `--status` [say whether yours is newer or older](#the-codex-or-claude-code-release-on-path). |
-| Claude Code | 2.1.358 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported; `integrate` and `--status` [say whether yours is newer or older](#the-codex-or-claude-code-release-on-path), and warn below 2.1.335. |
-| OpenCode | 2.6.7 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
+| Codex | `codex-cli` 0.180.0 on Linux is the last verified release. |
+| Claude Code | 2.1.358 on Linux is the last verified release. A release below 2.1.335 is [warned about](#the-codex-or-claude-code-release-on-path). |
+| OpenCode | 2.6.7 on Linux is the last verified release. 1.x is refused; a major release after 2 is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
-Windows, Intel macOS, other architectures, and other harness releases are not
-part of the first release; supporting newer harness releases and establishing
-lower bounds is tracked in
-[#416](https://github.com/ned2/dashpot/issues/416). A passing automated TUI
-test does not establish real-host process identity or lifecycle-hook
-compatibility. Final evidence
-belongs in [#5](https://github.com/ned2/dashpot/issues/5); complete the
+For each harness, the last verified release is the one its
+[acceptance run](../README.md#harness-acceptance-runs) last passed on. You do
+not need that exact release. A newer one is expected to work, and if it breaks
+something that is a bug to [report](https://github.com/ned2/dashpot/issues). An
+older one may work, and is not checked
+([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). `integrate` and
+`--status` say whether yours is newer or older.
+
+Windows, Intel macOS and other architectures are not part of the first release.
+A passing automated TUI test does not establish real-host process identity or
+lifecycle-hook compatibility. Final evidence belongs in
+[#5](https://github.com/ned2/dashpot/issues/5); complete the
 [host checklist](releasing.md#host-acceptance) before publication.
 
 The Git baseline is the maintained Debian 12 (Bookworm) package, rather than
@@ -407,7 +412,8 @@ or timed-out sandbox probe is a failed check; it is never treated as a
 passing profile.
 
 The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0. Another
-release or platform needs renewed qualification. The result predicts a fresh
+release or platform needs renewed qualification, even a newer release, which is
+otherwise expected to work with Dashpot. The result predicts a fresh
 launch with the checked profile. Its Worktree Root comes from the invoking
 Dashpot's resolution; keep its settings and environment consistent with the
 intended Lead. It cannot inspect a resumed thread's saved permissions, a
@@ -1148,12 +1154,11 @@ update available. An Agent Session declares Issue work with `dashpot work start`
 from inside that session, as described in [Agent sessions](agent-sessions.md).
 
 Dashpot observes OpenCode v2 only
-([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)),
-and its OpenCode support is pinned to 2.6.7, the release its
-[acceptance run](../README.md#harness-acceptance-runs) passed on.
-`dashpot integrate opencode` refuses to install while the `opencode` on PATH
-is a 1.x release, and installs for any other release with a warning. It
-installs a managed plugin,
+([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
+A 2.x release newer than the [last verified one](#supported-environments) is
+expected to work. `dashpot integrate opencode` refuses to install while the
+`opencode` on PATH is a 1.x release. It installs for any other, with a warning
+when the release is not 2.x or cannot be read. It installs a managed plugin,
 `plugins/dashpot.js`, a managed terminal plugin,
 `plugins/dashpot-tui/tui.js`, the bundled skills, and a managed agent definition,
 `agent/dashpot-worker.md`, in OpenCode's global
@@ -1219,15 +1224,14 @@ supported ways to run OpenCode, and what each one's state means, are in
 
 Each OpenCode release `--status` reports reads as one of:
 
-- **the accepted release**: 2.6.7.
-- **another 2.x release**, with a warning: the plugin observes it, but its
-  plugin API or events may differ from what was measured. Install 2.6.7 to
-  remove the warning.
+- **the last verified release**, or **newer** or **older than** it, for any 2.x
+  release, on one line and with no warning. These mean what they do for
+  [Codex and Claude Code](#the-codex-or-claude-code-release-on-path).
 - **refused**, for a 1.x release: OpenCode v1 loads the plugin's v1 entry,
   which publishes nothing and sets `DASHPOT_OPENCODE_REFUSAL=opencode-v1` on
   each shell its `shell.env` hook prepares, an agent's command among them, so
   `dashpot work start` there says that OpenCode v1 is refused. Install
-  OpenCode 2.6.7, run `dashpot integrate opencode`, and start OpenCode
+  OpenCode 2.x, run `dashpot integrate opencode`, and start OpenCode
   again. A session a v1 server ran reads gone once that server
   exits, and any Issue work it held is an Orphaned Agent Run, ended with
   `dashpot work stop --session <session-key>`.
@@ -1311,8 +1315,8 @@ that is interrupted, or that an API error ends, leaves its session reading
 running
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md))
 until `dashpot integrate claude-code` runs again. `Interrupt` needs Claude
-Code 2.1.335 or later, as the supported 2.1.358 is. 2.1.317, the release
-supported before it, ignores that one subscription, but opens a warning about
+Code 2.1.335 or later, as the last verified 2.1.358 is. 2.1.317, the release
+verified before it, ignores that one subscription, but opens a warning about
 it at every interactive start and runs no hook until it is answered
 ([diagnosis](#diagnose-an-installation)).
 
@@ -1334,11 +1338,13 @@ approves, and Codex limits `SessionEnd` and `Interrupt` to 3 seconds in any case
 name the release of the `codex` or `claude` on PATH, on one line. It reads as
 one of:
 
-- **the last verified release**, the one the
-  [README's table](../README.md#supported-harnesses) names;
-- **newer** or **older than the last verified release**, naming both. Dashpot's
-  [acceptance run](../README.md#harness-acceptance-runs) has not passed on that
-  release, so what Dashpot shows of its sessions may be wrong or missing;
+- **the last verified release**, the one Dashpot's
+  [acceptance run](../README.md#harness-acceptance-runs) last passed on;
+- **newer than the last verified release**, naming both. It is expected to work.
+  If what Dashpot shows of its sessions is wrong or missing, that is a bug to
+  [report](https://github.com/ned2/dashpot/issues);
+- **older than the last verified release**, naming both. It may work, and is not
+  checked. Update it if what Dashpot shows is wrong or missing;
 - **none found**, when PATH has no such program;
 - **unreadable**, with why: `--version` failed, did not answer within five
   seconds, or printed no release Dashpot can read.
@@ -1471,13 +1477,13 @@ integrated harnesses have an update available, its last line names
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
-| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event, and `dashpot integrate claude-code --status` warns of it; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
+| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event, and `dashpot integrate claude-code --status` warns of it; the last verified release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
 | A Claude Code session at a permission prompt reads running, or one that a goal keeps going or that works on a prompt you queued reads waiting | Run `dashpot integrate claude-code --status`: the mod must be installed, current, turned on and bound to a publisher that exists. It needs Claude Code 2.1.287 or later. A session started before the mod was installed loads it on `/reload-plugins`. `--safe-mode`, a directory you have not trusted, and an organization's settings that refuse mods or hooks all keep it from loading. |
 | A Codex session a goal keeps going reads waiting | Run `dashpot integrate codex --status`: `PostModelRequest` must be registered and approved. Run `dashpot integrate codex` if it is missing, then approve it in `/hooks`. A goal turn also reads waiting until its first model response arrives. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |
-| `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.6.7, check that `opencode --version` prints `opencode v2.6.7`, and run `dashpot integrate opencode` again. |
-| `--status` warns that an OpenCode release is not the accepted release | The plugin observes it, but it was measured on 2.6.7 only. When the warning names the service release, a client of that release replaced the service; run a 2.6.7 client, or restart the service with `opencode service stop` and a 2.6.7 client. |
-| An OpenCode `dashpot work start` says the command runs in OpenCode v1 | The plugin's v1 entry marked the shell: OpenCode v1 is refused. Install OpenCode 2.6.7, run `dashpot integrate opencode`, and start a new session there. |
+| `dashpot integrate opencode` is refused because the `opencode` on PATH is OpenCode 1.x | Dashpot observes OpenCode v2 only. Install OpenCode 2.x, check that `opencode --version` prints a release that starts `opencode v2.`, and run `dashpot integrate opencode` again. |
+| A harness's sessions are missing or wrong after it updated | Run `dashpot integrate <harness> --status` and follow what it says to repair. It also names the release on PATH, and for OpenCode the shared service's, which can differ: after `opencode service stop`, which orphans every Agent Run on it, the next client starts it at its own release. A release newer than the last verified one is expected to work, so if the integration is in order, [report the break](https://github.com/ned2/dashpot/issues) with the release `--status` names. An older one is not checked: update it. |
+| An OpenCode `dashpot work start` says the command runs in OpenCode v1 | The plugin's v1 entry marked the shell: OpenCode v1 is refused. Install OpenCode 2.x, run `dashpot integrate opencode`, and start a new session there. |
 | An OpenCode `dashpot work start` is refused as having no supported agent session | Only a command OpenCode runs for a root session's model carries a claim; the refusal says when it ran in a shell the user started with the TUI's `!`, or in an OpenCode terminal, and when it carries OpenCode's variables without the plugin's mark, as on a server that has not loaded the plugin. A child session's command is refused as `delegated-session`. Check `dashpot integrate opencode --status`, run `opencode reload` if the server has not loaded the plugin, then ask the agent to run the command. |
 | `Enter` on an OpenCode session says that no OpenCode terminal reports showing it | Bring the session up in an OpenCode terminal in the foreground of a tmux pane. If one shows it already, run `dashpot integrate opencode --status`: the terminal plugin must be installed and current, with no `OPENCODE_PURE`. Close and reopen a terminal that has not loaded it. |
 | An OpenCode session reads unknown while its server runs | Its server's last plugin instance was cleaned up and none was set up again, as when the plugin is removed, while the session was running or held Sub-agents; its next event restores it, with its Issue work unchanged. See [OpenCode hosting modes](agent-sessions.md#opencode-hosting-modes). |

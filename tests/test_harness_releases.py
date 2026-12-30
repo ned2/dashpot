@@ -442,7 +442,7 @@ def test_no_answer_of_a_harness_changes_the_exit_status(
         assert printed.out.count(unreadable) == 1
 
 
-# --- One home for the accepted releases
+# --- One home for the last verified releases
 
 
 def supported_releases(document: Path, heading: str) -> dict[str, str]:
@@ -463,7 +463,7 @@ def supported_releases(document: Path, heading: str) -> dict[str, str]:
         ("docs/installation.md", "Supported environments"),
     ],
 )
-def test_the_support_tables_name_the_accepted_releases(
+def test_the_support_tables_name_the_last_verified_releases(
     document: str, heading: str
 ) -> None:
     assert supported_releases(ROOT / document, heading) == {

@@ -515,18 +515,17 @@ identity, which is evidence of Session Liveness
 
 **Harness**:
 The coding-agent product hosting an Agent Session: Codex, Claude Code, or
-OpenCode. Each is supported at the release its acceptance run last passed
-on, OpenCode at 2.6.7; another OpenCode v2 release is observed with a
-warning, and OpenCode v1 is refused
+OpenCode. Its last verified release is the one its acceptance run last passed
+on. A newer release is expected to work, and a break on one is a bug; an older
+one may work, and is not checked
+([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). OpenCode v1 is
+refused
 ([ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)).
-The release an acceptance run last passed on is the harness's accepted release,
-which `integrate` calls the last verified release when it compares the Codex or
-Claude Code on PATH with it
-([ADR 0243](adr/0243-ask-each-harness-on-path-for-its-release.md)).
 The closed `Harness` union in `core/harness_names.py` names each one by its identifier
 (`codex`, `claude-code`, `opencode`) and `HARNESS_DISPLAY` holds the name a person reads,
 so every model, record, and label spells a harness the same way. _Avoid_:
-"agent" or "tool" for the harness, and a bare string where the union fits.
+"agent" or "tool" for the harness, a bare string where the union fits, and
+"accepted release" or "supported release" for the last verified one.
 
 **Harness Adapter**:
 The per-harness contract through which Dashpot identifies an Agent Session

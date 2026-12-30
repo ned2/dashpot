@@ -147,7 +147,7 @@ calls them. The `work` commands, which change the Work Store, are under
 
 | Concept | Module | Role |
 | --- | --- | --- |
-| Harness | [`core/harness_names.py`](../src/dashpot/core/harness_names.py) | The closed set of Harnesses, the names a person reads, and the accepted release of each. |
+| Harness | [`core/harness_names.py`](../src/dashpot/core/harness_names.py) | The closed set of Harnesses, the names a person reads, and the last verified release of each. |
 | Harness Adapter | [`sessions/harnesses.py`](../src/dashpot/sessions/harnesses.py) | The Harness Adapters: how each harness identifies an Agent Session and which events locate it. |
 | Host Process, Session Liveness | [`sessions/processes.py`](../src/dashpot/sessions/processes.py) | Observes host processes, harness ancestry and PID-namespace isolation. |
 | | [`sessions/liveness.py`](../src/dashpot/sessions/liveness.py) | Derives Session Liveness from a session's recorded Host Process. |
@@ -192,7 +192,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
 | | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed server and terminal plugins, and the OpenCode they run under. |
 | | [`sessions/integrate/opencode_configuration.py`](../src/dashpot/sessions/integrate/opencode_configuration.py) | Finds the configuration directories OpenCode reads, and reports other definitions of a bundled agent in them. |
-| | [`sessions/integrate/releases.py`](../src/dashpot/sessions/integrate/releases.py) | Asks a harness on PATH for its version, and compares a Codex or Claude Code release with the last verified one. |
+| | [`sessions/integrate/releases.py`](../src/dashpot/sessions/integrate/releases.py) | Asks a harness on PATH for its version, and compares a release with the last verified one. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |
