@@ -754,7 +754,7 @@ file 1.1 seconds, on a Linux workstation in December 2026.
 
 #### Harness acceptance runs
 
-Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, never in CI. The release a harness's run last passed on is its last verified release, and the run's trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
+Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, or to check a newer release, never in CI. The release a harness's run last passed on is its last verified release, and the run's trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
 
 - **Codex 0.180.0**: [runner](scripts/experiments/codex-161/run.mjs) and
   [verifier](scripts/experiments/codex-161/verify.mjs),
@@ -821,9 +821,11 @@ The log ends by naming the `Metadata trace`, and says `All scenarios
 completed` before that if the run got to its end.
 
 Until [#935](https://github.com/ned2/dashpot/issues/935) is done, the
-`opencode-163` verifier stops on any new trace where it checks what `integrate
-opencode` says about a release, since it expects text `integrate` no longer
-prints, and leaves the claims after that unchecked.
+`opencode-163` verifier stops early on any new trace, where it checks what
+`integrate opencode` says about a release, and leaves about 40 of its 48 claims
+unchecked. It expects the wording from before
+[ADR 0245](docs/adr/0245-expect-newer-harness-releases-to-work.md), and the
+release being checked to be the last verified one.
 
 Do not commit the trace: one is retained only when its release becomes the last
 verified one. A verifier stops at the first claim that fails, so the claims
