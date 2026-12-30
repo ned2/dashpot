@@ -1,13 +1,13 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Spikes
 
 Dated experiments that measure a harness, GitHub, the terminal and SSH
 setup a dashboard runs in, Dashpot's own start-up, or the development suite
-in disposable fixtures.
+in disposable fixtures, or that try a feature out in a prototype.
 Each records its method, its evidence boundary, and how to reproduce it;
 the runners and verifiers live under
 [`scripts/experiments/`](../../scripts/experiments/), and the retained traces
@@ -20,6 +20,7 @@ stays as it was written.
 
 | Document | Status | Date |
 | --- | --- | --- |
+| [A navigable terminal map of code structure](code-structure-map-spike.md) | research | 2026-12-30 |
 | [Claude Code credential reach experiment](claude-code-credential-reach-spike.md) | research | 2026-12-29 |
 | [OpenCode and Codex keyring credential reach experiments](opencode-and-keyring-credential-reach-spike.md) | research | 2026-12-29 |
 | [Claude Code late hooks experiment](claude-code-late-hooks-spike.md) | research | 2026-12-28 |
