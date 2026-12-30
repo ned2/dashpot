@@ -5,11 +5,11 @@
 //
 // It is deliberately thin. It reports OpenCode's own session events and
 // permission asks, in OpenCode's own order, and the turns already running when
-// it loads and the moves it finds it missed, to the installed Dashpot helper,
-// one bounded subprocess per publication, and prepares every shell so that only
-// OpenCode's own step for a model's shell can give it a session identity. Every
-// decision about what a publication means is the helper's. A failed publication
-// never fails an OpenCode tool or prompt.
+// it loads and the moves and turn ends it finds it missed, to the installed
+// Dashpot helper, one bounded subprocess per publication, and prepares every
+// shell so that only OpenCode's own step for a model's shell can give it a
+// session identity. Every decision about what a publication means is the
+// helper's. A failed publication never fails an OpenCode tool or prompt.
 //
 // One server sets up one instance of this plugin per OpenCode location, and
 // every instance receives every event of the whole server. The instances of
@@ -37,6 +37,9 @@ const PARENT_DEPTH_LIMIT = 8;
 // and how many of a location's most recently updated sessions catch-up reads.
 const CATCH_UP_SETTLE_MS = 200;
 const CATCH_UP_LIMIT = 200;
+// How long a session whose times say its turn is over has to be let go by this
+// process. No shell waits for it.
+const LET_GO_MS = 3000;
 // Bounds on what the registry remembers: event ids are admitted within
 // moments of each other by every instance, and sessions are re-read on demand.
 const SEEN_LIMIT = 4096;
@@ -91,8 +94,11 @@ const registry = () => {
     barrier: Promise.resolve(),
   });
   // Each session's latest execution known here: when OpenCode says its last
-  // event was created, and whether catch-up found it rather than an event.
-  // Set apart, because a reload after an upgrade keeps the older registry.
+  // event was created, whether that was its start (`running`), and whether
+  // catch-up found that start rather than an event. An end no instance received
+  // has `told`, which resolves to what the helper made of it.
+  // Set apart, because a reload after an upgrade keeps the older registry. An
+  // entry of a plugin from before `running` names no turn as running.
   shared.turns ??= new Map();
   // Each permission ask published and not known to be over, by its id: the
   // session that asks and the location whose asks it is one of.
@@ -305,7 +311,7 @@ const placed = async (shared, generation, sessionID, admitted) => {
 // concurrently. A child whose root was not known yet has a queue of its own,
 // which its later publications in its root's wait for. Every publication
 // first waits for a last instance's cleanup to finish marking its sessions.
-const enqueue = (shared, key, sessionID, task, { answer = false } = {}) => {
+const enqueue = (shared, key, sessionID, task, { always = false } = {}) => {
   let queue = shared.queues.get(key);
   if (!queue) {
     queue = { tail: Promise.resolve(), pending: 0 };
@@ -313,10 +319,10 @@ const enqueue = (shared, key, sessionID, task, { answer = false } = {}) => {
   }
   // A full queue loses the event; the session's next accepted publication
   // corrects its state. None would correct a lost answer to a permission ask,
-  // so an answer is always taken, and takes no other event's place. The asks
-  // kept bound them.
-  if (!answer && queue.pending >= QUEUE_LIMIT) return undefined;
-  if (!answer) queue.pending++;
+  // or a Sub-agent's lost end, so an answer and a missed end are always taken,
+  // and take no other event's place. The asks and the turns kept bound them.
+  if (!always && queue.pending >= QUEUE_LIMIT) return undefined;
+  if (!always) queue.pending++;
   const apart = key === sessionID ? undefined : shared.queues.get(sessionID)?.tail;
   const run = queue.tail
     .then(() => apart)
@@ -324,7 +330,7 @@ const enqueue = (shared, key, sessionID, task, { answer = false } = {}) => {
     .then(task)
     .catch(() => null)
     .finally(() => {
-      if (!answer) queue.pending--;
+      if (!always) queue.pending--;
       shared.pending.delete(run);
       if (queue.tail === run && shared.queues.get(key) === queue) shared.queues.delete(key);
     });
@@ -339,11 +345,11 @@ const routed = (shared, location) => {
   while (shared.routed.size > ROUTED_LIMIT) shared.routed.delete(shared.routed.values().next().value);
 };
 
-// Keep when a session's latest execution last changed.
-const learn = (shared, sessionID, at, caughtUp) => {
+// Keep when a session's latest execution last changed, and how.
+const learn = (shared, sessionID, at, { running, caughtUp = false }) => {
   if (typeof at !== "number") return;
   shared.turns.delete(sessionID);
-  shared.turns.set(sessionID, { at, caughtUp });
+  shared.turns.set(sessionID, { at, running, caughtUp });
   bounded(shared.turns, SESSION_LIMIT);
 };
 
@@ -366,7 +372,7 @@ const publishAsk = (shared, generation, sessionID, type, request, id) => {
     const acknowledgment = await invoke(shared, generation, publication);
     return acknowledgment || !answer ? acknowledgment : invoke(shared, generation, publication);
   };
-  return enqueue(shared, admitted?.root ?? sessionID, sessionID, publish, { answer });
+  return enqueue(shared, admitted?.root ?? sessionID, sessionID, publish, { always: answer });
 };
 
 // Admit a permission ask or its answer. An ask with no `source` was made by
@@ -398,11 +404,16 @@ const admit = (shared, generation, event) => {
   const sessionID = data.sessionID;
   const sequence = event.durable?.seq;
   if (typeof sessionID !== "string" || !SESSION.test(sessionID) || !Number.isInteger(sequence)) return;
+  let told = null;
   if (event.type.startsWith("session.execution.")) {
     const turn = shared.turns.get(sessionID);
+    const running = event.type === "session.execution.started";
     // The start catch-up has published already.
-    if (event.type === "session.execution.started" && turn?.caughtUp && turn.at === event.created) return;
-    learn(shared, sessionID, event.created, false);
+    if (running && turn?.caughtUp && turn.at === event.created) return;
+    // The end a load has published already, if the helper writes it. OpenCode
+    // may record an end as later than its event, never as earlier.
+    if (!running && event.created <= turn?.at) told = turn.told;
+    learn(shared, sessionID, event.created, { running });
   }
   if (event.type.startsWith("session.execution.") || event.type === "session.deleted") {
     // An execution's boundary ends its session's asks, and an interruption
@@ -435,6 +446,7 @@ const admit = (shared, generation, event) => {
   const admitted = routeKnown(shared, sessionID);
   const reason = typeof data.reason === "string" && REASON.test(data.reason) ? data.reason : undefined;
   enqueue(shared, admitted?.root ?? sessionID, sessionID, async () => {
+    if ((await told) === "accepted") return null;
     const found = await placed(shared, generation, sessionID, admitted);
     if (!found) return null;
     const moved = event.type === "session.moved";
@@ -531,7 +543,7 @@ const catchUp = async (shared, ctx, generation, location) => {
     if (known ? !known.doubted && known.location !== location : shared.queues.has(id)) return;
     // Nothing yields between those checks and the queue, so an end is admitted
     // either before them or behind this publication.
-    learn(shared, id, busy, true);
+    learn(shared, id, busy, { running: true, caughtUp: true });
     await enqueue(shared, id, id, async () => {
       if (known?.doubted && (await settleRoot(shared, generation, id, known)) !== location) return null;
       routed(shared, location);
@@ -539,6 +551,66 @@ const catchUp = async (shared, ctx, generation, location) => {
     });
   };
   await Promise.all(listed.map((info) => catchUpOne(info).catch(() => {})));
+};
+
+// When a session's latest execution ended, if it began at `since` or later and
+// OpenCode records its end.
+const idleSince = (info, since) => {
+  const { busy, idle } = info?.time ?? {};
+  if (typeof busy !== "number" || typeof idle !== "number") return null;
+  return busy >= since && idle >= busy ? idle : null;
+};
+
+// Publish the end of each turn whose start is known here and whose end no
+// instance received, as when it fell between a reload's last cleanup and its
+// first setup (ADR 0251). A turn wrongly published as ended would let Cleanup
+// remove a Worktree in use, so the recorded times only name candidates, as in
+// `catchUp`: they are shared by every server on the same data, and a turn that
+// starts within the millisecond its session's last one ended reads as over. So
+// `wait` must have answered too, which it does once this process runs nothing
+// for the session, and the times read after it must still say so. An execution
+// event that arrives meanwhile settles the session itself.
+const endMissed = async (shared, ctx, generation) => {
+  const endOne = async ([id, turn]) => {
+    const ended = async () => {
+      const answer = await ctx.session.get({ sessionID: id });
+      return idleSince(answer?.data ?? answer, turn.at);
+    };
+    if ((await ended()) === null) return;
+    const waiting = new AbortController();
+    try {
+      const letGo = ctx.session.wait({ sessionID: id }, { signal: waiting.signal }).then(() => true);
+      if (!(await Promise.race([letGo, sleep(LET_GO_MS)]))) return;
+    } finally {
+      waiting.abort();
+    }
+    const at = await ended();
+    if (at === null || shared.turns.get(id) !== turn || shared.live.size === 0) return;
+    // Nothing yields between those checks and the queue, so a later start is
+    // admitted behind this publication. It goes where the session was last
+    // known, in doubt or not, because its record is there: this says nothing of
+    // where the session is now.
+    const admitted = routeKnown(shared, id);
+    const publish = async () => {
+      const found = admitted
+        ? { root: admitted.root, location: admitted.known.location }
+        : await route(shared, generation, id);
+      if (!found) return null;
+      routed(shared, found.location);
+      const publication = { kind: "ended", session: { id, root: found.root, location: found.location } };
+      const acknowledgment = await invoke(shared, generation, publication);
+      const result = (acknowledgment ?? (await invoke(shared, generation, publication)))?.result;
+      return result === "rejected" ? null : (result ?? null);
+    };
+    const missed = { at, running: false, caughtUp: false };
+    shared.turns.set(id, missed);
+    missed.told = enqueue(shared, admitted?.root ?? id, id, publish, { always: true });
+    // An end the helper did not acknowledge, or rejected as when it could not
+    // tell which server called it, is left for the next load to find.
+    if ((await missed.told) === null && shared.turns.get(id) === missed) shared.turns.set(id, turn);
+  };
+  const known = [...shared.turns].filter(([, turn]) => turn.running);
+  await Promise.all(known.map((entry) => endOne(entry).catch(() => {})));
 };
 
 // Publish what became of the asks this instance's location had open when its
@@ -627,6 +699,10 @@ export default {
         }
       } catch {}
     })();
+
+    // Asked after the subscription above began, like the catch-up below, and for
+    // every location: a turn may have ended where no instance is set up again.
+    endMissed(shared, ctx, generation).catch(() => {});
 
     if (location) {
       // Asked after the subscription above began, so an end the times read

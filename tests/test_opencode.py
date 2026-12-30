@@ -259,6 +259,15 @@ class Server:
             "busy", session={"id": session, "root": session, "location": str(at)}
         )
 
+    def ended(
+        self, at: Path, session: str = ROOT, root: str | None = None
+    ) -> OpenCodeOutcome:
+        """End a turn whose end no instance of the plugin received."""
+        return self.send(
+            "ended",
+            session={"id": session, "root": root or session, "location": str(at)},
+        )
+
     def missed_move(self, at: Path, to: Path, session: str = ROOT) -> OpenCodeOutcome:
         """Say where a root moved while no instance of the plugin was loaded."""
         return self.send(
@@ -382,6 +391,7 @@ def test_the_server_opencode_desktop_starts_is_the_host_process(
         ),
         # As an older helper reads a request of a kind only a newer plugin knows.
         pytest.param({"kind": "later-kind"}, id="unknown-kind"),
+        pytest.param({"kind": "ended"}, id="missed-end-without-session"),
         pytest.param({"kind": "moved", "to": "/"}, id="missed-move-without-session"),
         pytest.param(
             {"kind": "moved", "session": {"id": ROOT, "root": ROOT, "location": "/"}},
@@ -740,6 +750,134 @@ def test_a_catch_up_outside_every_project_is_not_published(
     tmp_path: Path, server: Server
 ) -> None:
     assert answer(server.busy(tmp_path)) == {
+        "result": "refused",
+        "reason": "outside-project",
+    }
+
+
+# --- A turn whose end no instance received -----------------------------------
+
+
+def test_a_missed_end_reads_waiting_and_claims_no_sequence(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.asked(project)
+
+    ended = server.ended(project)
+
+    assert answer(ended) == {"result": "accepted"}
+    assert ended.written == ("Stop",)
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["state"] == "waiting"
+    assert "permissionAsks" not in observed_again
+    # The next turn's start is judged against the last event published.
+    assert server.turn(project, sequence=1) == "accepted"
+    assert places(server.lookup, project) == [(str(project), "running")]
+
+
+def test_a_missed_end_of_a_turn_that_is_over_writes_nothing(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    server.finish(project, CHILD, root=ROOT)
+    server.finish(project)
+    before = record(project)
+
+    for repeated in (server.ended(project), server.ended(project, CHILD, ROOT)):
+        assert answer(repeated) == {"result": "stale"}
+        assert repeated.publications == ()
+    assert record(project) == before
+
+
+def test_a_sub_agents_missed_end_unlists_it_alone(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    spare = linked_worktree(project, tmp_path / "spare", "spare").resolve()
+
+    def blocking() -> list[tuple[str, ...]]:
+        occupied = assess_worktree_occupancy(spare, [project, spare], server.lookup)
+        return [tuple(blocker.agents) for blocker in occupied if blocker.listing]
+
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    server.turn(project, FORK, root=ROOT)
+    server.finish(project)
+
+    assert server.ended(project, CHILD, ROOT).written == ("SubagentStop",)
+
+    # The Sub-agent that still works goes on holding the other Worktrees.
+    assert blocking() == [(FORK,)]
+    assert places(server.lookup, project) == [(str(project), "running")]
+    assert server.ended(project, FORK, ROOT).written == ("SubagentStop",)
+    assert blocking() == []
+    assert places(server.lookup, project) == [(str(project), "waiting")]
+
+
+def test_a_roots_missed_end_leaves_its_working_sub_agents_listed(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+
+    assert server.ended(project).written == ("Stop",)
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["liveSubagents"] == [CHILD]
+    assert places(server.lookup, project) == [(str(project), "running")]
+
+
+def test_a_missed_end_leaves_a_marked_session_to_its_next_event(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    server.unobserved(project)
+    before = record(project)
+
+    # Clearing the mark would forget the Sub-agents that may still work.
+    assert answer(server.ended(project)) == {"result": "stale"}
+    assert answer(server.ended(project, CHILD, ROOT)) == {"result": "stale"}
+    assert record(project) == before
+
+
+def test_a_mark_made_while_a_missed_end_is_written_forgets_no_working_sub_agent(
+    project: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    lists_turn = opencode_publish._lists_turn
+
+    def marked_after(*arguments: Any) -> bool:
+        listed = lists_turn(*arguments)
+        assert server.unobserved(project) == "accepted"
+        return listed
+
+    monkeypatch.setattr(opencode_publish, "_lists_turn", marked_after)
+
+    assert server.ended(project).written == ("Stop",)
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["liveSubagents"] == [CHILD]
+
+
+def test_a_missed_end_of_a_session_with_no_record_writes_nothing(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    assert answer(server.ended(project)) == {"result": "stale"}
+    assert answer(server.ended(project, CHILD, ROOT)) == {"result": "stale"}
+    assert record(project) is None
+    server.turn(project)
+    server.event("deleted", project)
+    assert answer(server.ended(project)) == {
+        "result": "refused",
+        "reason": "session-deleted",
+    }
+    assert answer(server.ended(tmp_path)) == {
         "result": "refused",
         "reason": "outside-project",
     }

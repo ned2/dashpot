@@ -598,6 +598,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   old location, with everything it did next, until it was moved again. An idle
   session moved then is shown at its new location from its next activity on.
   Rerun `dashpot integrate opencode` to update the plugin.
+- End an OpenCode turn that finished while Dashpot's plugin was not loaded, as in
+  a reload. The session went on reading running, and a Sub-agent stayed listed as
+  working and blocked Cleanup of the Project's other Worktrees, until it next
+  finished a turn. Rerun `dashpot integrate opencode` to update the plugin.
 - Never renew, and so never lose, a `gh` login in `dashpot preflight codex`.
   It stops a command that takes too long, and stopping `gh` during a renewal
   can lose the login. A login that `gh` may still renew, or that could not be
