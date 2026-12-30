@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import override
 
 from ...core.record_store import replace_atomically
-from .hooks_file import HooksFile, load_hooks_document
+from .hooks_file import HooksFile, load_hooks_document, named_with_target
 from .publisher import bind_helper, bound_helper, publisher_status
 from .registry import HarnessIntegration
 from .writes import IntegrationError, PendingWrite, Planned
@@ -101,6 +101,8 @@ class ClaudeCodeHooks(HooksFile):
     @override
     def status_lines(self, spec: HarnessIntegration, home: Path) -> list[str]:
         messages = super().status_lines(spec, home)
+        if self.missing(spec, home) is not None:
+            messages.extend(_disabled_hooks_status(spec, home))
         # Both normally run one publisher, which is reported once.
         messages.extend(
             line for line in _mod_status(spec, home) if line not in messages
@@ -226,6 +228,25 @@ def _remove_mod(directory: Path) -> str:
         with contextlib.suppress(OSError):
             (directory / parent).rmdir()
     return f"removed the Claude Code mod {directory}"
+
+
+def _disabled_hooks_status(spec: HarnessIntegration, home: Path) -> list[str]:
+    """Warn when the user's settings turn every hook off, the mod's included.
+
+    Claude Code reads the setting from any settings file, and those Dashpot
+    does not read take precedence over the user's, so they can turn the hooks
+    off or back on
+    (https://code.claude.com/docs/en/settings-reference#disableallhooks).
+    """
+    path = home / spec.hooks_file
+    if load_hooks_document(spec, path).get("disableAllHooks") is not True:
+        return []
+    return [
+        f"warning: disableAllHooks is true in {named_with_target(path)}, which "
+        "turns off Dashpot's hooks and its mod; remove it to turn them on; project, "
+        "--settings and managed settings take precedence and can set it either way, "
+        "and Dashpot does not read them"
+    ]
 
 
 def _mod_status(spec: HarnessIntegration, home: Path) -> list[str]:

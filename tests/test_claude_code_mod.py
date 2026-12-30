@@ -188,6 +188,76 @@ def test_status_says_when_the_person_turned_the_mod_off(tmp_path: Path) -> None:
     assert kept == {"dashpot-mod@skills-dir": False}
 
 
+@pytest.mark.parametrize("linked", [False, True])
+def test_status_says_when_the_users_settings_disable_all_hooks(
+    tmp_path: Path, linked: bool
+) -> None:
+    home = claude_home(tmp_path)
+    settings = home / "settings.json"
+    named = str(settings)
+    if linked:
+        managed = tmp_path / "dotfiles.json"
+        managed.write_text("{}\n")
+        settings.symlink_to(managed)
+        named = f"{settings}, a link to {managed}"
+    install(home, tmp_path)
+    enabled = status(home, tmp_path)
+    document = json.loads(settings.read_text())
+
+    # The warning is for ``true`` alone, the one value that means disabled.
+    for other in (False, "true", 1):
+        settings.write_text(json.dumps({**document, "disableAllHooks": other}))
+        assert status(home, tmp_path) == enabled
+
+    settings.write_text(json.dumps({**document, "disableAllHooks": True}))
+    disabled = status(home, tmp_path)
+    (warning,) = (line for line in disabled if line not in enabled)
+    assert warning == (
+        f"warning: disableAllHooks is true in {named}, which turns off Dashpot's "
+        "hooks and its mod; remove it to turn them on; project, --settings and "
+        "managed settings take precedence and can set it either way, and Dashpot "
+        "does not read them"
+    )
+    # It follows what it is about, and changes nothing else in the report.
+    assert disabled.index(warning) < disabled.index(f"mod installed in {mod(home)}")
+    assert [line for line in disabled if line != warning] == enabled
+
+    # It is the person's choice, which installing again leaves alone.
+    assert not updatable(home)
+    presence = integration_presence("claude-code", home, environment=QUIET)
+    assert presence.state == "integrated"
+    install(home, tmp_path)
+    assert json.loads(settings.read_text())["disableAllHooks"] is True
+
+
+def test_status_says_when_the_hooks_of_a_partial_installation_are_disabled(
+    tmp_path: Path,
+) -> None:
+    home = claude_home(tmp_path)
+    install(home, tmp_path)
+    settings = home / "settings.json"
+    document = json.loads(settings.read_text())
+    del document["hooks"]["Stop"]
+    settings.write_text(json.dumps({**document, "disableAllHooks": True}))
+
+    reported = status(home, tmp_path)
+
+    assert any(line.startswith("missing hook events") for line in reported)
+    assert any(
+        line.startswith(f"warning: disableAllHooks is true in {settings}, ")
+        for line in reported
+    )
+
+
+def test_status_says_nothing_of_disabled_hooks_when_none_is_installed(
+    tmp_path: Path,
+) -> None:
+    home = claude_home(tmp_path)
+    (home / "settings.json").write_text('{"disableAllHooks": true}\n')
+
+    assert not any("disableAllHooks" in line for line in status(home, tmp_path))
+
+
 @pytest.mark.parametrize(
     "held_by", ["skill", "module", "binary", "file", "link", "linked hooks"]
 )
