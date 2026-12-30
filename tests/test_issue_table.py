@@ -546,6 +546,26 @@ def test_waiting_on_names_open_blockers_and_dims_the_rows_that_wait() -> None:
         assert finished_on == ("Finished early", "")
 
 
+def test_waiting_on_names_a_blocker_that_only_the_blocking_issue_names() -> None:
+    blocked = issue("test/repo#2", "Blocked", relationships=blocked_by())
+    blocker = issue(
+        "test/repo#1",
+        "Blocker",
+        relationships={**blocked_by(), "blocking": [blocked.id]},
+    )
+    snapshot = workspace_snapshot(blocker, blocked)
+    result = issue_rows(snapshot, IssueListQuery(lifecycle="all"))
+
+    _contexts, cells = build_rows(result, columns=("waiting_on",), dark=True)
+    [waiting_on] = cells[row_key("issue", blocked.id)]
+    assert isinstance(waiting_on, Text)
+    assert waiting_on.plain == "#1"
+    assert cells[row_key("issue", blocker.id)] == ("",)
+
+    ready = issue_rows(snapshot, IssueListQuery(lifecycle="ready"))
+    assert [row.issue.id for row in ready.rows] == [blocker.id]
+
+
 def test_waiting_on_is_hidden_while_no_listed_issue_waits() -> None:
     ready = issue("test/repo#1", "Ready")
     finished = issue(

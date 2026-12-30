@@ -25,7 +25,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   now read from `gh`'s exit code, whatever its text.
 - List the Ready Issues — open, with no blocker still open — from the Issue
   lifecycle selector or `dashpot issue list --state ready`, and see what each
-  open Issue waits on in the `WAITING ON` column, with waiting rows dimmed.
+  open Issue waits on in the `WAITING ON` column, with waiting rows dimmed. In
+  a Local Markdown Project an Issue waits on an open one that names it under
+  `blocking`, even where its own `blockedBy` does not say so.
 - See which OpenCode or Claude Code session waits for you to answer a
   permission ask. It reads `asking`, with the Glyph `▲` and how long it has
   waited, and comes before every other state in the Sessions pane and the `◈`

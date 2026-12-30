@@ -1149,7 +1149,7 @@ def test_blockers_past_the_first_page_carry_their_facts(tmp_path):
     )
 
 
-def markdown_issue(directory, number, *, state="open", blocked_by=()):
+def markdown_issue(directory, number, *, state="open", blocked_by=(), blocking=()):
     closed = state == "closed"
     (directory / f"{number}.md").write_text(
         local_issue_document(
@@ -1164,7 +1164,7 @@ def markdown_issue(directory, number, *, state="open", blocked_by=()):
                 "parent": None,
                 "subIssues": [],
                 "blockedBy": list(blocked_by),
-                "blocking": [],
+                "blocking": list(blocking),
             },
         )
     )
@@ -1196,6 +1196,57 @@ def test_markdown_ready_judges_blockers_against_the_local_issues(tmp_path):
     # A blocker no local Issue is counts as open, named by its identity.
     assert everything.auxiliary["I_5"].open_blockers == (OpenBlocker(id="I_elsewhere"),)
     assert everything.auxiliary["I_1"].activity is None
+
+
+def test_markdown_counts_a_blocker_that_only_the_blocking_issue_names(tmp_path):
+    source = markdown(tmp_path)
+    directory = tmp_path / "issues"
+    for path in directory.iterdir():
+        path.unlink()
+    # Issue 1 alone says that it blocks 3, both files say that it blocks 4, and
+    # a name that no Local Issue has blocks nothing.
+    markdown_issue(directory, 1, blocking=["I_3", "I_4", "I_elsewhere"])
+    # A closed Issue blocks nothing, whatever it still names.
+    markdown_issue(directory, 2, state="closed", blocking=["I_3", "I_5"])
+    markdown_issue(directory, 3)
+    markdown_issue(directory, 4, blocked_by=["I_1", "I_elsewhere"])
+    markdown_issue(directory, 5)
+    first = OpenBlocker(id="I_1", reference="issue-1", number=1)
+
+    ready = source.query_page(QueryRequest(state="ready")).page
+    assert ready.status == "fresh", ready.diagnostics
+    assert [issue.number for issue in ready.issues] == [1, 5]
+
+    everything = source.query_page(QueryRequest(state="all")).page
+    assert {
+        identity: tuple(auxiliary.open_blockers)
+        for identity, auxiliary in everything.auxiliary.items()
+    } == {
+        "I_1": (),
+        "I_2": (),
+        "I_3": (first,),
+        "I_4": (first, OpenBlocker(id="I_elsewhere")),
+        "I_5": (),
+    }
+    # The Profile still says what each file says; only the verdict joins them.
+    [third] = [issue for issue in everything.issues if issue.number == 3]
+    assert third.relationships.blocked_by == ()
+
+
+def test_markdown_judges_a_page_against_blockers_outside_it(tmp_path):
+    source = markdown(tmp_path)
+    directory = tmp_path / "issues"
+    for path in directory.iterdir():
+        path.unlink()
+    markdown_issue(directory, 1)
+    markdown_issue(directory, 2, blocking=["I_1"])
+
+    page = source.query_page(QueryRequest(ordering="number:asc", page_size=1)).page
+
+    assert [issue.number for issue in page.issues] == [1]
+    assert page.auxiliary["I_1"].open_blockers == (
+        OpenBlocker(id="I_2", reference="issue-2", number=2),
+    )
 
 
 def test_markdown_source_that_cannot_observe_has_no_last_good_page(tmp_path):

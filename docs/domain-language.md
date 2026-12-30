@@ -75,8 +75,10 @@ _Avoid_: using this Issue relationship as the repository-wide Pull Request
 observation
 
 **Open Blocker**:
-An Issue that blocks another, through the blocked-by relationship of its
-Issue Profile, and is still open. A GitHub source reports each blocker's
+An Issue that blocks another and is still open. In a Local Markdown Project
+either side of the relationship is enough, the blocked Issue's `blockedBy` or
+the blocker's `blocking`, and a blocker that both name is one Open Blocker;
+GitHub keeps the two sides in step. A GitHub source reports each blocker's
 state beside the Profile with the page's auxiliary facts; a Markdown source
 judges each against its own Issues, and a blocker that is not one of them
 counts as open, since nothing shows it closed. An Open Blocker is named by

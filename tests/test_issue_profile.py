@@ -116,10 +116,20 @@ class IssueProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(IssueProfileError, "must not contain duplicates"):
             conform_issue(duplicate)
 
-        self_related = fixture("github.json")
-        self_related["relationships"]["parent"] = self_related["id"]
-        with self.assertRaisesRegex(IssueProfileError, "cannot relate to itself"):
-            conform_issue(self_related)
+        for field, itself in (
+            ("parent", "I_example"),
+            ("subIssues", ["I_example"]),
+            ("blockedBy", ["I_example"]),
+            ("blocking", ["I_example"]),
+        ):
+            with self.subTest(field=field):
+                self_related = fixture("github.json")
+                self_related["id"] = "I_example"
+                self_related["relationships"][field] = itself
+                with self.assertRaisesRegex(
+                    IssueProfileError, "cannot relate to itself"
+                ):
+                    conform_issue(self_related)
 
     def test_open_issue_cannot_carry_closed_lifecycle_facts(self) -> None:
         issue = fixture("github.json")

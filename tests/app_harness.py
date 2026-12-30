@@ -307,6 +307,7 @@ class SnapshotQuerySource:
             source="github",
             location=self.project.primary_anchor,
         )
+        self.open_blockers = collection_open_blockers(self._issues())
 
     def _wait_for_release(self) -> None:
         if self.release is not None:
@@ -333,9 +334,6 @@ class SnapshotQuerySource:
     def _pull_requests(self) -> Sequence[PullRequest]:
         return self.project.snapshot.pull_requests if self.project.snapshot else ()
 
-    def _collection(self) -> dict[str, IssueProfile]:
-        return {issue.id: issue for issue in self._issues()}
-
     def _auxiliary(self, issue: IssueProfile) -> AuxiliaryObservation:
         snapshot = snapshot_of(self.project)
         return AuxiliaryObservation(
@@ -344,18 +342,17 @@ class SnapshotQuerySource:
             last_good_at=NOW,
             activity=snapshot.issue_activity.get(issue.id),
             label_colors=snapshot.label_colors,
-            open_blockers=collection_open_blockers(issue, self._collection()),
+            open_blockers=self.open_blockers[issue.id],
         )
 
     def _matching_issues(self, request: QueryRequest) -> list[IssueProfile]:
         """The Issues the submitted state, search text and ordering select."""
         parsed = parse_search(request.query)
         terms = tuple(term.casefold() for term in parsed.terms)
-        collection = self._collection()
         found = [
             issue
             for issue in self._issues()
-            if in_lifecycle(issue, request.state, collection)
+            if in_lifecycle(issue, request.state, self.open_blockers)
             and matches_issue_search(
                 issue, self.project, frozenset(IssueSearchField), terms
             )

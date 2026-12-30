@@ -144,8 +144,10 @@ def test_ready_lists_the_open_issues_no_open_blocker_holds(
     directory = tmp_path / "issues"
     for path in directory.iterdir():
         path.unlink()
-    markdown_issue(directory, 1)
+    markdown_issue(directory, 1, blocking=["I_3"])
     markdown_issue(directory, 2, blocked_by=["I_1"])
+    # Only the file of Issue 1 says that Issue 3 waits.
+    markdown_issue(directory, 3)
     monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
     monkeypatch.setattr(
         composition, "configured_query_source", lambda *args, **kwargs: source
@@ -158,9 +160,10 @@ def test_ready_lists_the_open_issues_no_open_blocker_holds(
 
     assert cli.main(["issue", "list", "--state", "all", "--json"]) == 0
     auxiliary = json.loads(capsys.readouterr().out)["page"]["auxiliary"]
-    assert auxiliary["I_2"]["openBlockers"] == [
-        {"id": "I_1", "reference": "issue-1", "number": 1}
-    ]
+    for waiting in ("I_2", "I_3"):
+        assert auxiliary[waiting]["openBlockers"] == [
+            {"id": "I_1", "reference": "issue-1", "number": 1}
+        ]
     # Only an Issue can be Ready.
     assert cli.main(["pr", "list", "--state", "ready", "--json"]) == 2
     output = capsys.readouterr()
