@@ -1036,6 +1036,54 @@ def test_a_missed_move_within_its_repository_carries_its_run(
     assert places(server.lookup, project, linked) == [(str(linked), "waiting")]
 
 
+@pytest.mark.parametrize("within", [True, False])
+def test_a_missed_move_leaves_an_idle_session_idle(
+    tmp_path: Path, project: Path, server: Server, within: bool
+) -> None:
+    to = (
+        linked_worktree(project, tmp_path / "linked", "linked")
+        if within
+        else repository(tmp_path / "other")
+    ).resolve()
+    server.turn(project)
+    server.finish(project)
+
+    server.missed_move(project, to)
+
+    # A move that is heard falls inside a turn. This one need not have.
+    assert places(server.lookup, to) == [(str(to), "waiting")]
+    # Nor does a Sub-agent that comes and goes leave its root in a turn.
+    server.turn(to, CHILD, root=ROOT)
+    assert places(server.lookup, to) == [(str(to), "running")]
+    server.finish(to, CHILD, root=ROOT)
+    assert places(server.lookup, to) == [(str(to), "waiting")]
+
+
+@pytest.mark.parametrize("within", [True, False])
+def test_a_missed_move_keeps_the_turn_that_was_running(
+    tmp_path: Path, project: Path, server: Server, within: bool
+) -> None:
+    to = (
+        linked_worktree(project, tmp_path / "linked", "linked")
+        if within
+        else repository(tmp_path / "other")
+    ).resolve()
+    server.turn(project)
+    left = record(project)
+    server.unobserved(project)
+
+    server.missed_move(project, to)
+    assert places(server.lookup, to) == [(str(to), "unknown")]
+    server.turn(to, CHILD, root=ROOT)
+    server.finish(to, CHILD, root=ROOT)
+
+    arrived = record(to)
+    assert left is not None
+    assert arrived is not None
+    assert arrived["state"] == "running"
+    assert arrived["turnStartedAt"] == left["turnStartedAt"]
+
+
 def test_a_missed_move_never_replaces_what_was_published_where_it_went(
     tmp_path: Path, project: Path, server: Server
 ) -> None:

@@ -73,8 +73,10 @@ const directoryOf = (location) => (typeof location?.directory === "string" ? loc
 // The server-wide state every instance of this plugin shares. Each instance
 // is its own module evaluation, so module state is never shared.
 const registry = () => {
-  // `sessions` holds each session's location and parent, and whether the
-  // location is `doubted`: it may have moved while no instance listened.
+  // `sessions` holds each session's location and parent. A location that may
+  // have changed while no instance listened is `doubted` until `settling`, its
+  // one settlement, is over; a move heard before then is noted in `heardFrom`,
+  // and a missed one that was published leaves the session `strayed`.
   const shared = (globalThis[REGISTRY] ??= {
     live: new Map(),
     seen: new Map(),
@@ -204,9 +206,9 @@ const remember = (shared, sessionID, location, parentID) => {
   return known;
 };
 
-// The root a session's activity belongs to and the root's location, from
-// what the registry knows now; null when any link is unknown. A root whose
-// location is doubted is not `placed` until it is read again.
+// The root a session's activity belongs to, from what the registry knows
+// now; null when any link is unknown. `known` is what it holds of the root,
+// and `location` where the root is, null while that is doubted.
 const routeKnown = (shared, sessionID) => {
   let current = sessionID;
   let known = shared.sessions.get(current);
@@ -214,7 +216,7 @@ const routeKnown = (shared, sessionID) => {
     current = known.parentID;
     known = shared.sessions.get(current);
   }
-  return known && !known.parentID ? { root: current, location: known.location, placed: !known.doubted } : null;
+  return known && !known.parentID ? { root: current, known, location: known.doubted ? null : known.location } : null;
 };
 
 // Publish a root's move that no live instance received, so that nothing
@@ -227,38 +229,70 @@ const publishMissedMove = async (shared, generation, root, from, to) => {
   return (await invoke(shared, generation, publication)) ?? invoke(shared, generation, publication);
 };
 
-// Read again where a root is that may have moved while no instance listened,
-// and publish the move if it has. Where OpenCode does not say, as for a
-// session it has deleted, the root stays where it was last known, in doubt.
-const settleRoot = async (shared, generation, root, doubted) => {
-  const answer = await read(shared, root, METADATA_DEADLINE_MS);
-  const known = shared.sessions.get(root) ?? doubted;
-  // A move that arrived meanwhile has placed it, and publishes any it follows.
-  if (!known.doubted || !answer?.location) return known;
-  const placed = remember(shared, root, answer.location, answer.parentID);
-  if (placed.location !== known.location) {
-    await publishMissedMove(shared, generation, root, known.location, placed.location);
-  }
-  return placed;
+// Where a root was for what was admitted while `known` was held of it. One
+// that may have moved while no instance listened is read again, and its move
+// published if it has. Every publication admitted in that doubt awaits this
+// one settlement, whichever queue it is in, so none overtakes the move. A
+// move heard since says where the root was until then, which OpenCode no
+// longer does. Where nothing says, as for a session OpenCode has deleted, the
+// root stays where it was last known, in doubt, and the next publication asks
+// again.
+const settleRoot = (shared, generation, root, known) => {
+  if (!known.doubted) return known.location;
+  const settle = async () => {
+    const answer = await (known.heardFrom ? null : read(shared, root, METADATA_DEADLINE_MS));
+    const location = known.heardFrom ?? answer?.location;
+    if (location && location !== known.location) {
+      await publishMissedMove(shared, generation, root, known.location, location);
+      known.location = location;
+      known.strayed = true;
+    }
+    // Unless no instance was live again meanwhile, which doubts it anew.
+    if (known.settling === settling) {
+      known.settling = null;
+      known.doubted = !location;
+    }
+    return known.location;
+  };
+  const settling = (known.settling ??= settle());
+  return settling;
 };
 
 // The same route, reading unknown sessions and doubted roots from OpenCode:
-// unknown parentage is never read as a root.
+// unknown parentage is never read as a root. What a session's own queue
+// publishes for a doubted root waits for what the root's queue held when the
+// session's parent was learned. From then on the session's events join that
+// queue and wait for this one, so a later look at it could wait for itself.
 const route = async (shared, generation, sessionID) => {
   let current = sessionID;
+  let ahead;
   for (let depth = 0; depth <= PARENT_DEPTH_LIMIT; depth++) {
     let known = shared.sessions.get(current);
     if (!known) {
       const answer = await read(shared, current, METADATA_DEADLINE_MS);
       if (!answer?.location) return null;
-      known = remember(shared, current, answer.location, answer.parentID);
-    } else if (known.doubted && !known.parentID) {
-      known = await settleRoot(shared, generation, current, known);
+      known = shared.sessions.get(current);
+      if (!known) {
+        const { parentID } = answer;
+        if (parentID) ahead = shared.queues.get(routeKnown(shared, parentID)?.root ?? parentID)?.tail;
+        known = remember(shared, current, answer.location, parentID);
+      }
     }
-    if (!known.parentID) return { root: current, location: known.location };
+    if (!known.parentID) {
+      if (known.doubted) await ahead;
+      return { root: current, location: await settleRoot(shared, generation, current, known) };
+    }
     current = known.parentID;
   }
   return null;
+};
+
+// Where to publish what was admitted with this route: a later move never
+// redirects it, and a doubted root is settled first.
+const placed = async (shared, generation, sessionID, admitted) => {
+  if (!admitted) return route(shared, generation, sessionID);
+  const { root, known } = admitted;
+  return { root, location: admitted.location ?? (await settleRoot(shared, generation, root, known)) };
 };
 
 // One ordered queue per root: a root's publications and its children's reach
@@ -317,7 +351,7 @@ const publishAsk = (shared, generation, sessionID, type, request, id) => {
   const admitted = routeKnown(shared, sessionID);
   const answer = type === "permission.replied";
   const publish = async () => {
-    const found = admitted?.placed ? admitted : await route(shared, generation, sessionID);
+    const found = await placed(shared, generation, sessionID, admitted);
     if (!found) return null;
     routed(shared, found.location);
     const publication = {
@@ -352,8 +386,8 @@ const admitAsk = (shared, generation, event) => {
 // Admit one event: place its session from what the event says, and queue its
 // publication with the route the registry knows at admission, so a later
 // move never redirects an earlier event. A session the registry cannot yet
-// route is read from OpenCode when its turn comes, and routed to where its
-// root is then.
+// route, or whose root's location is doubted, is read from OpenCode when its
+// turn comes, and routed to where its root is then.
 const admit = (shared, generation, event) => {
   if (event.type.startsWith("permission.")) return admitAsk(shared, generation, event);
   const data = event.data ?? {};
@@ -373,7 +407,7 @@ const admit = (shared, generation, event) => {
   }
   let from = null;
   let to = null;
-  let missed = null;
+  let doubted = null;
   if (event.type === "session.created") {
     const location = directoryOf(event.location) ?? directoryOf(data.location);
     if (location) remember(shared, sessionID, location, data.parentID);
@@ -386,19 +420,22 @@ const admit = (shared, generation, event) => {
     if (!to) return;
     const known = shared.sessions.get(sessionID);
     from = directoryOf(event.location) ?? known?.location ?? null;
-    // It did not leave from where a doubted root was last known, so an
-    // earlier move was missed.
-    if (known?.doubted && !known.parentID && from !== known.location) missed = known.location;
+    // What was admitted before this move belongs where a doubted root left
+    // from. If that is not where it was last known, a move was missed.
+    if (known?.doubted && !known.parentID) {
+      doubted = known;
+      doubted.heardFrom = from;
+    }
     if (known) remember(shared, sessionID, to, known.parentID);
   }
   const admitted = routeKnown(shared, sessionID);
   const reason = typeof data.reason === "string" && REASON.test(data.reason) ? data.reason : undefined;
   enqueue(shared, admitted?.root ?? sessionID, sessionID, async () => {
-    const found = admitted?.placed ? admitted : await route(shared, generation, sessionID);
+    const found = await placed(shared, generation, sessionID, admitted);
     if (!found) return null;
     const moved = event.type === "session.moved";
     if (moved && !from) return null;
-    if (missed) await publishMissedMove(shared, generation, sessionID, missed, from);
+    if (doubted) await settleRoot(shared, generation, sessionID, doubted);
     // A move routes by where its session was; a child's events by its root.
     const location = moved && found.root === sessionID ? from : found.location;
     routed(shared, location);
@@ -480,20 +517,19 @@ const catchUp = async (shared, ctx, generation, location) => {
     if (busy === null || info.parentID || typeof id !== "string" || !SESSION.test(id)) return;
     const before = shared.turns.get(id);
     const last = shared.sessions.get(id);
-    const strayed = last?.doubted && last.location !== location;
+    const strayed = last?.doubted ? last.location !== location : last?.strayed;
     const learned = () => (shared.turns.get(id)?.at ?? -1) >= busy;
     if ((learned() && !strayed) || !(await runningHere(ctx, id, busy, location))) return;
     if ((learned() && shared.turns.get(id) !== before) || !shared.live.has(generation)) return;
     // A move that arrived meanwhile took it from here. The registry holds no
     // location for a session it has not placed yet, only the move's queue.
     const known = shared.sessions.get(id);
-    const doubted = known?.doubted;
-    if (known ? !doubted && known.location !== location : shared.queues.has(id)) return;
+    if (known ? !known.doubted && known.location !== location : shared.queues.has(id)) return;
     // Nothing yields between those checks and the queue, so an end is admitted
     // either before them or behind this publication.
     learn(shared, id, busy, true);
     await enqueue(shared, id, id, async () => {
-      if (doubted && (await route(shared, generation, id))?.location !== location) return null;
+      if (known?.doubted && (await settleRoot(shared, generation, id, known)) !== location) return null;
       routed(shared, location);
       return invoke(shared, generation, { kind: "busy", session: { id, root: id, location } });
     });
@@ -560,7 +596,9 @@ export default {
     // Until now no instance was live, so any session may have moved unheard,
     // however far the last one's cleanup got. Its parent never changes, and
     // goes on ordering its publications behind its root's (ADR 0244).
-    if (shared.live.size === 0) for (const known of shared.sessions.values()) known.doubted = true;
+    if (shared.live.size === 0) {
+      for (const known of shared.sessions.values()) Object.assign(known, { doubted: true, settling: null });
+    }
     shared.live.set(generation, ctx);
     const location = directoryOf(ctx.location);
 

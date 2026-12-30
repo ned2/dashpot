@@ -40,7 +40,7 @@ nothing unobserved
 and a registry left by a plugin from before this decision. An event admitted
 before the last instance went is published where the session was then.
 
-A root's doubt is settled in the root's own publication queue, by the first of:
+A root's doubt is settled once, for the first of these to be published:
 
 - **its next event, or a Sub-agent's or a permission ask's**, which first reads
   the root from OpenCode;
@@ -50,6 +50,15 @@ A root's doubt is settled in the root's own publication queue, by the first of:
   its start is known, since the start was published elsewhere;
 - **a move that is heard**, which says where it left from. If that is not where
   the session was last known, the move before it is published first.
+
+Everything admitted while the root was in doubt waits for that one settlement,
+and the doubt ends only once the missed move has been published. Waiting in the
+root's queue is not enough: a Sub-agent the plugin did not know yet has a queue
+of its own, and its first event may be the one that uncovers the move.
+
+A move may also be heard after other events of a root in doubt, and before they
+are published. OpenCode then already names where that move took the session, so
+the earlier events go where the move says it left from.
 
 A session that was moved away and back has not moved. Where OpenCode does not
 say where the root is, no move is published: the session's events go where it
@@ -71,9 +80,12 @@ out of it, as for any other. It differs in three ways:
   session's record where the session was, and never over a fresher record where
   it went. The plugin's queue already keeps that order; this holds should a
   publication ever overtake it.
-- **The new record is marked unobserved.** Only the session's location was
-  learned, not whether its turn still runs or its Sub-agents still work. The
-  publication behind the move clears the mark and forgets the Sub-agents, as
+- **The new record keeps the turn of the one left.** Only the session's location
+  was learned. A move that is heard falls inside a turn, so it reads as running;
+  a missed one may have been followed by the turn's end, or have been found long
+  after it. So an idle session stays idle. One whose turn was running, or that
+  held Sub-agents, is marked unobserved, since either may have ended unheard.
+  The publication behind the move clears the mark and forgets the Sub-agents, as
   ADR 0090 has it, and a live Sub-agent's next event lists it again.
 
 A move the helper does not acknowledge is published once more, as an answer to a
@@ -95,11 +107,13 @@ kept:
 
 ## Accepted limits
 
-Each of these would need the plugin to ask OpenCode about sessions nothing has
-happened in, every time it loads.
-
 - **A session that is not running** when the plugin loads stays shown where it
-  was, and there alone, until its next event.
+  was, and there alone, until its next event. An instance set up there does read
+  the session back, to recover a deletion, so it could publish the move then.
+  It does not: this decision is about running sessions, an idle one is still
+  shown only once, and that reading covers only the first 64 roots recorded
+  where an instance happens to be set up. Finding every idle session that moved
+  would need the plugin to ask OpenCode about each one it remembers.
 - **A root or a Sub-agent deleted in that time** is recovered as before: an
   instance set up at a location reads back the roots and Sub-agents recorded
   there (ADR 0090). That finds a root that was moved and then deleted too, since
@@ -122,8 +136,9 @@ happened in, every time it loads.
 ## Consequences
 
 - A session moved while no instance was loaded is shown at one location only:
-  the old one until the plugin learns of the move, then the new one. The new one
-  reads unknown for the moment between the move and the publication behind it.
+  the old one until the plugin learns of the move, then the new one. A session
+  that was running reads unknown there for the moment between the move and the
+  publication behind it.
 - The first publication for each remembered root after such a time costs one
   more read of the session, of at most 500 ms.
 - Either side may be the older one. A helper from before this decision refuses

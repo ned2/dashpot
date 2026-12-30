@@ -1322,8 +1322,8 @@ In the dashboard, an OpenCode session's state means:
   sessions, and those holding Sub-agents, read unknown while the server runs,
   until their next event, or until the plugin is loaded again, which catches
   up on a root's turn; the session and its Issue work are unchanged.
-  A session moved in that time is shown where it was until then, and where it
-  went from then on, never at both
+  A session moved in that time is shown where it was until its next event or
+  that catch-up, and where it went after it, never at both
   ([ADR 0244](adr/0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)).
   Cleanup names that server. `opencode reload` cleans every instance up
   before setting any up again, but at 2.0.22 sets them up within that

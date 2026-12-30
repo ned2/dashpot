@@ -393,9 +393,17 @@ def _mark_unobserved_record(raw: dict[str, Any]) -> bool:
     return True
 
 
-def _mark_moved_record(raw: dict[str, Any]) -> bool:
-    """Mark the record a missed move wrote: only its location was learned (ADR 0244)."""
-    raw["sessionProcessUnobservable"] = NO_LIVE_INSTANCE
+def _keep_turn(raw: dict[str, Any], *, left: HookRecord) -> bool:
+    """Give the record a missed move wrote the turn of the one it ``left``.
+
+    Only the session's location was learned (ADR 0244). A turn that ran there
+    may have ended unheard, and so may its Sub-agents, so the record is then
+    marked as ``_mark_unobserved_record`` marks one; an idle session is idle.
+    """
+    raw["state"] = left.state
+    raw["turnStartedAt"] = left.turn_started_at
+    if left.state == "running" or left.live_subagents:
+        raw["sessionProcessUnobservable"] = NO_LIVE_INSTANCE
     return True
 
 
@@ -457,6 +465,9 @@ class Route:
 
     place: Place
     cwd: Path
+    # Where the session was, which a move within its Repository is not
+    # written at.
+    origin: Place
     # The one store every record is written to, for a move written where the
     # session was; otherwise ``publish_hook_event`` routes by ``cwd``.
     directory: Path | None = None
@@ -475,15 +486,15 @@ def _route(session: PluginSession, to: str | None) -> Route | None:
     """
     origin = _location(session.location)
     here = place_of(origin)
-    if to is None:
-        return None if here is None else Route(here, origin)
-    destination = _location(to)
-    there = place_of(destination)
-    if here is not None and there is not None and here.holds_repository_of(there):
-        return Route(there, destination)
     if here is None:
         return None
-    return Route(here, destination, directory=here.store, arrival=there)
+    if to is None:
+        return Route(here, origin, here)
+    destination = _location(to)
+    there = place_of(destination)
+    if there is not None and here.holds_repository_of(there):
+        return Route(there, destination, here)
+    return Route(here, destination, here, directory=here.store, arrival=there)
 
 
 def _publish(
@@ -602,16 +613,16 @@ def _missed_move(
     ``host`` must hold the root's record where the session was, and no fresher
     one where it went. It is written as a received move is, and changes no
     Publisher Record. Only where the session is was learned, so the record
-    there reads unknown until the publication behind this one, which clears
-    the marker and forgets the Sub-agents that may have stopped unheard.
+    there keeps the turn it had, and one that was running reads unknown until
+    the publication behind this one, which clears the marker and forgets the
+    Sub-agents that may have stopped unheard.
     """
     session = request.session
     if session is None or request.to is None:
         # Unreachable past validation, which requires both here.
         return _acknowledge("rejected", "incomplete-publication")
-    origin = place_of(_location(session.location))
     route = _route(session, request.to)
-    if origin is None or route is None:
+    if route is None:
         return _acknowledge("refused", "outside-project")
     arrival = route.arrival
     ensure_state_directory(route.place.worktree)
@@ -619,7 +630,7 @@ def _missed_move(
     with publishers.locked(PUBLISHER_KEY):
         if publishers.read().refuses(session.id, session.root):
             return _acknowledge("refused", "session-deleted")
-        left = _held_record(origin.store, session.root, host)
+        left = _held_record(route.origin.store, session.root, host)
         if left is None:
             return _acknowledge("stale")
         if arrival is None and _holds_fresher(route.place.store, left):
@@ -635,10 +646,12 @@ def _missed_move(
             ),
         )
         if route.directory is None:
-            _rewrite_record(route.place.store, session.root, host, _mark_moved_record)
+            _rewrite_record(
+                route.place.store, session.root, host, partial(_keep_turn, left=left)
+            )
     names = ["SessionMoved"]
     if arrival is not None and not superseded:
-        arrived = _arrive(route, arrival, session, None, host, lookup)
+        arrived = _arrive(route, arrival, session, left, host, lookup)
         if arrived is not None:
             publications = (*publications, arrived)
             names.append("SessionStart")
@@ -649,7 +662,7 @@ def _arrive(
     move: Route,
     arrival: Place,
     session: PluginSession,
-    sequence: int | None,
+    heard: int | HookRecord,
     host: ProcessIdentity,
     lookup: ProcessLookup,
 ) -> HookPublication | None:
@@ -664,9 +677,11 @@ def _arrive(
     Project's stores (ADR 0109). The plugin publishes a root's events and
     its children's in order, so none of them is written there before the
     move. A store that refuses the session, or has seen a later event of
-    it, takes nothing. A move no instance received has no ``sequence``: it
-    records none, and leaves the new record marked (``_missed_move``).
+    it, takes nothing. ``heard`` is the move's sequence. A move no instance
+    received has none, so it is the record that move left: no sequence is
+    recorded, and the new record keeps that one's turn (``_missed_move``).
     """
+    sequence = None if isinstance(heard, HookRecord) else heard
     ensure_state_directory(arrival.worktree)
     publishers = PublisherStore(arrival.store, checkout=arrival.worktree)
     with publishers.locked(PUBLISHER_KEY):
@@ -683,11 +698,13 @@ def _arrive(
             lookup=lookup,
             moved_from=move.place.store,
         )
-        if sequence is None:
-            _rewrite_record(arrival.store, session.root, host, _mark_moved_record)
+        if isinstance(heard, HookRecord):
+            _rewrite_record(
+                arrival.store, session.root, host, partial(_keep_turn, left=heard)
+            )
             return publication
         sessions = dict(record.sessions)
-        sessions[session.id] = SessionEntry(sequence=sequence, root=None)
+        sessions[session.id] = SessionEntry(sequence=heard, root=None)
         publishers.write(record.model_copy(update={"sessions": sessions}))
     return publication
 

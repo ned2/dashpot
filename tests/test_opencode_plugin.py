@@ -638,6 +638,59 @@ if (scenario === "guard") {
     emit("session.execution.succeeded", "ses_root");
     await until((requests) => count("event")(requests) >= 4);
     await second();
+  } else if (scenario === "unheard-start-then-heard" || scenario === "unheard-move-start-then-heard") {
+    // A move is heard while the start before it still has its session read.
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    const from = scenario === "unheard-move-start-then-heard" ? "/repo/wt" : "/repo";
+    unheard("ses_root", from);
+    const second = await plugin.setup(context("/repo"));
+    reading = async () => sleep(100);
+    emit("session.execution.started", "ses_root");
+    await sleep(40);
+    unheard("ses_root", "/other");
+    emit("session.moved", "ses_root", { location: from, data: { location: at("/other") } });
+    emit("session.execution.succeeded", "ses_root");
+    await until((requests) => count("event")(requests) >= 5);
+    await second();
+  } else if (scenario === "unheard-move-new-child") {
+    // The first event heard is of a Sub-agent begun unheard, while its root's
+    // start may still wait to be published; the root's end follows.
+    await until((requests) => count("event")(requests) >= 2);
+    started("ses_root");
+    if (process.env.STUB_SLOW_TYPE) await sleep(50);
+    else await until((requests) => count("event")(requests) >= 3);
+    const cleaning = first();
+    if (!process.env.STUB_SLOW_TYPE) await cleaning;
+    unheard("ses_root");
+    sessions.set("ses_new", { location: "/repo/wt", parentID: "ses_root" });
+    const second = await plugin.setup(context("/repo"));
+    emit("session.execution.started", "ses_new");
+    // Its root is known by then, and its move is still being written.
+    await sleep(100);
+    end("ses_root");
+    emit("session.execution.succeeded", "ses_new");
+    await until((requests) => count("event")(requests) >= 6);
+    await cleaning;
+    await second();
+  } else if (scenario === "unheard-move-ask-first") {
+    // Its ask places the session before an instance is set up where it went.
+    // The next instance is set up during the cleanup, so nothing is marked and
+    // the turn's start stays known.
+    started("ses_root");
+    ask("per_1", "ses_root", { location: "/repo" });
+    await until((requests) => count("event")(requests) >= 3);
+    const cleaning = first();
+    unheard("ses_root");
+    const second = await plugin.setup(context("/repo"));
+    await cleaning;
+    await until((requests) => count("event")(requests) >= 5);
+    const third = await plugin.setup(context("/repo/wt"));
+    await until(count("busy"));
+    end("ses_root");
+    await until((requests) => requests.some((request) => request.event?.type === "session.execution.succeeded"));
+    await second();
+    await third();
   } else if (scenario === "unheard-end") {
     // Its turn ended unheard as well: only its next event says where it is.
     started("ses_root");
@@ -1272,6 +1325,68 @@ def test_a_move_heard_after_a_missed_one_is_published_behind_it(
         ("moved", "/repo", "/repo/wt"),
         ("session.moved", "/repo/wt", "/other"),
         ("session.execution.succeeded", "/other", None),
+    ]
+
+
+@pytest.mark.parametrize("missed", [False, True])
+def test_a_move_heard_while_its_session_is_read_redirects_no_earlier_event(
+    tmp_path: Path, missed: bool
+) -> None:
+    scenario = "unheard-move-start-then-heard" if missed else "unheard-start-then-heard"
+    _result, requests = drive(tmp_path, scenario)
+
+    left = "/repo/wt" if missed else "/repo"
+    # The start goes where the session was then, though OpenCode, asked where
+    # it is, already names where the move took it.
+    assert told(requests, "ses_root")[1:] == [
+        *([("moved", "/repo", "/repo/wt")] if missed else []),
+        ("session.execution.started", left, None),
+        ("session.moved", left, "/other"),
+        ("session.execution.succeeded", "/other", None),
+    ]
+
+
+@pytest.mark.parametrize("draining", [False, True])
+def test_nothing_overtakes_a_missed_move_that_a_new_sub_agent_uncovers(
+    tmp_path: Path, draining: bool
+) -> None:
+    # The Sub-agent's first event is published apart from its root's own.
+    slow = {"STUB_SLOW_TYPE": "session.execution.started"} if draining else {}
+    _result, requests = drive(
+        tmp_path, "unheard-move-new-child", STUB_DELAY_MS="300", **slow
+    )
+
+    published = [request for request in requests if "session" in request][2:]
+    start, move, *later = published
+    assert [told([request], "ses_root") for request in (start, move)] == [
+        [("session.execution.started", "/repo", None)],
+        [("moved", "/repo", "/repo/wt")],
+    ]
+    assert move["started"] - start["started"] >= 300
+    assert sorted(
+        (entry["session"]["id"], entry["event"]["type"]) for entry in later
+    ) == [
+        ("ses_new", "session.execution.started"),
+        ("ses_new", "session.execution.succeeded"),
+        ("ses_root", "session.execution.succeeded"),
+    ]
+    assert {request["session"]["location"] for request in later} == {"/repo/wt"}
+    if not draining:
+        # Each of them waited for the move to be acknowledged.
+        assert min(entry["started"] for entry in later) - move["started"] >= 300
+
+
+def test_a_session_its_ask_placed_is_caught_up_where_it_went(tmp_path: Path) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-ask-first", STUB_DELAY_MS="300")
+
+    assert "unobserved" not in kinds(requests)[:-1]
+    assert told(requests, "ses_root")[1:] == [
+        ("session.execution.started", "/repo", None),
+        ("permission.asked", "/repo", None),
+        ("moved", "/repo", "/repo/wt"),
+        ("permission.asked", "/repo/wt", None),
+        ("busy", "/repo/wt", None),
+        ("session.execution.succeeded", "/repo/wt", None),
     ]
 
 
