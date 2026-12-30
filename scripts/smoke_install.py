@@ -16,6 +16,8 @@ from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from pseudo_terminal import check_dashboard
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -272,6 +274,10 @@ def check_installed(root: Path, expected: str) -> None:
     issue = json.loads(run(binary, "issue", "show", "1", "--json", cwd=root))
     assert issue["id"] == "smoke-issue"
     asyncio.run(check_tui(root))
+    with TemporaryDirectory(prefix="dashpot-home-") as home:
+        check_dashboard(
+            Path(binary), root, home=Path(home), issue_title="Installed Issue"
+        )
     check_integrations(root)
     assert not marker.exists(), "Local Issue Markdown invoked gh"
     assert run("git", "status", "--porcelain", cwd=root) == ""
