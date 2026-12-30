@@ -153,6 +153,9 @@ class HarnessIntegration:
     # which the harness reads in place of its default, such as Claude
     # Code's ``CLAUDE_CONFIG_DIR``.
     home_variable: str | None = None
+    # Why a relative path in ``home_variable`` is refused, for a harness that
+    # could not run what is installed there; ``None`` accepts one.
+    relative_home_fault: str | None = None
     skills_in_configuration: bool = False
     # The ``statusMessage`` each handler carries, for a harness that titles
     # hooks with it; ``None`` writes none, as for Claude Code, which would
@@ -197,9 +200,10 @@ def configuration_directory(
     """Resolve a harness's configuration directory as the harness itself does.
 
     Claude Code reads ``$CLAUDE_CONFIG_DIR`` and Codex ``$CODEX_HOME`` in
-    place of their directories in the home directory, and OpenCode its
-    directory under ``$XDG_CONFIG_HOME``; a variable set but empty is read
-    as unset (ADR 0130).
+    place of their directories in the home directory. OpenCode reads
+    ``$OPENCODE_CONFIG_DIR`` in place of its directory under
+    ``$XDG_CONFIG_HOME`` (ADR 0250). A variable set but empty is read as
+    unset (ADR 0130).
     """
     if spec.home_variable is not None:
         configured = environ.get(spec.home_variable)
@@ -215,10 +219,25 @@ def configuration_directory(
 def configuration_in_use(
     spec: HarnessIntegration, home: Path | None, environ: Mapping[str, str]
 ) -> ConfigurationDirectory:
-    """The configuration directory a command works in: the one named, else the harness's."""
-    if home is None:
-        return configuration_directory(spec, environ)
-    return ConfigurationDirectory(home)
+    """The configuration directory a command works in: the one named, else the harness's.
+
+    Raises ``IntegrationError`` when the harness's variable holds a relative
+    path that the harness could run nothing from.
+    """
+    if home is not None:
+        return ConfigurationDirectory(home)
+    configuration = configuration_directory(spec, environ)
+    if (
+        configuration.variable is not None
+        and spec.relative_home_fault is not None
+        and not configuration.path.is_absolute()
+    ):
+        raise IntegrationError(
+            f"{configuration.variable} is the relative path {configuration.path}: "
+            f"{spec.relative_home_fault}; set it to an absolute path, or unset it, "
+            "and retry"
+        )
+    return configuration
 
 
 def user_skills_directory(spec: HarnessIntegration, environ: Mapping[str, str]) -> Path:
@@ -328,7 +347,8 @@ _CLAUDE_CODE = HarnessIntegration(
 # OpenCode loads every ``plugins/*.js`` in its global configuration directory,
 # so its lifecycle hooks are one managed plugin, which runs the publisher as a
 # bounded helper; its events are the plugin's to choose (ADR 0079). The
-# terminal plugin beside it (ADR 0220) publishes none.
+# terminal plugin beside it (ADR 0220) publishes none. ``OPENCODE_CONFIG_DIR``
+# replaces that directory rather than adding one (ADR 0250).
 _OPENCODE = HarnessIntegration(
     harness="opencode",
     display=HARNESS_DISPLAY["opencode"],
@@ -340,6 +360,13 @@ _OPENCODE = HarnessIntegration(
     checks_config_toml=False,
     installer="plugin",
     xdg_configuration=True,
+    home_variable="OPENCODE_CONFIG_DIR",
+    # Measured on 2.7.0, whose server takes a relative plugin path for a
+    # package's name, and whose service works in the home directory.
+    relative_home_fault=(
+        "OpenCode's server loads no plugin from a relative directory, and each "
+        "OpenCode process resolves it from its own working directory"
+    ),
     agents_home=Path("agent"),
     skills_in_configuration=True,
 )

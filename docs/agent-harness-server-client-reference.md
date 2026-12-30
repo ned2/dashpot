@@ -310,6 +310,11 @@ and keeping both sides' entries resolves it
   outlast the idle timeout added, and the #423 run rerun on `2.7.0` with a
   worker's requests to OpenCode's API added, both on 2026-12-30 for
   [#935](https://github.com/ned2/dashpot/issues/935).
+- A [#912](https://github.com/ned2/dashpot/issues/912) check on `2.7.0`
+  (2026-12-30), whose runner and trace are not retained: what the shared
+  service, a terminal and a `--standalone` one load
+  [with `OPENCODE_CONFIG_DIR`](#configuration-and-connection-ownership) unset,
+  empty, absolute, relative, or set on one of the two.
 
 ## Shared concepts
 
@@ -3436,6 +3441,17 @@ Runtime config combines user, project, custom-file, inline, and managed layers.
 configuration directory. They are not substitutes for isolating all configuration
 and state roots. TUI preferences use `tui.json` separately from `opencode.json`.
 [Configuration discovery](https://opencode.ai/docs/config/)
+
+That is v1's documentation. In v2 `OPENCODE_CONFIG_DIR` replaces the global
+configuration directory. Run on 2.7.0 in isolated configuration, a service and a
+terminal started with an absolute path loaded their plugins, agents, skills and
+`opencode.json` from it and none from `~/.config/opencode`. Skills in
+`~/.claude` and `~/.agents` were still found. Each process follows its own
+environment, so a service and a terminal can use different directories. The
+service resolves a relative path from the home directory and a terminal from its
+own, and the server loads no plugin from one. An empty value counts as unset for
+the service, while a terminal fails to start.
+[ADR 0250](adr/0250-install-opencodes-integration-where-opencode-config-dir-points.md)
 
 Plugin discovery includes project `.opencode/plugins/`, the effective global
 plugin directory (documented as `~/.config/opencode/plugins/`), and configured

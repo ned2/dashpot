@@ -1173,8 +1173,10 @@ when the release is not 2.x or cannot be read. It installs a managed plugin,
 `plugins/dashpot.js`, a managed terminal plugin,
 `plugins/dashpot-tui/tui.js`, the bundled skills, and a managed agent definition,
 `agent/dashpot-worker.md`, in OpenCode's global
-configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
-`~/.config/opencode`). The `dashpot-worker` agent is the one the
+configuration directory: `$OPENCODE_CONFIG_DIR` when that is set and not empty,
+else `$XDG_CONFIG_HOME/opencode`, by default `~/.config/opencode`
+([where `OPENCODE_CONFIG_DIR` points](#where-opencode_config_dir-points)). The
+`dashpot-worker` agent is the one the
 `dashpot-execute-issues` skill launches each worker Sub-agent as. Its
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
 session, or its own, by mistake. They let it create no session, launch no
@@ -1204,9 +1206,8 @@ a client of another release replaces the service when it connects. It also
 reports a differing copy of any bundled skill in
 Claude Code's or the `.agents` directory that OpenCode would also discover,
 a second copy of the plugin, under any name, in a `plugin/` or `plugins/`
-directory OpenCode also reads (its global configuration directory,
-`$OPENCODE_CONFIG_DIR`, or a `.opencode` directory in the
-working directory or any directory above it),
+directory OpenCode also reads (its global configuration directory, or a
+`.opencode` directory in the working directory or any directory above it),
 each of which may publish through its own helper,
 and an `OPENCODE_PURE` setting that keeps every plugin out.
 
@@ -1344,6 +1345,41 @@ hook alone. A lower `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` in Claude Code's
 environment still cuts `SessionEnd` hooks short.
 Dashpot's Codex hooks keep 3 seconds, because the timeout is part of what Codex
 approves, and Codex limits `SessionEnd` and `Interrupt` to 3 seconds in any case.
+
+### Where `OPENCODE_CONFIG_DIR` points
+
+OpenCode v2 reads the directory `OPENCODE_CONFIG_DIR` names in place of its
+default configuration directory, not beside it. Plugins, terminal plugins,
+agents, OpenCode's own skill copies and `opencode.json` then all come from
+there, and nothing in `~/.config/opencode` is loaded. `dashpot integrate
+opencode`, `--installed`, `--status` and `--remove` use the same directory
+([ADR 0250](adr/0250-install-opencodes-integration-where-opencode-config-dir-points.md)),
+so run them with the value OpenCode runs with. Dashpot reads an empty value as
+unset, as OpenCode's service does, but an OpenCode 2.7.0 terminal does not start
+with one, so unset the variable instead.
+
+The shared OpenCode service keeps the environment it was started with, and each
+terminal has its own. While the variable names another directory than the
+default, `integrate opencode` and `--status` say so: "OPENCODE_CONFIG_DIR is set
+here; an OpenCode service or terminal started without the same value does not
+load what is installed in" that directory. Dashpot does not know what a running
+service was started with. If sessions are missing after you set or change the
+variable, run `opencode service restart` from a shell that has the new value. If
+you start OpenCode both with the variable and without it, run
+`dashpot integrate opencode` once each way.
+
+A relative path is refused, and `--status` says why: OpenCode's server loads no
+plugin from a relative directory, and each OpenCode process resolves it from its
+own working directory. Set an absolute path, with your home directory written
+out unless your shell expands `~`.
+
+Before Dashpot followed this variable, it always installed in the default
+directory. If the variable names another directory, and you never start OpenCode
+without it, remove the copy left there:
+
+```bash
+env -u OPENCODE_CONFIG_DIR dashpot integrate opencode --remove
+```
 
 ### The Codex or Claude Code release on PATH
 
@@ -1483,7 +1519,7 @@ integrated harnesses have an update available, its last line names
 | A `github-pull-requests` Diagnostic says the repository `pullRequestSource` names no longer exists or cannot be seen | GitHub gives the same answer for both. Check that `gh auth status` names an account that can see the repository, and that `gh api repos/OWNER/NAME --jq .node_id` prints the `repositoryId` in `.dashpot/config.json`. |
 | An Issue Source is unavailable | Inspect Diagnostics in the TUI or `dashpot --json`; a bad Markdown file fails the complete collection. |
 | Sessions are missing or Issue opt-in is refused | Run `dashpot integrate <harness> --status` inside the session's Worktree; inspect hook approval, publisher path, skill version, and the confirmed Agent Session Identity. |
-| `--status` reports the hooks installed, yet the harness's sessions are missing, while `CLAUDE_CONFIG_DIR` or `CODEX_HOME` is set where the harness runs | `integrate` writes the configuration directory its own environment names. Run `dashpot integrate <harness>` and `--status` with the same variable the harness runs with: `--status` names the variable when it chose the directory, and shows the default directory when it did not. |
+| `--status` reports the hooks installed, yet the harness's sessions are missing, while `CLAUDE_CONFIG_DIR`, `CODEX_HOME` or `OPENCODE_CONFIG_DIR` is set where the harness runs | `integrate` writes the configuration directory its own environment names. Run `dashpot integrate <harness>` and `--status` with the same variable the harness runs with: `--status` names the variable when it chose the directory, and shows the default directory when it did not. A running OpenCode service keeps the value it was started with ([where `OPENCODE_CONFIG_DIR` points](#where-opencode_config_dir-points)). |
 | Claude Code sessions are missing, and `--status` says that `disableAllHooks` is true, or finds nothing wrong | Claude Code's [`disableAllHooks`](https://code.claude.com/docs/en/settings-reference#disableallhooks) turns off Dashpot's hooks and its mod. Remove it from the file `--status` names. Dashpot reads only the `settings.json` in the configuration directory. A project's `.claude/settings.json` or `.claude/settings.local.json`, `--settings` and an organization's managed settings [take precedence](https://code.claude.com/docs/en/settings#settings-precedence) and can also set it, so check those too. |
 | Codex sessions are missing, and `--status` reports hooks not approved, changed since they were approved, or disabled in Codex | Codex skips those hooks, silently under `codex exec`. Open `/hooks` in Codex, approve or enable each of Dashpot's hooks, and run `dashpot integrate codex --status` again; see [Approve Codex's hooks](#approve-codexs-hooks). |
 | `--status` reports hooks not loaded by Codex, or could not check whether they are approved | Fix the file Codex names, or remove `hooks = false` under `[features]` in its `config.toml`. A check that could not run says why: no `codex` on PATH, a release without the call, or a configuration directory Codex cannot write, as in some sandboxes; run `--status` outside the sandbox. |

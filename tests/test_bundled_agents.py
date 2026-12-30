@@ -237,10 +237,6 @@ HOLDS = (
 TURNS_OFF = (
     "OpenCode reads it after Dashpot's, and it turns the agent off; rename or remove it"
 )
-UNKNOWN = (
-    "with OPENCODE_CONFIG_DIR set, Dashpot cannot tell how it combines with "
-    "Dashpot's; rename or remove it"
-)
 
 
 def written(path: Path, text: str) -> Path:
@@ -250,12 +246,14 @@ def written(path: Path, text: str) -> Path:
 
 
 def definitions(
-    current: Path, environ: Mapping[str, str] | None = None
+    current: Path,
+    environ: Mapping[str, str] | None = None,
+    configured: Path | None = None,
 ) -> dict[Path, str]:
     """What ``--status`` run in ``current`` says of each other definition."""
     messages = integration_status(
         "opencode",
-        opencode_home(),
+        configured or opencode_home(),
         state_dir=current / "state",
         current=current,
         environment=IntegrationEnvironment(
@@ -334,7 +332,7 @@ def test_status_reports_the_definitions_of_the_project_it_runs_in(
         written(home / ".opencode" / "agent" / "dashpot-worker.md", "Mine.\n"),
     ]
     above = written(tmp_path / ".opencode" / "agents" / "dashpot-worker.md", "Mine.\n")
-    custom = written(configured / "opencode.json", defined)
+    written(configured / "opencode.json", defined)
     written(tmp_path / "elsewhere" / "opencode.json", defined)
 
     assert definitions(current) == dict.fromkeys([*project, above], LIFTS)
@@ -343,18 +341,40 @@ def test_status_reports_the_definitions_of_the_project_it_runs_in(
     outside = tmp_path / "outside"
     outside.mkdir()
     assert definitions(outside) == {above: LIFTS}
-    # OpenCode may read that directory in place of the one Dashpot's copy is in.
-    assert definitions(current, {"OPENCODE_CONFIG_DIR": str(configured)}) == (
-        dict.fromkeys([*project, above, custom], UNKNOWN)
-    )
-    assert definitions(current, {"OPENCODE_CONFIG_DIR": str(opencode_home())}) == (
-        dict.fromkeys([*project, above], LIFTS)
-    )
     # The newer variable wins whenever it is set.
     old, new = "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_CONFIG_PROJECT_DISABLE"
     assert definitions(current, {old: "1"}) == {}
     assert definitions(current, {new: "true"}) == {}
     assert definitions(current, {old: "1", new: "0"}) == definitions(current)
+
+
+def test_status_reports_the_definitions_beside_a_copy_where_the_variable_points(
+    home: Path, tmp_path: Path
+) -> None:
+    project = home / "project"
+    # A global directory of a project's own name is still the global one: what
+    # is beside it is read only for a session at or below there.
+    configured = project / ".opencode"
+    configured.mkdir(parents=True)
+    environ = {"OPENCODE_CONFIG_DIR": str(configured)}
+    install_integration(
+        "opencode",
+        command_path=publisher(tmp_path, "opencode"),
+        environment=IntegrationEnvironment(
+            version_probe=accepted_version, environ=environ
+        ),
+    )
+    defined = '{"agents": {"dashpot-worker": {"mode": "subagent"}}}'
+    inside = written(configured / "opencode.json", defined)
+    beside = written(project / "opencode.json", defined)
+    # OpenCode reads that directory in place of its default one.
+    written(opencode_home() / "opencode.json", defined)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    assert (configured / "agent" / "dashpot-worker.md").is_file()
+    assert definitions(outside, environ, configured) == {inside: HOLDS}
+    assert definitions(project, environ, configured) == {inside: HOLDS, beside: LIFTS}
 
 
 def test_a_definition_without_dashpots_beside_it_is_said_to_lack_the_denies(

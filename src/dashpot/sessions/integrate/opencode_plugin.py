@@ -38,7 +38,7 @@ from .agent_copies import agent_copies
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
 from .opencode_configuration import (
-    configuration_directories,
+    configuration_sources,
     flag_enabled,
     other_agent_definitions,
 )
@@ -46,6 +46,7 @@ from .publisher import bind_helper, bound_helper, publisher_status
 from .registry import (
     BundledSkill,
     HarnessIntegration,
+    configuration_directory,
     integration,
     user_skills_directory,
 )
@@ -188,17 +189,18 @@ class OpenCodePlugin(HookInstaller):
         status: bool,
         current: Path | None = None,
     ) -> list[str]:
-        messages = _opencode_skill_copies(skills, environment.environ)
+        messages = [
+            *_configured_directory_note(spec, home, environment.environ),
+            *_opencode_skill_copies(skills, environment.environ),
+        ]
         if status:
-            directories = configuration_directories(home, current, environment.environ)
+            sources = configuration_sources(home, current, environment.environ)
             messages.extend(
-                _opencode_plugin_copies(home / spec.hooks_file, directories)
+                _opencode_plugin_copies(home / spec.hooks_file, sources.directories)
             )
             messages.extend(
                 other_agent_definitions(
-                    agent_copies(spec, home, environment.agents),
-                    directories,
-                    environment.environ,
+                    agent_copies(spec, home, environment.agents), sources
                 )
             )
             messages.extend(_opencode_runtime_status(environment))
@@ -366,6 +368,29 @@ def _terminal_plugin_status(spec: HarnessIntegration, home: Path) -> list[str]:
             f"integrate {spec.harness}' to repair"
         ]
     return [f"terminal plugin installed in {plugin.path}"]
+
+
+def _configured_directory_note(
+    spec: HarnessIntegration, home: Path, environ: Mapping[str, str]
+) -> list[str]:
+    """Say who loads what is in a directory that ``$OPENCODE_CONFIG_DIR`` names.
+
+    A service keeps the environment it was started with, which Dashpot does
+    not know, so this says what decides rather than what is running (ADR 0250).
+    A variable that names the default directory decides nothing.
+    """
+    configuration = configuration_directory(spec, environ)
+    if configuration.variable is None or configuration.path != home:
+        return []
+    unset = {
+        name: value for name, value in environ.items() if name != configuration.variable
+    }
+    if same_path(home, configuration_directory(spec, unset).path):
+        return []
+    return [
+        f"{configuration.variable} is set here; an OpenCode service or terminal "
+        f"started without the same value does not load what is installed in {home}"
+    ]
 
 
 # The skill directories in the home directory that OpenCode also reads, and

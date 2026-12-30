@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-30
+amended-by: 0250-install-opencodes-integration-where-opencode-config-dir-points.md
 ---
 
 # Deny an OpenCode worker questions, and report other definitions of its agent
@@ -93,3 +94,7 @@ install, on `--status`, on installing or on `--remove`.
   anchor, is not read.
 - Rerun `dashpot integrate opencode` to add the deny to an installed agent;
   `--status` reports an update available until then.
+- Amended by [ADR 0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md)
+  ([#912](https://github.com/ned2/dashpot/issues/912)): `OPENCODE_CONFIG_DIR`
+  replaces the global directory, Dashpot's agent is installed where it points,
+  and the report says how each definition combines with it.

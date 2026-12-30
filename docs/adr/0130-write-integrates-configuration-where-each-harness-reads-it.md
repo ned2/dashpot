@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0250-install-opencodes-integration-where-opencode-config-dir-points.md
 ---
 
 # Write integrate's configuration where each harness reads it, and finish `--remove` past a failed step
@@ -143,3 +144,6 @@ of a command across harnesses
   link rule; its "`--remove` and `--status` are unchanged" no longer holds
   for `--remove`. ADR 0103's rule that nothing outside a copy is removed
   now holds for writing too.
+- Amended by [ADR 0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md)
+  ([#912](https://github.com/ned2/dashpot/issues/912)): OpenCode's directory is
+  `$OPENCODE_CONFIG_DIR` when that is set, and a relative path there is refused.
