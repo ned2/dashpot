@@ -599,12 +599,14 @@ const endMissed = async (shared, ctx, generation) => {
       routed(shared, found.location);
       const publication = { kind: "ended", session: { id, root: found.root, location: found.location } };
       const acknowledgment = await invoke(shared, generation, publication);
-      return (acknowledgment ?? (await invoke(shared, generation, publication)))?.result ?? null;
+      const result = (acknowledgment ?? (await invoke(shared, generation, publication)))?.result;
+      return result === "rejected" ? null : (result ?? null);
     };
     const missed = { at, running: false, caughtUp: false };
     shared.turns.set(id, missed);
     missed.told = enqueue(shared, admitted?.root ?? id, id, publish, { always: true });
-    // An end the helper did not acknowledge is left for the next load to find.
+    // An end the helper did not acknowledge, or rejected as when it could not
+    // tell which server called it, is left for the next load to find.
     if ((await missed.told) === null && shared.turns.get(id) === missed) shared.turns.set(id, turn);
   };
   const known = [...shared.turns].filter(([, turn]) => turn.running);

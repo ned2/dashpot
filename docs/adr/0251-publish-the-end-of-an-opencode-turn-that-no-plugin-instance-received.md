@@ -61,11 +61,12 @@ root or a child, at any location, all of these must hold:
   before it;
 - `wait` then answers within three seconds, without an error;
 - read again after that, its times still say so;
-- no instance received an event of its executions meanwhile.
+- no instance received an event of its executions meanwhile, and one is still
+  loaded.
 
 A location need not be set up again for its sessions' turns to be ended. A
 turn still running costs one read of its session at each load, and no `wait`.
-No shell waits for any of this.
+No shell waits for these checks.
 
 A last cleanup that does mark the running sessions forgets the turns it knew,
 as before, so nothing is published as ended after it: those sessions read
@@ -86,7 +87,8 @@ on this Host Process:
   ([ADR 0107](0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md));
 - the record is not marked unobserved. The first publication after a mark
   forgets every Sub-agent this Host Process runs, and one may be working. The
-  session's next event settles it, as before.
+  session's next event settles it, as before. A mark made while the end is being
+  written makes it forget none either.
 
 It goes to the location where the root was last known, even if that is in doubt
 ([ADR 0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)).
@@ -103,8 +105,9 @@ the move, as ADR 0244 has it for any session that is not running.
 
 A missed end is always admitted to its root's queue, and is published once more
 if the helper does not acknowledge it, since no later event of a Sub-agent need
-come. If that fails too, the turn is still known as running, and the next load
-tries again.
+come. If that fails too, or the helper rejects it, as when it cannot tell which
+server called it, the turn is still known as running, and the next load tries
+again.
 
 ## Alternatives considered
 
@@ -124,16 +127,18 @@ tries again.
 
 - A turn that ends in a reload's gap reads as over once the next instance has
   loaded, and its session no longer holds a Worktree.
-- What stays running, as before, until the session's next turn ends or the
-  server exits: a turn OpenCode no longer has times for, one whose session
-  cannot be read, and one on a release from before 2.2.2, which first gave
-  `time.busy`.
+- What stays running, as before, until the session's next turn ends, a later
+  load finds it over, or the server exits: a turn OpenCode no longer has times
+  for, one whose session cannot be read, and one on a release from before
+  2.2.2, which first gave `time.busy`.
 - Either side may be the older one after `dashpot integrate opencode`. A helper
   from before this decision refuses the request, changes no record and
   acknowledges nothing, so the turn stays running and an end that is received is
   published. A plugin from before it never sends the request. The registry it
   leaves in a reloaded server does not say which turns were running, so the
   first reload after the upgrade ends none of them.
+- Amends ADR 0090: the end of a turn that reached no live instance is no longer
+  always lost until the session's next event.
 - Amends ADR 0218: a load publishes the ends it finds were missed, beside the
   turns still running, and does so for Sub-agents too. Which running turns it
   catches up on is unchanged.

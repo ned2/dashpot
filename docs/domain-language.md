@@ -595,8 +595,8 @@ session's as a start unless that start is already known
 and the session has not moved since the last live instance went. Such a move,
 which no instance received, is published first
 ([ADR 0244](adr/0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)).
-It publishes as ended each known turn, a root's or a Sub-agent's, that ended
-while no instance was live
+It publishes as ended each turn known to be running, a root's or a Sub-agent's,
+that OpenCode says ended while no instance was live
 ([ADR 0251](adr/0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md)).
 It also publishes as answered each Permission Ask known at its location that is
 no longer open

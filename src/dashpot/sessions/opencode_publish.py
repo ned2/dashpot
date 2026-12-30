@@ -576,8 +576,10 @@ def _publish(
                 names.append(name)
         # This server's Sub-agents may have ended unseen; a live one's next
         # event adds it again (ADR 0090). Another server still observes its
-        # own, so their listings stay (ADR 0107).
-        if names and names[0] != "SessionStart":
+        # own, so their listings stay (ADR 0107). A missed end is written only
+        # where there is no mark, so one made since that was read, which takes
+        # no lock, must not make it forget those that still work (ADR 0251).
+        if names and names[0] != "SessionStart" and not missed_end:
             _rewrite_record(
                 route.place.store,
                 session.root,

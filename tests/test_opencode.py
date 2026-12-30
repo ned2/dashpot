@@ -844,6 +844,27 @@ def test_a_missed_end_leaves_a_marked_session_to_its_next_event(
     assert record(project) == before
 
 
+def test_a_mark_made_while_a_missed_end_is_written_forgets_no_working_sub_agent(
+    project: Path, server: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    lists_turn = opencode_publish._lists_turn
+
+    def marked_after(*arguments: Any) -> bool:
+        listed = lists_turn(*arguments)
+        assert server.unobserved(project) == "accepted"
+        return listed
+
+    monkeypatch.setattr(opencode_publish, "_lists_turn", marked_after)
+
+    assert server.ended(project).written == ("Stop",)
+
+    observed_again = record(project)
+    assert observed_again is not None
+    assert observed_again["liveSubagents"] == [CHILD]
+
+
 def test_a_missed_end_of_a_session_with_no_record_writes_nothing(
     tmp_path: Path, project: Path, server: Server
 ) -> None:

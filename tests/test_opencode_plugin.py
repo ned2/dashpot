@@ -42,9 +42,9 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node
 # anything else accepted, after STUB_DELAY_MS (only for an event of
 # STUB_SLOW_TYPE, when that is set), save that it never answers the first
 # publication of an event of STUB_LOSE_FIRST, or the first request of that
-# kind, nor any request of STUB_REFUSED_KIND. It answers one of STUB_STALE_KIND
-# as stale. Each invocation is logged with
-# when it started, so a test can read what the plugin sent and when.
+# kind, nor any request of STUB_REFUSED_KIND. It answers a missed end with
+# STUB_ENDED_RESULT, when that is set. Each invocation is logged with when it
+# started, so a test can read what the plugin sent and when.
 STUB = """#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const started = Date.now();
@@ -62,7 +62,7 @@ process.stdin.on("end", () => {
   const answer =
     request.kind === "register"
       ? { result: "accepted", sessions: JSON.parse(process.env.STUB_SESSIONS ?? "[]") }
-      : { result: request.kind === process.env.STUB_STALE_KIND ? "stale" : "accepted" };
+      : { result: (request.kind === "ended" && process.env.STUB_ENDED_RESULT) || "accepted" };
   if (lost) process.exit(1);
   const slow = process.env.STUB_SLOW_TYPE;
   const delay = slow && request.event?.type !== slow ? 0 : Number(process.env.STUB_DELAY_MS ?? 0);
@@ -84,6 +84,7 @@ const at = (directory) => ({ directory });
 // is pending until `end` resolves it.
 const sessions = new Map([["ses_root", { location: "/repo" }]]);
 const broken = new Set();
+const unwaitable = new Set();
 const unplaced = new Set();
 const slow = new Set();
 // What a scenario makes happen while a session is being read.
@@ -136,6 +137,7 @@ const context = (directory, version = "2.0.22") => ({
           },
         }),
     wait: ({ sessionID }, { signal } = {}) => {
+      if (unwaitable.has(sessionID)) return Promise.reject(new Error("connection reset"));
       if (!sessions.get(sessionID)?.running) return Promise.resolve();
       signal?.addEventListener("abort", () => aborted++);
       return new Promise((resolve) => waits.add({ sessionID, resolve }));
@@ -570,25 +572,33 @@ if (scenario === "guard") {
   let first = await plugin.setup(context("/repo"));
   await until(count("register"));
   if (scenario === "missed-end") {
-    const ids = ["ses_root", "ses_busy", "ses_again", "ses_twice", "ses_other", "ses_reverted", "ses_unread"];
+    const ids = ["ses_root", "ses_busy", "ses_again", "ses_twice", "ses_other", "ses_reverted", "ses_unread", "ses_unwaited", "ses_changed"];
     for (const id of ids) begin(id);
     begin("ses_child", "ses_busy");
     begin("ses_working", "ses_busy");
-    await until((requests) => count("event")(requests) >= 18);
+    await until((requests) => count("event")(requests) >= 22);
     const settled = await reload(() => {
       // One root's turn ends, and a Sub-agent's of a root that works on. One
-      // ends and starts again; one does, and ends again; the times of one tell
-      // of another server's turn, which ended while this one's goes on; one's
-      // no longer tell of its turn; and one cannot be read.
+      // ends and starts again; one does, and ends again at once; the times of
+      // one tell of another server's turn, which ended while this one's goes
+      // on; one's no longer tell of its turn, and one's stop doing so once it
+      // has been read; and one cannot be read, and one not waited for.
       const now = Date.now();
       quiet("ses_root");
       quiet("ses_child");
       Object.assign(sessions.get("ses_again"), { idle: now, busy: now + 1 });
-      quiet("ses_twice", { busy: now + 1, idle: now + 2 });
+      quiet("ses_twice", { busy: now + 1, idle: now + 1 });
       quiet("ses_other", { running: true });
       quiet("ses_reverted", { busy: 5, idle: 5 });
       quiet("ses_unread");
       broken.add("ses_unread");
+      quiet("ses_unwaited");
+      unwaitable.add("ses_unwaited");
+      quiet("ses_changed");
+      let reads = 0;
+      reading = async (id) => {
+        if (id === "ses_changed" && ++reads === 2) quiet(id, { busy: 5, idle: 5 });
+      };
     });
     first = await settled();
     await until((requests) => count("ended")(requests) >= 3);
@@ -599,7 +609,7 @@ if (scenario === "guard") {
     emit("session.execution.succeeded", "ses_root", { created: sessions.get("ses_root").idle });
     start("ses_root");
     const other = await plugin.setup(context("/repo/wt"));
-    await until((requests) => count("event")(requests) >= 20);
+    await until((requests) => count("event")(requests) >= 24);
     await sleep(500);
     await other();
   } else if (scenario === "missed-end-raced") {
@@ -652,12 +662,38 @@ if (scenario === "guard") {
     begin("ses_root");
     begin("ses_child", "ses_root");
     await until((requests) => count("event")(requests) >= 4);
-    const settled = await reload(() => quiet("ses_child"));
+    // The load reads nothing until the root's queue is full.
+    const { queues } = globalThis[Symbol.for("dashpot.opencode.registry.v2")];
+    const settled = await reload(() => {
+      quiet("ses_child");
+      reading = async () => {
+        while (!result.full) {
+          result.full = queues.get("ses_root")?.pending >= 16;
+          await sleep(1);
+        }
+      };
+    });
     for (let step = 0; step < 20; step++) {
       emit(step % 2 ? "session.execution.started" : "session.execution.succeeded", "ses_root");
     }
     first = await settled();
     await until(count("ended"));
+  } else if (scenario === "missed-end-unloaded") {
+    // The instance that asks is cleaned up before it has its answer, and its
+    // cleanup waits on a publication under way.
+    begin("ses_root");
+    await until((requests) => count("event")(requests) >= 2);
+    const { live } = globalThis[Symbol.for("dashpot.opencode.registry.v2")];
+    const settled = await reload(() => {
+      quiet("ses_root");
+      reading = async () => {
+        while (live.size > 0) await sleep(1);
+        result.read = true;
+      };
+    });
+    first = await settled();
+    emit("session.created", "ses_last", { location: "/repo", data: { location: at("/repo") } });
+    await until((requests) => requests.some((request) => request.session?.id === "ses_last"));
   } else if (scenario === "missed-end-older-registry") {
     // As a plugin from before missed ends keeps each session's turn.
     begin("ses_root");
@@ -1719,7 +1755,7 @@ def test_a_missed_end_the_helper_wrote_nothing_for_hides_no_end_that_is_received
     tmp_path: Path,
 ) -> None:
     result, requests = drive(
-        tmp_path, "missed-end-refused", STUB_STALE_KIND="ended", **SLOW
+        tmp_path, "missed-end-refused", STUB_ENDED_RESULT="stale", **SLOW
     )
 
     assert sorted(result["first"]) == ["ses_heard", "ses_root"]
@@ -1729,6 +1765,21 @@ def test_a_missed_end_the_helper_wrote_nothing_for_hides_no_end_that_is_received
     ]
     # The helper answered, so no later load asks again.
     assert [entry[0] for entry in told(requests, "ses_root")][2:] == ["ended"]
+
+
+def test_a_missed_end_the_helper_rejected_is_found_again_by_the_next_load(
+    tmp_path: Path,
+) -> None:
+    # As when it cannot tell which server called it.
+    _result, requests = drive(
+        tmp_path, "missed-end-refused", STUB_ENDED_RESULT="rejected", **SLOW
+    )
+
+    assert [entry[0] for entry in told(requests, "ses_heard")][2:] == [
+        "ended",
+        "session.execution.succeeded",
+    ]
+    assert [entry[0] for entry in told(requests, "ses_root")][2:] == ["ended"] * 2
 
 
 def test_a_turn_that_ended_unheard_ends_where_its_session_was_last_known(
@@ -1745,9 +1796,21 @@ def test_a_turn_that_ended_unheard_ends_where_its_session_was_last_known(
 
 
 def test_a_full_queue_refuses_no_missed_end(tmp_path: Path) -> None:
-    _result, requests = drive(tmp_path, "missed-end-full-queue", STUB_DELAY_MS="150")
+    result, requests = drive(tmp_path, "missed-end-full-queue", **SLOW)
 
+    assert result["full"]
     assert ended(requests) == [("ses_child", "ses_root", "/repo")]
+
+
+def test_a_load_whose_instance_goes_while_it_asks_publishes_no_missed_end(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "missed-end-unloaded", **SLOW)
+
+    assert result["read"]
+    assert ended(requests) == []
+    # That cleanup marks the session instead.
+    assert requests[-1]["kind"] == "unobserved"
 
 
 def test_a_reload_after_an_upgrade_ends_no_turn_the_older_plugin_knew(
