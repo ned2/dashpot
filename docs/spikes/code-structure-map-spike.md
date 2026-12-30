@@ -293,9 +293,9 @@ Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
   report mentions it. The branch's later commit
   [`70d69101`](https://github.com/ned2/dashpot/commit/70d69101) fixes it. The two
   commits after the tested one also put the code beside the map in a terminal of
-  140 columns or more, and scroll the map across to the selection. The operator
-  asked for both after trying the prototype, and nothing above was measured
-  again with them.
+  140 columns or more, and scroll the map across to show the selection's whole
+  column, not only its name. The operator asked for both after trying the
+  prototype, and nothing above was measured again with them.
 - **The full coverage run was waived** by the operator for the prototype's
   branch, since its code is thrown away. Focused tests and every commit hook ran.
 - Two Python projects on one Linux machine, by one author, are not a sample of
