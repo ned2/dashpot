@@ -191,6 +191,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   OpenCode kills a command after about an hour. The skill also now says that,
   since 2.7.0, a worker's hand-back arrives only when the background work the
   worker started has ended.
+- A lead running the `dashpot-execute-issues` skill under OpenCode no longer
+  warns you that every worker edit will ask for permission, nor offers a
+  permission rule you don't need. OpenCode has allowed paths outside a session's
+  location by default since 2.0.25. The lead offers the rule only if your own
+  configuration asks for or denies `external_directory`, and says where in it
+  the rule must go to take effect.
 - See which Codex or Claude Code release you have, and how it compares with the
   one Dashpot was last verified on. `dashpot integrate` and `--status` name the
   release on `PATH` and say whether it is the last verified one, newer or older,

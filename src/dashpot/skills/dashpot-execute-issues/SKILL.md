@@ -653,7 +653,7 @@ dispatch, read your harness's **Permission posture** in
 
 - which of the arc's actions their posture will or may stop, such as
   your merges under merge authority of a PR no human has approved, under
-  Claude Code's auto mode, or a worker's edits in its own Worktree, under
+  Claude Code's auto mode, or a worker's read of a `.env` file, under
   OpenCode;
 - for each one, how to grant it as a standing approval before you
   dispatch, or that each time it comes up it will wait for their answer

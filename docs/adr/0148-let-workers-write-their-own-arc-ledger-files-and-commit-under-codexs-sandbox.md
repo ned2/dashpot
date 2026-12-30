@@ -183,3 +183,7 @@ passes.
 - An OpenCode Worker writing outside its Worktree may raise a permission
   ask, which is not measured. A rejected ask leaves only the Worker's
   hand-back.
+  - Noted on 2026-12-30 for [#913](https://github.com/ned2/dashpot/issues/913):
+    by the source of OpenCode 2.7.0, its default rules do not ask before that
+    write, and have allowed paths outside a session's location since 2.0.25.
+    A person's own rules can still ask. This is read, not measured.
