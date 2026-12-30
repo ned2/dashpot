@@ -346,6 +346,17 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   this report and the one on other copies of Dashpot's plugin cover each
   `.opencode` directory from the working directory up to the filesystem root, as
   OpenCode reads them, not only up to the Git root.
+- `dashpot integrate opencode` installs where `OPENCODE_CONFIG_DIR` points, as do
+  `--installed`, `--status` and `--remove`. OpenCode v2 reads that directory in
+  place of `~/.config/opencode`, so with the variable set it loaded nothing
+  Dashpot had installed, and its sessions went unobserved. If you set the
+  variable to another directory, run `dashpot integrate opencode` again. Then,
+  unless you also start OpenCode without the variable, remove the old copy with
+  `env -u OPENCODE_CONFIG_DIR dashpot integrate opencode --remove`. While it
+  names another directory, `integrate` and `--status` say that an OpenCode
+  service or terminal started without the same value does not load what is
+  installed there. A relative path is refused, since OpenCode's server loads no
+  plugin from one.
 - Ship the user-invoked `dashpot-execute-issues` skill, which `integrate`
   installs for Claude Code, Codex and OpenCode. A lead session lands an arc
   of GitHub Issues through background workers, one Issue Worktree each,

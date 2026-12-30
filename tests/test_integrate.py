@@ -3209,6 +3209,12 @@ def test_each_harness_reads_its_own_configuration_variable() -> None:
     assert configuration_directory(
         opencode, {"XDG_CONFIG_HOME": "/xdg", "CLAUDE_CONFIG_DIR": "/work/claude"}
     ) == ConfigurationDirectory(Path("/xdg/opencode"))
+    assert configuration_directory(
+        opencode, {"XDG_CONFIG_HOME": "/xdg", "OPENCODE_CONFIG_DIR": "/work/opencode"}
+    ) == ConfigurationDirectory(Path("/work/opencode"), "OPENCODE_CONFIG_DIR")
+    assert configuration_directory(
+        opencode, {"XDG_CONFIG_HOME": "/xdg", "OPENCODE_CONFIG_DIR": ""}
+    ) == ConfigurationDirectory(Path("/xdg/opencode"))
     assert str(ConfigurationDirectory(Path("/w"), "CODEX_HOME")) == (
         "/w (from CODEX_HOME)"
     )

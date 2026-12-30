@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from dashpot.core.harness_names import ACCEPTED_RELEASES
+from dashpot.core.harness_names import ACCEPTED_RELEASES, Harness
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
     ISSUE_WORK_SKILL,
@@ -28,6 +28,8 @@ from dashpot.sessions.integrate import (
     integration,
     integration_presence,
     integration_status,
+    integrations_status,
+    refresh_integrations,
     remove_integration,
     skill_directory,
     user_skills_directory,
@@ -328,6 +330,168 @@ def test_install_needs_opencodes_configuration_directory(tmp_path: Path) -> None
         install_integration(
             "opencode", tmp_path / "missing", command_path=helper(tmp_path)
         )
+
+
+def test_the_integration_is_where_opencode_config_dir_points(
+    tmp_path: Path, _home: Path
+) -> None:
+    default = _home / ".config" / "opencode"
+    configured = tmp_path / "work-opencode"
+    default.mkdir(parents=True)
+    configured.mkdir()
+    environment = IntegrationEnvironment(
+        environ={"OPENCODE_CONFIG_DIR": str(configured)},
+        version_probe=lambda _harness: f"opencode v{ACCEPTED}",
+    )
+    note = (
+        "OPENCODE_CONFIG_DIR is set here; an OpenCode service or terminal started "
+        "without the same value does not load what is installed in "
+        f"{configured}"
+    )
+
+    def files() -> set[Path]:
+        return {path for path in configured.rglob("*") if path.is_file()}
+
+    def reported() -> list[str]:
+        return integration_status(
+            "opencode",
+            state_dir=tmp_path / "state",
+            current=tmp_path,
+            environment=environment,
+        )
+
+    installed = install_integration(
+        "opencode", command_path=helper(tmp_path), environment=environment
+    )
+
+    assert installed.count(note) == 1
+    assert {
+        plugin_file(configured),
+        terminal_plugin_file(configured),
+        configured / "agent" / "dashpot-worker.md",
+        configured / "skills" / "dashpot-issue-work" / "SKILL.md",
+        configured / "skills" / "dashpot-execute-issues" / "SKILL.md",
+    } <= files()
+    assert list(default.iterdir()) == []
+    report = reported()
+    assert report[0] == (
+        f"OpenCode configuration directory: {configured} (from OPENCODE_CONFIG_DIR)"
+    )
+    assert f"plugin installed in {plugin_file(configured)}" in report
+    assert report.count(note) == 1
+
+    # ``--installed`` finds and repairs it there, and nowhere without the variable.
+    terminal_plugin_file(configured).unlink()
+    commands: dict[Harness, Path] = {"opencode": helper(tmp_path)}
+    refreshed = refresh_integrations(command_paths=commands, environment=environment)
+    assert [item.outcome for item in refreshed if item.harness == "opencode"] == [
+        "installed"
+    ]
+    assert terminal_plugin_file(configured).is_file()
+    for environ in ({}, {"OPENCODE_CONFIG_DIR": ""}):
+        elsewhere = IntegrationEnvironment(environ=environ)
+        assert integration_presence("opencode", environment=elsewhere).detail == (
+            f"no Dashpot plugin at {plugin_file(default)}"
+        )
+
+    remove_integration("opencode", environment=environment)
+
+    assert files() == set()
+    assert reported().count(note) == 1
+    assert integration_presence("opencode", environment=environment).detail == (
+        f"no Dashpot plugin at {plugin_file(configured)} "
+        f"(OPENCODE_CONFIG_DIR names {configured})"
+    )
+
+
+@pytest.mark.parametrize("environ", [{}, {"OPENCODE_CONFIG_DIR": ""}])
+def test_an_unset_or_empty_opencode_config_dir_leaves_the_default_directory(
+    tmp_path: Path, _home: Path, environ: dict[str, str]
+) -> None:
+    default = _home / ".config" / "opencode"
+    default.mkdir(parents=True)
+    environment = IntegrationEnvironment(
+        environ=environ, version_probe=lambda _harness: f"opencode v{ACCEPTED}"
+    )
+
+    messages = install_integration(
+        "opencode", command_path=helper(tmp_path), environment=environment
+    ) + integration_status(
+        "opencode",
+        state_dir=tmp_path / "state",
+        current=tmp_path,
+        environment=environment,
+    )
+
+    assert plugin_file(default).is_file()
+    assert "OPENCODE_CONFIG_DIR" not in "\n".join(messages)
+
+
+def test_opencode_config_dir_naming_the_default_directory_decides_nothing(
+    tmp_path: Path, _home: Path
+) -> None:
+    default = _home / ".config" / "opencode"
+    default.mkdir(parents=True)
+    linked = tmp_path / "linked"
+    linked.symlink_to(default)
+    for named in (default, linked):
+        environment = IntegrationEnvironment(
+            environ={"OPENCODE_CONFIG_DIR": str(named)},
+            version_probe=lambda _harness: f"opencode v{ACCEPTED}",
+        )
+
+        messages = install_integration(
+            "opencode", command_path=helper(tmp_path), environment=environment
+        )
+
+        # A service started without the variable loads this one too.
+        assert "OPENCODE_CONFIG_DIR is set here" not in "\n".join(messages)
+        assert plugin_file(default).is_file()
+
+
+@pytest.mark.parametrize("value", ["opencode", "./opencode", "~/opencode"])
+def test_a_relative_opencode_config_dir_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # What a relative path names from here, OpenCode need not read.
+    named = tmp_path / value
+    named.mkdir(parents=True)
+    monkeypatch.chdir(tmp_path)
+    environment = IntegrationEnvironment(environ={"OPENCODE_CONFIG_DIR": value})
+    refusal = (
+        f"OPENCODE_CONFIG_DIR is the relative path {Path(value)}: OpenCode's server "
+        "loads no plugin from a relative directory, and each OpenCode process "
+        "resolves it from its own working directory; set it to an absolute path, "
+        "or unset it, and retry"
+    )
+
+    with pytest.raises(IntegrationError) as install_refused:
+        install_integration(
+            "opencode", command_path=helper(tmp_path), environment=environment
+        )
+    with pytest.raises(IntegrationError) as remove_refused:
+        remove_integration("opencode", environment=environment)
+    report = integration_status(
+        "opencode",
+        state_dir=tmp_path / "state",
+        current=tmp_path,
+        environment=environment,
+    )
+    refreshed = refresh_integrations(environment=environment)
+    combined = integrations_status(
+        state_dir=tmp_path / "state", current=tmp_path, environment=environment
+    )
+
+    assert str(install_refused.value) == str(remove_refused.value) == refusal
+    assert report == [refusal]
+    # The other harnesses are refreshed and reported as they would be.
+    assert [(item.harness, item.outcome, item.error) for item in refreshed] == [
+        ("claude-code", "not integrated", None),
+        ("codex", "not integrated", None),
+        ("opencode", "refused", refusal),
+    ]
+    assert [item.messages for item in combined.harnesses] == [(), (), (refusal,)]
+    assert list(named.iterdir()) == []
 
 
 def test_install_refuses_a_helper_inside_a_linked_worktree(tmp_path: Path) -> None:
@@ -1068,6 +1232,7 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
     (worktree / ".git").mkdir(parents=True)
     current = worktree / "src"
     configured = tmp_path / "custom"
+    configured.mkdir()
     # OpenCode loads every plugin file of each directory, whatever its name.
     # It looks for a project's from the working directory to the filesystem
     # root, so one above the Worktree counts too.
@@ -1076,7 +1241,6 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
         worktree / ".opencode" / "plugins" / "dashpot.js",
         _home / ".opencode" / "plugins" / "other.js",
         tmp_path / ".opencode" / "plugins" / "dashpot.js",
-        configured / "plugin" / "dashpot.js",
     ]
     # A user's own plugin of the same name is no copy of Dashpot's.
     for copy in copies:
@@ -1085,10 +1249,10 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
     plugin_file(current / ".opencode").parent.mkdir(parents=True)
     plugin_file(current / ".opencode").write_text("export default {}\n")
 
-    def warned(environ: Mapping[str, str]) -> list[str]:
+    def warned(environ: Mapping[str, str], directory: Path = home) -> list[str]:
         messages = integration_status(
             "opencode",
-            home,
+            directory,
             state_dir=tmp_path / "state",
             current=current,
             environment=IntegrationEnvironment(
@@ -1102,17 +1266,19 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
             if message.startswith(prefix)
         ]
 
-    assert warned({"OPENCODE_CONFIG_DIR": str(configured)}) == [
-        str(copy) for copy in copies
-    ]
+    assert warned({}) == [str(copy) for copy in copies]
     # Without project configuration, OpenCode looks in no directory above, the
-    # home directory among them. One it reads anyway is reported once at most.
-    assert warned(
-        {
-            "OPENCODE_DISABLE_PROJECT_CONFIG": "true",
-            "OPENCODE_CONFIG_DIR": str(home),
-        }
-    ) == [str(copies[0])]
-    assert warned({"OPENCODE_CONFIG_DIR": str(worktree / ".opencode")}) == [
-        str(copy) for copy in copies[:4]
+    # home directory among them.
+    assert warned({"OPENCODE_DISABLE_PROJECT_CONFIG": "true"}) == [str(copies[0])]
+    # The variable replaces the default directory, whose copies are then not
+    # loaded. The one it names is read once, though it is a project's too.
+    environ = {"OPENCODE_CONFIG_DIR": str(configured)}
+    install_integration("opencode", configured, command_path=helper(tmp_path))
+    assert warned(environ, configured) == [str(copy) for copy in copies[1:]]
+    named = worktree / ".opencode"
+    second = named / "plugin" / "second.js"
+    second.parent.mkdir()
+    shutil.copy(plugin_file(home), second)
+    assert warned({"OPENCODE_CONFIG_DIR": str(named)}, named) == [
+        str(copy) for copy in (second, *copies[2:])
     ]

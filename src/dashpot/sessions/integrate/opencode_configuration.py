@@ -12,6 +12,7 @@ import json
 import os
 import re
 from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
 from ...core.working_directory import current_directory
@@ -40,52 +41,77 @@ def flag_enabled(value: str | None) -> bool:
     return (value or "").lower() in {"1", "true"}
 
 
-def configuration_directories(
-    home: Path, current: Path | None, environ: Mapping[str, str]
-) -> list[Path]:
-    """Each configuration directory OpenCode reads for a session in ``current``, once.
+@dataclass(frozen=True, slots=True)
+class ConfigurationSources:
+    """Where OpenCode reads its configuration for a session, the global directory first.
 
-    The global one, ``home``, comes first. The others are every ``.opencode``
-    from the working directory up to the filesystem root, and
-    ``$OPENCODE_CONFIG_DIR``.
+    ``home`` is the global directory, the one ``$OPENCODE_CONFIG_DIR`` names
+    in place of the default (ADR 0250).
     """
-    directories = [home]
+
+    home: Path
+    # The session's directory and every one above it, or none while project
+    # configuration is off.
+    projects: tuple[Path, ...]
+
+    @property
+    def directories(self) -> list[Path]:
+        """Each configuration directory, once: the global one, then every ``.opencode``."""
+        return _distinct(
+            [self.home, *(project / ".opencode" for project in self.projects)]
+        )
+
+    @property
+    def files(self) -> list[Path]:
+        """Each configuration file, present or not, once.
+
+        A project's may be in its ``.opencode`` directory or beside it.
+        """
+        parents = [
+            self.home,
+            *(
+                parent
+                for project in self.projects
+                for parent in (project / ".opencode", project)
+            ),
+        ]
+        return _distinct(
+            [
+                parent / name
+                for parent in parents
+                for name in ("opencode.json", "opencode.jsonc")
+            ]
+        )
+
+
+def configuration_sources(
+    home: Path, current: Path | None, environ: Mapping[str, str]
+) -> ConfigurationSources:
+    """Where OpenCode reads its configuration for a session in ``current``."""
     # The first name wins whenever it is set, even to a false value.
     disabled = environ.get(
         "OPENCODE_CONFIG_PROJECT_DISABLE",
         environ.get("OPENCODE_DISABLE_PROJECT_CONFIG"),
     )
-    if not flag_enabled(disabled):
-        start = (current or current_directory()).resolve()
-        directories.extend(
-            directory / ".opencode" for directory in (start, *start.parents)
-        )
-    configured = environ.get("OPENCODE_CONFIG_DIR")
-    if configured:
-        directories.append(Path(configured))
-    return _distinct(directories)
+    if flag_enabled(disabled):
+        return ConfigurationSources(home, ())
+    start = (current or current_directory()).resolve()
+    return ConfigurationSources(home, (start, *start.parents))
 
 
 def other_agent_definitions(
-    copies: Sequence[tuple[BundledAgent, Path]],
-    directories: Sequence[Path],
-    environ: Mapping[str, str],
+    copies: Sequence[tuple[BundledAgent, Path]], sources: ConfigurationSources
 ) -> list[str]:
     """Report each definition of a bundled agent other than Dashpot's own copy.
 
     ``copies`` pairs each agent with where Dashpot keeps its copy, in the
-    first of ``directories``, which are ``configuration_directories``.
-    OpenCode appends the permission rules of each definition it reads and
-    lets the last rule that matches decide, so only a definition it reads
-    after Dashpot's can lift a deny. ``$OPENCODE_CONFIG_DIR`` may keep it from
-    reading Dashpot's at all, so with another directory there the report says
-    nothing of how the two combine.
+    global directory of ``sources``. OpenCode appends the permission rules of
+    each definition it reads and lets the last rule that matches decide, so
+    only a definition it reads after Dashpot's can lift a deny.
     """
-    home = directories[0]
-    configured = environ.get("OPENCODE_CONFIG_DIR")
-    replaced = bool(configured) and not same_path(Path(configured), home)
+    home = sources.home
     messages: list[str] = []
-    for path in _configuration_files(directories):
+    for path in sources.files:
         try:
             defined = _configured_agents(path)
         except (FileNotFoundError, NotADirectoryError):
@@ -102,14 +128,13 @@ def other_agent_definitions(
                 agent,
                 path,
                 installed=is_managed_agent(agent, own),
-                replaced=replaced,
                 later=path.parent != home,
                 off=defined[agent.name],
             )
             for agent, own in copies
             if agent.name in defined
         )
-    for directory in directories:
+    for directory in sources.directories:
         for path, name in _agent_files(directory):
             others = [(agent, own) for agent, own in copies if not same_path(path, own)]
             try:
@@ -136,7 +161,6 @@ def other_agent_definitions(
                     agent,
                     path,
                     installed=is_managed_agent(agent, own),
-                    replaced=replaced,
                     later=directory != home
                     or _reading_order(directory, path) > _reading_order(home, own),
                     off=off,
@@ -152,18 +176,12 @@ def _describe(
     path: Path,
     *,
     installed: bool,
-    replaced: bool,
     later: bool,
     off: bool,
 ) -> str:
     """The warning about one definition, by when OpenCode reads it and what it does."""
     if not installed:
         effect = "Dashpot's own is not installed, so its denies do not apply"
-    elif replaced:
-        effect = (
-            "with OPENCODE_CONFIG_DIR set, Dashpot cannot tell how it combines "
-            "with Dashpot's"
-        )
     elif not later:
         effect = (
             "OpenCode reads it before Dashpot's and merges them, so Dashpot's "
@@ -188,29 +206,6 @@ def _distinct(paths: Sequence[Path]) -> list[Path]:
     for path in paths:
         distinct.setdefault(path.resolve(), path)
     return list(distinct.values())
-
-
-def _configuration_files(directories: Sequence[Path]) -> list[Path]:
-    """Each configuration file OpenCode reads, present or not.
-
-    A project's may be in its ``.opencode`` directory or beside it.
-    """
-    parents = [
-        parent
-        for directory in directories
-        for parent in (
-            (directory, directory.parent)
-            if directory.name == ".opencode"
-            else (directory,)
-        )
-    ]
-    return _distinct(
-        [
-            parent / name
-            for parent in parents
-            for name in ("opencode.json", "opencode.jsonc")
-        ]
-    )
 
 
 def _configured_agents(path: Path) -> dict[str, bool]:

@@ -209,7 +209,10 @@ def integration_status(
     """
     spec = integration(harness)
     hooks = hook_installer(spec)
-    configuration = configuration_in_use(spec, home, environment.environ)
+    try:
+        configuration = configuration_in_use(spec, home, environment.environ)
+    except IntegrationError as exc:
+        return [str(exc)]
     home = configuration.path
     messages: list[str] = []
     if configuration.variable is not None:
@@ -276,7 +279,8 @@ def integration_presence(
     Some hooks without the others, or a managed skill or agent left
     with no hook, is partial: the person's opt-in incomplete or half
     removed. Raises ``IntegrationError`` when the hooks file or plugin
-    cannot be read to tell.
+    cannot be read to tell, or the harness's configuration directory cannot be
+    used.
     """
     spec = integration(harness)
     hooks = hook_installer(spec)
