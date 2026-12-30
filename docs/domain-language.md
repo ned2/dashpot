@@ -572,8 +572,11 @@ for a Permission Ask and its answer, which have none and keep the order they
 were published in. As it is set up, a generation catches up on the turns its
 Host Process is already running at its location, publishing each root
 session's as a start unless that start is already known
-([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)),
-and publishes as answered each Permission Ask known at its location that is
+([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md))
+and the session has not moved since the last live instance went. Such a move,
+which no instance received, is published first
+([ADR 0244](adr/0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)).
+It also publishes as answered each Permission Ask known at its location that is
 no longer open
 ([ADR 0219](adr/0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md)). A
 Host Process whose last live instance is cleaned up leaves its running

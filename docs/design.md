@@ -266,6 +266,10 @@ sequence, into these events, a child session's as its root's Sub-agent
 A plugin instance that finds a root session's turn running when it loads, its
 start not known, publishes it as a start too
 ([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)).
+A move made while no instance was loaded is published before the session's next
+publication, and the turn of a running session that moved so is published as a
+start at its new location even if its start is known
+([ADR 0244](adr/0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)).
 A permission ask and its answer are published as well. The record keeps the
 open asks beside the state it stores, and the session reads `asking` while
 there is one

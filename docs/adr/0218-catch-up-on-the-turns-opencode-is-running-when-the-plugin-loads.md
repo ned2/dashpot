@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-29
+amended-by: 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md
 ---
 
 # Catch up on the turns OpenCode is running when the plugin loads
@@ -130,6 +131,10 @@ rule, and the harnesses it applies to, are unchanged.
   its Sub-agent finishes the resumed one.
 - An idle session is published nothing, so its run stays orphaned until it is
   prompted.
+- Amended by [ADR 0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md):
+  a running session moved while no instance was loaded is caught up at its new
+  location, behind its move, even where its start is known. That ADR lists the
+  cases it accepts.
 - Loading the plugin costs one listing, and one `wait` and one read for each
   session whose times say it is running a turn no instance knows of.
 - Amends [ADR 0124](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md):
