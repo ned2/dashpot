@@ -4,7 +4,7 @@
 // describes, against the recorded model requests, shell commands, hook and
 // Work Store records, observations and Cleanup reports.
 //
-// Usage: node verify.mjs <trace.jsonl> [--strict]
+// Usage: node verify.mjs <trace.jsonl> [expected version] [--strict]
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strict = process.argv.includes("--strict");
-const [tracePath] = process.argv.slice(2).filter((argument) => argument !== "--strict");
+const [tracePath, expectedVersion = "2.6.7"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
 assert(tracePath, "Pass the trace");
 const text = readFileSync(tracePath, "utf8");
 const records = text.trim().split("\n").map((line) => JSON.parse(line));
@@ -86,7 +86,7 @@ check("the trace names no path outside the fixture's placeholders", () => {
   assert.deepEqual(text.match(/(?<![\w$])\/(?:tmp|home)\/[^"\s]*/g) ?? [], []);
 });
 check("the pinned OpenCode release, driving the installed copy of this checkout's plugin, helper and skill", () => {
-  assert.equal(environment.version, "opencode v2.6.7");
+  assert.equal(environment.version, `opencode v${expectedVersion}`);
   assert.match(environment.binarySHA256, /^[0-9a-f]{64}$/);
   assert.equal(environment.installedMatchesSource, true);
   assert.equal(labelled("integrate", "install").status, 0);

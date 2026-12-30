@@ -787,6 +787,48 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   [trace](docs/spikes/measurements/issue-379-opencode-trace.jsonl)
   ([experiment](docs/spikes/opencode-v2-background-permissions-spike.md)).
 
+To check a newer release before it is accepted, do its harness's runs below.
+Every script takes the release it expects as an argument. Without one it
+expects the accepted release, except `codex-678`'s verifier, which expects
+0.166.0, so always give it the release.
+
+| Harness | Run | Arguments of `run.mjs` | Arguments of `verify.mjs` | Takes about |
+| --- | --- | --- | --- | --- |
+| Codex | [`codex-161`](scripts/experiments/codex-161/run.mjs) | `<codex> <release>` | `<trace> <release>` | 5 minutes |
+| Codex | [`codex-678`](scripts/experiments/codex-678/run.mjs), how a Lead is launched | `<codex> <release>` | `<trace> <release>` | 5 minutes |
+| Claude Code | [`claude-162`](scripts/experiments/claude-162/run.mjs) | `<claude> <release>` | `<trace> <release>` | 4 minutes |
+| OpenCode | [`opencode-163`](scripts/experiments/opencode-163/run.mjs) | `<opencode> <older opencode 2.x> <opencode 1.18.30> <release> <older release>` | `<trace> <release> <older release>` | 4 minutes |
+| OpenCode | [`opencode-423`](scripts/experiments/opencode-423/run.mjs) | `<opencode> <release>` | `<trace> <release>` | 2 minutes |
+
+Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
+`codex-161` passed on. Claude Code's idle-eviction run takes an hour more and
+can wait until the release is to be accepted.
+
+Name each executable by its absolute path, in the directory its own installer
+gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
+or `~/.local/share/claude/versions/<release>`. Start a runner from a checkout
+whose environment is installed, detached so that no harness session is above
+it, with `TMPDIR` naming a private directory:
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/codex-161/run.mjs <codex> <release> > <log> 2>&1
+node scripts/experiments/codex-161/verify.mjs <trace> <release>
+```
+
+The log ends by naming the `Metadata trace`, and says `All scenarios
+completed` before that if the run got to its end.
+
+For `opencode-163`, first set `opencode` in `ACCEPTED_RELEASES`
+([`harness_names.py`](src/dashpot/core/harness_names.py)) to the release in
+that checkout, without committing it, because the verifier checks that Dashpot
+names the release as the accepted one.
+
+Do not commit the trace: one is retained only when its release is accepted. A
+verifier stops at the first claim that fails, so the claims after it are
+unchecked. A person judges the failure, because some claims follow the
+harness's wording or how one release behaves, and a changed one is not always
+a break. If it is a break, open an Issue for it.
+
 #### Local review gate
 
 Before every commit, run the all-files checks and the full suite with coverage
