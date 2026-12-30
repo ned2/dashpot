@@ -247,7 +247,7 @@ Using basedpyright throughout is a poor trade. For 40 functions of Dashpot, its
 median time to read the links was 0.20 s against ty's 0.02 s, 10 took over
 0.5 s, and opening the map took over 4 s, which is past the bar of 3 s.
 
-A better way was tried in a script, not in the prototype: find every other use of
+A better way was first tried in a script: find every other use of
 the function's name, and ask ty what each refers to. Where ty names something
 else, the use is unrelated. Where ty has no answer, it is a possible caller. For
 150 random functions of each project:
@@ -257,13 +257,20 @@ else, the use is unrelated. Where ty has no answer, it is a possible caller. For
 | Uses only basedpyright found | 7 | 51 |
 | Of those, flagged as possible | 7 | 51 |
 | All uses flagged | 55 | 72 |
-| Of those, clearly unrelated when read | about 22 | 5 |
+| Of those, unrelated when read | 47 | 5 |
 | Functions with any flagged | 8 | 15 |
 | Added time, 90th percentile (worst) | 0.06 s (1.07 s) | 0.003 s (0.06 s) |
 
-The times leave out indexing the names once. A use that both servers miss and
-ty explains wrongly would still be missed, and so would a call that never spells
-the name.
+In Dashpot most flagged uses are another class's method of the same name, in
+tests whose fixtures have no annotations. So a possible caller there is a prompt
+to look, not a likely caller.
+
+This shows only that nothing basedpyright found was lost. Uses neither server
+resolves were not checked against anything else, and a call that never spells the
+name is still missed. The times leave out indexing the names once. The prototype
+has since gained this, in
+[`f4a09291`](https://github.com/ned2/dashpot/commit/f4a09291), as one folded group
+apart from the confirmed callers.
 
 ### Code without annotations
 
