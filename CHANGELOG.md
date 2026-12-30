@@ -172,6 +172,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   records there that name its process or none, and keeps the sub-agents they
   list as working.
 - The supported Claude Code release is 2.1.358, up from 2.1.317.
+- See which Codex or Claude Code release you have, and how it compares with the
+  one Dashpot was last verified on. `dashpot integrate` and `--status` name the
+  release on `PATH` and say whether it is the last verified one, newer or older,
+  as `--status` already did for OpenCode. A Claude Code older than 2.1.335 gets
+  a warning, because no hook runs there until a Settings Warning is answered.
+  Nothing is refused for it, and a release that is absent or cannot be read is
+  reported without failing the command. An `opencode` on `PATH` that fails to
+  answer now reads as unreadable, with why, not as absent.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see
   an Agent Session's recent outcomes in `dashpot work show`; and remove old

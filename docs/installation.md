@@ -19,8 +19,8 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | macOS | Not supported by the first release. Apple Silicon is planned for a later release, once its [acceptance checklist](releasing.md#macos-acceptance) passes on a real host, tracked in [#911](https://github.com/ned2/dashpot/issues/911) ([ADR 0240](adr/0240-support-only-linux-in-the-first-release.md)). Until then you can try Dashpot there without support: it has code for macOS, and CI runs there for each release ([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)). |
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. Before 2.40, a landed Branch that later undid some of its work still reads as integrated ([ADR 0222](adr/0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md)). |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
-| Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
-| Claude Code | 2.1.358 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
+| Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported; `integrate` and `--status` [say whether yours is newer or older](#the-codex-or-claude-code-release-on-path). |
+| Claude Code | 2.1.358 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported; `integrate` and `--status` [say whether yours is newer or older](#the-codex-or-claude-code-release-on-path), and warn below 2.1.335. |
 | OpenCode | 2.6.7 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
 Windows, Intel macOS, other architectures, and other harness releases are not
@@ -1233,8 +1233,8 @@ Each OpenCode release `--status` reports reads as one of:
   `dashpot work stop --session <session-key>`.
 - **another major release**, with a warning: the plugin observes nothing
   under it.
-- **unreadable**, with a warning, when `opencode --version` names no
-  release Dashpot can read.
+- **unreadable**, with a warning, when `opencode --version` fails or names
+  no release Dashpot can read.
 
 The service is reported as one of:
 
@@ -1327,6 +1327,35 @@ hook alone. A lower `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` in Claude Code's
 environment still cuts `SessionEnd` hooks short.
 Dashpot's Codex hooks keep 3 seconds, because the timeout is part of what Codex
 approves, and Codex limits `SessionEnd` and `Interrupt` to 3 seconds in any case.
+
+### The Codex or Claude Code release on PATH
+
+`dashpot integrate codex`, `dashpot integrate claude-code` and their `--status`
+name the release of the `codex` or `claude` on PATH, on one line. It reads as
+one of:
+
+- **the last verified release**, the one the
+  [README's table](../README.md#supported-harnesses) names;
+- **newer** or **older than the last verified release**, naming both. Dashpot's
+  [acceptance run](../README.md#harness-acceptance-runs) has not passed on that
+  release, so what Dashpot shows of its sessions may be wrong or missing;
+- **none found**, when PATH has no such program;
+- **unreadable**, with why: `--version` failed, did not answer within five
+  seconds, or printed no release Dashpot can read.
+
+A session that is already running may use another release than the one on PATH,
+as after an update.
+
+A Claude Code older than 2.1.335 also gets a warning, since it does not know the
+`Interrupt` event Dashpot subscribes: each interactive start opens a Settings
+Warning, and no hook runs until you answer it
+([measured at 2.1.317](spikes/claude-code-cut-short-turns-spike.md#a-release-that-does-not-know-interrupt);
+Claude Code's changelog names 2.1.335). Update Claude Code to remove it.
+
+None of these refuses the integration or changes the exit status. `dashpot
+integrate --status` asks only the harnesses it reports in full. Asking runs
+`codex --version` or `claude --version`. Codex is asked with a `CODEX_HOME` that
+does not exist, for that one command, so that it does not write to yours.
 
 ### Approve Codex's hooks
 
@@ -1440,7 +1469,7 @@ integrated harnesses have an update available, its last line names
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
 | Session liveness is unknown | Read the Diagnostic, which names the reason: `isolated-namespace` means the session's Host Process was recorded in another PID namespace than Dashpot runs in, such as a devcontainer's, or that its hook could not see it; observe from the session's own namespace to settle it ([agent sessions](agent-sessions.md#agent-session-observation)). Unknown does not mean the Agent Session ended. |
-| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
+| Claude Code opens a Settings Warning, `Unknown hook event "Interrupt" was ignored`, at each start | The release is older than 2.1.335, which added that event, and `dashpot integrate claude-code --status` warns of it; the supported release is 2.1.358. No hook runs until the warning is answered. Continue keeps every other hook; updating Claude Code removes the warning. |
 | A Claude Code session at a permission prompt reads running, or one that a goal keeps going or that works on a prompt you queued reads waiting | Run `dashpot integrate claude-code --status`: the mod must be installed, current, turned on and bound to a publisher that exists. It needs Claude Code 2.1.287 or later. A session started before the mod was installed loads it on `/reload-plugins`. `--safe-mode`, a directory you have not trusted, and an organization's settings that refuse mods or hooks all keep it from loading. |
 | A Codex session a goal keeps going reads waiting | Run `dashpot integrate codex --status`: `PostModelRequest` must be registered and approved. Run `dashpot integrate codex` if it is missing, then approve it in `/hooks`. A goal turn also reads waiting until its first model response arrives. |
 | OpenCode sessions are missing | Run `dashpot integrate opencode --status`. Its plugin must be installed, current and bound to an executable helper, with no second copy of it and no `OPENCODE_PURE`; then run `opencode reload`, or restart the OpenCode service, so that it loads the plugin. |

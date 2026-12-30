@@ -30,6 +30,7 @@ from .environment import IntegrationEnvironment
 from .installer import HookInstaller
 from .publisher import publisher_status
 from .registry import HOOK_COMMAND_NAMES, BundledSkill, HarnessIntegration, hook_label
+from .releases import VersionProbe, release_status
 from .writes import IntegrationError, PendingWrite, Planned
 
 # Dashpot's record of the subscriptions it registered, in the configuration
@@ -63,7 +64,7 @@ class HooksFile(HookInstaller):
         home: Path,
         command: Path,
         *,
-        version_probe: Callable[[], str | None],
+        version_probe: VersionProbe,
     ) -> list[Planned]:
         return [_plan_hooks(spec, home, command)]
 
@@ -181,7 +182,10 @@ class HooksFile(HookInstaller):
         status: bool,
         current: Path | None = None,
     ) -> list[str]:
-        return _config_toml_coexistence_warning(spec, home)
+        return [
+            *release_status(spec.harness, environment.version_probe(spec.harness)),
+            *_config_toml_coexistence_warning(spec, home),
+        ]
 
 
 HOOKS_FILE = HooksFile()

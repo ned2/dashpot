@@ -25,8 +25,9 @@ from .core.pydantic import LaxSequence, ObservationModel, PublishedModel
 from .core.worktree_paths import main_worktree, worktree_root
 from .project.settings import Settings, load_settings
 from .repository.worktrees.create import resolve_worktree_root
+from .sessions.harnesses import ACCEPTED_RELEASES
 
-QUALIFIED_VERSION = "0.180.0"
+QUALIFIED_VERSION = ACCEPTED_RELEASES["codex"]
 _DEFAULT_RUNNER: CommandRunner = partial(run_command, non_interactive=True)
 LIMITS = (
     "Worktree Root uses the invoking Dashpot's settings and environment; keep them consistent with the intended Lead.",

@@ -182,7 +182,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`core/assigned_worker.py`](../src/dashpot/core/assigned_worker.py) | The published Worker, with its assignment and observed state. |
 | Harness Integration | [`sessions/integrate/__init__.py`](../src/dashpot/sessions/integrate/__init__.py) | The integration seam the CLI imports. |
 | | [`sessions/integrate/registry.py`](../src/dashpot/sessions/integrate/registry.py) | What each harness's integration installs and where, and the skills and agents it bundles. |
-| | [`sessions/integrate/environment.py`](../src/dashpot/sessions/integrate/environment.py) | What one `integrate` command installs and asks of its host: the bundled skills and agents, the OpenCode version probe, the Codex hook probe, the process lookup and the environment variables, the process's own by default. |
+| | [`sessions/integrate/environment.py`](../src/dashpot/sessions/integrate/environment.py) | What one `integrate` command installs and asks of its host: the bundled skills and agents, the harness version probe, the Codex hook probe, the process lookup and the environment variables, the process's own by default. |
 | | [`sessions/integrate/harness.py`](../src/dashpot/sessions/integrate/harness.py) | Installs, removes, checks and describes one harness's integration. |
 | | [`sessions/integrate/across.py`](../src/dashpot/sessions/integrate/across.py) | Installs, refreshes and reports several harnesses' integrations in one command. |
 | | [`sessions/integrate/arguments.py`](../src/dashpot/sessions/integrate/arguments.py) | Refuses `dashpot integrate` arguments that name no one action, and totals its harnesses' reports. |
@@ -192,6 +192,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
 | | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed server and terminal plugins, and the OpenCode they run under. |
 | | [`sessions/integrate/opencode_configuration.py`](../src/dashpot/sessions/integrate/opencode_configuration.py) | Finds the configuration directories OpenCode reads, and reports other definitions of a bundled agent in them. |
+| | [`sessions/integrate/releases.py`](../src/dashpot/sessions/integrate/releases.py) | Asks a harness on PATH for its version, and compares a Codex or Claude Code release with the last verified one. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |

@@ -37,6 +37,7 @@ from dashpot.sessions.integrate.opencode_plugin import (
     render_plugin,
     render_terminal_plugin,
 )
+from dashpot.sessions.integrate.releases import VersionProbe
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,
@@ -101,7 +102,7 @@ def status(
     tmp_path: Path,
     *,
     environ: Mapping[str, str] | None = None,
-    version_probe: Callable[[], str | None] = lambda: f"opencode v{ACCEPTED}",
+    version_probe: VersionProbe = lambda _harness: f"opencode v{ACCEPTED}",
     lookup: Callable[[int], ProcessObservation] = ProcessAbsent,
 ) -> list[str]:
     return integration_status(
@@ -329,7 +330,9 @@ def test_an_installation_with_only_the_server_plugin_gains_the_terminal_plugin(
 ) -> None:
     home = opencode_home(tmp_path)
     command = helper(tmp_path)
-    environment = IntegrationEnvironment(environ={}, version_probe=lambda: None)
+    environment = IntegrationEnvironment(
+        environ={}, version_probe=lambda _harness: None
+    )
     install_integration("opencode", home, command_path=command)
     spec = integration("opencode")
     assert not has_update(spec, home, environment)
@@ -357,7 +360,9 @@ def test_an_installation_with_only_the_server_plugin_gains_the_terminal_plugin(
 def test_an_older_terminal_plugin_is_reported_and_updated(tmp_path: Path) -> None:
     home = opencode_home(tmp_path)
     command = helper(tmp_path)
-    environment = IntegrationEnvironment(environ={}, version_probe=lambda: None)
+    environment = IntegrationEnvironment(
+        environ={}, version_probe=lambda _harness: None
+    )
     install_integration("opencode", home, command_path=command)
     path = terminal_plugin_file(home)
     path.write_text(path.read_text().replace("LOOK_MS = 250", "LOOK_MS = 500"))
@@ -398,7 +403,7 @@ def test_whatever_else_is_at_the_terminal_plugins_path_is_left_alone(
     assert messages[0] == f"not installed: no {plugin_file(home)}"
     assert messages[1].startswith("terminal plugin conflict: ")
     environment = IntegrationEnvironment(
-        skills=(), agents=(), environ={}, version_probe=lambda: None
+        skills=(), agents=(), environ={}, version_probe=lambda _harness: None
     )
     presence = integration_presence("opencode", home, environment=environment)
     assert presence.state == "not integrated"
@@ -466,7 +471,7 @@ def test_a_terminal_plugin_left_without_the_servers_is_a_partial_integration(
     install_integration("opencode", home, command_path=helper(tmp_path))
     plugin_file(home).unlink()
     environment = IntegrationEnvironment(
-        skills=(), agents=(), environ={}, version_probe=lambda: None
+        skills=(), agents=(), environ={}, version_probe=lambda _harness: None
     )
 
     presence = integration_presence("opencode", home, environment=environment)
@@ -697,7 +702,7 @@ def test_status_names_the_release_on_path(
 ) -> None:
     home = opencode_home(tmp_path)
 
-    messages = status(home, tmp_path, version_probe=lambda: version)
+    messages = status(home, tmp_path, version_probe=lambda _harness: version)
 
     start = messages.index(expected[0])
     assert messages[start : start + len(expected)] == expected
@@ -892,7 +897,10 @@ def test_status_asks_the_opencode_on_path(
     )
 
     assert "OpenCode release on PATH: 2.0.21" in messages
-    for broken in ("#!/bin/sh\nexit 3\n", "#!/nonexistent/interpreter\n"):
+    for broken, reason in (
+        ("#!/bin/sh\nexit 3\n", "'opencode --version' exited with status 3"),
+        ("#!/nonexistent/interpreter\n", f"command not found: {binary}"),
+    ):
         binary.write_text(broken)
         messages = integration_status(
             "opencode",
@@ -901,7 +909,11 @@ def test_status_asks_the_opencode_on_path(
             current=tmp_path,
             environment=IntegrationEnvironment(environ={}),
         )
-        assert "OpenCode release on PATH: none found" in messages
+        start = messages.index(f"OpenCode release on PATH: unreadable: {reason}")
+        assert messages[start + 1] == (
+            "warning: Dashpot cannot read that OpenCode's release, so cannot tell "
+            "whether the plugin observes it"
+        )
     monkeypatch.setenv("PATH", str(tmp_path / "empty"))
     messages = integration_status(
         "opencode",
@@ -1003,7 +1015,7 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
             state_dir=tmp_path / "state",
             current=current,
             environment=IntegrationEnvironment(
-                environ=environ, version_probe=lambda: f"opencode v{ACCEPTED}"
+                environ=environ, version_probe=lambda _harness: f"opencode v{ACCEPTED}"
             ),
         )
         prefix = "warning: OpenCode also loads a copy of the Dashpot plugin at "

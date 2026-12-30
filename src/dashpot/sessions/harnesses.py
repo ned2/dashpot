@@ -537,10 +537,19 @@ OPENCODE_SESSION_VARIABLE = "OPENCODE_SESSION_ID"
 OPENCODE_MARKER_VARIABLE = "OPENCODE"
 # The Host Process pid Dashpot's plugin gives every shell it prepares.
 OPENCODE_PID_VARIABLE = "DASHPOT_OPENCODE_PID"
-# The OpenCode release Dashpot's acceptance run passed on, whose plugin API,
-# events and process shape were measured (ADR 0090). Another 2.x release is
-# observed with a warning; v1 is refused.
-OPENCODE_ACCEPTED_VERSION = "2.6.7"
+# The release each harness's acceptance run last passed on, whose hooks or
+# plugin API, events and process shape were measured. Tests keep the README's
+# "Supported harnesses" table and the installation guide's in step with it.
+# ``dashpot preflight codex`` qualifies this same Codex release and refuses any
+# other (ADR 0159), so moving Codex's needs that qualification too.
+ACCEPTED_RELEASES: Mapping[Harness, str] = {
+    "codex": "0.180.0",
+    "claude-code": "2.1.358",
+    "opencode": "2.6.7",
+}
+# Another OpenCode 2.x release is observed with a warning; v1 is refused
+# (ADR 0090).
+OPENCODE_ACCEPTED_VERSION = ACCEPTED_RELEASES["opencode"]
 # The plugin's v1 entry sets this on each shell OpenCode v1's ``shell.env``
 # hook prepares, to the reason it cannot opt in: Dashpot observes OpenCode v2
 # only (ADR 0090).

@@ -8,6 +8,7 @@ from typing import Protocol
 
 from .environment import IntegrationEnvironment
 from .registry import BundledSkill, HarnessIntegration
+from .releases import VersionProbe
 from .writes import Planned
 
 
@@ -30,7 +31,7 @@ class HookInstaller(Protocol):
         home: Path,
         command: Path,
         *,
-        version_probe: Callable[[], str | None],
+        version_probe: VersionProbe,
     ) -> list[Planned]:
         """The hooks bound to ``command``: a pending write, unless they are current.
 

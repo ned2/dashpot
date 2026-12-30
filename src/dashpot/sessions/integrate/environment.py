@@ -1,7 +1,7 @@
 """What one ``integrate`` command takes from the process it runs in.
 
 An ``IntegrationEnvironment`` carries the bundled skills and agents the
-command installs, the probe of the OpenCode release on PATH, the probe of the
+command installs, the probe of a harness's version on PATH, the probe of the
 hooks Codex loads, the process lookup ``--status`` observes with, and the
 environment variables every configuration directory and skill home is
 resolved from.
@@ -13,35 +13,13 @@ own value in its place.
 from __future__ import annotations
 
 import os
-import shutil
-import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ..processes import ProcessLookup, host_process_lookup
 from .codex_hooks import HookProbe, codex_hooks
 from .registry import BUNDLED_AGENTS, BUNDLED_SKILLS, BundledAgent, BundledSkill
-
-VERSION_TIMEOUT_SECONDS = 5
-
-
-def opencode_version() -> str | None:
-    """The version the ``opencode`` on PATH reports, or ``None`` when it cannot say."""
-    found = shutil.which("opencode")
-    if found is None:
-        return None
-    try:
-        completed = subprocess.run(
-            [found, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=VERSION_TIMEOUT_SECONDS,
-            check=False,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    version = completed.stdout.strip()
-    return version if completed.returncode == 0 and version else None
+from .releases import VersionProbe, harness_version
 
 
 def _process_variables() -> Mapping[str, str]:
@@ -59,16 +37,15 @@ class IntegrationEnvironment:
     Nothing in ``integrate`` reads these from anywhere else: each harness's
     configuration directory and skill home, the Agent Session Identity
     claimed here, and OpenCode's settings come from ``environ``. The home
-    directory (``Path.home()``), the ``PATH`` searched for ``opencode``,
-    ``codex`` and the hook publishers, and the environment Codex is asked
-    in stay the process's own.
+    directory (``Path.home()``), the ``PATH`` searched for the harnesses and
+    the hook publishers, and the environment a harness is asked in, but for
+    its ``CODEX_HOME``, stay the process's own.
     """
 
     skills: tuple[BundledSkill, ...] = BUNDLED_SKILLS
     agents: tuple[BundledAgent, ...] = BUNDLED_AGENTS
-    # What ``opencode --version`` reports for the release on PATH; ``None``
-    # when there is none, or it cannot say (ADR 0090).
-    version_probe: Callable[[], str | None] = opencode_version
+    # What ``--version`` of a harness on PATH prints, which names its release.
+    version_probe: VersionProbe = harness_version
     # The hooks Codex loads from a configuration directory, and whether the
     # person approved each (ADR 0175).
     hook_probe: HookProbe = codex_hooks

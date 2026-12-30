@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from dashpot.core.harness_names import Harness
-from dashpot.sessions.harnesses import SESSION_OVERRIDE_VARIABLE
+from dashpot.sessions.harnesses import SESSION_OVERRIDE_VARIABLE, HarnessError
 from dashpot.sessions.integrate import IntegrationEnvironment, integrations_status
 from dashpot.sessions.processes import ProcessIdentity, ProcessLookup
 from dashpot.sessions.session_identity import IssueWorkError
@@ -97,6 +97,27 @@ def overridden(claim: str, harness: Harness, named: str) -> str:
         f"'dashpot work' goes by that alone (check 'dashpot integrate {harness} "
         f"--status')"
     )
+
+
+def test_a_malformed_override_is_named_by_status_as_by_work_start(
+    project: Path, identity_lines: IdentityLines, within: Within
+) -> None:
+    lookup = within(None)
+    # It stands alone, so not even a live native claim is reported beside it.
+    hook_record(project, CODEX_SESSION, "codex", CODEX)
+    environ = {**CODEX_ENVIRON, SESSION_OVERRIDE_VARIABLE: "codex"}
+    malformed = (
+        f"{SESSION_OVERRIDE_VARIABLE} must be '<harness>:<session id>' with a "
+        "supported harness (codex, claude-code, opencode); got 'codex'"
+    )
+
+    assert identity_lines(lookup, environ) == {
+        "codex": malformed,
+        "claude-code": malformed,
+    }
+    with pytest.raises(HarnessError) as refusal:
+        start_issue_work(project, "build-observer", lookup=lookup, environ=environ)
+    assert str(refusal.value) == malformed
 
 
 @pytest.mark.parametrize(

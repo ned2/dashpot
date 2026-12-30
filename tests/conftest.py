@@ -128,26 +128,30 @@ def isolated_git_config(
 
 
 @pytest.fixture(scope="session")
-def codex_stub(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """A directory whose ``codex`` answers nothing and fails."""
-    directory = tmp_path_factory.mktemp("codex-stub")
-    stub = directory / "codex"
-    stub.write_text("#!/bin/sh\necho 'Error: the suite runs no Codex' >&2\nexit 1\n")
-    stub.chmod(0o755)
+def harness_stubs(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A directory whose ``codex``, ``claude`` and ``opencode`` answer nothing and fail."""
+    directory = tmp_path_factory.mktemp("harness-stubs")
+    for program in ("codex", "claude", "opencode"):
+        stub = directory / program
+        stub.write_text(
+            f"#!/bin/sh\necho 'Error: the suite runs no {program}' >&2\nexit 1\n"
+        )
+        stub.chmod(0o755)
     return directory
 
 
 @pytest.fixture(autouse=True)
-def no_real_codex(codex_stub: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the ``codex`` of whoever runs the suite from starting in any test.
+def no_real_harness(harness_stubs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the harnesses of whoever runs the suite from starting in any test.
 
-    ``integrate codex`` and its ``--status`` ask the ``codex`` on PATH which
-    hooks it runs (ADR 0175), and a real one writes to its configuration
-    directory. The stub is first on PATH, so it stands in for every process
-    a test starts too; a test of the probe puts its own ahead of it.
+    ``integrate`` and its ``--status`` ask the harness on PATH for its
+    version, and Codex which hooks it runs (ADR 0175), which writes to its
+    configuration directory. The stubs are first on PATH, so they stand in for
+    every process a test starts too; a test of a probe puts its own program
+    ahead of them.
     """
     monkeypatch.setenv(
-        "PATH", f"{codex_stub}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
+        "PATH", f"{harness_stubs}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
     )
 
 

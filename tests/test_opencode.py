@@ -1967,7 +1967,7 @@ def claimed_here(
         environment=IntegrationEnvironment(
             lookup=lookup,
             environ={**environ, "XDG_STATE_HOME": str(tmp_path / "xdg-state")},
-            version_probe=lambda: "opencode v2.0.22",
+            version_probe=lambda _harness: "opencode v2.0.22",
         ),
     )
     return [

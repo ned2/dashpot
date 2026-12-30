@@ -17,7 +17,6 @@ from pathlib import Path
 import pytest
 
 from dashpot.core.harness_names import Harness
-from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
 from dashpot.sessions.integrate import (
     BUNDLED_AGENTS,
     BUNDLED_AGENTS_ROOT,
@@ -38,6 +37,7 @@ from dashpot.sessions.integrate import (
     skill_directory,
 )
 from dashpot.sessions.integrate.harness import has_update
+from helpers import accepted_version
 
 # The keys OpenCode 2.0.22 decodes as a native agent definition
 # (packages/schema/src/config/agent.ts, plus ``variant``). Any other
@@ -101,10 +101,6 @@ def publisher(tmp_path: Path, harness: Harness) -> Path:
     return command
 
 
-def accepted() -> str:
-    return f"opencode v{OPENCODE_ACCEPTED_VERSION}"
-
-
 def install(
     tmp_path: Path, agents: tuple[BundledAgent, ...] = BUNDLED_AGENTS
 ) -> list[str]:
@@ -112,7 +108,9 @@ def install(
         "opencode",
         opencode_home(),
         command_path=publisher(tmp_path, "opencode"),
-        environment=IntegrationEnvironment(agents=agents, version_probe=accepted),
+        environment=IntegrationEnvironment(
+            agents=agents, version_probe=accepted_version
+        ),
     )
 
 
@@ -125,7 +123,7 @@ def status(
         state_dir=tmp_path / "state",
         current=tmp_path,
         environment=IntegrationEnvironment(
-            agents=agents, version_probe=accepted, environ={}
+            agents=agents, version_probe=accepted_version, environ={}
         ),
     )
 
@@ -256,7 +254,7 @@ def definitions(
         state_dir=current / "state",
         current=current,
         environment=IntegrationEnvironment(
-            version_probe=accepted, environ=environ or {}
+            version_probe=accepted_version, environ=environ or {}
         ),
     )
     found = [

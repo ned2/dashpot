@@ -4,7 +4,8 @@
 hook installer writes the hooks themselves: ``hooks_file`` for Codex and
 Claude Code, whose mod ``claude_code_mod`` adds, and ``opencode_plugin`` for
 OpenCode. ``skill_copies`` and
-``agent_copies`` manage the bundled skills and agents, ``harness`` runs one
+``agent_copies`` manage the bundled skills and agents, ``releases`` names the
+harness release on PATH, ``harness`` runs one
 harness's installation, removal and report, and ``across`` runs several in
 one command, each taking from ``environment`` what it installs and what it
 asks of its host. ``arguments`` refuses the command's conflicting arguments

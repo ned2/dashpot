@@ -63,8 +63,8 @@ and finding each harness's real lower bound, is tracked in
 
 | Harness | Observed through | Accepted release | Other releases |
 | --- | --- | --- | --- |
-| [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | Not checked: Dashpot does not read the Codex release |
-| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Not checked: Dashpot does not read the Claude Code release |
+| [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | Not refused: `integrate` and `--status` say whether the release on `PATH` is newer or older ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
+| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Not refused: reported as for Codex, with a warning below 2.1.335 ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
 | [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.6.7 | 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
 
 Install a harness's integration with `dashpot integrate codex`,

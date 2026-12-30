@@ -49,6 +49,7 @@ from .registry import (
     integration,
     user_skills_directory,
 )
+from .releases import VersionProbe, VersionUnreadable
 from .skill_copies import SKILL_FILE, is_current, is_managed
 from .writes import IntegrationError, PendingWrite, Planned, file_mode
 
@@ -84,7 +85,7 @@ class OpenCodePlugin(HookInstaller):
         home: Path,
         command: Path,
         *,
-        version_probe: Callable[[], str | None],
+        version_probe: VersionProbe,
     ) -> list[Planned]:
         """Both plugins, after the release on PATH they would run under.
 
@@ -92,8 +93,8 @@ class OpenCodePlugin(HookInstaller):
         ``opencode`` on PATH, which ``version_probe`` asks, is a v1 release
         (ADR 0090).
         """
-        reported = version_probe()
-        release = None if reported is None else opencode_release(reported)
+        reported = version_probe(spec.harness)
+        release = opencode_release(reported) if isinstance(reported, str) else None
         if release is not None and _major(release) == 1:
             raise IntegrationError(
                 f"the opencode on PATH is OpenCode {release}, and Dashpot observes "
@@ -461,10 +462,18 @@ def _major(release: str) -> int:
     return int(release.split(".", 1)[0])
 
 
-def _opencode_release_status(label: str, reported: str | None) -> list[str]:
+def _opencode_release_status(
+    label: str, reported: str | VersionUnreadable | None
+) -> list[str]:
     """Report one OpenCode release: accepted, another v2, refused v1, or unknown."""
     if reported is None:
         return [f"{label}: none found"]
+    if isinstance(reported, VersionUnreadable):
+        return [
+            f"{label}: unreadable: {reported.reason}",
+            "warning: Dashpot cannot read that OpenCode's release, so cannot tell "
+            "whether the plugin observes it",
+        ]
     release = opencode_release(reported)
     if release is None:
         return [
@@ -574,7 +583,7 @@ def _opencode_runtime_status(environment: IntegrationEnvironment) -> list[str]:
     """Report the OpenCode releases and the settings that keep the plugin out."""
     messages = [
         *_opencode_release_status(
-            "OpenCode release on PATH", environment.version_probe()
+            "OpenCode release on PATH", environment.version_probe("opencode")
         ),
         *_opencode_service_status(environment.environ, environment.lookup),
     ]
