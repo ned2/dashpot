@@ -27,7 +27,7 @@ from ...core.harness_names import Harness
 from ...core.pydantic import PublishedModel, describe_validation_error
 from ...core.record_store import replace_atomically
 from ...core.worktree_paths import same_path
-from ..harnesses import OPENCODE_ACCEPTED_VERSION, is_opencode_host_process
+from ..harnesses import is_opencode_host_process
 from ..processes import (
     ProcessAbsent,
     ProcessLookup,
@@ -102,8 +102,7 @@ class OpenCodePlugin(HookInstaller):
         if release is not None and _major(release) == 1:
             raise IntegrationError(
                 f"the opencode on PATH is OpenCode {release}, and Dashpot observes "
-                f"OpenCode v2 only; install OpenCode {OPENCODE_ACCEPTED_VERSION} "
-                "and retry"
+                "OpenCode v2 only; install OpenCode 2.x and retry"
             )
         return [
             *_path_release_status(reported),
@@ -502,14 +501,14 @@ def _opencode_release_status(
             f"{label}: {release}, refused",
             f"warning: Dashpot observes OpenCode v2 only: under {release} the "
             "plugin publishes nothing and no command can opt in; install "
-            f"OpenCode {OPENCODE_ACCEPTED_VERSION} and run 'dashpot integrate opencode'",
+            "OpenCode 2.x and run 'dashpot integrate opencode'",
         ]
     if _major(release) == 2:
         return [f"{release_line(label, 'opencode', release)}{observed_note}"]
     return [
         f"{label}: {release}",
         f"warning: OpenCode {release} is not v2, so the plugin observes nothing "
-        f"under it; install OpenCode {OPENCODE_ACCEPTED_VERSION}",
+        "under it; install OpenCode 2.x",
     ]
 
 

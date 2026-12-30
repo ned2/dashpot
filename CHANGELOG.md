@@ -182,6 +182,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   release may work and is not checked. `dashpot integrate opencode` and its
   `--status` no longer warn about another 2.x release.
 - The last verified Claude Code release is 2.1.358, up from 2.1.317.
+- The last verified OpenCode release is 2.7.0, up from 2.6.7. Where
+  `dashpot integrate opencode` or its `--status` refuses OpenCode 1.x or warns
+  about a later major release, it now says to install OpenCode 2.x rather than
+  one release of it.
+- Let a validation gate run for longer than an hour in OpenCode. Dashpot's
+  documents and the `dashpot-execute-issues` skill said that OpenCode kills a
+  command after about an hour. That holds only before OpenCode 2.1.2. The skill
+  also says that, since 2.7.0, a worker's hand-back arrives only when the
+  background work the worker started has ended.
 - See which Codex or Claude Code release you have, and how it compares with the
   one Dashpot was last verified on. `dashpot integrate` and `--status` name the
   release on `PATH` and say whether it is the last verified one, newer or older,

@@ -27,7 +27,7 @@ HARNESS_DISPLAY: dict[Harness, str] = {
 ACCEPTED_RELEASES: Mapping[Harness, str] = {
     "codex": "0.180.0",
     "claude-code": "2.1.358",
-    "opencode": "2.6.7",
+    "opencode": "2.7.0",
 }
 
 

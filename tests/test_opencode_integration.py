@@ -265,7 +265,7 @@ def test_install_refuses_while_the_opencode_on_path_is_v1(
 
     assert str(refused.value) == (
         "the opencode on PATH is OpenCode 1.18.30, and Dashpot observes OpenCode "
-        f"v2 only; install OpenCode {ACCEPTED} and retry"
+        "v2 only; install OpenCode 2.x and retry"
     )
     assert not plugin_file(home).exists()
     assert not (home / "skills").exists()
@@ -715,7 +715,7 @@ def test_status_warns_about_a_linked_worktree_helper(tmp_path: Path) -> None:
                 "OpenCode release on PATH: 1.18.30, refused",
                 "warning: Dashpot observes OpenCode v2 only: under 1.18.30 the "
                 "plugin publishes nothing and no command can opt in; install "
-                f"OpenCode {ACCEPTED} and run 'dashpot integrate opencode'",
+                "OpenCode 2.x and run 'dashpot integrate opencode'",
             ],
         ),
         (
@@ -723,7 +723,7 @@ def test_status_warns_about_a_linked_worktree_helper(tmp_path: Path) -> None:
             [
                 "OpenCode release on PATH: 3.0.0",
                 "warning: OpenCode 3.0.0 is not v2, so the plugin observes nothing "
-                f"under it; install OpenCode {ACCEPTED}",
+                "under it; install OpenCode 2.x",
             ],
         ),
         (
@@ -793,7 +793,7 @@ def registered(state: Path, document: str) -> Path:
             [
                 "3.0.0",
                 "warning: OpenCode 3.0.0 is not v2, so the plugin observes nothing "
-                f"under it; install OpenCode {ACCEPTED}",
+                "under it; install OpenCode 2.x",
             ],
         ),
     ],

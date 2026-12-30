@@ -28,7 +28,9 @@ moved the lead's session to another Worktree.
 
 `dashpot-worker` also denies `opencode_api` on `*`.
 
-Measured on 2.7.0 by the same trial, with every other tool allowed: both of the
+Measured on 2.7.0 by the same acceptance run
+([trace](../spikes/measurements/issue-423-opencode-2.7.0-trace.jsonl)), with
+every other tool allowed: both of the
 worker's requests answer `Permission denied: opencode_api`, its launch of
 `general` is refused, and the lead stays where it was, while the lead's own
 request to the API is still answered. A worker's `fetch` of a web address is

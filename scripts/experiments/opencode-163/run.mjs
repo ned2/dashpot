@@ -1,6 +1,6 @@
-// Real-harness acceptance run for OpenCode v2, re-pinned to 2.6.7 by Issue
-// #759, to 2.2.5 by #701 and to 2.0.22 by #407 (ADR 0090), first written for
-// 1.18.30 by #163.
+// Real-harness acceptance run for OpenCode v2, re-pinned to 2.7.0 by Issue
+// #935, to 2.6.7 by #759, to 2.2.5 by #701 and to 2.0.22 by #407 (ADR 0090),
+// first written for 1.18.30 by #163.
 // It drives a pinned OpenCode release against a loopback OpenAI-compatible
 // model fixture, in disposable configuration and state, with the background
 // service on a private port, so the operator's own OpenCode service is never
@@ -19,8 +19,8 @@
 //   TMPDIR=<private dir> setsid -f node run.mjs <opencode> <older opencode 2.x> <opencode 1.18.30> [expected version] [expected older version] > log 2>&1
 //   node verify.mjs <trace.jsonl> [expected version] [expected older version]
 //
-// Each binary is an absolute path; the versions default to 2.6.7, the last
-// verified release, and 2.6.6. It is done when it prints "All scenarios
+// Each binary is an absolute path; the versions default to 2.7.0, the last
+// verified release, and 2.6.7. It is done when it prints "All scenarios
 // completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture afterwards, and
 // SPIKE_STARTED_BY names who started the run in the trace's environment.
 import assert from "node:assert/strict";
@@ -47,7 +47,7 @@ const above = [];
 for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry = describe(pid); above.push(entry); pid = entry.ppid; } catch { break; } }
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
-const [binary, olderBinary, v1Binary, expectedVersion = "2.6.7", expectedOlderVersion = "2.6.6"] = process.argv.slice(2);
+const [binary, olderBinary, v1Binary, expectedVersion = "2.7.0", expectedOlderVersion = "2.6.7"] = process.argv.slice(2);
 for (const [given, what] of [[binary, `OpenCode ${expectedVersion}`], [olderBinary, `older OpenCode ${expectedOlderVersion}`], [v1Binary, "OpenCode 1.18.30"]]) {
   assert(given && path.isAbsolute(given), `Pass the absolute path to the ${what} binary`);
 }
@@ -208,12 +208,13 @@ env.SPIKE_SINK = sink.url;
 const commandScript = path.join(here, "command.mjs");
 const replayScript = path.join(here, "replay.mjs");
 const known = {};
-const shell = (command) => ({ name: "shell", arguments: { command } });
+const shell = (command, options = {}) => ({ name: "shell", arguments: { command, ...options } });
 const report = (label, hold = 0) => shell(`node ${commandScript} ${label} ${hold}`);
 const work = (label, ...args) => shell(`node ${commandScript} ${label} 0 -- work ${args.join(" ")}`);
 const bind = (prefix, issue) => [work(`${prefix}-start`, "start", issue), work(`${prefix}-show`, "show")];
-const delegate = (child, background = false) => ({ name: "subagent", arguments: { agent: "general", description: `Fixture ${child}`, prompt: `PROBE:${child}`,
-  ...(background ? { background: true } : {}) } });
+const delegate = (child, options = {}) => ({ name: "subagent", arguments: { agent: "general", description: `Fixture ${child}`, prompt: `PROBE:${child}`, ...options } });
+// How long the background scenario's commands run.
+const LONG = 300000;
 const moveTo = (directory) => ({ name: "execute", arguments: { code: `return await tools.opencode.session.move({ directory: ${JSON.stringify(directory)} })` } });
 const sequences = {
   "tui-bind": () => bind("tui", "issue-1"),
@@ -233,7 +234,7 @@ const sequences = {
   "p-delegate": () => [delegate("child-hold")],
   "child-hold": () => [report("child-hold", 5000), work("child-start", "start", "issue-9")],
   "q-bind": () => bind("q", "issue-10"),
-  "q-delegate-background": () => [delegate("bg-child", true)],
+  "q-delegate-background": () => [delegate("bg-child", { background: true })],
   "bg-child": () => [report("bg-child", 8000), work("bg-child-start", "start", "issue-9")],
   "fork-bind": () => [work("fork-unbound-show", "show"), work("fork-start", "start", "issue-11"), work("fork-show", "show")],
   "m-bind": () => bind("m", "issue-12"),
@@ -254,7 +255,21 @@ const sequences = {
   "sa-run-bind": () => [work("sa-run-start", "start", "issue-15"), report("sa-run-hold", 3000)],
   "sa-tui-bind": () => bind("sa-tui", "issue-16"),
   "npm-bind": () => bind("npm", "issue-17"),
+  // The background scenario's (#467): each command holds longer than the
+  // minute after which the service unloads an idle location.
+  "zero": () => [shell(`node ${commandScript} zero-hold ${LONG}`, { timeout: 0 })],
+  "foreground": () => [shell(`node ${commandScript} foreground-hold ${LONG}`, { timeout: 600000 })],
+  "background": () => [...bind("background", "issue-18"), shell(`node ${commandScript} background-hold ${LONG}`, { background: true })],
+  "worker-lead": () => [...bind("worker-lead", "issue-19"), delegate("worker", { agent: "dashpot-worker" })],
+  "worker": () => [shell(`node ${commandScript} worker-hold ${LONG}`, { background: true, workdir: path.join(`${fixture}.worktrees`, "issue") })],
+  "server-lead": () => [...bind("server-lead", "issue-20"), delegate("server-worker", { agent: "dashpot-worker" })],
+  "server-worker": () => [shell(`node ${commandScript} server-hold ${LONG}`, { persistent: true })],
 };
+const textOf = (message) => typeof message.content === "string" ? message.content : (message.content ?? []).map((part) => part.text ?? "").join("\n");
+const noticesIn = (messages) => messages.filter((message) => message.role === "user")
+  .flatMap((message) => [...textOf(message).matchAll(/<background-result ([^>]*)>\n([\s\S]*?)\n<\/background-result>/g)])
+  .map(([, attributes, text]) => ({ ...Object.fromEntries([...attributes.matchAll(/(\w+)="([^"]*)"/g)].map(([, name, value]) => [name, value])), text: text.slice(0, 600) }));
+let noting = false;
 const modelRequests = new Map();
 const model = await listen(async (req, res) => {
   const payload = await body(req);
@@ -265,17 +280,21 @@ const model = await listen(async (req, res) => {
   const label = content.match(/PROBE:([a-z0-9-]+)/)?.[1] ?? null;
   const tools = (payload.tools ?? []).map((tool) => tool.function?.name);
   const titled = /title generator/i.test(system) || !tools.length;
-  const step = messages.slice(lastUser + 1).filter((message) => message.role === "tool").length;
+  const results = messages.slice(lastUser + 1).filter((message) => message.role === "tool");
+  const step = results.length;
   const count = titled ? 0 : (modelRequests.get(label) ?? 0) + 1;
   if (!titled) modelRequests.set(label, count);
   const sequence = (label && (sequences[label]?.() ?? [report(label)])) || [];
   const tool = titled ? undefined : sequence[step];
   trace("model.request", { label, step, tool: tool?.name ?? null, count, titled,
-    sessionID: req.headers["x-opencode-session-id"] ?? null, tools: count === 1 ? tools : undefined });
+    sessionID: req.headers["x-opencode-session-id"] ?? null, tools: count === 1 ? tools : undefined,
+    // What OpenCode has told the session about its background work, and the
+    // previous step's answer, for the background scenario.
+    ...(noting && !titled ? { notices: noticesIn(messages), previous: results.length ? textOf(results.at(-1)).slice(0, 600) : null } : {}) });
   res.writeHead(200, { "content-type": "text/event-stream" });
   const chunk = (delta, finish = null) => res.write("data: " + JSON.stringify({ id: "fixture", object: "chat.completion.chunk", created: 1, model: "fixture", choices: [{ index: 0, delta, finish_reason: finish }] }) + "\n\n");
   if (tool) chunk({ role: "assistant", tool_calls: [{ index: 0, id: `call_${label}_${step}_${count}`, type: "function", function: { name: tool.name, arguments: JSON.stringify(tool.arguments) } }] });
-  else chunk({ role: "assistant", content: titled ? "Fixture title" : "Fixture complete." });
+  else chunk({ role: "assistant", content: titled ? "Fixture title" : `Fixture complete: ${label ?? "notice"}.` });
   chunk({}, tool ? "tool_calls" : "stop");
   res.end("data: [DONE]\n\n");
 });
@@ -292,12 +311,12 @@ const freePort = async () => {
 const servicePort = await freePort();
 const password = "fixture-password";
 writeFileSync(path.join(configHome, "service.json"), JSON.stringify({ hostname: "127.0.0.1", port: servicePort, password }));
-const opencodeConfig = JSON.stringify({
+const opencodeConfig = (extra = {}) => JSON.stringify({
   model: "loop/fixture", update: "disable", share: "disabled", snapshots: false, lsp: false, formatter: false,
   providers: { loop: { name: "Loop", package: "aisdk:@ai-sdk/openai-compatible",
     settings: { baseURL: model.url + "/v1", apiKey: "fixture-unused" },
     models: { fixture: { name: "Fixture", capabilities: { tools: true, input: ["text"], output: ["text"] }, limit: { context: 128000, output: 4096 } } } } },
-  permissions: [{ action: "*", resource: "*", effect: "allow" }],
+  permissions: [{ action: "*", resource: "*", effect: "allow" }], ...extra,
 }, null, 2);
 
 // --- Observation -------------------------------------------------------------
@@ -576,6 +595,15 @@ const stopOrphans = (label, worktree) => {
   }
   return check(`${label}-stopped`, worktree);
 };
+// The locations the service has unloaded for want of activity, by its own log.
+const evictions = () => {
+  const directory = path.join(env.XDG_DATA_HOME, "opencode", "log");
+  let names = [];
+  try { names = readdirSync(directory).filter((name) => name.endsWith(".log")); } catch {}
+  return names.flatMap((name) => readFileSync(path.join(directory, name), "utf8").split("\n"))
+    .filter((line) => line.includes('message="location services evicted"'))
+    .map((line) => ({ at: Date.parse(line.match(/timestamp=(\S+)/)?.[1]), directory: retained(line.match(/ directory=(\S+)/)?.[1] ?? "") }));
+};
 // Wait until more plugin instances have registered than had before.
 const reregistered = async (label, before) => {
   await waitFor(() => helperRuns("hook:opencode:register") > before, `${label}: instances registered again`, 30000);
@@ -590,6 +618,9 @@ try {
     servicePort, fixture, treeA, treeB, treeC, other, plain, wheel,
     flags: Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("OPENCODE"))), proxy: { HTTPS_PROXY: env.HTTPS_PROXY, NO_PROXY: env.NO_PROXY },
     dashpotHead: execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    // The release Dashpot's own messages compare any other with.
+    lastVerifiedVersion: execFileSync(path.join(venv, "bin", "python"), ["-c",
+      "from dashpot.core.harness_names import ACCEPTED_RELEASES; print(ACCEPTED_RELEASES['opencode'])"], { env, encoding: "utf8" }).trim(),
     // Who started the run, when the operator names it (#701).
     startedBy: process.env.SPIKE_STARTED_BY ?? null,
     installedMatchesSource: exercised.every((file) => sha256(path.join(installed, file)) === sha256(path.join(checkout, "src", "dashpot", file))),
@@ -603,7 +634,7 @@ try {
   // again, a plugin of the same name that is the user's own kept, and the
   // status of each release on PATH.
   trace("scenario", { name: "installer" });
-  writeFileSync(path.join(configHome, "opencode.json"), opencodeConfig);
+  writeFileSync(path.join(configHome, "opencode.json"), opencodeConfig());
   mkdirSync(path.join(configHome, "plugins"), { recursive: true });
   const unrelatedPlugin = path.join(configHome, "plugins", "unrelated.js");
   writeFileSync(unrelatedPlugin, "// Not Dashpot's.\nexport default { id: \"unrelated\", async setup() { return async () => {}; } };\n");
@@ -921,6 +952,42 @@ try {
   processes("npm");
   observe("npm-bound");
   await stopService("npm-stop", "cli");
+
+  // Scenario 12: work that outlasts a location's idle timeout, set to a
+  // minute (#467, #935), each part in a Worktree of its own: a session that
+  // stays idle, the control; a foreground command with `timeout: 0` and one
+  // with the longest timeout; a background command whose session is idle; and
+  // two worker Sub-agents that end their turns with a command still running,
+  // one of them started with `persistent: true`.
+  trace("scenario", { name: "background" });
+  const parts = ["idle", "zero", "foreground", "background", "worker", "server"];
+  // The worker's command runs in a Worktree where no session is, as a worker's do.
+  const treeOf = (name) => path.join(`${fixture}.worktrees`, name);
+  for (const name of [...parts, "issue"]) { git("worktree", "add", "-b", name, treeOf(name)); worktrees.push(treeOf(name)); }
+  writeFileSync(path.join(configHome, "opencode.json"), opencodeConfig({ experimental: { location_idle_timeout: "1 minute" } }));
+  await startService("background");
+  noting = true;
+  const prompts = { idle: "idle", zero: "zero", foreground: "foreground", background: "background", worker: "worker-lead", server: "server-lead" };
+  for (const name of parts) {
+    known[name] = await session(`Background ${name}`, treeOf(name));
+    await api("POST", `/api/session/${known[name]}/prompt`, { text: `PROBE:${prompts[name]}` });
+  }
+  const holds = ["zero-hold", "foreground-hold", "background-hold", "worker-hold", "server-hold"];
+  await waitFor(() => holds.every((label) => command(label, "start")), "every long command started", 60000);
+  await waitFor(() => evictions().some((entry) => entry.directory === retained(treeOf("idle"))), "the idle location unloaded", 240000);
+  // Both leads have ended their turns, and so have both workers.
+  await settle(5000);
+  trace("active", { label: "background-holding", sessions: await active() });
+  stateFiles("background-holding");
+  observe("background-holding");
+  check("worker-holding", treeOf("issue"));
+  await waitFor(() => holds.every((label) => command(label)), "every long command ended", LONG + 60000);
+  await settle(5000);
+  trace("evictions", { locations: evictions() });
+  trace("active", { label: "background-ended", sessions: await active() });
+  observe("background-ended");
+  noting = false;
+  await stopService("background-stop", "cli");
 
   trace("models", { requests: Object.fromEntries(modelRequests) });
   trace("done");

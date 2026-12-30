@@ -439,6 +439,11 @@ it.
   more than about an hour with no session event at its OpenCode location.
   The hosting modes document must say so, since a long validation gate can
   reach it.
+  - Corrected on 2026-12-30 for
+    [#467](https://github.com/ned2/dashpot/issues/467): this holds only before
+    OpenCode 2.1.2. Since then a location stays loaded while a command runs
+    there, by source, and as measured at 2.6.7 and 2.7.0
+    ([The hour's limit](../agent-sessions.md#opencode-hosting-modes)).
 - **Lost signals.**
   - A session's running state is lost when its end reaches no live
     instance, or a full queue refuses it. It reads unknown when the last
