@@ -9,22 +9,34 @@ outside that set is refused whoever it belongs to, so no contributor is named
 here.
 
     uv run --locked python scripts/check_local_paths.py <file> [file ...]
+    uv run --locked python scripts/check_local_paths.py --tracked
+    uv run --locked python scripts/check_local_paths.py --pushed <revision>
 
 The ``local-paths`` pre-commit hook passes the files. A gzipped file, as a
 large trace is, is read uncompressed. The traces recorded before this check are
 exempt by name, each only from the rules it breaks: documents record their
 hashes, so they cannot be rewritten. The lists are closed. A new trace is
 redacted instead.
+
+Git runs no commit hook for ``git commit --no-verify``, nor for a commit a
+rebase replays, so the pre-push gate (``check_quality.py``) checks again.
+``--tracked`` reads every tracked file of the checkout, which there is the
+pushed revision's own. ``--pushed`` reads what each commit of the push adds,
+because a push publishes every commit: a path that a later commit removes is
+still in the Branch's history, where no later commit can take it back.
 """
 
 from __future__ import annotations
 
 import argparse
 import gzip
+import os
 import re
+import subprocess
 import sys
 import zlib
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Generator, Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -142,10 +154,9 @@ def local_paths(text: str, rules: Sequence[Rule] = RULES) -> list[LocalPath]:
     )
 
 
-def text_of(path: Path) -> str | None:
-    """A file's text, uncompressed, or None when it is binary or not UTF-8."""
-    content = path.read_bytes()
-    if path.suffix == ".gz":
+def text_in(name: str, content: bytes) -> str | None:
+    """The text a file holds, uncompressed, or None when binary or not UTF-8."""
+    if name.endswith(".gz"):
         try:
             content = gzip.decompress(content)
         except (OSError, EOFError, zlib.error):
@@ -158,28 +169,237 @@ def text_of(path: Path) -> str | None:
         return None
 
 
+def text_of(path: Path) -> str | None:
+    """The text of a file on disk, as ``text_in`` reads it."""
+    return text_in(path.name, path.read_bytes())
+
+
+def rules_for(name: str) -> list[Rule]:
+    """The rules a tracked file is held to: all but those it is exempt from."""
+    tracked = PurePosixPath(name).as_posix()
+    return [rule for rule in RULES if tracked not in rule.exempt]
+
+
+def refusal(name: str, path: LocalPath) -> str:
+    """The line that refuses one local path in the file named."""
+    return (
+        f"{name}:{path.line}: local path {path.found}: "
+        f"write {path.rule.placeholder} instead"
+    )
+
+
 def refusals(names: Sequence[str]) -> Iterator[str]:
     """One line for each local path in the files named, relative to the checkout."""
     for name in names:
         text = text_of(Path(name))
         if text is None:
             continue
-        tracked = PurePosixPath(name).as_posix()
-        rules = [rule for rule in RULES if tracked not in rule.exempt]
-        for path in local_paths(text, rules):
-            yield (
-                f"{name}:{path.line}: local path {path.found}: "
-                f"write {path.rule.placeholder} instead"
+        for path in local_paths(text, rules_for(name)):
+            yield refusal(name, path)
+
+
+def tracked_files() -> list[str]:
+    """Every tracked regular file present in the checkout at the working directory."""
+    listed = subprocess.check_output(["git", "ls-files", "-z"])
+    names = dict.fromkeys(os.fsdecode(name) for name in listed.split(b"\0") if name)
+    # The commit hook is given no symlink or submodule either.
+    return [
+        name for name in names if Path(name).is_file() and not Path(name).is_symlink()
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """One file a commit changed, with its content there and in each parent."""
+
+    commit: str
+    name: str
+    blob: str
+    parent_blobs: tuple[str, ...]
+
+
+def unpublished_commits(revision: str, published: str | None) -> list[str]:
+    """The commits a push of ``revision`` publishes, oldest first.
+
+    They are those no Remote-Tracking Branch reaches, of any remote, less those
+    ``published``, a commit the remote is known to have, reaches. With neither,
+    as for a remote never fetched, that is the revision's whole history.
+    """
+    known = [] if published is None else [published]
+    return subprocess.check_output(
+        [
+            "git",
+            "rev-list",
+            "--topo-order",
+            "--reverse",
+            revision,
+            "--not",
+            "--remotes",
+            *known,
+            "--",
+        ],
+        text=True,
+    ).split()
+
+
+def changes(commits: Sequence[str]) -> Iterator[Change]:
+    """Each regular file the commits add or change, commit by commit.
+
+    A root commit adds every file it holds. A merge changes only the files
+    that differ from every parent's: any other is as a parent has it, and
+    what a parent of the push added is that commit's own change.
+    """
+    listed = subprocess.run(
+        [
+            "git",
+            "diff-tree",
+            "--stdin",
+            "-r",
+            "-c",
+            "--root",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-renames",
+        ],
+        input="".join(f"{commit}\n" for commit in commits).encode(),
+        stdout=subprocess.PIPE,
+        check=True,
+    ).stdout
+    fields = iter(listed.split(b"\0"))
+    commit = ""
+    for field in fields:
+        entry = field.decode()
+        if not entry.startswith(":"):
+            commit = entry
+            continue
+        # One colon for each parent, then the modes and the blobs: each
+        # parent's in turn, and last the commit's own.
+        described = entry.lstrip(":")
+        parents = len(entry) - len(described)
+        columns = described.split()
+        modes, blobs = columns[: parents + 1], columns[parents + 1 : 2 * parents + 2]
+        name = os.fsdecode(next(fields))
+        if is_regular(modes[-1]):
+            yield Change(
+                commit=commit,
+                name=name,
+                blob=blobs[-1],
+                parent_blobs=tuple(
+                    blob
+                    for mode, blob in zip(modes[:-1], blobs[:-1], strict=True)
+                    if is_regular(mode)
+                ),
             )
+
+
+def is_regular(mode: str) -> bool:
+    """Whether a Git file mode is a regular file's, not a symlink's or submodule's."""
+    return mode.startswith("100")
+
+
+@contextmanager
+def blob_reader() -> Generator[Callable[[str], bytes]]:
+    """A function reading one Git blob at a time, all through one process."""
+    with subprocess.Popen(
+        ["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
+    ) as process:
+        requests, answers = process.stdin, process.stdout
+        assert requests is not None and answers is not None
+
+        def read(blob: str) -> bytes:
+            requests.write(f"{blob}\n".encode())
+            requests.flush()
+            _blob, _kind, size = answers.readline().split()
+            content = answers.read(int(size))
+            answers.read(1)
+            return content
+
+        yield read
+
+
+@dataclass(frozen=True, slots=True)
+class PushRefusal:
+    """A local path one commit of a push adds."""
+
+    commit: str
+    name: str
+    path: LocalPath
+
+
+def push_refusals(commits: Sequence[str]) -> Iterator[PushRefusal]:
+    """Each local path the commits add, in the order of the commits.
+
+    A line that a parent's version of the file already holds is not this
+    commit's: it is refused at the commit that added it, or a remote has it.
+    """
+    with blob_reader() as read:
+        for change in changes(commits):
+            text = text_in(change.name, read(change.blob))
+            if text is None:
+                continue
+            found = local_paths(text, rules_for(change.name))
+            if not found:
+                continue
+            before = {
+                line
+                for blob in change.parent_blobs
+                for line in (text_in(change.name, read(blob)) or "").split("\n")
+            }
+            lines = text.split("\n")
+            for path in found:
+                if lines[path.line - 1] not in before:
+                    yield PushRefusal(change.commit, change.name, path)
+
+
+def rewrite_advice(commit: str) -> str:
+    """What to do about a refused push whose first refused commit is ``commit``."""
+    has_parent = subprocess.run(
+        ["git", "rev-parse", "--quiet", "--verify", f"{commit}^"],
+        stdout=subprocess.DEVNULL,
+        check=False,
+    )
+    start = "--root" if has_parent.returncode else f"{commit[:12]}^"
+    return (
+        "\nA push publishes every commit in it, so a later commit that removes the "
+        "path does not help.\nRewrite each commit named above, for example with "
+        f"`git rebase -i --rebase-merges {start}`, then push again.\n"
+        "Mark the commit `edit`, or for a merge add `break` after its line.\n"
+        "If a remote has the commit already, run `git fetch` for that remote first."
+    )
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
     """Print each refusal, failing when there is one."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").partition("\n")[0])
     parser.add_argument("files", nargs="*", help="files, relative to the checkout")
-    found = list(refusals(parser.parse_args(arguments).files))
-    for refusal in found:
-        print(refusal, file=sys.stderr)
+    parser.add_argument(
+        "--tracked", action="store_true", help="read every tracked file"
+    )
+    parser.add_argument(
+        "--pushed",
+        metavar="REVISION",
+        help="read what each commit adds that a push of this revision publishes",
+    )
+    parser.add_argument(
+        "--published",
+        metavar="COMMIT",
+        help="with --pushed, a commit the remote is known to have",
+    )
+    options = parser.parse_args(arguments)
+    names = [*options.files, *(tracked_files() if options.tracked else [])]
+    found = list(refusals(names))
+    if options.pushed is not None:
+        commits = unpublished_commits(options.pushed, options.published)
+        refused = list(push_refusals(commits))
+        found += [
+            f"commit {each.commit[:12]}: {refusal(each.name, each.path)}"
+            for each in refused
+        ]
+        if refused:
+            found.append(rewrite_advice(refused[0].commit))
+    for line in found:
+        print(line, file=sys.stderr)
     return 1 if found else 0
 
 

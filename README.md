@@ -687,16 +687,60 @@ checkout:
   `.githooks`, outside CI.
 - **On push**: the pushed-revision gate in
   [`scripts/check_quality.py`](scripts/check_quality.py), which verifies the
-  lockfile, Ruff lint and formatting, ty, the documents, and the distribution
+  lockfile, Ruff lint and formatting, ty, the documents, the tracked files'
+  local paths, and the distribution
   build for the exact revision being pushed, in a temporary detached worktree. The test suite
   runs in CI, on the platforms [Continuous integration](#continuous-integration)
-  gives for each kind of run.
+  gives for each kind of run. Before that it refuses
+  [a local path in any commit being pushed](#local-paths-in-a-push).
 
 Run the commit hooks across every tracked file:
 
 ```bash
 uv run pre-commit run --all-files
 ```
+
+#### Local paths in a push
+
+`git commit --no-verify` skips the commit hooks, and so does every commit that
+`git rebase` replays. The pre-push gate therefore runs
+`scripts/check_local_paths.py` again, with the same rules and exemptions, on
+two things:
+
+- every tracked file of the revision being pushed, unless that revision is
+  older than this check, since its own gate reads them;
+- what each commit adds, for the commits that no remote has. A push publishes
+  every commit in it, so a path that one commit adds and a later one removes
+  is public all the same, and no later commit takes it out of the Branch's
+  history.
+
+A refusal of the second kind names the commit, the file and the line. Rewrite
+that commit: run `git rebase -i --rebase-merges <commit>^` and mark it `edit`,
+or if it is a merge add a `break` line after its `merge` line. Replace the path,
+then `git commit --amend` and `git rebase --continue`. The rebase makes each merge
+after a rewritten commit again, without what was changed by hand in it, so compare
+the result with the old head. Where the Branch's files are
+clean already and its separate commits need not be kept,
+`git reset --soft <base>` and one new commit do the same.
+
+A Remote-Tracking Branch, of any remote, is how the gate knows that a remote has
+a commit, along with the commit the pushed Branch has at its remote. A commit
+that only a private remote has therefore counts as published. The gate reads:
+
+| Push | Commits read |
+| --- | --- |
+| A new Branch | Those no remote has |
+| A force-push after a rebase | The replayed commits, and not those of `main` they now follow |
+| A merge commit | The commits it brings in that no remote has, and in the merge itself only lines that no parent's version of the file has |
+| To a remote whose Branches were never fetched | Those no other remote has either. If no remote was ever fetched, the whole history, which holds paths from before this rule: run `git fetch` first |
+| Deleting a Branch | None, and no other gate runs |
+
+One limit remains. pre-commit runs the gate for one ref of a push, so
+`git push origin a b`, `--all`, `--tags` or `--follow-tags` checks one of them,
+and Git decides which. Push Branches one at a time.
+
+Reading fifty commits of this Repository took 0.8 seconds, and every tracked
+file 1.1 seconds, on a Linux workstation in December 2026.
 
 #### Harness acceptance runs
 
@@ -813,8 +857,8 @@ uv run --locked python -c 'import sys; sys.path[:0] = ["scripts"]; import ci_lan
 The pushed-revision gate can also run against the working tree. Its default
 includes pytest with the same automatic parallel policy; `--skip-tests` uses already completed local coverage
 and avoids another test run. It covers the lockfile, Ruff, ty, documentation,
-and distributions, but omits hygiene hooks, the local-path check and coverage
-collection:
+local paths in tracked files, and distributions, but omits hygiene hooks, the
+commits a push would publish, and coverage collection:
 
 ```bash
 uv run --locked python scripts/check_quality.py --skip-tests
@@ -869,6 +913,25 @@ Its jobs do not appear among the pull request's checks and do not satisfy
 `CI required` there
 ([GitHub's documentation](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)),
 so record the run's URL and result in the pull request.
+
+A macOS test job has 30 minutes, and slow runners have used up a limit before.
+A job cut off at its limit proves nothing either way: it shows neither a defect
+nor a pass. GitHub reports the job as `cancelled`, with the annotation "The job
+has exceeded the maximum execution time", and `CI required` then fails. A job
+that never got a runner is `cancelled` too, and proves as little. Unless
+the log shows a failing test, run it again on the same commit, within 30 days of
+the run:
+
+```bash
+gh run rerun <run-id> --failed
+```
+
+`--failed` keeps the jobs that passed. It reruns the cancelled ones too:
+[GitHub's documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+names only failed jobs, but the second attempt of
+[run 52382477484](https://github.com/ned2/dashpot/actions/runs/52382477484)
+started a macOS job that the first had cut off. Without `--failed`, the command
+runs every job again. Until the macOS jobs finish, the macOS check is still to do.
 
 A pull-request run checks out the exact branch head and does not require the
 branch to contain `main`

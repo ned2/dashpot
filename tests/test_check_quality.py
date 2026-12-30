@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -11,7 +12,7 @@ from typing import NamedTuple
 
 import pytest
 
-from factories import git
+from factories import git, init_repository
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # The maintenance script is intentionally not part of the installed package.
@@ -108,12 +109,16 @@ def test_pushed_revision_gate_runs_in_its_checkout_without_the_hook_environment(
     monkeypatch.setenv("GIT_DIR", "/hook/worktree/.git")
     monkeypatch.setenv("GIT_INDEX_FILE", "/hook/worktree/.git/index")
     monkeypatch.setenv(check_quality.PRE_COMMIT_TO_REF, "abc123")
+    monkeypatch.setenv(check_quality.PRE_COMMIT_LOCAL_BRANCH, "refs/heads/topic")
     monkeypatch.setenv("DASHPOT_QUALITY_KEPT", "kept")
     calls = record_gates(monkeypatch)
 
     check_quality.run_pushed_revision("abc123")
 
-    checkout, pushed, removal = calls
+    commits, checkout, pushed, removal = calls
+    assert commits.name == "Local paths in the commits being pushed"
+    assert commits.command[-2:] == ["--pushed", "abc123"]
+    assert commits.cwd == check_quality.PROJECT_ROOT
     assert checkout.name == "Checkout pushed revision"
     assert checkout.command[-1] == "abc123"
     assert pushed.name == "Quality gates for pushed revision"
@@ -123,7 +128,9 @@ def test_pushed_revision_gate_runs_in_its_checkout_without_the_hook_environment(
     assert not [
         name
         for name in pushed.env
-        if name.startswith("GIT_") or name == check_quality.PRE_COMMIT_TO_REF
+        if name.startswith("GIT_")
+        or name
+        in (check_quality.PRE_COMMIT_TO_REF, check_quality.PRE_COMMIT_LOCAL_BRANCH)
     ]
     assert removal.name == "Remove pushed revision worktree"
     assert removal.command[-1] == checkout.command[-2]
@@ -137,7 +144,7 @@ def test_a_failed_pushed_revision_gate_still_removes_its_worktree(
     with pytest.raises(subprocess.CalledProcessError):
         check_quality.run_pushed_revision("abc123")
 
-    checkout, _pushed, removal = calls
+    _commits, checkout, _pushed, removal = calls
     assert removal.name == "Remove pushed revision worktree"
     assert removal.command == [
         "git",
@@ -156,7 +163,18 @@ def test_a_failed_checkout_removes_no_worktree(
     with pytest.raises(subprocess.CalledProcessError):
         check_quality.run_pushed_revision("abc123")
 
-    assert [gate.name for gate in calls] == ["Checkout pushed revision"]
+    assert [gate.name for gate in calls][1:] == ["Checkout pushed revision"]
+
+
+def test_a_local_path_in_the_commits_stops_the_push_before_its_checkout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = record_gates(monkeypatch, failing="Local paths in the commits being pushed")
+
+    with pytest.raises(subprocess.CalledProcessError):
+        check_quality.run_pushed_revision("abc123")
+
+    assert len(calls) == 1
 
 
 def test_only_the_tracked_hooks_directory_is_a_configured_hooks_path() -> None:
@@ -386,3 +404,266 @@ def test_pre_push_passes_the_pushed_refs_on(
     assert push.cwd == checkout.resolve()
     assert push.arguments == hook_call("pre-push", "origin", str(remote))
     assert push.stdin == f"refs/heads/main {head} refs/heads/main {'0' * 40}"
+
+
+# --- A push through the tracked hook, pre-commit and the gate ----------------
+
+HOME = f"/home/{'realname'}"
+
+# Runs pre-commit and the two scripts for real, through the tests' own Python,
+# and passes every other gate. A build leaves the archives the gate looks for.
+# One push runs the scripts four times at most, so a gate that keeps starting
+# itself is stopped rather than left to run without end.
+PUSH_UV = f"""#!/bin/sh
+if [ "$1" = build ]; then
+    for last in "$@"; do :; done
+    mkdir -p "$last" && touch "$last/dashpot.whl" "$last/dashpot.tar.gz"
+    exit
+fi
+[ "$1 $2" = "run --locked" ] || exit 0
+shift 2
+case "$1 $2" in
+    "pre-commit hook-impl")
+        shift
+        exec {shlex.quote(sys.executable)} -m pre_commit "$@" ;;
+    "python scripts/check_quality.py" | "python scripts/check_local_paths.py")
+        shift
+        printf '%s\\n' "$*" >> "$DASHPOT_PUSH_RECORD"
+        [ "$(wc -l < "$DASHPOT_PUSH_RECORD")" -le 8 ] || exit 1
+        exec {shlex.quote(sys.executable)} "$@" ;;
+esac
+"""
+
+PUSH_CONFIG = """repos:
+  - repo: local
+    hooks:
+      - id: full-quality-gate
+        name: pushed revision quality gate
+        entry: uv run --locked python scripts/check_quality.py --skip-tests
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class PushingRepository:
+    """A disposable checkout whose pushes, to a bare repository, run the real gate."""
+
+    checkout: Path
+    remote: Path
+    record: Path
+
+    def commit(self, name: str, text: str) -> str:
+        """Commit a file with no commit hook, as ``--no-verify`` does."""
+        (self.checkout / name).write_text(text)
+        git(self.checkout, "add", name)
+        git(self.checkout, "commit", "-q", "--no-verify", "-m", f"Write {name}")
+        return git(self.checkout, "rev-parse", "HEAD")
+
+    def push(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        """Push through the hooks, forgetting what earlier pushes ran."""
+        self.record.write_text("")
+        return subprocess.run(
+            ["git", "push", *arguments],
+            cwd=self.checkout,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+
+    def ran(self) -> list[str]:
+        """Each run of the two scripts the last push made, in order."""
+        return self.record.read_text().splitlines()
+
+    def at_remote(self, branch: str) -> str:
+        """The commit the remote has for a Branch, or an empty string."""
+        return git(
+            self.remote,
+            "for-each-ref",
+            "--format=%(objectname)",
+            f"refs/heads/{branch}",
+        )
+
+
+@pytest.fixture
+def pushing_repository(
+    git_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> PushingRepository:
+    """A disposable checkout with ``main`` pushed, and the real gate on its hooks."""
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    fake_uv = bin_directory / "uv"
+    fake_uv.write_text(PUSH_UV)
+    fake_uv.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_directory}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("DASHPOT_PUSH_RECORD", str(tmp_path / "push-record"))
+    monkeypatch.setenv("PRE_COMMIT_HOME", str(tmp_path / "pre-commit"))
+    for name in ("SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG"):
+        monkeypatch.delenv(name, raising=False)
+
+    shutil.copytree(PROJECT_ROOT / ".githooks", git_repository / ".githooks")
+    (git_repository / "scripts").mkdir()
+    for name in ("check_quality.py", "check_local_paths.py"):
+        shutil.copy(PROJECT_ROOT / "scripts" / name, git_repository / "scripts" / name)
+    (git_repository / ".pre-commit-config.yaml").write_text(PUSH_CONFIG)
+    git(git_repository, "add", "--all")
+    git(git_repository, "commit", "-q", "-m", "Set up the gate")
+    remote = init_repository(tmp_path / "remote.git")
+    git(remote, "config", "core.bare", "true")
+    git(git_repository, "remote", "add", "origin", str(remote))
+    git(git_repository, "push", "-q", "origin", "main")
+    git(git_repository, "config", "core.hooksPath", ".githooks")
+    git(git_repository, "switch", "-q", "-c", "topic")
+    return PushingRepository(git_repository, remote, tmp_path / "push-record")
+
+
+def test_a_new_branch_is_refused_for_a_path_an_earlier_commit_adds(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    adding = repository.commit("note.md", f"{HOME}/x\n")
+    removing = repository.commit("note.md", "Clean\n")
+
+    refused = repository.push("origin", "topic")
+
+    assert refused.returncode != 0
+    assert f"commit {adding[:12]}: note.md:1: local path {HOME}:" in refused.stdout
+    assert f"{HOME}/" not in refused.stdout
+    assert repository.at_remote("topic") == ""
+
+    # Rewritten into one clean commit, the same Branch goes through.
+    git(repository.checkout, "reset", "-q", "--soft", "main")
+    git(repository.checkout, "commit", "-q", "--no-verify", "-m", "Write a note")
+    accepted = repository.push("origin", "topic")
+
+    assert accepted.returncode == 0, accepted.stdout
+    head = git(repository.checkout, "rev-parse", "HEAD")
+    assert repository.at_remote("topic") == head != removing
+    base = git(repository.checkout, "rev-parse", "main")
+    assert repository.ran() == [
+        "scripts/check_quality.py --skip-tests",
+        f"scripts/check_local_paths.py --pushed {head} --published {base}",
+        "scripts/check_quality.py --skip-tests",
+        "scripts/check_local_paths.py --tracked",
+    ]
+
+
+def test_the_revision_pushed_is_checked_and_not_the_working_tree(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    repository.commit("note.md", "Clean\n")
+    (repository.checkout / "note.md").write_text(f"{HOME}/x\n")
+    git(repository.checkout, "add", "note.md")
+
+    assert repository.push("origin", "topic").returncode == 0
+
+    git(repository.checkout, "reset", "-q", "--hard")
+    # Public already, so only the revision's own files show it.
+    public = repository.commit("old.md", f"{HOME}/x\n")
+    git(repository.checkout, "update-ref", "refs/remotes/origin/old", public)
+    repository.commit("note.md", "Still clean\n")
+    git(repository.checkout, "switch", "-q", "main")
+
+    refused = repository.push("origin", "topic")
+
+    assert refused.returncode != 0
+    assert f"\nold.md:1: local path {HOME}:" in refused.stdout
+    assert "commit " not in refused.stdout.partition("==> Local paths\n")[2]
+    assert git(repository.checkout, "worktree", "list").count("\n") == 0
+
+
+def test_a_force_push_after_a_rebase_reads_the_replayed_commits_only(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    repository.commit("note.md", "Clean\n")
+    assert repository.push("origin", "topic").returncode == 0
+    git(repository.checkout, "switch", "-q", "main")
+    # What `main` gained since is public, whatever it holds.
+    advanced = repository.commit("old.md", f"{HOME}/x\n")
+    repository.commit("old.md", "Clean\n")
+    git(repository.checkout, "push", "-q", "--no-verify", "origin", "main")
+    git(repository.checkout, "switch", "-q", "topic")
+    git(repository.checkout, "rebase", "-q", "main")
+
+    accepted = repository.push("--force-with-lease", "origin", "topic")
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert advanced[:12] not in accepted.stdout
+
+    adding = repository.commit("note.md", f"{HOME}/x\n")
+    repository.commit("note.md", "Clean again\n")
+    git(repository.checkout, "commit", "-q", "--amend", "--no-verify", "-m", "Amended")
+    refused = repository.push("--force-with-lease", "origin", "topic")
+
+    assert refused.returncode != 0
+    assert refused.stdout.count("local path ") == 1
+    assert f"commit {adding[:12]}: note.md:1:" in refused.stdout
+
+
+def test_a_push_to_a_remote_never_fetched_reads_the_revision_and_its_history(
+    pushing_repository: PushingRepository, tmp_path: Path
+) -> None:
+    repository = pushing_repository
+    repository.commit("note.md", "Clean\n")
+    other = init_repository(tmp_path / "other.git")
+    git(other, "config", "core.bare", "true")
+    git(repository.checkout, "remote", "add", "other", str(other))
+    git(repository.checkout, "switch", "-q", "main")
+    # Neither tracked at the pushed revision nor committed.
+    (repository.checkout / "stray.md").write_text(f"{HOME}/x\n")
+    git(repository.checkout, "add", "stray.md")
+
+    accepted = repository.push("other", "topic")
+
+    # pre-commit names no revision here, so the gate takes the ref's.
+    assert accepted.returncode == 0, accepted.stdout
+    assert repository.ran()[1:] == [
+        "scripts/check_local_paths.py --pushed refs/heads/topic",
+        "scripts/check_quality.py --skip-tests",
+        "scripts/check_local_paths.py --tracked",
+    ]
+
+    git(repository.checkout, "rm", "-q", "--force", "stray.md")
+    git(repository.checkout, "switch", "-q", "topic")
+    adding = repository.commit("note.md", f"{HOME}/x\n")
+    repository.commit("note.md", "Clean again\n")
+    git(repository.checkout, "update-ref", "-d", "refs/remotes/other/topic")
+    refused = repository.push("other", "topic:again")
+
+    assert refused.returncode != 0
+    assert f"commit {adding[:12]}: note.md:1:" in refused.stdout
+
+
+def test_deleting_a_branch_runs_no_gate(pushing_repository: PushingRepository) -> None:
+    repository = pushing_repository
+    repository.commit("note.md", "Clean\n")
+    assert repository.push("origin", "topic").returncode == 0
+    repository.commit("note.md", f"{HOME}/x\n")
+
+    assert repository.push("origin", "--delete", "topic").returncode == 0
+
+    assert repository.at_remote("topic") == ""
+    assert repository.ran() == []
+
+
+def test_pre_commit_checks_only_one_ref_of_a_push(
+    pushing_repository: PushingRepository,
+) -> None:
+    """The limit the README states: rewrite it there if pre-commit changes."""
+    repository = pushing_repository
+    clean = repository.commit("note.md", "Clean\n")
+    git(repository.checkout, "switch", "-q", "-c", "zeta")
+    unclean = repository.commit("note.md", f"{HOME}/x\n")
+
+    assert repository.push("origin", "topic", "zeta").returncode == 0
+
+    assert [line for line in repository.ran() if "--pushed" in line] == [
+        f"scripts/check_local_paths.py --pushed {clean} "
+        f"--published {git(repository.checkout, 'rev-parse', 'main')}"
+    ]
+    assert repository.at_remote("zeta") == unclean
