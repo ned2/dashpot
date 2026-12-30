@@ -36,7 +36,7 @@ comparison note.
 Each evidence entry below dates what it measured or read. Current
 documentation and source branches can change independently of an installed
 binary. Version-sensitive commands and identity mappings need checking when
-the supported release changes. Statements marked as inference or unverified
+the last verified release changes. Statements marked as inference or unverified
 are not runtime findings.
 
 What the evidence leaves unmeasured, by harness:

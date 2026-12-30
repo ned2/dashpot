@@ -1,4 +1,4 @@
-"""Name the supported harnesses and their accepted releases, for code and people alike.
+"""Name the supported harnesses and their last verified releases, for code and people alike.
 
 Every hook names its harness, so this vocabulary loads without the read
 model that also uses it.
@@ -18,8 +18,9 @@ HARNESS_DISPLAY: dict[Harness, str] = {
     "claude-code": "Claude Code",
     "opencode": "OpenCode",
 }
-# The release each harness's acceptance run last passed on, whose hooks or
-# plugin API, events and process shape were measured. Tests keep the README's
+# Each harness's last verified release: the one its acceptance run last passed
+# on, whose hooks or plugin API, events and process shape were measured. A
+# newer one is expected to work (ADR 0245). Tests keep the README's
 # "Supported harnesses" table and the installation guide's in step with it.
 # ``dashpot preflight codex`` qualifies this same Codex release and refuses any
 # other (ADR 0159), so moving Codex's needs that qualification too.

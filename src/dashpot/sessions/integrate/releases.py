@@ -1,8 +1,9 @@
 """Ask the harness on PATH for its release, and compare it with the last verified one.
 
 ``integrate`` and ``--status`` name the release they find, so that a person on
-another one than Dashpot was measured on is told. Nothing is refused for it
-here: OpenCode's plugin alone refuses a release, v1 (ADR 0090).
+another one than Dashpot was last verified on is told. A newer one is expected
+to work (ADR 0245). Nothing is refused for it here: OpenCode's plugin alone
+refuses a release, v1 (ADR 0090).
 """
 
 from __future__ import annotations
@@ -42,13 +43,16 @@ _PROBE_VARIABLES: Mapping[Harness, Mapping[str, str]] = {
     "codex": {"CODEX_HOME": f"{os.devnull}/codex-home"},
 }
 
-_RELEASE = r"(?P<release>[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:-[0-9A-Za-z.-]+)?)"
+# One release, as every supported harness numbers its own.
+RELEASE_PATTERN = r"(?P<release>[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}(?:-[0-9A-Za-z.-]+)?)"
 # What each harness that reads its hooks from a hooks file prints. OpenCode's
 # forms are its plugin's to read.
 _REPORTED: Mapping[Harness, re.Pattern[str]] = {
-    "codex": re.compile(rf"codex-cli {_RELEASE}"),
-    "claude-code": re.compile(rf"{_RELEASE} \(Claude Code\)"),
+    "codex": re.compile(rf"codex-cli {RELEASE_PATTERN}"),
+    "claude-code": re.compile(rf"{RELEASE_PATTERN} \(Claude Code\)"),
 }
+# Ends the line of a release found on PATH, which only a new session would run.
+RUNNING_ELSEWHERE = "; a running session may use another"
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,13 +126,7 @@ def release_status(
             f"{label}: unreadable: '{_PROGRAMS[harness]} --version' printed {printed!r}"
         ]
     release = str(match.group("release"))
-    accepted = ACCEPTED_RELEASES[harness]
-    standing = {
-        "same": "the last verified release",
-        "newer": f"newer than the last verified release, {accepted}",
-        "older": f"older than the last verified release, {accepted}",
-    }[_compared(release, accepted)]
-    messages = [f"{label}: {release}, {standing}; a running session may use another"]
+    messages = [f"{release_line(label, harness, release)}{RUNNING_ELSEWHERE}"]
     if (
         harness == "claude-code"
         and "Interrupt" in registered
@@ -141,6 +139,17 @@ def release_status(
             "is answered; update Claude Code"
         )
     return messages
+
+
+def release_line(label: str, harness: Harness, release: str) -> str:
+    """Name one release, and how it compares with the harness's last verified one."""
+    verified = ACCEPTED_RELEASES[harness]
+    standing = {
+        "same": "the last verified release",
+        "newer": f"newer than the last verified release, {verified}",
+        "older": f"older than the last verified release, {verified}",
+    }[_compared(release, verified)]
+    return f"{label}: {release}, {standing}"
 
 
 def _compared(release: str, other: str) -> Literal["older", "same", "newer"]:

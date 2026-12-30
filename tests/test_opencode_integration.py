@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
+from dashpot.core.harness_names import ACCEPTED_RELEASES
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
     ISSUE_WORK_SKILL,
@@ -47,7 +47,9 @@ from dashpot.sessions.processes import (
 )
 from test_integrate import environment_publisher, linked_worktree
 
-ACCEPTED = "2.6.7"
+ACCEPTED = ACCEPTED_RELEASES["opencode"]
+# How a report ends the line of a v2 release on PATH.
+ELSEWHERE = "; a running session may use another"
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +64,7 @@ def _home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 @pytest.fixture(autouse=True)
 def opencode_on_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Put an ``opencode`` that reports the accepted release first on PATH."""
+    """Put an ``opencode`` that reports the last verified release first on PATH."""
     binary = tmp_path / "opencode-bin" / "opencode"
     binary.parent.mkdir()
     reports(binary, f"opencode v{ACCEPTED}")
@@ -199,7 +201,7 @@ def test_install_writes_the_plugin_bound_to_the_helper_and_the_skill(
         "Move the session back first: steps 2 and 3 with the directory it came from"
     ) in flowed_dispatch
     assert messages == [
-        f"OpenCode release on PATH: {ACCEPTED}, the accepted release",
+        f"OpenCode release on PATH: {ACCEPTED}, the last verified release{ELSEWHERE}",
         f"installed the OpenCode plugin in {plugin_file(home)}",
         f"installed the OpenCode terminal plugin in {terminal_plugin_file(home)}",
         f"hook publisher: {command}",
@@ -273,12 +275,11 @@ def test_install_refuses_while_the_opencode_on_path_is_v1(
 @pytest.mark.parametrize(
     ("reported", "first"),
     [
-        ("opencode v2.0.23", "OpenCode release on PATH: 2.0.23"),
         ("opencode v3.0.0", "OpenCode release on PATH: 3.0.0"),
         ("nightly", "OpenCode release on PATH: unreadable"),
     ],
 )
-def test_install_warns_about_any_other_release_it_installs_for(
+def test_install_warns_about_a_release_that_is_not_v2_or_cannot_be_read(
     tmp_path: Path, opencode_on_path: Path, reported: str, first: str
 ) -> None:
     home = opencode_home(tmp_path)
@@ -288,6 +289,25 @@ def test_install_warns_about_any_other_release_it_installs_for(
 
     assert messages[0] == first
     assert messages[1].startswith("warning: ")
+    assert plugin_file(home).is_file()
+
+
+@pytest.mark.parametrize(
+    ("release", "standing"), [("2.99.0", "newer"), ("2.0.23", "older")]
+)
+def test_install_compares_another_v2_release_and_warns_of_nothing(
+    tmp_path: Path, opencode_on_path: Path, release: str, standing: str
+) -> None:
+    home = opencode_home(tmp_path)
+    reports(opencode_on_path, f"opencode v{release}")
+
+    messages = install_integration("opencode", home, command_path=helper(tmp_path))
+
+    assert messages[0] == (
+        f"OpenCode release on PATH: {release}, {standing} than the last verified "
+        f"release, {ACCEPTED}{ELSEWHERE}"
+    )
+    assert not any(message.startswith("warning:") for message in messages)
     assert plugin_file(home).is_file()
 
 
@@ -580,7 +600,10 @@ def test_status_of_a_current_installation(tmp_path: Path) -> None:
         f"Issue work skill installed in {home / 'skills' / 'dashpot-issue-work'} "
         f"for Dashpot {BUNDLED_SKILL_VERSION}",
     ]
-    assert f"OpenCode release on PATH: {ACCEPTED}, the accepted release" in messages
+    assert (
+        f"OpenCode release on PATH: {ACCEPTED}, the last verified release{ELSEWHERE}"
+        in messages
+    )
     service = tmp_path / "home" / ".local" / "state" / "opencode" / "service.json"
     assert f"OpenCode service: none registered in {service}" in messages
     assert not any(message.startswith("warning:") for message in messages)
@@ -655,19 +678,35 @@ def test_status_warns_about_a_linked_worktree_helper(tmp_path: Path) -> None:
         (None, ["OpenCode release on PATH: none found"]),
         (
             f"opencode v{ACCEPTED}",
-            [f"OpenCode release on PATH: {ACCEPTED}, the accepted release"],
+            [
+                f"OpenCode release on PATH: {ACCEPTED}, the last verified release{ELSEWHERE}"
+            ],
         ),
         (
             f"OpenCode V{ACCEPTED}\n",
-            [f"OpenCode release on PATH: {ACCEPTED}, the accepted release"],
+            [
+                f"OpenCode release on PATH: {ACCEPTED}, the last verified release{ELSEWHERE}"
+            ],
+        ),
+        (
+            "opencode v2.99.0",
+            [
+                "OpenCode release on PATH: 2.99.0, newer than the last verified "
+                f"release, {ACCEPTED}{ELSEWHERE}",
+            ],
         ),
         (
             "opencode v2.0.23",
             [
-                "OpenCode release on PATH: 2.0.23",
-                f"warning: OpenCode 2.0.23 is not the accepted release {ACCEPTED}; "
-                "the plugin observes it, but another release may change what it "
-                "observes",
+                "OpenCode release on PATH: 2.0.23, older than the last verified "
+                f"release, {ACCEPTED}{ELSEWHERE}",
+            ],
+        ),
+        (
+            "opencode v2.0.0-next.3",
+            [
+                "OpenCode release on PATH: 2.0.0-next.3, older than the last "
+                f"verified release, {ACCEPTED}{ELSEWHERE}",
             ],
         ),
         (
@@ -695,6 +734,15 @@ def test_status_warns_about_a_linked_worktree_helper(tmp_path: Path) -> None:
                 "nightly', so cannot tell whether the plugin observes it",
             ],
         ),
+        # A form no harness publishes, which could not be put in order.
+        (
+            "opencode v2.99.0+build",
+            [
+                "OpenCode release on PATH: unreadable",
+                "warning: Dashpot cannot read an OpenCode release in 'opencode "
+                "v2.99.0+build', so cannot tell whether the plugin observes it",
+            ],
+        ),
     ],
 )
 def test_status_names_the_release_on_path(
@@ -706,7 +754,10 @@ def test_status_names_the_release_on_path(
 
     start = messages.index(expected[0])
     assert messages[start : start + len(expected)] == expected
-    assert ACCEPTED == OPENCODE_ACCEPTED_VERSION
+    # Only a release that is warned about gets a second line.
+    assert [message for message in messages if message.startswith("warning:")] == (
+        expected[1:]
+    )
 
 
 SERVICE = ProcessIdentity(
@@ -731,8 +782,28 @@ def registered(state: Path, document: str) -> Path:
         ),
     ],
 )
+@pytest.mark.parametrize(
+    ("release", "reported"),
+    [
+        (ACCEPTED, [f"{ACCEPTED}, the last verified release"]),
+        ("2.0.21", [f"2.0.21, older than the last verified release, {ACCEPTED}"]),
+        ("2.99.0", [f"2.99.0, newer than the last verified release, {ACCEPTED}"]),
+        (
+            "3.0.0",
+            [
+                "3.0.0",
+                "warning: OpenCode 3.0.0 is not v2, so the plugin observes nothing "
+                f"under it; install OpenCode {ACCEPTED}",
+            ],
+        ),
+    ],
+)
 def test_status_names_the_running_services_release(
-    tmp_path: Path, observed: ProcessObservation, running: str
+    tmp_path: Path,
+    observed: ProcessObservation,
+    running: str,
+    release: str,
+    reported: list[str],
 ) -> None:
     home = opencode_home(tmp_path)
     state = tmp_path / "xdg-state"
@@ -742,7 +813,7 @@ def test_status_names_the_running_services_release(
         json.dumps(
             {
                 "id": "a",
-                "version": "2.0.21",
+                "version": release,
                 "url": "http://127.0.0.1:4096",
                 "pid": SERVICE.pid,
                 "password": "secret",
@@ -762,11 +833,14 @@ def test_status_names_the_running_services_release(
     )
     # A client of another release replaces the service, so the service can
     # run a release the PATH does not.
-    assert messages[start + 1 : start + 3] == [
-        "OpenCode service release: 2.0.21",
-        f"warning: OpenCode 2.0.21 is not the accepted release {ACCEPTED}; the plugin "
-        "observes it, but another release may change what it observes",
+    first, *warnings = reported
+    assert messages[start + 1 : start + 1 + len(reported)] == [
+        f"OpenCode service release: {first}",
+        *warnings,
     ]
+    assert [message for message in messages if message.startswith("warning:")] == (
+        warnings
+    )
     assert not any("secret" in message for message in messages)
 
 
@@ -896,7 +970,10 @@ def test_status_asks_the_opencode_on_path(
         environment=IntegrationEnvironment(environ={}),
     )
 
-    assert "OpenCode release on PATH: 2.0.21" in messages
+    assert (
+        "OpenCode release on PATH: 2.0.21, older than the last verified release, "
+        f"{ACCEPTED}{ELSEWHERE}"
+    ) in messages
     for broken, reason in (
         ("#!/bin/sh\nexit 3\n", "'opencode --version' exited with status 3"),
         ("#!/nonexistent/interpreter\n", f"command not found: {binary}"),

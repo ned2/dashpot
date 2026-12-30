@@ -116,9 +116,7 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Worktree in progress, and quitting then prints the result in the terminal. A
   person has this in the dashboard only; there is no command for it.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
-  through an opt-in plugin. OpenCode is supported at 2.6.7 on Linux, the
-  release its acceptance run passed on; the plugin warns on another 2.x
-  release and refuses OpenCode v1. Declare Issue work through a
+  through an opt-in plugin. OpenCode v1 is refused. Declare Issue work through a
   Project-local Work Store and the bundled Issue-work skill.
 - Name Dashpot's hooks `Dashpot session tracking` in Codex's `/hooks` review,
   which listed each as `Unnamed hook`. Rerun `dashpot integrate codex`, then
@@ -156,7 +154,7 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   sub-agent is still working. A sub-agent that ends in an API error no longer
   holds its session running. Run `dashpot integrate claude-code` again to
   subscribe the two events this needs. `Interrupt` needs Claude Code 2.1.335
-  or later; 2.1.317, supported until now, warns about it at every start.
+  or later; 2.1.317, the release verified before, warns about it at every start.
 - A Claude Code interrupt or API error that Dashpot's hook reports late, on a
   busy machine, no longer changes what came after it. It could show a working
   session as waiting, list a conversation `/clear` had ended, or lift a
@@ -171,7 +169,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   stays listed at a Worktree it had left. Its end now also removes its older
   records there that name its process or none, and keeps the sub-agents they
   list as working.
-- The supported Claude Code release is 2.1.358, up from 2.1.317.
+- Use a newer Codex, Claude Code or OpenCode 2.x than the last verified release
+  that the README names: it is expected to work, and a break on one is a bug to
+  report. The newest releases are checked about every two weeks. An older
+  release may work and is not checked. `dashpot integrate opencode` and its
+  `--status` no longer warn about another 2.x release.
+- The last verified Claude Code release is 2.1.358, up from 2.1.317.
 - See which Codex or Claude Code release you have, and how it compares with the
   one Dashpot was last verified on. `dashpot integrate` and `--status` name the
   release on `PATH` and say whether it is the last verified one, newer or older,

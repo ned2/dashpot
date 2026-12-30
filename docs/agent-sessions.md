@@ -808,11 +808,13 @@ Codex that is accurate, since a command's end starts no turn there.
 
 ### Codex hosting modes
 
-Codex support is pinned to `codex-cli` **0.180.0** on Linux, the release the
+The last verified Codex release is `codex-cli` **0.180.0** on Linux, the one the
 [Codex acceptance run](../README.md#harness-acceptance-runs) last passed on;
 its trace is
 [`issue-161-codex-0.180.0-trace.jsonl`](spikes/measurements/issue-161-codex-0.180.0-trace.jsonl).
-Another release is unsupported until that run passes on it. The
+A newer release is expected to work, and a break on one is a bug to report; an
+older one may work, and is not checked
+([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). The
 [harness reference](agent-harness-server-client-reference.md#hosting-modes-and-daemon-autostart-at-01593)
 holds the upstream detail. A Codex thread is one Agent Session wherever it
 runs. What changes between modes is its Host Process, the process whose pid
@@ -984,7 +986,7 @@ keeping its id, `startedAt` and Issue Binding (Live Relocation,
 An override sent while a turn runs joins that turn in the old directory, so
 the run moves only when the following turn starts at the new one.
 
-Not supported, because they were not measured at the pinned release:
+Not supported, because they were not measured at the last verified release:
 switching conversations inside one terminal (`/new`, `/resume`, `/cd`) and
 Codex-managed `/worktree`; Remote Control paired with an account; the Code
 Mode remote host; the stdio transport; and every operating system other than
@@ -1032,11 +1034,13 @@ say how to stop one.
 
 ### Claude Code hosting modes
 
-Claude Code support is pinned to **2.1.358** on Linux, the release the
+The last verified Claude Code release is **2.1.358** on Linux, the one the
 [Claude Code acceptance run](../README.md#harness-acceptance-runs) last passed
 on; its trace is
 [`issue-162-claude-2.1.358-trace.jsonl`](spikes/measurements/issue-162-claude-2.1.358-trace.jsonl).
-Another release is unsupported until that run passes on it. The
+A newer release is expected to work, and a break on one is a bug to report; an
+older one may work, and is not checked
+([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). The
 [harness reference](agent-harness-server-client-reference.md#clients-and-supervised-workers-through-dashpot-at-21286)
 holds the measured detail. The acceptance run drives headless clients and
 supervised workers; the interactive terminal runs the same `claude` process
@@ -1163,19 +1167,20 @@ headless client's run ends at its `SessionEnd`, as before.
 
 `ExitWorktree(remove)` of a Worktree that `EnterWorktree` created by `name`
 is not supported for Issue work: it deletes the Worktree and the run in it.
-Not supported, because they were not measured at the pinned release: several
+Not supported, because they were not measured at the last verified release: several
 `claude attach` clients on one worker at once; Remote Control, whose server
 needs a claude.ai login the isolated runs do not have; the Agent SDK, agent
 teams, cloud and web sessions and the desktop app; and every operating system
 other than Linux, including macOS's supervised process shapes.
 
-Dashpot still records the hooks an unsupported release or mode publishes, but
-nothing vouches for what they mean. Its recovery is the same in every mode:
+Dashpot still records the hooks a session publishes in a mode that is not
+supported, but nothing vouches for what they mean. Recovery is the same in every
+mode:
 `dashpot work show` from inside the session says which run it holds and
 where; `work-session-elsewhere` is answered by `dashpot work start` where the
 session now is; and a run whose session is not coming back is ended with
-`dashpot work stop --session <key>`. A new release becomes supported by
-passing the acceptance run.
+`dashpot work stop --session <key>`. A new release becomes the last
+verified one by passing the acceptance run.
 
 #### Headless `claude -p` exits
 
@@ -1223,15 +1228,17 @@ What such an exit leaves:
 
 Dashpot observes OpenCode v2 only, as
 [ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)
-decides. OpenCode support is pinned to **2.6.7** on Linux, the release the
+decides. The last verified OpenCode release is **2.6.7** on Linux, the one the
 [OpenCode acceptance run](../README.md#harness-acceptance-runs) last passed
 on; its trace is
 [`issue-163-opencode-2.6.7-trace.jsonl`](spikes/measurements/issue-163-opencode-2.6.7-trace.jsonl).
-Another 2.x release is observed, with a warning from `dashpot integrate
-opencode` and its `--status`, and is unsupported until that run passes on
-it. OpenCode 1.x is refused: `integrate` will not install while it is on
-PATH, and a 1.x server loads the plugin's v1 entry, which publishes nothing
-and makes an agent's `dashpot work start` say that OpenCode v1 is refused
+A newer 2.x release is expected to work, and a break on one is a bug to report;
+an older 2.x one may work, and is not checked
+([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). A later major
+release is warned about and not observed. OpenCode 1.x is refused: `integrate`
+will not install while it is on PATH, and a 1.x server loads the plugin's v1
+entry, which publishes nothing and makes an agent's `dashpot work start` say
+that OpenCode v1 is refused
 ([what each release reads as](installation.md#observe-agent-sessions)). The
 acceptance run drives the shared service with the TUI, `opencode run` and
 the API, `--standalone` clients, the npm package's layout, background

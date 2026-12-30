@@ -53,20 +53,25 @@ from its Git remotes.
 
 ## Supported harnesses
 
-Dashpot observes Agent Sessions of three coding-agent harnesses. Each is
-supported at the release its [acceptance run](#harness-acceptance-runs) last
-passed on, on Linux. These are accepted releases, not minimum versions: other
-releases are unsupported until that run passes on them, and no lower bound for
-everything Dashpot observes has been established yet. Supporting newer releases
-without a new acceptance run, and finding each harness's real lower bound, is
-tracked in
-[#416](https://github.com/ned2/dashpot/issues/416).
+Dashpot observes Agent Sessions of three coding-agent harnesses, on Linux. You
+do not need the exact release named here:
 
-| Harness | Observed through | Accepted release | Other releases |
+- **The last verified release** is the one the harness's
+  [acceptance run](#harness-acceptance-runs) last passed on.
+- **A newer release is expected to work.** If one breaks something, that is a
+  bug: please [report it](https://github.com/ned2/dashpot/issues). The newest
+  releases are checked about every two weeks.
+- **An older release may work**, and is not checked.
+
+`dashpot integrate <harness>` and its `--status` say which release you have and
+whether it is newer or older than the last verified one
+([ADR 0245](docs/adr/0245-expect-newer-harness-releases-to-work.md)).
+
+| Harness | Observed through | Last verified release | Exceptions |
 | --- | --- | --- | --- |
-| [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | Not refused: `integrate` and `--status` say whether the release on `PATH` is newer or older ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
-| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Not refused: reported as for Codex, with a warning below 2.1.335 ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
-| [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.6.7 | 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
+| [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | `dashpot preflight codex`, an optional check, passes only on this release ([details](docs/installation.md#check-a-codex-arc-launch-profile)) |
+| [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Below 2.1.335, a warning: no hook runs until you answer a prompt at each start ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
+| [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.6.7 | 1.x is refused; a major release after 2 is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
 
 Install a harness's integration with `dashpot integrate codex`,
 `dashpot integrate claude-code`, or `dashpot integrate opencode`, or several
@@ -749,7 +754,7 @@ file 1.1 seconds, on a Linux workstation in December 2026.
 
 #### Harness acceptance runs
 
-Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, never in CI. A release is supported once its run passes, and its trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
+Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, never in CI. The release a harness's run last passed on is its last verified release, and the run's trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
 
 - **Codex 0.180.0**: [runner](scripts/experiments/codex-161/run.mjs) and
   [verifier](scripts/experiments/codex-161/verify.mjs),
