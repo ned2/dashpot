@@ -189,6 +189,12 @@ Worktree, and the session ended at the main Worktree.
   `execute` was not read from the source, so another configuration could
   ask. A person's refusal of a move could not be exercised; the skill's
   instruction for it covers a configuration or release that asks.
+  - At 2.7.0 the session rule is honoured (added 2026-12-30,
+    [#935](https://github.com/ned2/dashpot/issues/935)). OpenCode asked the
+    person, the runner declined, the call failed with
+    `Permission.DeclinedError`, and the session stayed put and handed off. A
+    configuration with no rules still asks nothing
+    ([trace](measurements/issue-423-opencode-2.7.0-trace.jsonl)).
 
 ### Work the session started
 
@@ -213,6 +219,7 @@ recorded at the old location
   running at the move; `work show` does not list one, so the skill relies on
   the session's own record of what it started.
 - A person declining a move, since OpenCode asked in neither configuration.
+  Measured since, at 2.7.0 ([Permission](#permission)).
 - A finish move that is not confirmed, and a move back that is not
   confirmed either.
 

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md
 ---
 
 # Let an OpenCode worker launch only its own agent
@@ -71,3 +72,7 @@ a worker reports with, it can ask the lead to act, and cannot act for it.
   gives a `dashpot-worker` the same prompt instead.
 - Rerun `dashpot integrate opencode` to update an installed agent;
   `--status` reports an update available until then.
+- Amended by
+  [ADR 0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md):
+  since OpenCode 2.7.0 a script can also create a session, or switch its own
+  session's agent, through OpenCode's API, so the agent denies `opencode_api`.

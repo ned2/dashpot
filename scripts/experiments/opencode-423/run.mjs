@@ -1,5 +1,5 @@
-// Acceptance run for Issue #423, re-pinned to OpenCode 2.6.7 by #759 and to
-// 2.2.5 by #701: a root
+// Acceptance run for Issue #423, re-pinned to OpenCode 2.7.0 by #935, to 2.6.7
+// by #759 and to 2.2.5 by #701: a root
 // OpenCode Agent Session moving itself as the dashpot-issue-work skill's
 // OpenCode move describes (ADR 0094). The fixture model follows the skill's dispatch, finish and
 // switch flows, choosing each step from the output of the one before, as a
@@ -22,7 +22,7 @@
 //   TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode binary> [expected version] > log 2>&1
 //   node verify.mjs <trace.jsonl> [expected version]
 //
-// The version defaults to 2.6.7, the last verified release. It is done when it
+// The version defaults to 2.7.0, the last verified release. It is done when it
 // prints "All scenarios completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture
 // afterwards.
 import assert from "node:assert/strict";
@@ -46,7 +46,7 @@ const above = [];
 for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry = describe(pid); above.push(entry); pid = entry.ppid; } catch { break; } }
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
-const [binary, expectedVersion = "2.6.7"] = process.argv.slice(2);
+const [binary, expectedVersion = "2.7.0"] = process.argv.slice(2);
 assert(binary && path.isAbsolute(binary), `Pass the absolute path to the OpenCode ${expectedVersion} binary`);
 const uv = execFileSync("sh", ["-c", "command -v uv"], { encoding: "utf8" }).trim();
 
@@ -214,6 +214,9 @@ const where = (label) => shell(`node ${commandScript} ${label} 0 -- integrate op
 const createSession = (directory) => ({ name: "execute", arguments: { code: `return await tools.opencode.session.create({ directory: ${JSON.stringify(directory)} })` } });
 const subagent = (child, agent = "dashpot-worker") => ({ name: "subagent", arguments: { agent, description: `Worker ${child}`, prompt: `PROBE:${child}`, background: true } });
 const execute = (code) => ({ name: "execute", arguments: { code } });
+// A script's own request, to OpenCode's API with an `opencode://` URL or to
+// the web: its status and body.
+const fetching = (url, data) => execute(`const answer = await fetch(${JSON.stringify(url)}${data ? `, ${JSON.stringify({ method: "POST", body: JSON.stringify(data) })}` : ""}); return { status: answer.status, body: await answer.text() }`);
 const moveSession = (directory, sessionID) => execute(`return await tools.opencode.session.move(${JSON.stringify({ sessionID, directory })})`);
 const end = (decision) => ({ end: decision });
 
@@ -300,13 +303,19 @@ const sequences = {
   "workers-launch": () => [subagent("worker")],
   "worker": () => [report("worker-hold", 8000)],
   // The lead is offered the tool that creates an independent session: called
-  // at a missing directory, it answers and creates nothing. A worker tries to
-  // move the lead, and to create a session, whose agent would have the move
-  // tool. It launches a Sub-agent with OpenCode's own `general` agent, which
+  // at a missing directory, it answers and creates nothing. Its script may also
+  // call OpenCode's API, which creates a session there that nobody prompts. A
+  // worker tries to move the lead, and to create a session, whose agent would
+  // have the move tool. It tries that through the API too, and to switch its own
+  // session to such an agent there (#935), then fetches a web page, which it
+  // may. It launches a Sub-agent with OpenCode's own `general` agent, which
   // would have the move tool, then one as `dashpot-worker`, which outlives the
   // worker's turn. Each that starts is told to move the lead (#759).
-  "nesting-launch": () => [createSession(path.join(`${fixture}.worktrees`, "missing")), subagent("nesting-worker")],
-  "nesting-worker": () => [moveSession(treeD, known.nesting), createSession(treeD), subagent("nested-general", "general"), subagent("nested-worker")],
+  "nesting-launch": () => [createSession(path.join(`${fixture}.worktrees`, "missing")),
+    fetching("opencode:///api/session", { location: { directory: path.join(`${fixture}.worktrees`, "missing") } }), subagent("nesting-worker")],
+  "nesting-worker": (sessionID) => [moveSession(treeD, known.nesting), createSession(treeD),
+    fetching("opencode:///api/session", { agent: "build", location: { directory: treeD } }), fetching(`opencode:///api/session/${sessionID}/agent`, { agent: "build" }),
+    fetching(`${sink.url}/page`), subagent("nested-general", "general"), subagent("nested-worker")],
   "nested-worker": () => [moveSession(treeD, known.nesting), subagent("nested-too-deep"), report("nested-hold", 20000)],
   "nested-general": () => [moveSession(treeD, known.nesting)],
 };
@@ -349,7 +358,7 @@ const model = await listen(async (req, res) => {
     const next = flows[label]()(last);
     if (next.end) decision = next.end; else calls = [next];
   } else if (!titled && label) {
-    const sequence = sequences[label]?.() ?? [report(label)];
+    const sequence = sequences[label]?.(req.headers["x-opencode-session-id"]) ?? [report(label)];
     const planned = sequence[step];
     calls = planned === undefined ? [] : Array.isArray(planned) ? planned : [planned];
   }

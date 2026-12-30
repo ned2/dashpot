@@ -306,6 +306,10 @@ and keeping both sides' entries resolves it
   helper: whose session identity a shell carries on a server started from
   another harness's shell, before and after another release replaces that
   server.
+- The #407 acceptance run rerun on `2.7.0` with `2.6.7`, with commands that
+  outlast the idle timeout added, and the #423 run rerun on `2.7.0` with a
+  worker's requests to OpenCode's API added, both on 2026-12-30 for
+  [#935](https://github.com/ned2/dashpot/issues/935).
 
 ## Shared concepts
 
@@ -3576,6 +3580,30 @@ OpenCode's release notes; the outcomes were measured at 2.6.7.
 | A Sub-agent launching its own | Allowed since 2.6.0, two deep: a worker's Sub-agent starts, and has no `subagent` tool itself. It runs under its own agent's permissions, not its parent's ([ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)) |
 | A Sub-agent going idle | Its parent is sent `<background-result kind="subagent" …>` each time, with `state="running"` while background work the Sub-agent started goes on, then `state="completed"` |
 | A Code Mode tool's failure | Reads `Error: ` and the message, then where the program stopped |
+
+**At 2.7.0.** [#935](https://github.com/ned2/dashpot/issues/935) reran both
+runs on OpenCode 2.7.0, the acceptance run with 2.6.7 as the older 2.x release
+and 1.18.30 as the 1.x release; the
+[acceptance trace](spikes/measurements/issue-163-opencode-2.7.0-trace.jsonl.gz)
+(SHA-256
+`bb3083aaf722ec00db61b40c46cd3131e4e384076c3d5da97756bd8a03f8d088` uncompressed)
+and the
+[self-move trace](spikes/measurements/issue-423-opencode-2.7.0-trace.jsonl)
+are retained beside the earlier ones. Dashpot's plugin and helper needed no
+change. The acceptance run gained commands of five minutes under an idle timeout
+of one minute (`experimental.location_idle_timeout`), and the self-move run a
+worker's requests to OpenCode's API. The outcomes were measured at 2.7.0; those
+said to be the same at 2.6.7 were measured there too, by trials whose traces are
+not retained:
+
+| Boundary | Measured outcome in OpenCode 2.7.0 |
+| --- | --- |
+| A location idle for its timeout | Unloaded. Not while a command runs in one of its sessions: a foreground command, one that moved to the background, a background command, and a worker's background command all finish. The same at 2.6.7. A background command that runs in another directory than its session's finishes too |
+| `shell` with `timeout: 0` | Moves to the background after 2 minutes, the default `timeout`. The same at 2.6.7 |
+| `shell` with `persistent: true` | Runs on in the background, and holds back no Sub-agent's result: its parent is sent one at once, and another when the command ends |
+| A Sub-agent that ends its turn while its own background work runs | Its parent is sent nothing until the work has ended and the Sub-agent has finished the turns it woke for, then one `<background-result kind="subagent" … state="completed">` with the final text of each of those turns. At 2.6.7 it was sent one with `state="running"` first |
+| `fetch("opencode:///api/…")` in a Code Mode script | Reaches part of OpenCode's HTTP API, creating a session among it, and by a trial whose trace is not retained, switching a session's agent. An agent whose permissions deny `opencode_api` is answered `Permission denied: opencode_api`; a `fetch` of a web address is a separate action, `webfetch` ([ADR 0247](adr/0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md)) |
+| A session rule whose effect is `ask` for `*session_move` | OpenCode asks the person before a move made through `execute`, and one they decline fails with `Permission.DeclinedError` and leaves the session where it was. At 2.0.22, 2.2.5 and 2.6.7 nothing was asked |
 
 ### A service restart with turns running at 2.6.7
 

@@ -71,7 +71,7 @@ whether it is newer or older than the last verified one
 | --- | --- | --- | --- |
 | [Codex](docs/agent-sessions.md#codex-hosting-modes) | Lifecycle hooks | `codex-cli` 0.180.0 | `dashpot preflight codex`, an optional check, passes only on this release ([details](docs/installation.md#check-a-codex-arc-launch-profile)) |
 | [Claude Code](docs/agent-sessions.md#claude-code-hosting-modes) | Lifecycle hooks | 2.1.358 | Below 2.1.335, a warning: no hook runs until you answer a prompt at each start ([details](docs/installation.md#the-codex-or-claude-code-release-on-path)) |
-| [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.6.7 | 1.x is refused; a major release after 2 is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
+| [OpenCode](docs/agent-sessions.md#opencode-hosting-modes) | A plugin | 2.7.0 | 1.x is refused; a major release after 2 is warned about and not observed ([details](docs/installation.md#observe-agent-sessions)) |
 
 Install a harness's integration with `dashpot integrate codex`,
 `dashpot integrate claude-code`, or `dashpot integrate opencode`, or several
@@ -771,17 +771,18 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   and a [session-ends trace](docs/spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz)
   of how a `--bg` session ends
   ([supported modes](docs/agent-sessions.md#claude-code-hosting-modes)).
-- **OpenCode 2.6.7**: [runner](scripts/experiments/opencode-163/run.mjs) and
+- **OpenCode 2.7.0**: [runner](scripts/experiments/opencode-163/run.mjs) and
   [verifier](scripts/experiments/opencode-163/verify.mjs),
-  [trace](docs/spikes/measurements/issue-163-opencode-2.6.7-trace.jsonl), including
+  [trace](docs/spikes/measurements/issue-163-opencode-2.7.0-trace.jsonl.gz), including
   the shared service, `--standalone` clients, background Sub-agents, moves,
-  plugin instance churn, and a TUI of 2.6.6 replacing the service
+  plugin instance churn, a TUI of 2.6.7 replacing the service, and commands
+  that outlast OpenCode's idle timeout
   ([supported modes](docs/agent-sessions.md#opencode-hosting-modes)). The
   Issue-work skill's self-move has its own
   [runner](scripts/experiments/opencode-423/run.mjs),
   [verifier](scripts/experiments/opencode-423/verify.mjs) and
-  [trace](docs/spikes/measurements/issue-423-opencode-2.6.7-trace.jsonl), on
-  2.6.7 ([acceptance](docs/spikes/opencode-v2-self-relocation-acceptance.md)).
+  [trace](docs/spikes/measurements/issue-423-opencode-2.7.0-trace.jsonl), on
+  2.7.0 ([acceptance](docs/spikes/opencode-v2-self-relocation-acceptance.md)).
   An experiment on 2.0.22 measures background commands,
   `opencode run` under default permissions, and retried and failed
   executions:
@@ -800,7 +801,7 @@ expects the last verified release, except `codex-678`'s verifier, which expects
 | Codex | [`codex-161`](scripts/experiments/codex-161/run.mjs) | `<codex> <release>` | `<trace> <release>` | 5 minutes |
 | Codex | [`codex-678`](scripts/experiments/codex-678/run.mjs), how a Lead is launched | `<codex> <release>` | `<trace> <release>` | 5 minutes |
 | Claude Code | [`claude-162`](scripts/experiments/claude-162/run.mjs) | `<claude> <release>` | `<trace> <release>` | 4 minutes |
-| OpenCode | [`opencode-163`](scripts/experiments/opencode-163/run.mjs) | `<opencode> <older opencode 2.x> <opencode 1.18.30> <release> <older release>` | `<trace> <release> <older release>` | 4 minutes |
+| OpenCode | [`opencode-163`](scripts/experiments/opencode-163/run.mjs) | `<opencode> <older opencode 2.x> <opencode 1.18.30> <release> <older release>` | `<trace> <release> <older release>` | 12 minutes |
 | OpenCode | [`opencode-423`](scripts/experiments/opencode-423/run.mjs) | `<opencode> <release>` | `<trace> <release>` | 2 minutes |
 
 Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
@@ -822,13 +823,6 @@ node scripts/experiments/codex-161/verify.mjs <trace> <release>
 
 The log ends by naming the `Metadata trace`, and says `All scenarios
 completed` before that if the run got to its end.
-
-Until [#935](https://github.com/ned2/dashpot/issues/935) is done, the
-`opencode-163` verifier stops early on any new trace, where it checks what
-`integrate opencode` says about a release, and leaves about 40 of its 48 claims
-unchecked. It expects the wording from before
-[ADR 0245](docs/adr/0245-expect-newer-harness-releases-to-work.md), and the
-release being checked to be the last verified one.
 
 Do not commit the trace: one is retained only when its release becomes the last
 verified one. A verifier stops at the first claim that fails, so the claims

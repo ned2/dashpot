@@ -1268,12 +1268,25 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
         )
         == 1
     )
-    assert "A foreground shell times out after 2 minutes" in opencode
     flowed = " ".join(opencode.split())
     assert "rejects every permission ask the turn raises" in flowed
     assert "waits for its background shells before handing back" in flowed
     assert "an ask any worker raises is rejected too" in flowed
-    assert "what that hour does to a background shell is unmeasured" in flowed
+    # Issues #467 and #935: measured on 2.7.0, with the hour set to a minute,
+    # and on 2.6.7 but for the hand-back and `persistent: true`.
+    assert (
+        "A foreground shell that reaches its timeout moves to the background"
+    ) in flowed
+    assert "`timeout: 0` means the 2 minutes too" in flowed
+    assert "with `background: true`, and sets no `timeout`" in flowed
+    assert "but not while a session there has a command running" in flowed
+    assert "Since OpenCode 2.7.0 you hear nothing then" in flowed
+    assert "the hand-back is the latest text that opens with one" in flowed
+    assert "Before 2.7.0 you get a message each time the worker goes idle" in flowed
+    assert "an idle Issue with no message is not a hand-back" in flowed
+    assert "A shell started with `persistent: true` holds nothing back" in flowed
+    assert "the agent refuses a worker those too" in flowed
+    assert "create no session, and request no `opencode://` address" in flowed
     assert "lets a worker launch no agent but `dashpot-worker`" in flowed
     assert "wherever your workers run as `general`" in flowed
     assert "A state of `running` is not a hand-back" in flowed

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md, 0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md
+amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md, 0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md, 0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md
 ---
 
 # Install an OpenCode worker agent that cannot move sessions
@@ -164,3 +164,7 @@ misled.
   [ADR 0241](0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md):
   the agent also denies `question`, and `--status` reports the other
   definitions of the agent that this ADR left unreported.
+- Amended by
+  [ADR 0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md):
+  the agent also denies `opencode_api`, the requests a script can make to
+  OpenCode's own API since 2.7.0.

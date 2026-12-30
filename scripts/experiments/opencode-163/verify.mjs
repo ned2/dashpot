@@ -1,25 +1,27 @@
-// Independent verifier for the OpenCode acceptance trace, re-pinned to 2.6.7
-// by Issue #759, to 2.2.5 by #701 and to 2.0.22 by #407: checks each claim
+// Independent verifier for the OpenCode acceptance trace, re-pinned to 2.7.0
+// by Issue #935, to 2.6.7 by #759, to 2.2.5 by #701 and to 2.0.22 by #407:
+// checks each claim
 // docs/agent-sessions.md, docs/installation.md, the harness reference and
 // ADR 0090 make about OpenCode v2 sessions through Dashpot's managed plugin
 // against the recorded installer output, shell commands, hook and publisher
 // records, observations and Cleanup reports.
 //
-// Usage: node verify.mjs <trace.jsonl> [expected version] [expected older version] [--strict]
-// The expected version is also the one Dashpot's own messages are checked to
-// name: as "the accepted release", the text they had when the 2.6.7 trace was
-// recorded.
+// Usage: node verify.mjs <trace.jsonl[.gz]> [expected version] [expected older version] [--strict]
+// The trace records the last verified release of the checkout that ran, and
+// Dashpot's own messages are checked to compare each version with that one.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strict = process.argv.includes("--strict");
-const [tracePath, expectedVersion = "2.6.7", expectedOlderVersion = "2.6.6"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
+const [tracePath, expectedVersion = "2.7.0", expectedOlderVersion = "2.6.7"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
 assert(tracePath, "Pass the acceptance trace");
-const text = readFileSync(tracePath, "utf8");
+const raw = readFileSync(tracePath);
+const text = (tracePath.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8");
 const records = text.trim().split("\n").map((line) => JSON.parse(line));
 const checks = [];
 const check = (claim, test) => { test(); checks.push(claim); };
@@ -60,8 +62,6 @@ const integration = (label) => {
 };
 const serviceOf = (label) => labelled("service", label);
 const helperSummary = one("events").summary;
-// Each expected version as a pattern matches it in Dashpot's messages.
-const [release, olderRelease] = [expectedVersion, expectedOlderVersion].map((version) => version.replaceAll(".", "\\."));
 // The instance counts, by the label of the step that took them.
 const counts = Object.fromEntries(kind("instances").map((record) => [record.label, record]));
 
@@ -80,6 +80,19 @@ const drifted = Object.keys(environment.sourceSHA256).filter((file) => file.star
 assert(!(strict && drifted.length), `Dashpot sources differ from the run's: ${drifted.join(", ")}`);
 const runnerChanged = editable.filter((file) => digestOf(path.join(here, file)) !== environment.sourceSHA256[file]);
 assert(!(strict && runnerChanged.length), `the runner or verifier differs from the run's: ${runnerChanged.join(", ")}`);
+
+// How Dashpot's messages place a release beside the last verified one.
+const order = (version) => version.split(".").map(Number);
+const standing = (version) => {
+  const verified = environment.lastVerifiedVersion;
+  const [ours, theirs] = [order(version), order(verified)];
+  const differs = ours.findIndex((number, index) => number !== theirs[index]);
+  if (differs < 0) return `${version}, the last verified release`;
+  return `${version}, ${ours[differs] < theirs[differs] ? "older" : "newer"} than the last verified release, ${verified}`;
+};
+const line = (text) => new RegExp(`^${text.replaceAll(".", "\\.")}$`, "m");
+const onPath = (version) => line(`OpenCode release on PATH: ${standing(version)}; a running session may use another`);
+const asService = (version) => line(`OpenCode service release: ${standing(version)}`);
 
 check("the trace names no path outside the fixture's placeholders", () => {
   assert.deepEqual(text.match(/(?<![\w$])\/(?:tmp|home)\/[^"\s]*/g) ?? [], []);
@@ -101,7 +114,7 @@ const fork = one("fork");
 const leaked = "ses_leakedfromanothersession00";
 const hex = /^[0-9a-f]{64}$/;
 
-check("the accepted OpenCode release, driving the installed copy of this checkout's plugin and helper", () => {
+check("the OpenCode release under test, driving the installed copy of this checkout's plugin and helper", () => {
   // As each binary's --version prints it: v2 names itself, v1 does not.
   assert.deepEqual([environment.version, environment.olderVersion, environment.v1Version], [`opencode v${expectedVersion}`, `opencode v${expectedOlderVersion}`, "1.18.30"]);
   for (const name of ["binarySHA256", "olderBinarySHA256", "v1BinarySHA256"]) assert.match(environment[name], hex, name);
@@ -110,7 +123,7 @@ check("the accepted OpenCode release, driving the installed copy of this checkou
 check("every scenario completed and no fixture process outlived the run", () => {
   assert.deepEqual(kind("failure"), []);
   assert.deepEqual(kind("scenario").map((record) => record.name), ["installer", "shared", "subagents", "fork", "moves", "churn",
-    "unavailable-helper", "deletion", "replacement", "standalone", "npm"]);
+    "unavailable-helper", "deletion", "replacement", "standalone", "npm", "background"]);
   assert.equal(kind("done").length, 1);
   assert.deepEqual(one("cleanup.remaining").pids, []);
 });
@@ -122,7 +135,7 @@ check("every turn reached the fixture provider", () => {
   for (const label of prompted) assert(requests[label] > 0, `${label} reached the provider`);
 });
 check("the service listens only on its private port, on the loopback address", () => {
-  for (const label of ["shared", "older", "newer", "restarted", "npm"]) {
+  for (const label of ["shared", "older", "newer", "restarted", "npm", "background"]) {
     assert.deepEqual(serviceOf(label).listening, [{ table: "tcp", address: "0100007F", port: environment.servicePort }], label);
   }
 });
@@ -143,7 +156,7 @@ check("the helper runs as a child of the Host Process that loaded the plugin", (
 // The installer, beside unrelated configuration and plugins.
 check("integrate refuses OpenCode v1 on PATH and writes nothing", () => {
   assert.equal(integration("v1-on-path").status, 2);
-  assert.match(integration("v1-on-path").text, new RegExp(`the opencode on PATH is OpenCode 1\\.18\\.30, and Dashpot observes OpenCode v2 only; install OpenCode ${release} and retry`));
+  assert.match(integration("v1-on-path").text, /the opencode on PATH is OpenCode 1\.18\.30, and Dashpot observes OpenCode v2 only; install OpenCode 2\.x and retry/);
   const contents = ({ plugin, skill, unrelated }) => ({ plugin, skill, unrelated });
   assert.deepEqual(contents(labelled("files", "after-v1")), contents(labelled("files", "before")));
 });
@@ -155,7 +168,7 @@ check("install, reinstall, remove and install again leave unrelated configuratio
   assert.equal(files("reinstalled").plugin, files("installed").plugin);
   assert.deepEqual([files("removed").plugin, files("removed").skill], [null, false]);
   assert.equal(files("final").plugin, files("installed").plugin);
-  assert.match(integration("install").text, new RegExp(`^OpenCode release on PATH: ${release}, the accepted release$`, "m"));
+  assert.match(integration("install").text, onPath(expectedVersion));
   assert.match(integration("reinstall").text, /OpenCode plugin already installed/);
   assert.match(integration("remove").text, /removed the OpenCode plugin/);
 });
@@ -164,22 +177,23 @@ check("a plugin file the user owns is refused and kept", () => {
   assert.match(integration("foreign-plugin").text, /is not a plugin Dashpot manages/);
   assert.equal(one("foreign").kept, true);
 });
-check("status names the accepted release, on PATH and as the running service, with nothing to warn of", () => {
-  assert.match(integration("status").text, new RegExp(`^OpenCode release on PATH: ${release}, the accepted release$`, "m"));
+check("status compares the release under test with the last verified one, on PATH and as the running service, with nothing to warn of", () => {
+  assert.match(integration("status").text, onPath(expectedVersion));
   assert.match(integration("status").text, /^OpenCode service: none registered in \$ROOT\/state\/opencode\/service\.json$/m);
   const service = integration("status-service").text;
   assert.match(service, new RegExp(`^OpenCode service: pid ${shared}, registered in `, "m"));
-  assert.match(service, new RegExp(`^OpenCode service release: ${release}, the accepted release$`, "m"));
+  assert.match(service, asService(expectedVersion));
   for (const label of ["status", "status-service"]) assert.doesNotMatch(integration(label).text, /warning:/, label);
 });
-check("status warns of another 2.x release, on PATH or as the service, and refuses v1", () => {
-  assert.match(integration("status-older-on-path").text, new RegExp(`warning: OpenCode ${olderRelease} is not the accepted release ${release}; the plugin observes it`));
+check("status compares an older 2.x release too, on PATH or as the service, without a warning, and refuses v1", () => {
+  assert.match(integration("status-older-on-path").text, onPath(expectedOlderVersion));
   const service = integration("status-older-service").text;
   assert.match(service, new RegExp(`^OpenCode service: pid ${older}, registered`, "m"));
-  assert.match(service, new RegExp(`^OpenCode service release: ${olderRelease}\nwarning: OpenCode ${olderRelease} is not the accepted release ${release}`, "m"));
+  assert.match(service, asService(expectedOlderVersion));
+  for (const label of ["status-older-on-path", "status-older-service"]) assert.doesNotMatch(integration(label).text, /warning:/, label);
   const v1 = integration("status-v1-on-path").text;
   assert.match(v1, /^OpenCode release on PATH: 1\.18\.30, refused$/m);
-  assert.match(v1, /warning: Dashpot observes OpenCode v2 only: under 1\.18\.30 the plugin publishes nothing and no command can opt in/);
+  assert.match(v1, /warning: Dashpot observes OpenCode v2 only: under 1\.18\.30 the plugin publishes nothing and no command can opt in; install OpenCode 2\.x and run/);
 });
 check("status reports an edited plugin and a missing helper, and integrate repairs the plugin", () => {
   assert.match(integration("status-edited").text, /plugin update available at \$ROOT\/config\/opencode\/plugins\/dashpot\.js; run 'dashpot integrate opencode' to repair/);
@@ -492,6 +506,59 @@ check("the npm package's service is opencode.exe, a Host Process like any other"
   assert.equal(dashpot("npm-start").status, 0);
   assert.deepEqual(runs("npm-bound")["issue-17"], ["waiting", false, service.pid, main]);
   assert(one("helpers").processes.some((entry) => entry.parentComm === "opencode.exe"));
+});
+
+// Work that outlasts a location's idle timeout, set to a minute (#467, #935).
+const heard = (sessionID) => kind("model.request").filter((record) => record.sessionID === sessionID && record.notices);
+const background = Object.fromEntries(["zero", "foreground", "background", "worker", "server"].map((name) => [name, sessionOf(`Background ${name}`)]));
+const minutes = (label) => (shell(label).endedAt - shell(label).startedAt) / 60000;
+check("OpenCode unloads a location idle for its timeout, and none where a command runs, in the foreground or the background: each finishes", () => {
+  const evicted = one("evictions").locations;
+  assert.deepEqual(evicted.map((entry) => entry.directory), ["$ROOT/repository.worktrees/idle"]);
+  for (const label of ["zero-hold", "foreground-hold", "background-hold", "worker-hold", "server-hold"]) {
+    assert(minutes(label) >= 5, `${label}: ${minutes(label)} minutes`);
+    // Still running well after the idle location was unloaded.
+    assert(evicted[0].at < shell(label).endedAt - 60000, label);
+  }
+});
+check("a foreground command with `timeout: 0` moves to the background at two minutes and its end wakes the session, and one with a longer timeout stays", () => {
+  const [, moved, woken] = heard(background.zero);
+  assert.match(moved.previous, /^Command moved to the background[\s\S]*did not finish within its timeout of 120 seconds/);
+  assert(moved.receiptTime - shell("zero-hold", "start").receiptTime >= 115000);
+  assert.deepEqual(woken.notices.map((notice) => [notice.kind, notice.state]), [["shell", "completed"]]);
+  const [, ended] = heard(background.foreground);
+  assert.match(ended.previous, /"label":"foreground-hold"/);
+  assert.deepEqual(ended.notices, []);
+});
+check("a background command's end wakes its idle session", () => {
+  const last = heard(background.background).at(-1);
+  assert.deepEqual(last.notices.map((notice) => [notice.kind, notice.state]), [["shell", "completed"]]);
+  assert(last.receipt > shell("background-hold").receipt);
+});
+check("a worker that ends its turn with a background command running hands back once, when the command and the turn it woke have ended, with the text of both turns", () => {
+  const worker = one("model.request", (record) => record.label === "worker").sessionID;
+  const requests = heard(background.worker);
+  const last = requests.at(-1);
+  assert.deepEqual(last.notices.map((notice) => [notice.kind, notice.sessionID, notice.state, notice.text]),
+    [["subagent", worker, "completed", "Fixture complete: worker.\n\nFixture complete: notice."]]);
+  assert(last.receipt > shell("worker-hold").receipt);
+  // The lead heard nothing while the command ran.
+  for (const request of requests.slice(0, -1)) assert.deepEqual(request.notices, []);
+  assert(requests.at(-2).receipt < shell("worker-hold", "start").receipt);
+  // The worker's command ran outside its location, whose services stayed
+  // loaded, and keeps the Worktree it runs in while the lead reads waiting.
+  assert.equal(shell("worker-hold", "start").cwd, "$ROOT/repository.worktrees/issue");
+  assert.equal(runs("background-holding")["issue-19"][0], "waiting");
+  assert.deepEqual(blockers("worker-holding"), ["process"]);
+});
+check("a command started with `persistent: true` does not hold a worker's hand-back, and its end brings another", () => {
+  const worker = one("model.request", (record) => record.label === "server-worker").sessionID;
+  const [first, second] = heard(background.server).filter((record) => record.notices.length);
+  assert(first.receipt < shell("server-hold").receipt && shell("server-hold").receipt < second.receipt);
+  const notice = (text) => ["subagent", worker, "completed", text];
+  assert.deepEqual(first.notices.map((item) => [item.kind, item.sessionID, item.state, item.text]), [notice("Fixture complete: server-worker.")]);
+  assert.deepEqual(second.notices.map((item) => [item.kind, item.sessionID, item.state, item.text]),
+    [notice("Fixture complete: server-worker."), notice("Fixture complete: notice.")]);
 });
 
 for (const claim of checks) console.log(`ok - ${claim}`);

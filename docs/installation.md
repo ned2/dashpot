@@ -21,7 +21,7 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
 | Codex | `codex-cli` 0.180.0 on Linux is the last verified release. |
 | Claude Code | 2.1.358 on Linux is the last verified release. A release below 2.1.335 is [warned about](#the-codex-or-claude-code-release-on-path). |
-| OpenCode | 2.6.7 on Linux is the last verified release. 1.x is refused; a major release after 2 is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
+| OpenCode | 2.7.0 on Linux is the last verified release. 1.x is refused; a major release after 2 is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
 For each harness, the last verified release is the one its
 [acceptance run](../README.md#harness-acceptance-runs) last passed on. You do
@@ -1177,14 +1177,16 @@ configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 `~/.config/opencode`). The `dashpot-worker` agent is the one the
 `dashpot-execute-issues` skill launches each worker Sub-agent as. Its
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
-session, or its own, by mistake, and let it create no session
-and launch no agent but `dashpot-worker`, so neither can an agent it starts.
+session, or its own, by mistake. They let it create no session, launch no
+agent but `dashpot-worker`, and make no request to OpenCode's API from a script
+(`opencode_api`, since 2.7.0), so an agent it starts cannot move one either.
 They also deny it `question`, since a worker's question would wait for a
 person. These denies are no security boundary, since a
 shell can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
 [ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md),
-[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md)).
+[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md),
+[ADR 0247](adr/0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md)).
 Codex and Claude Code get no agent definition. A plugin or an agent file of
 that name that Dashpot did not write is refused and left in place.
 The terminal plugin runs in each OpenCode terminal, not in the server, and

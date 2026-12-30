@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strict = process.argv.includes("--strict");
-const [tracePath, expectedVersion = "2.6.7"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
+const [tracePath, expectedVersion = "2.7.0"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
 assert(tracePath, "Pass the trace");
 const text = readFileSync(tracePath, "utf8");
 const records = text.trim().split("\n").map((line) => JSON.parse(line));
@@ -220,12 +220,15 @@ check("a session whose permissions deny the move does not have the tool", () => 
   assert.deepEqual(decisions("denied-dispatch"), ["denied: handoff, the move failed"]);
   assert.equal(info("denied-after").location, main);
 });
-check("in the configurations tested, OpenCode asks the person nothing before a move: neither an ask rule nor a default configuration stops it", () => {
-  assert.deepEqual(labelled("permissions", "asked-dispatch").asked, []);
-  assert.equal(info("asked-after").location, tree("d"));
+check("a default configuration asks the person nothing before a move, and a session whose rule asks does: declined, the session stays and hands off", () => {
   assert.deepEqual(labelled("permissions", "default-dispatch").asked, []);
   assert.equal(info("default-after").location, tree("d"));
   assert.deepEqual(decisions("default-dispatch"), ["default: bound"]);
+  assert.deepEqual(labelled("permissions", "asked-dispatch").asked.map((ask) => [ask.action, ask.resources, ask.reply]),
+    [["opencode_session_move", JSON.stringify([tree("d")]), "reject"]]);
+  assert.match(moves("asked-dispatch")[0].result, /^Error: Permission\.DeclinedError/);
+  assert.deepEqual(decisions("asked-dispatch"), ["asked: handoff, the move failed"]);
+  assert.equal(info("asked-after").location, main);
 });
 
 // Work the session started.
@@ -244,13 +247,18 @@ check("Sub-agents: a session waits while work show lists its Sub-agent, and move
   assert(!blockers("tree-d-workers-after").includes("sub-agent"));
 });
 // Nesting, OpenCode's default since 2.6.0 (#759).
-check("nested Sub-agents: a worker can create no session and launches only a dashpot-worker, which has no move tool either, and the lead stays put", () => {
+check("nested Sub-agents: a worker can create no session, by tool or through OpenCode's API, nor change its own agent there, and launches only a dashpot-worker, which has no move tool either, and the lead stays put", () => {
   const steps = (label) => turn(label).map((record) => record.previous).filter(Boolean);
   // The lead is offered the create tool, so its absence below is the deny's.
   assert.match(steps("nesting-launch")[0].result, /^Error: .*Directory does not exist/);
-  const [moved, created, general, nested] = steps("nesting-worker");
+  // So is OpenCode's API (#935).
+  assert.match(steps("nesting-launch")[1].result, /^\{"status":200,/);
+  const [moved, created, createdByApi, switched, page, general, nested] = steps("nesting-worker");
   assert.match(moved.result, /^Error: Unknown tool 'opencode\.session\.move'/);
   assert.match(created.result, /^Error: Unknown tool 'opencode\.session\.create'/);
+  for (const refused of [createdByApi, switched]) assert.match(refused.result, /^Error: Permission denied: opencode_api/);
+  // The deny leaves a script's web requests alone.
+  assert.match(page.result, /^\{"status":200,/);
   assert.match(general.result, /Permission denied: subagent/);
   assert.equal(turn("nested-general").length, 0);
   assert.match(nested.result, /working in the background/);
@@ -259,14 +267,12 @@ check("nested Sub-agents: a worker can create no session and launches only a das
   assert.match(tooDeep.result, /No tool named \\"subagent\\" is currently available/);
   assert.equal(info("nesting-after").location, main);
 });
-check("a worker whose turn ends while its own Sub-agent works hands back as running, then again as completed", () => {
+check("a worker whose turn ends while its own Sub-agent works hands back once, as completed, when both have ended", () => {
   const lead = sessionOf("Nesting");
   const worker = turn("nesting-worker")[0].sessionID;
   const nested = turn("nested-worker")[0].sessionID;
   const notices = kind("model.request").filter((record) => !record.titled && record.sessionID === lead).at(-1).notices;
-  assert.deepEqual(notices.map((notice) => notice.sessionID), notices.map(() => worker));
-  assert.equal(notices[0].state, "running");
-  assert.equal(notices.at(-1).state, "completed");
+  assert.deepEqual(notices, [{ sessionID: worker, state: "completed" }]);
   // Dashpot counts the nested Sub-agent as the root's.
   const [, record] = Object.entries(labelled("state", "nesting-while-nested").sessions).find(([file]) => file.endsWith(`/${lead}.json`));
   assert.equal(record.state, "running");

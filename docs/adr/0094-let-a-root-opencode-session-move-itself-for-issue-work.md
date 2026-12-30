@@ -43,6 +43,10 @@ tool, reached through `execute`. OpenCode 2.0.22's source and the
   over a global rule allowing every tool, and a configuration with no rules.
   A `deny` rule takes the tool away, as
   [#421](https://github.com/ned2/dashpot/issues/421) measured.
+  - Noted on 2026-12-30 for [#935](https://github.com/ned2/dashpot/issues/935):
+    OpenCode 2.7.0 honours the session's `ask` rule and asks the person
+    ([acceptance run](../spikes/opencode-v2-self-relocation-acceptance.md#permission)).
+    With no rules it still asks nothing.
 
 ## Decision
 

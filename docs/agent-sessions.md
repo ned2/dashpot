@@ -1229,10 +1229,10 @@ What such an exit leaves:
 
 Dashpot observes OpenCode v2 only, as
 [ADR 0090](adr/0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md)
-decides. The last verified OpenCode release is **2.6.7** on Linux, the one the
+decides. The last verified OpenCode release is **2.7.0** on Linux, the one the
 [OpenCode acceptance run](../README.md#harness-acceptance-runs) last passed
 on; its trace is
-[`issue-163-opencode-2.6.7-trace.jsonl`](spikes/measurements/issue-163-opencode-2.6.7-trace.jsonl).
+[`issue-163-opencode-2.7.0-trace.jsonl.gz`](spikes/measurements/issue-163-opencode-2.7.0-trace.jsonl.gz).
 A newer 2.x release is expected to work, and a break on one is a bug to report;
 an older 2.x one may work, and is not checked
 ([ADR 0245](adr/0245-expect-newer-harness-releases-to-work.md)). A later major
@@ -1244,7 +1244,8 @@ that OpenCode v1 is refused
 acceptance run drives the shared service with the TUI, `opencode run` and
 the API, `--standalone` clients, the npm package's layout, background
 Sub-agents, forks, moves, plugin edits, repairs and
-reloads, deletion, and the service replaced, stopped and killed. The measured
+reloads, deletion, the service replaced, stopped and killed, and commands that
+outlast OpenCode's idle timeout. The measured
 detail is in the [OpenCode v2 experiment](spikes/opencode-v2-spike.md) and
 the [plugin protocol experiment](spikes/opencode-v2-plugin-protocol-spike.md).
 Background shell commands, `opencode run` under a person's default
@@ -1262,13 +1263,15 @@ publishes nothing about a session's state and is
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
 Sub-agent as, whose permissions deny `*session_move` and let it launch no
-agent but `dashpot-worker`, create no session, and ask no questions. A worker, or an agent it
+agent but `dashpot-worker`, create no session, make no request to OpenCode's API
+from a script (`opencode_api`, since 2.7.0), and ask no questions. A worker, or an agent it
 starts, can otherwise move its lead's session, and Dashpot would relocate the lead's Agent Run with
 it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
 [ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md),
-[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md)).
+[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md),
+[ADR 0247](adr/0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md)).
 The server's plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
@@ -1429,11 +1432,17 @@ for the server's publications already admitted, so a session's first command
 finds its record; a missing or stalled helper delays a command by no more
 than that.
 
-**The hour's limit.** OpenCode interrupts a session, and kills its running
-command, after about an hour with no session event at its location, and a
-running command publishes one only when it starts
-([idle eviction](spikes/opencode-v2-spike.md#idle-eviction)). A validation
-gate longer than that is lost; split it, or run it outside OpenCode.
+**The hour's limit.** OpenCode unloads a location after an hour without
+activity there, but not while a session there has a command running, in the
+foreground or the background, so a validation gate longer than an hour
+finishes. This is so since 2.1.2 by
+[source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/location-activity.ts#L109-L112),
+and measured with commands of five minutes and the hour set to one minute, at
+2.7.0 and by a trial whose trace is not retained at 2.6.7
+([outcomes](agent-harness-server-client-reference.md#the-shared-service-through-dashpot-at-2022)).
+Before 2.1.2 OpenCode interrupts such a session and kills its foreground
+command at about the hour
+([measured at 2.0.22](spikes/opencode-v2-spike.md#idle-eviction)).
 
 **Background commands.** A model's shell command run with `background:
 true` outlives the execution that started it, and Dashpot observes the
