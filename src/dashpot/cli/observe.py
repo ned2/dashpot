@@ -171,14 +171,15 @@ def observe(
     # Runtime Stats shows the reading the Query Sources share.
     latest_rate_limit = LatestRateLimit()
     sources = create_query_sources(collector, latest_rate_limit)
+    asking_github = reads_github(sources)
     return run_dashboard(
         collector,
         sources,
-        rate_limit=latest_rate_limit,
+        rate_limit=latest_rate_limit if asking_github else None,
         refresh_seconds=periods.local,
         query_refresh_seconds=periods.github,
         # Only GitHub refreshes spend anything while nobody watches.
-        unattended_seconds=periods.unattended if reads_github(sources) else None,
+        unattended_seconds=periods.unattended if asking_github else None,
         timeout=timeout,
         event_log=EVENT_LOG.get(),
         default_keys=default_keys,

@@ -304,12 +304,14 @@ def source_of(kind: str) -> mock.Mock:
     return mock.Mock(context=mock.Mock(source=kind))
 
 
+@pytest.mark.parametrize("pull_requests", ["github", "local-markdown"])
 def test_tui_mode_constructs_a_recurring_collector(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pull_requests: str
 ) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     collector = mock.Mock()
-    sources = {key: mock.Mock() for key in QUERY_SOURCE_KEYS}
+    sources = {key: source_of("local-markdown") for key in QUERY_SOURCE_KEYS}
+    sources["pull-requests"] = source_of(pull_requests)
 
     with (
         mock.patch.object(
@@ -335,8 +337,11 @@ def test_tui_mode_constructs_a_recurring_collector(
     assert given_collector is collector
     assert app.call_args.args == (collector,)
     assert app.call_args.kwargs["sources"] is sources
-    # Runtime Stats shows the very reading the Query Sources record into.
-    assert app.call_args.kwargs["rate_limit"] is reading
+    # Runtime Stats shows the very reading the Query Sources record into, and
+    # none where no source asks GitHub.
+    assert app.call_args.kwargs["rate_limit"] is (
+        reading if pull_requests == "github" else None
+    )
     app.return_value.run.assert_called_once_with()
 
 

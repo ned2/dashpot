@@ -21,6 +21,10 @@ from ..observation.pull_request_list import (
 )
 from ..observation.related_rows import RelatedRows
 from ..observation.session_list import shows_target
+from ..queries.markdown_queries import (
+    PULL_REQUESTS_NOT_CONFIGURED,
+    pull_requests_not_configured,
+)
 from ..queries.page_navigation import PageNavigation, page_text, totals_text
 from ..queries.pages import ResourceKind
 from .branch_cells import BRANCH_COLUMNS, branch_cells, branch_note
@@ -156,6 +160,15 @@ def pull_request_pane_rows(context: PaneContext) -> PaneRows:
             title_summary=summary,
             empty_message="Loading page",
             filter_count=filter_count,
+        )
+    if pull_requests_not_configured(page):
+        # Nothing was asked and nothing failed, so no total, count or
+        # freshness is reported as unavailable.
+        return PaneRows(
+            (),
+            title_summary="not configured",
+            empty_message=PULL_REQUESTS_NOT_CONFIGURED.message,
+            filter_count="not configured",
         )
     # The page is the source's answer, already filtered and ordered; the
     # rows join each Pull Request to the Project it was asked for.

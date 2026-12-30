@@ -210,7 +210,7 @@ the Footer and the Legend always show the keys in effect, and
 | `x` on Dashboard | Preview removing the highlighted Worktree or deleting the highlighted Branch, then confirm; `Escape` cancels. Optional additional targets start unchecked ([ADR 0036](docs/adr/0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md)) |
 | `X` in Worktrees | List the finished Worktrees of the row's Project, all ticked, and remove those left ticked after one confirmation ([below](#remove-finished-worktrees-together)) |
 | `Tab` / `Shift+Tab` | Cycle through only the active peer's tables: Sessions → Worktrees → Branches, or Pull Requests → Issues |
-| `/` on Issues & Pull Requests | Focus the active query pane's search |
+| `/` on Issues & Pull Requests | Focus the active query pane's search, or the Issue search where that pane has nothing to search |
 | `o` on Issues & Pull Requests | Cycle the focused query pane's lifecycle — open, Ready (Issues only), closed, and all records (the selector beside its search does the same) |
 | `n` / `p` on Issues & Pull Requests | Move the focused query pane to its next or previous retained page |
 | `g` on Issues & Pull Requests | Restart the focused query pane from its first page |
@@ -367,8 +367,9 @@ GitHub column sorts are enabled only for exact source equivalents: `CREATED`
 maps to `sort:created-asc/desc`, `LAST ACTION` to `sort:updated-asc/desc`, and
 `COMMENTS` to `sort:comments-asc/desc`. A submitted `sort:` owns ordering and disables
 competing header sorts. Other GitHub header sorts are unavailable. Markdown sorts
-its complete local query result before pagination, defaulting to latest action,
-and retains local `sort:created` / `sort:updated` qualifiers.
+its complete local query result before pagination, by any sortable column but
+`COMMENTS`, a fact Local Issues do not keep. It defaults to latest action and
+retains local `sort:created` / `sort:updated` qualifiers.
 
 Sessions, Worktrees, Branches, and Issues share a fixed first `◈` column:
 `▲` asking a person for permission (OpenCode and Claude Code), `●` running, `◐` waiting,
@@ -423,6 +424,13 @@ closed one, and like `PRIORITY` it appears only while some listed Issue waits.
 An open Issue that waits is also dimmed, so the Ready rows stand out; the
 column, not the colour, is what says it waits. The column is not sortable,
 because no Issue Source orders by it.
+
+`COMMENTS`, and the Issue view's `Comments` and `Linked Pull Requests`, read
+`not kept` for a Local Issue, whose file has no such fact. In those places
+`not fetched` and `unavailable` are said only of a GitHub Issue, whose facts did
+not arrive.
+The Issue view of a Local Issue also names, under `Blocked by`, an Open Blocker
+that only the blocking Issue's file names.
 
 The `PULL REQUESTS` pane defaults to open Pull Requests of a GitHub-backed
 Project, in provider search order. Its lifecycle selector offers `Open`, `Closed`,
@@ -1066,7 +1074,8 @@ dashpot init --markdown issues --pull-requests OWNER/NAME
 ```
 
 The last also declares the GitHub repository the Project's
-[Pull Requests](#pull-requests-of-a-local-markdown-project) are in.
+[Pull Requests](#pull-requests-of-a-local-markdown-project) are in. `init` does
+not create the Markdown directory, and says so when it does not exist yet.
 
 `dashpot init` never overwrites an existing configuration, and running
 `dashpot` in an unconfigured repository never writes anything; it reports how
@@ -1149,8 +1158,9 @@ GitHub Project. If `gh` is missing, logged out or refused, only the Pull
 Requests are affected: the Issues stay readable and fresh.
 
 Without the key Dashpot never asks GitHub about such a Project, whatever its
-`origin` is. A GitHub Project refuses the key, since its Pull Requests come from
-its own `repositoryId`.
+`origin` is; the Pull Requests pane says that Pull Requests are not configured
+and its search box is disabled. A GitHub Project refuses the key, since its Pull
+Requests come from its own `repositoryId`.
 
 ## Agent session observation
 

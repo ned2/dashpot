@@ -269,9 +269,8 @@ class GitHubQuerySource(CachedQuerySource):
         """The durable id of the GitHub repository the source asks about."""
         return config.repository_id
 
-    @property
     @override
-    def search_prompt(self) -> str:
+    def search_prompt(self, kind: ResourceKind) -> str:
         return "GitHub advanced query (Enter)"
 
     @override

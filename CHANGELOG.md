@@ -28,6 +28,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   open Issue waits on in the `WAITING ON` column, with waiting rows dimmed. In
   a Local Markdown Project an Issue waits on an open one that names it under
   `blocking`, even where its own `blockedBy` does not say so.
+- See what a Local Markdown Project does not have said as that, not as a
+  failure. A Local Issue's comments and Linked Pull Requests read `not kept`,
+  and its Issues can no longer be ordered by `COMMENTS`. Without a
+  `pullRequestSource` the Pull Requests pane says that Pull Requests are not
+  configured and its search box is disabled, and Runtime Stats does not wait
+  for GitHub's rate limit. `dashpot init --markdown` says when the directory
+  does not exist yet, and the `dashpot-execute-issues` skill stops when the
+  Project's Issues are not on GitHub.
+- See every Open Blocker of a Local Issue in the Issue view, including one that
+  only the blocking Issue's file names.
 - See which OpenCode or Claude Code session waits for you to answer a
   permission ask. It reads `asking`, with the Glyph `▲` and how long it has
   waited, and comes before every other state in the Sessions pane and the `◈`

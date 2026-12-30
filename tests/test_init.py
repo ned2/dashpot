@@ -132,6 +132,7 @@ def test_markdown_says_how_to_add_pull_requests_whatever_the_remote(
     root = init_repository(tmp_path / "repo", origin=origin)
     calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
 
+    (root / "issues").mkdir()
     messages = initialize_project(root, markdown_path="issues", runner=runner)
 
     # The remote is no evidence that the Project's Pull Requests are there.
@@ -153,6 +154,7 @@ def test_pull_requests_are_declared_by_the_durable_id_github_gives(
 ) -> None:
     calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
 
+    (git_repository / "issues").mkdir()
     messages = initialize_project(
         git_repository,
         markdown_path="issues",
@@ -309,6 +311,7 @@ def test_gives_no_ignore_advice_since_the_state_directory_ignores_itself(
 ) -> None:
     root = git_repository
 
+    (root / "issues").mkdir()
     messages = initialize_project(root, markdown_path="issues")
 
     assert messages == [
@@ -317,6 +320,33 @@ def test_gives_no_ignore_advice_since_the_state_directory_ignores_itself(
     ]
     assert not (root / ".gitignore").exists()
     assert not (root / ".dashpot" / "state").exists()
+
+
+@pytest.mark.parametrize("path", ["issues", "docs/issues.md"])
+def test_markdown_says_when_its_path_does_not_exist(
+    git_repository: Path, path: str
+) -> None:
+    messages = initialize_project(git_repository, markdown_path=path)
+
+    assert messages == [
+        f"created {git_repository / '.dashpot' / 'config.json'}",
+        f"{path} does not exist yet; create it as a directory of Local Issue "
+        "Markdown files, or as one such file: until then the Project's Issues are "
+        "unavailable",
+        PULL_REQUEST_SOURCE_HINT,
+    ]
+    assert not (git_repository / path).exists()
+
+
+def test_a_markdown_path_is_looked_for_at_the_worktree_root(
+    git_repository: Path,
+) -> None:
+    nested = git_repository / "nested"
+    (nested / "issues").mkdir(parents=True)
+
+    [_created, missing, _hint] = initialize_project(nested, markdown_path="issues")
+
+    assert missing.startswith("issues does not exist yet")
 
 
 def test_init_runs_at_the_worktree_root_from_a_subdirectory(

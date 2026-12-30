@@ -238,9 +238,8 @@ class CachedQuerySource(ABC):
             message=failure_text(exc),
         )
 
-    @property
     @abstractmethod
-    def search_prompt(self) -> str: ...
+    def search_prompt(self, kind: ResourceKind) -> str | None: ...
 
     @abstractmethod
     def supports_sort(self, request: QueryRequest, column: str) -> bool: ...
@@ -307,13 +306,16 @@ class UnresolvedQuerySource:
     absent.
     """
 
-    search_prompt = "No Project resolved"
     refusal = "no Project resolved; the Diagnostics say why"
 
     @property
     def context(self) -> SourceContext | None:
         """No context: there is no Project to query."""
         return None
+
+    def search_prompt(self, kind: ResourceKind) -> str:
+        """Say why a search finds nothing."""
+        return "No Project resolved"
 
     def supports_sort(self, request: QueryRequest, column: str) -> bool:
         """Never sortable: there are no rows."""

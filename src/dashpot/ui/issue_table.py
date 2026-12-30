@@ -24,9 +24,11 @@ from ..issues.ordering import (
     issue_priority,
 )
 from ..observation.issue_list import (
+    NOT_KEPT,
     IssueListRow,
     IssueListSummary,
     is_waiting,
+    keeps_engagement,
     row_open_blockers,
     unobserved_auxiliary,
 )
@@ -183,13 +185,16 @@ TYPE_DESCRIPTION = (
 )
 COMMENTS_DESCRIPTION = (
     "how many comments the Issue Source reports on the Issue, or - when none; "
+    f"{NOT_KEPT} for a Local Issue, whose Issue Source has no comments; "
     "not fetched while the page carried no engagement facts, and unavailable "
     "when fetching them failed"
 )
 CREATED_DESCRIPTION = "the date the Issue was opened, or - when unknown"
 LAST_ACTION_DESCRIPTION = (
-    "the date of the Issue's last update on its Issue Source, which any edit, "
-    "comment, or state change moves; - when unknown"
+    "the date of the Issue's last update on its Issue Source: on GitHub any "
+    "edit, comment, or state change moves it, while a Local Issue's is the "
+    "updatedAt written in its file, which moves only when someone changes it; "
+    "- when unknown"
 )
 
 COLUMN_SPECS = (
@@ -375,6 +380,15 @@ _MUTED_COLUMNS: tuple[ColumnKey, ...] = (
 )
 
 
+def _comments_value(row: IssueListRow) -> TableCell:
+    """The row's comment count, or why there is none to show."""
+    if not keeps_engagement(row.issue):
+        return NOT_KEPT
+    if row.auxiliary is None or row.auxiliary.activity is None:
+        return unobserved_auxiliary(row)
+    return comments_cell(row.auxiliary.activity)
+
+
 def _row_values(row: IssueListRow, *, dark: bool) -> dict[ColumnKey, TableCell]:
     project = row.project
     issue = row.issue
@@ -395,11 +409,7 @@ def _row_values(row: IssueListRow, *, dark: bool) -> dict[ColumnKey, TableCell]:
         "author": optional_text_cell(issue.author),
         "milestone": optional_text_cell(issue.milestone),
         "type": optional_text_cell(issue.issue_type),
-        "comments": (
-            comments_cell(row.auxiliary.activity)
-            if row.auxiliary and row.auxiliary.activity
-            else unobserved_auxiliary(row)
-        ),
+        "comments": _comments_value(row),
         "created": date_cell(issue.created_at),
         "last_action": date_cell(issue.updated_at),
     }

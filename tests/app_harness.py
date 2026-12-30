@@ -285,8 +285,6 @@ class SnapshotQuerySource:
     stand-in for the provider's search.
     """
 
-    search_prompt = "Search Issues (Enter)"
-
     def __init__(
         self, snapshot: WorkspaceSnapshot, *, release: Event | None = None
     ) -> None:
@@ -312,6 +310,9 @@ class SnapshotQuerySource:
     def _wait_for_release(self) -> None:
         if self.release is not None:
             self.release.wait(timeout=RELEASE_TIMEOUT)
+
+    def search_prompt(self, kind: ResourceKind) -> str:
+        return "Search Issues (Enter)"
 
     def supports_sort(self, request: QueryRequest, column: str) -> bool:
         return is_issue_sort_column(column) and parse_search(request.query).sort is None

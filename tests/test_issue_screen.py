@@ -33,9 +33,9 @@ from app_harness import (
     with_first_project_snapshot,
     workspace_snapshot,
 )
-from dashpot.core.issue_profile import IssueProfile
+from dashpot.core.issue_profile import IssueProfile, MarkdownIssueOrigin
 from dashpot.core.model import AgentRun, IssueActivity, LinkedPullRequest
-from dashpot.observation.issue_list import IssueListQuery, row_key
+from dashpot.observation.issue_list import IssueListQuery, row_key, row_open_blockers
 from dashpot.ui.app import DashpotApp, legend_keys
 from dashpot.ui.column_editor import IssueColumnEditor
 from dashpot.ui.detail_fields import DetailFields, detail_items_text
@@ -787,6 +787,43 @@ def test_issue_metadata_names_each_related_issue_with_its_state() -> None:
         "  Blocked by: #1 Schema (open)",
         "  Blocked by: #2 Parser (closed)",
         "  Blocking: #4 Report (open)",
+    ]
+
+
+@pytest.mark.parametrize("kind", ["markdown", "github"])
+def test_a_local_issue_is_also_blocked_by_one_only_the_blocking_issue_names(
+    kind: str,
+) -> None:
+    nothing = {"parent": None, "subIssues": [], "blockedBy": [], "blocking": []}
+    subject = issue(
+        "test/repo#3",
+        "Migrate",
+        relationships=nothing | {"blockedBy": ["I_test/repo#2"]},
+    )
+    if kind == "markdown":
+        subject = subject.model_copy(
+            update={"origin": MarkdownIssueOrigin(kind="markdown")}
+        )
+    # Both blockers name the subject, which names only the second in return.
+    first, second = (
+        issue(
+            f"test/repo#{number}",
+            title,
+            relationships=nothing | {"blocking": [subject.id]},
+        )
+        for number, title in ((1, "Schema"), (2, "Parser"))
+    )
+    rows = issue_rows(workspace_snapshot(first, second, subject)).rows
+    [context] = [row for row in rows if row.issue.id == subject.id]
+    assert len(row_open_blockers(context) or ()) == 2
+
+    lines = detail_items_text(issue_metadata_items(context)).splitlines()
+
+    named = [line for line in lines if "Blocked by" in line]
+    # GitHub keeps both sides in step, so its Issue's own profile is the whole.
+    assert named == [
+        *(["  Blocked by: #1 Schema (open)"] if kind == "markdown" else []),
+        "  Blocked by: #2 Parser (open)",
     ]
 
 

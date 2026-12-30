@@ -180,8 +180,9 @@ class SourceEnumeration(ObservationFacts):
 
 
 class QuerySource(Protocol):
-    @property
-    def search_prompt(self) -> str: ...
+    def search_prompt(self, kind: ResourceKind) -> str | None:
+        """What a search of the kind is, for its search box; ``None`` without one."""
+        ...
 
     def supports_sort(self, request: QueryRequest, column: str) -> bool: ...
 
