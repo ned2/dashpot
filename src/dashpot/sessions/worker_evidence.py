@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from ..core.assigned_worker import AssignedWorker, WorkerState
 from ..core.harness_names import Harness
+from ..core.timestamps import observed_instant
 from .hook_scan import session_histories
 from .processes import ProcessKey, ProcessLookup
 from .subagent_parents import SubagentLineage
@@ -22,11 +23,16 @@ SessionIdentityKey = tuple[str, str]
 
 @dataclass(frozen=True, slots=True)
 class ListedSubagents:
-    """What one Agent Session's freshest current record lists."""
+    """What one Agent Session's freshest current record lists.
+
+    ``asks`` is when the oldest open permission ask of each listed Sub-agent
+    that has one was opened.
+    """
 
     process_key: ProcessKey | None
     live: bool
     lineage: SubagentLineage
+    asks: Mapping[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,11 +41,13 @@ class WorkerActivity:
 
     ``listed`` says the listing holds the Worker itself, and ``descendants``
     are the Sub-agents it holds that descend from the Worker (ADR 0209).
+    ``asked_at`` is when the oldest ask that holds it ``asking`` was opened.
     """
 
     state: WorkerState | None = None
     listed: bool = False
     descendants: frozenset[str] = frozenset()
+    asked_at: str | None = None
 
 
 NO_ACTIVITY = WorkerActivity()
@@ -51,11 +59,14 @@ class WorkerEvidence:
     An assigned Worker is working while its Lead's freshest current
     record lists it, or a Sub-agent that descends from it (ADR 0209), and
     that record's Host Process is live, and unknown while that record's
-    process cannot be observed. A Worker is unknown too while only a record
-    the Lead kept when it ended (ADR 0095) lists either, whatever process
-    wrote that record. A Worker of which no record lists either has nothing
-    observed: its hooks reported it stopped, or never started. A Sub-agent
-    whose parent is unknown is counted for no Worker.
+    process cannot be observed. A working one is asking while a permission
+    ask open in that record names it or such a Sub-agent (ADR 0249); an ask
+    that names no asker counts for no Worker. A Worker is unknown too while
+    only a record the Lead kept when it ended (ADR 0095) lists either,
+    whatever process wrote that record. A Worker of which no record lists
+    either has nothing observed: its hooks reported it stopped, or never
+    started. A Sub-agent whose parent is unknown is counted for no Worker,
+    nor is its ask.
     """
 
     def __init__(
@@ -79,6 +90,7 @@ class WorkerEvidence:
                     session.process_key,
                     session.liveness.liveness == "live",
                     session.lineage,
+                    session.subagent_asks,
                 )
                 for session in sessions
             },
@@ -102,6 +114,7 @@ class WorkerEvidence:
                     record.process_key,
                     record.outcome == "live",
                     record.lineage,
+                    record.subagent_asks,
                 )
             if history.retained_subagents:
                 kept[history.identity] = history.retained_lineage
@@ -129,23 +142,34 @@ class WorkerEvidence:
                 and listed.process_key != process_key
             )
         ):
-            state: WorkerState = "running" if listed.live else "unknown"
-            activity = _activity(listed.lineage, worker_id, state)
+            asks = listed.asks if listed.live else None
+            activity = _activity(listed.lineage, worker_id, asks)
             if activity.state is not None:
                 return activity
         kept = self._kept.get(identity)
-        return NO_ACTIVITY if kept is None else _activity(kept, worker_id, "unknown")
+        return NO_ACTIVITY if kept is None else _activity(kept, worker_id, None)
 
 
 def _activity(
-    lineage: SubagentLineage, worker_id: str, state: WorkerState
+    lineage: SubagentLineage, worker_id: str, asks: Mapping[str, str] | None
 ) -> WorkerActivity:
-    """The Worker in ``state`` if ``lineage`` lists it or one descending from it."""
+    """What ``lineage`` reports of the Worker, if it lists it or one descending from it.
+
+    ``asks`` holds the open asks of a listing whose process is live, and is
+    None for any other, which leaves the Worker's state unknown.
+    """
     listed = worker_id in lineage.agents
     descendants = lineage.descendants(worker_id)
     if not listed and not descendants:
         return NO_ACTIVITY
-    return WorkerActivity(state, listed, descendants)
+    if asks is None:
+        return WorkerActivity("unknown", listed, descendants)
+    asked = [asks[agent] for agent in (worker_id, *descendants) if agent in asks]
+    if not asked:
+        return WorkerActivity("running", listed, descendants)
+    return WorkerActivity(
+        "asking", listed, descendants, min(asked, key=observed_instant)
+    )
 
 
 NO_WORKER_EVIDENCE = WorkerEvidence({}, {})
@@ -180,6 +204,7 @@ def assigned_worker(
         worktree=worker.worktree,
         assigned_at=worker.assigned_at,
         state=activity.state,
+        asked_at=activity.asked_at,
         listed=activity.listed,
         descendants=len(activity.descendants),
     )

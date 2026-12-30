@@ -38,6 +38,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   when a session starts. An existing integration gains it from `dashpot
   integrate --installed`. Without the mod, and in Codex, a session at a prompt
   still reads `running`.
+- See which OpenCode Worker waits for you to answer a permission ask. The Issue
+  it is assigned to shows `▲` in the Issues pane, where it used to read as
+  running, and `dashpot work show` says since when the Worker has been asking.
+  In `dashpot --json`, a Worker in an Agent Run's `workers` can have the state
+  `asking`, and gains `askedAt`. A Claude Code or Codex Worker at a prompt
+  still reads `running`, since Dashpot is not told who asks.
 - See a session that a goal keeps going as running. A turn a Codex goal starts,
   and a Claude Code turn that goes on because its `/goal` is not met, used to
   read `waiting`. For Codex, run `dashpot integrate codex` again and approve the

@@ -185,6 +185,7 @@ ASSIGNED_WORKER_KEYS = {
     "worktree",
     "assignedAt",
     "state",
+    "askedAt",
     "listed",
     "descendants",
 }
@@ -446,6 +447,7 @@ def test_the_snapshot_document_pins_every_nested_shape() -> None:
     (worker_document,) = run_document["workers"]
     assert set(worker_document) == ASSIGNED_WORKER_KEYS
     assert worker_document["state"] is None
+    assert worker_document["askedAt"] is None
     assert (worker_document["listed"], worker_document["descendants"]) == (False, 0)
 
 

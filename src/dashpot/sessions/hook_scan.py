@@ -76,6 +76,10 @@ class HookRecordClassification:
     # When the oldest permission ask holding the session ``asking`` was opened;
     # None in any other state (ADR 0219).
     asked_at: str | None = None
+    # When the oldest open ask of each sub-agent in ``live_subagents`` that has
+    # one was opened. An ask that names no sub-agent, as every one of Claude
+    # Code's, is in none of them (ADR 0249).
+    subagent_asks: Mapping[str, str] = field(default_factory=dict)
     # What started each of them, and each one above it, as far as the
     # record, or every record of the listing it stands for, knows (ADR 0209).
     subagent_parents: SubagentParents = field(default_factory=dict)
@@ -378,11 +382,16 @@ def _classify_validated_record(
         # running ran in a Host Process since gone (ADR 0107).
         state = "waiting"
     # A sub-agent's ask goes with the Host Process running it, as its listing does.
-    asked = [
-        ask.asked_at
-        for ask in record.permission_asks.values()
-        if ask.agent_id is None or ask.agent_id in living
-    ]
+    asked: list[str] = []
+    subagent_asks: dict[str, str] = {}
+    for ask in sorted(
+        record.permission_asks.values(), key=lambda ask: observed_instant(ask.asked_at)
+    ):
+        if ask.agent_id is not None:
+            if ask.agent_id not in living:
+                continue
+            subagent_asks.setdefault(ask.agent_id, ask.asked_at)
+        asked.append(ask.asked_at)
     if asked and not record.ended:
         state = "asking"
     return HookRecordClassification(
@@ -392,7 +401,8 @@ def _classify_validated_record(
         reason=liveness.reason,
         degraded=degraded,
         live_subagents=living,
-        asked_at=min(asked, key=observed_instant) if state == "asking" else None,
+        asked_at=asked[0] if state == "asking" else None,
+        subagent_asks=subagent_asks,
         subagent_parents=record.subagent_parents,
     )
 

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-29
-amended-by: 0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md
+amended-by: 0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md, 0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md
 ---
 
 # Show an OpenCode session waiting on a permission ask as asking
@@ -162,3 +162,6 @@ asks alone. A session with a question open still reads `running`.
 - [ADR 0223](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md)
   gives Claude Code the state too, by a mod that does not say who asks, so a
   session's own boundary leaves its ask open there while a Sub-agent is listed.
+- [ADR 0249](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)
+  shows an asking Worker, and so its Issue, as `asking` too, which replaces the
+  consequence above that they read `running`.

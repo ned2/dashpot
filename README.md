@@ -1170,9 +1170,11 @@ GitHub
 ([ADR 0147](docs/adr/0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md)).
 Its lead assigns each worker to its Issue with `dashpot work assign`, so the
 Issues pane shows that Issue running while the worker, or under Claude Code a
-sub-agent it started, works
+sub-agent it started, works, and asking while an OpenCode worker waits on a
+permission ask
 ([ADR 0096](docs/adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md),
-[ADR 0209](docs/adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)).
+[ADR 0209](docs/adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md),
+[ADR 0249](docs/adr/0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)).
 A declared
 Codex resume can preserve the same Agent Run and `startedAt` across client
 processes; Claude Code continues to relocate its live client. The

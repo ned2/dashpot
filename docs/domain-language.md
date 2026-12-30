@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Domain language
@@ -776,8 +776,11 @@ that run or with `dashpot work unassign`. The Issue counts the Worker's
 activity only while the Lead's hook records report the Worker, or a Sub-agent
 that descends from it, working
 ([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)),
-so an assignment alone shows nothing. The Worktree it names is a declaration,
-never evidence that the Worker is there
+so an assignment alone shows nothing. A working Worker is **asking** while an
+open Permission Ask names it or such a descendant. Only an OpenCode ask names
+who asks: Claude Code's show on the Lead alone, and Codex's are not observed
+([ADR 0249](adr/0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)).
+The Worktree it names is a declaration, never evidence that the Worker is there
 ([ADR 0096](adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).
 An offered removal of that Worktree warns of a Claude Code Worker that is not
 listed as working, and nothing is blocked by it
