@@ -197,6 +197,11 @@ def test_the_worker_agent_denies_the_session_move_to_itself_and_its_sub_agents()
         '- action: "*session_create"',
         'resource: "*"',
         "effect: deny",
+        # The same reach through a script's requests to OpenCode's own API
+        # (ADR 0247).
+        "- action: opencode_api",
+        'resource: "*"',
+        "effect: deny",
         # OpenCode applies the last rule that matches: a worker launches only
         # another dashpot-worker, which carries the same deny (ADR 0186).
         "- action: subagent",

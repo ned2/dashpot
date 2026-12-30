@@ -925,18 +925,21 @@ user directed for the Issue goes in `model` (documented, not measured).
 returns. Dashpot records a worker working only while it runs, so between
 the runs you resume, its Issue reads idle.
 
-`dashpot-worker` is the worker agent `<dashpot> integrate opencode` installs.
-It removes the session-move tool, so a worker cannot move your session by
-mistake. It also keeps a worker from creating a session or asking a
-question, and lets a worker launch no agent but `dashpot-worker`, so neither
-can a sub-agent of its own. It does not stop a determined process, which can
-still move a session through OpenCode's HTTP API. If the agent is missing, ask the user
-to run `<dashpot> integrate opencode` from the environment that holds their
-hooks. Until then, launch workers with the `general` agent, add to each
-brief "Never move any session, your own or the lead's, launch no
-sub-agent, and create no session", and run
-`<dashpot> work show` after each worker ends to confirm your session and
-its Issue work are still where you bound.
+`dashpot-worker` is the worker agent `<dashpot> integrate opencode`
+installs. It removes the session-move tool, so a worker cannot move your
+session by mistake. It also keeps a worker from creating a session or asking
+a question, and lets a worker launch no agent but `dashpot-worker`, so
+neither can a sub-agent of its own. Since OpenCode 2.7.0 a script in
+`execute` can send requests to OpenCode's own API at `opencode:///api/…`,
+and could create a session or change its own agent there: the agent refuses
+a worker those too (measured on 2.7.0). It does not stop a determined
+process, which can still move a session through OpenCode's HTTP API. If the
+agent is missing, ask the user to run `<dashpot> integrate opencode` from
+the environment that holds their hooks. Until then, launch workers with the
+`general` agent, add to each brief "Never move any session, your own or the
+lead's, launch no sub-agent, create no session, and request no `opencode://`
+address", and run `<dashpot> work show` after each worker ends to confirm
+your session and its Issue work are still where you bound.
 
 OpenCode merges every definition of one agent, and a later one can lift
 these denies. If `<dashpot> integrate opencode --status` warns of another
@@ -1014,23 +1017,45 @@ a worker's ask appears for the user to answer is not measured.
 **Completion.** A `<background-result kind="subagent" sessionID="…"
 state="completed">` message carrying the worker's final text wakes you,
 whether you were idle, busy or interrupted; OpenCode 2.0.22 named it
-`<subagent sessionID="…" state="completed">`. You get one each time the
-worker goes idle. A state of `running` is not a hand-back: the worker's turn
-ended while the background work the message lists, its reviewer or a shell,
-goes on, and another message follows. A state of `error` or `cancelled` is a
-blocker.
+`<subagent sessionID="…" state="completed">`. A state of `error` or
+`cancelled` is a blocker.
+
+A worker can end its turn while its reviewer or a background shell still
+runs. Since OpenCode 2.7.0 you hear nothing then: the message comes once all
+of that has ended and the worker has finished the turns it woke for, and it
+holds the final text of each of those turns, the last one last (measured on
+2.7.0). Meanwhile the worker's Issue reads idle, as **Worker ID** says, so an
+idle Issue with no message is not a hand-back. If one stays that way, a
+background shell that never ends, such as a server, may be holding it:
+`<dashpot> worktree check <worktree-path>` names the processes running in the
+Worktree. A failed or cancelled turn is reported at once (source, OpenCode
+2.7.0). A shell started with `persistent: true` holds nothing back: the
+message comes while it still runs, and another when it ends (measured on
+2.7.0).
+
+Before 2.7.0 you get a message each time the worker goes idle. A state of
+`running` is not a hand-back: the background work the message lists goes on,
+and another message follows (measured on 2.6.7).
 
 **Resume.** `subagent` with the worker's `sessionID` continues it with its
 history. Only you, its parent, can. A prompt to a running worker steers it.
 
-**Long commands.** A foreground shell times out after 2 minutes, so a
-worker runs its gates and CI watches in background shells, or with
-`timeout: 0`. A foreground shell that runs for about an hour with no other
-session event is interrupted, and what that hour does to a background
-shell is unmeasured, so a gate that long runs outside OpenCode. A
-background shell outlives the turn that started it, and neither Dashpot
-nor Cleanup sees it, so a worker waits for its background shells before
-handing back. Add these to the brief's gotchas.
+**Long commands.** A foreground shell that reaches its timeout moves to the
+background and goes on, and its end wakes the worker. The timeout is 2
+minutes unless the call sets `timeout`, which can be 10 minutes at most, and
+`timeout: 0` means the 2 minutes too (measured on 2.6.7 and 2.7.0; the 10
+minutes documented). So a worker runs its gates and CI watches with
+`background: true` and no `timeout`, which would stop the command there
+(documented by OpenCode 2.7.0). A gate may take longer than an hour:
+OpenCode unloads a session's location after an hour without activity, but
+not while a command runs there, in the foreground or the background
+(measured on 2.6.7 and 2.7.0 with the hour set to one minute; since 2.1.2 by
+source). Before 2.1.2 it interrupts a foreground command at about the hour
+(measured on 2.0.22). A background shell outlives the turn that started it.
+Dashpot does not list it, and Cleanup shows it only as a process in the
+Worktree, so a worker waits for its background shells before handing back.
+From 2.7.0 it starts a server the Issue needs with `persistent: true`, and
+stops it before handing back. Add these to the brief's gotchas.
 
 **Stopping.** Deleting your session deletes its running workers. Stopping
 the OpenCode service stops every session.
