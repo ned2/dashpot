@@ -1029,13 +1029,13 @@ only of the message: the hand-back is the latest text that opens with one.
 
 Meanwhile the worker's Issue reads idle, as **Worker ID** says, so an idle
 Issue with no message is not a hand-back. If one stays that way, a command
-that never ends, such as a server, may be holding it: `<dashpot> worktree
-check <worktree-path>` names the processes running in the Worktree. If what
-runs is neither a gate nor a CI watch, resume the worker and have it stop
-the command. A failed or cancelled turn is reported at once (source,
-OpenCode 2.7.0). A shell started with `persistent: true` holds nothing back:
-the message comes while it still runs, and another when it ends (measured on
-2.7.0).
+that never ends, such as a server, may be holding it:
+`<dashpot> worktree check <worktree-path>` names the processes running in the
+Worktree. If what runs is neither a gate, a CI watch nor a report to you,
+resume the worker and have it stop the command. A failed or cancelled turn
+is reported at once (source, OpenCode 2.7.0). A shell started with
+`persistent: true` holds nothing back: the message comes while it still
+runs, and another when it ends (measured on 2.7.0).
 
 Before 2.7.0 you get a message each time the worker goes idle. A state of
 `running` is not a hand-back: the background work the message lists goes on,
@@ -1054,13 +1054,13 @@ stops it (documented by OpenCode 2.7.0). A gate may take longer than an
 hour: OpenCode unloads a location after an hour without activity, but not
 while a session there has a command running, in the foreground or the
 background, whatever directory the command runs in (measured on 2.6.7 and
-2.7.0 with the hour set to one minute, the other directory on 2.7.0 only;
-since 2.1.2 by source). Before 2.1.2 it interrupts a foreground command at
-about the hour (measured on 2.0.22). A background shell outlives the turn
-that started it. Dashpot does not list it, and Cleanup shows it only as a
-process in the Worktree, so a worker waits for its background shells before
-handing back, and stops any server it started. Add these to the brief's
-gotchas.
+2.7.0 with the hour set to one minute, the other directory on 2.7.0 only,
+with a background command; since 2.1.2 by source). Before 2.1.2 it
+interrupts a foreground command at about the hour (measured on 2.0.22). A
+background shell outlives the turn that started it. Dashpot does not list
+it, and Cleanup shows it only as a process in the Worktree, so a worker
+waits for its background shells before handing back, and stops any server it
+started. Add these to the brief's gotchas.
 
 **Stopping.** Deleting your session deletes its running workers. Stopping
 the OpenCode service stops every session.

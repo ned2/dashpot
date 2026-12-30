@@ -316,11 +316,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - `dashpot integrate opencode` also installs, updates, checks and removes the
   `dashpot-worker` OpenCode agent, whose permissions deny `*session_move` so
   that a worker Sub-agent the `dashpot-execute-issues` skill launches cannot
-  move its lead's session by mistake. Three more denies close the ways round
-  that: creating a session, launching any other agent, and the requests a script
-  can make to OpenCode's own API since 2.7.0. A fourth keeps a worker from asking
-  a question, which would wait for a person. An agent file of that name that
-  Dashpot did not write is reported and never overwritten or removed.
+  move its lead's session by mistake. Three more denies close other ways to do
+  that by mistake: creating a session, launching any other agent, and the
+  requests a script can make to OpenCode's own API since 2.7.0. A fourth keeps a
+  worker from asking a question, which would wait for a person. An agent file of
+  that name that Dashpot did not write is reported and never overwritten or
+  removed.
 - `dashpot integrate opencode --status` warns of every other definition of the
   `dashpot-worker` agent it finds, in OpenCode's agent directories and
   `opencode.json` files, the project's included. OpenCode merges them all, so
