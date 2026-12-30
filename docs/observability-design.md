@@ -398,7 +398,9 @@ same in a file and in the command's output.
   transitions. A management command wraps its work in
   `record_command_outcome` and fills the note it is handed, as `dashpot
   events remove` does, so a new one records its outcome the same way.
-- **Linux and macOS only**, as the package classifiers say.
+- **Linux and macOS only**: Dashpot has code for no other platform. The
+  [installation guide](installation.md#supported-environments) says which of
+  them a release supports.
 
 ## Reading
 

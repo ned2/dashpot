@@ -16,7 +16,7 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | --- | --- |
 | Python | CPython 3.13–3.14. CI tests both on Linux for every code change, and on macOS too for a release or manual run. Later Python versions remain unvalidated. |
 | Linux | x86-64; Ubuntu CI plus a real-host checklist before publication. |
-| macOS | Apple Silicon; macOS CI for each release, though not for each pull request ([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)), plus real-host acceptance on `omar` in [#5](https://github.com/ned2/dashpot/issues/5). Host acceptance is pending. |
+| macOS | Not supported by the first release. Apple Silicon is planned for a later release, once its [acceptance checklist](releasing.md#macos-acceptance) passes on a real host, tracked in [#911](https://github.com/ned2/dashpot/issues/911) ([ADR 0240](adr/0240-support-only-linux-in-the-first-release.md)). Until then you can try Dashpot there without support: it has code for macOS, and CI runs there for each release ([ADR 0189](adr/0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md)). |
 | Git | 2.39 or newer, with current vendor patches. The minimum-version CI leg exercises the full suite with Debian 12’s packaged Git 2.39.x, including content-based Branch integration. Before 2.40, a landed Branch that later undid some of its work still reads as integrated ([ADR 0222](adr/0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md)). |
 | GitHub CLI | gh 2.100.0 or newer for GitHub-backed Projects. 2.100.0 passed live collection during release planning; older versions are outside the initial support promise. |
 | Codex | `codex-cli` 0.180.0 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. Other releases are unsupported and not checked. |
@@ -24,8 +24,8 @@ with `uv tool install /absolute/path/to/dashpot-0.1.0-py3-none-any.whl`.
 | OpenCode | 2.6.7 on Linux, the release its [acceptance run](../README.md#harness-acceptance-runs) passed on. 1.x is refused; another 2.x release is observed with a warning; a later major release is warned about and not observed ([Observe agent sessions](#observe-agent-sessions)). |
 
 Windows, Intel macOS, other architectures, and other harness releases are not
-part of the initial release target; supporting newer harness releases and
-establishing lower bounds is tracked in
+part of the first release; supporting newer harness releases and establishing
+lower bounds is tracked in
 [#416](https://github.com/ned2/dashpot/issues/416). A passing automated TUI
 test does not establish real-host process identity or lifecycle-hook
 compatibility. Final evidence

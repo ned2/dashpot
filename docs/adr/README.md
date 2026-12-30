@@ -49,7 +49,7 @@ of date.
 | 0031 | [Observe complete Pull Request lifecycle history](0031-observe-complete-pull-request-lifecycle-history.md) | amended | [0032](0032-submit-pull-request-queries-to-github-advanced-search.md), [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0032 | [Submit Pull Request queries to GitHub advanced search](0032-submit-pull-request-queries-to-github-advanced-search.md) | amended | [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0033 | [Query pages and independent Issue resolution](0033-query-pages-and-independent-issue-resolution.md) | amended | [0055](0055-verify-the-query-context-in-the-response-that-carries-it.md), [0057](0057-observe-project-totals-in-the-query-page-request.md), [0139](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md) |
-| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md), [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) |
+| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md), [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md), [0240](0240-support-only-linux-in-the-first-release.md) |
 | 0035 | [Open Worktrees on explicit key press](0035-open-worktrees-on-explicit-key-press.md) | accepted | — |
 | 0036 | [Keep Cleanup subjects fixed and fetch inside their previews](0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md) | amended | [0054](0054-finish-a-worktree-with-its-branch-by-default.md), [0214](0214-remove-finished-worktrees-together-after-one-confirmation.md) |
 | 0037 | [Review locally and verify the PR head before integration](0037-review-locally-and-verify-pr-head-before-integration.md) | amended | [0044](0044-integrate-pull-requests-through-a-merge-queue.md), [0045](0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md) |
@@ -174,3 +174,4 @@ of date.
 | 0235 | [Refuse a Worktree removal while the main checkout is unknown](0235-refuse-a-worktree-removal-while-the-main-checkout-is-unknown.md) | accepted | — |
 | 0237 | [Let only commands for a remote reach one](0237-let-only-commands-for-a-remote-reach-one.md) | accepted | — |
 | 0239 | [Keep only whether a Host Process is the managed daemon of its command line](0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md) | accepted | — |
+| 0240 | [Support only Linux in the first release](0240-support-only-linux-in-the-first-release.md) | accepted | — |

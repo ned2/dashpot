@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-11
-amended-by: 0105-raise-the-python-floor-to-3-13.md, 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md
+amended-by: 0105-raise-the-python-floor-to-3-13.md, 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md, 0240-support-only-linux-in-the-first-release.md
 ---
 
 # Publish an alpha with patch-compatible interfaces
@@ -14,6 +14,10 @@ Git and gh targets and the interface guarantees stand.
 Amended by [ADR 0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md):
 CI covers macOS on release and manual runs only. A pull request runs on Linux
 alone.
+
+Amended by [ADR 0240](0240-support-only-linux-in-the-first-release.md): the
+first release supports Linux x86-64 only. Apple Silicon macOS is planned for a
+later release, which waits for its host checklist.
 
 Dashpot's first release is `0.1.0`, with the Alpha development-status classifier.
 It establishes the first compatibility baseline; there are no existing external
