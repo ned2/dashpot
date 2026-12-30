@@ -787,9 +787,9 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   [trace](docs/spikes/measurements/issue-379-opencode-trace.jsonl)
   ([experiment](docs/spikes/opencode-v2-background-permissions-spike.md)).
 
-To check a newer release before it is accepted, do its harness's runs below.
-Every script takes the release it expects as an argument. Without one it
-expects the accepted release, except `codex-678`'s verifier, which expects
+To check a release newer than the last verified one, do its harness's runs
+below. Every script takes the release it expects as an argument. Without one it
+expects the last verified release, except `codex-678`'s verifier, which expects
 0.166.0, so always give it the release.
 
 | Harness | Run | Arguments of `run.mjs` | Arguments of `verify.mjs` | Takes about |
@@ -802,8 +802,8 @@ expects the accepted release, except `codex-678`'s verifier, which expects
 
 Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
 `codex-161` passed on. Claude Code's idle-eviction run takes an hour more, and
-its session-ends run about 11 minutes; both can wait until the release is to be
-accepted.
+its session-ends run about 11 minutes; both can wait until the release is to
+become the last verified one.
 
 Name each executable by its absolute path, in the directory its own installer
 gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
@@ -820,16 +820,16 @@ node scripts/experiments/codex-161/verify.mjs <trace> <release>
 The log ends by naming the `Metadata trace`, and says `All scenarios
 completed` before that if the run got to its end.
 
-Before an `opencode-163` run, set `opencode` in `ACCEPTED_RELEASES`
-([`harness_names.py`](src/dashpot/core/harness_names.py)) to the release in
-that checkout, without committing it: the runner installs Dashpot from there,
-and the verifier checks that Dashpot names the release as the accepted one.
+Until [#935](https://github.com/ned2/dashpot/issues/935) is done, the
+`opencode-163` verifier stops on any new trace where it checks what `integrate
+opencode` says about a release, since it expects text `integrate` no longer
+prints, and leaves the claims after that unchecked.
 
-Do not commit the trace: one is retained only when its release is accepted. A
-verifier stops at the first claim that fails, so the claims after it are
-unchecked. A person judges the failure, because some claims follow the
-harness's wording or how one release behaves, and a changed one is not always
-a break. If it is a break, open an Issue for it.
+Do not commit the trace: one is retained only when its release becomes the last
+verified one. A verifier stops at the first claim that fails, so the claims
+after it are unchecked. A person judges the failure, because some claims follow
+the harness's wording or how one release behaves, and a changed one is not
+always a break. If it is a break, open an Issue for it.
 
 #### Local review gate
 

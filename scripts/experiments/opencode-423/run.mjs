@@ -22,7 +22,7 @@
 //   TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode binary> [expected version] > log 2>&1
 //   node verify.mjs <trace.jsonl> [expected version]
 //
-// The version defaults to 2.6.7, the accepted release. It is done when it
+// The version defaults to 2.6.7, the last verified release. It is done when it
 // prints "All scenarios completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture
 // afterwards.
 import assert from "node:assert/strict";

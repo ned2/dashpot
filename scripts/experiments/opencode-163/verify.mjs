@@ -6,8 +6,9 @@
 // records, observations and Cleanup reports.
 //
 // Usage: node verify.mjs <trace.jsonl> [expected version] [expected older version] [--strict]
-// The expected version is also the release Dashpot's own messages are checked
-// to name as the accepted one.
+// The expected version is also the one Dashpot's own messages are checked to
+// name: as "the accepted release", the text they had when the 2.6.7 trace was
+// recorded.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";

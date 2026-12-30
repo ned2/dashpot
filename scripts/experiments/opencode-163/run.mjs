@@ -19,10 +19,10 @@
 //   TMPDIR=<private dir> setsid -f node run.mjs <opencode> <older opencode 2.x> <opencode 1.18.30> [expected version] [expected older version] > log 2>&1
 //   node verify.mjs <trace.jsonl> [expected version] [expected older version]
 //
-// Each binary is an absolute path; the versions default to 2.6.7, the accepted
-// release, and 2.6.6. It is done when it prints "All scenarios completed".
-// SPIKE_REMOVE_FIXTURE=1 deletes the fixture afterwards, and SPIKE_STARTED_BY
-// names who started the run in the trace's environment.
+// Each binary is an absolute path; the versions default to 2.6.7, the last
+// verified release, and 2.6.6. It is done when it prints "All scenarios
+// completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture afterwards, and
+// SPIKE_STARTED_BY names who started the run in the trace's environment.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
