@@ -21,7 +21,9 @@ last cleanup; this module decides what they mean (ADR 0090):
   its ask and says nothing else of the session (ADR 0219);
 - a root session the plugin finds busy when it loads, with no start of its
   own received, is written as an execution's start is, so a turn a restarted
-  server resumed reads running (ADR 0218).
+  server resumed reads running (ADR 0218);
+- a root's move that no plugin instance received, found once one is set up,
+  is written as a move, and as saying nothing of the session's turn (ADR 0244).
 
 A publication is written to the hook store of the Worktree holding its root
 session's OpenCode location, under that store's Publisher Record lock, so
@@ -46,6 +48,7 @@ from pydantic import ConfigDict, Field, ValidationError, model_validator
 from ..core.git import Git, GitError
 from ..core.pydantic import NonEmptyString, PublishedModel
 from ..core.state_paths import ensure_state_directory, is_configured_checkout
+from ..core.timestamps import observed_instant
 from ..core.worktree_paths import repository_worktrees, same_path
 from .harnesses import HookSessionIdentity
 from .hook_publish import HookPublication, publish_hook_event
@@ -74,7 +77,7 @@ from .processes import (
 from .session_matching import session_storage_key
 
 PLUGIN_PROTOCOL = 2
-RequestKind = Literal["register", "event", "busy", "gone", "unobserved"]
+RequestKind = Literal["register", "event", "busy", "moved", "gone", "unobserved"]
 EventType = Literal[
     "session.created",
     "session.forked",
@@ -171,19 +174,23 @@ class PluginRequest(PublishedModel):
     locations: list[NonEmptyString] = Field(default_factory=list, max_length=256)
     session: PluginSession | None = None
     event: PluginEvent | None = None
+    # Where a move no instance received took its session.
+    to: NonEmptyString | None = None
 
     @model_validator(mode="after")
     def _complete(self) -> Self:
         if self.kind == "register" and self.location is None:
             raise ValueError("a registration names its instance's location")
-        if self.kind in {"event", "busy", "gone"} and self.session is None:
+        if self.kind in {"event", "busy", "moved", "gone"} and self.session is None:
             raise ValueError(f"a {self.kind} publication names its session")
         if (
-            self.kind == "busy"
+            self.kind in {"busy", "moved"}
             and self.session is not None
             and self.session.id != self.session.root
         ):
-            raise ValueError("only a root session is caught up as busy")
+            raise ValueError(f"only a root session is caught up as {self.kind}")
+        if (self.kind == "moved") != (self.to is not None):
+            raise ValueError("only a missed move names where it took its session")
         if (self.kind == "event") != (self.event is not None):
             raise ValueError("only an event publication carries an event")
         if self.event is not None and (self.event.type == "session.moved") != (
@@ -281,6 +288,8 @@ def publish_opencode(
         return _register(request, host)
     if request.kind == "unobserved":
         return _unobserved(request, host)
+    if request.kind == "moved":
+        return _missed_move(request, host, lookup)
     return _publish(request, host, lookup)
 
 
@@ -384,6 +393,12 @@ def _mark_unobserved_record(raw: dict[str, Any]) -> bool:
     return True
 
 
+def _mark_moved_record(raw: dict[str, Any]) -> bool:
+    """Mark the record a missed move wrote: only its location was learned (ADR 0244)."""
+    raw["sessionProcessUnobservable"] = NO_LIVE_INSTANCE
+    return True
+
+
 def _forget_subagents(raw: dict[str, Any]) -> bool:
     """Forget only the marked root's own Host Process's Sub-agents (ADR 0107)."""
     record = HookRecord.model_validate(raw)
@@ -450,7 +465,7 @@ class Route:
     arrival: Place | None = None
 
 
-def _route(session: PluginSession, event: PluginEvent | None) -> Route | None:
+def _route(session: PluginSession, to: str | None) -> Route | None:
     """Route a publication to the store of its root's location, or ``None``.
 
     A move within one Git Repository is written at the new location's store,
@@ -460,9 +475,9 @@ def _route(session: PluginSession, event: PluginEvent | None) -> Route | None:
     """
     origin = _location(session.location)
     here = place_of(origin)
-    if event is None or event.to is None:
+    if to is None:
         return None if here is None else Route(here, origin)
-    destination = _location(event.to)
+    destination = _location(to)
     there = place_of(destination)
     if here is not None and there is not None and here.holds_repository_of(there):
         return Route(there, destination)
@@ -490,7 +505,7 @@ def _publish(
         name = "SubagentStop" if child else "SessionEnd"
     else:
         name = TRANSLATION[event.type][1 if child else 0]
-    route = _route(session, event)
+    route = _route(session, None if event is None else event.to)
     if route is None:
         return _acknowledge("refused", "outside-project")
     ensure_state_directory(route.place.worktree)
@@ -578,11 +593,63 @@ def _publish(
     return _acknowledge("accepted", reason, publications, tuple(names))
 
 
+def _missed_move(
+    request: PluginRequest, host: ProcessIdentity, lookup: ProcessLookup
+) -> OpenCodeOutcome:
+    """Write a root's move that no plugin instance received (ADR 0244).
+
+    It carries no sequence, so the records themselves say whether it is news:
+    ``host`` must hold the root's record where the session was, and no fresher
+    one where it went. It is written as a received move is, and changes no
+    Publisher Record. Only where the session is was learned, so the record
+    there reads unknown until the publication behind this one, which clears
+    the marker and forgets the Sub-agents that may have stopped unheard.
+    """
+    session = request.session
+    if session is None or request.to is None:
+        # Unreachable past validation, which requires both here.
+        return _acknowledge("rejected", "incomplete-publication")
+    origin = place_of(_location(session.location))
+    route = _route(session, request.to)
+    if origin is None or route is None:
+        return _acknowledge("refused", "outside-project")
+    arrival = route.arrival
+    ensure_state_directory(route.place.worktree)
+    publishers = PublisherStore(route.place.store, checkout=route.place.worktree)
+    with publishers.locked(PUBLISHER_KEY):
+        if publishers.read().refuses(session.id, session.root):
+            return _acknowledge("refused", "session-deleted")
+        left = _held_record(origin.store, session.root, host)
+        if left is None:
+            return _acknowledge("stale")
+        if arrival is None and _holds_fresher(route.place.store, left):
+            return _acknowledge("stale")
+        superseded = arrival is not None and _holds_fresher(arrival.store, left)
+        publications = (
+            publish_hook_event(
+                _hook_event("SessionMoved", session, route.cwd),
+                directory=route.directory,
+                process=host,
+                harness="opencode",
+                lookup=lookup,
+            ),
+        )
+        if route.directory is None:
+            _rewrite_record(route.place.store, session.root, host, _mark_moved_record)
+    names = ["SessionMoved"]
+    if arrival is not None and not superseded:
+        arrived = _arrive(route, arrival, session, None, host, lookup)
+        if arrived is not None:
+            publications = (*publications, arrived)
+            names.append("SessionStart")
+    return _acknowledge("accepted", None, publications, tuple(names))
+
+
 def _arrive(
     move: Route,
     arrival: Place,
     session: PluginSession,
-    sequence: int,
+    sequence: int | None,
     host: ProcessIdentity,
     lookup: ProcessLookup,
 ) -> HookPublication | None:
@@ -597,7 +664,8 @@ def _arrive(
     Project's stores (ADR 0109). The plugin publishes a root's events and
     its children's in order, so none of them is written there before the
     move. A store that refuses the session, or has seen a later event of
-    it, takes nothing.
+    it, takes nothing. A move no instance received has no ``sequence``: it
+    records none, and leaves the new record marked (``_missed_move``).
     """
     ensure_state_directory(arrival.worktree)
     publishers = PublisherStore(arrival.store, checkout=arrival.worktree)
@@ -605,7 +673,7 @@ def _arrive(
         record = publishers.read()
         entry = record.sessions.get(session.id)
         if record.refuses(session.id, session.root) or (
-            entry is not None and sequence <= entry.sequence
+            sequence is not None and entry is not None and sequence <= entry.sequence
         ):
             return None
         publication = publish_hook_event(
@@ -615,6 +683,9 @@ def _arrive(
             lookup=lookup,
             moved_from=move.place.store,
         )
+        if sequence is None:
+            _rewrite_record(arrival.store, session.root, host, _mark_moved_record)
+            return publication
         sessions = dict(record.sessions)
         sessions[session.id] = SessionEntry(sequence=sequence, root=None)
         publishers.write(record.model_copy(update={"sessions": sessions}))
@@ -644,19 +715,34 @@ def _begins_incarnation(
     return process is None or process.identity.key != host.key
 
 
-def _observed_here(store: Path, root: str, host: ProcessIdentity) -> HookRecord | None:
-    """The record ``store`` holds of ``root``, if ``host`` runs and observes it."""
+def _held_record(store: Path, root: str, host: ProcessIdentity) -> HookRecord | None:
+    """The record ``store`` holds of ``root``, if it names ``host``."""
     records, _unreadable = stored_session_records([store], "opencode", root)
     if not records:
         return None
-    record = records[0].record
-    process = record.session_process
-    here = (
-        record.session_process_unobservable is None
-        and process is not None
-        and process.identity.key == host.key
+    process = records[0].record.session_process
+    here = process is not None and process.identity.key == host.key
+    return records[0].record if here else None
+
+
+def _holds_fresher(store: Path, record: HookRecord) -> bool:
+    """Whether ``store`` holds a record of ``record``'s session published after it."""
+    records, _unreadable = stored_session_records(
+        [store], record.harness, record.session_id
     )
-    return record if here else None
+    return any(
+        observed_instant(item.record.last_activity_at)
+        > observed_instant(record.last_activity_at)
+        for item in records
+    )
+
+
+def _observed_here(store: Path, root: str, host: ProcessIdentity) -> HookRecord | None:
+    """The record ``store`` holds of ``root``, if ``host`` runs and observes it."""
+    record = _held_record(store, root, host)
+    if record is None or record.session_process_unobservable is not None:
+        return None
+    return record
 
 
 def _hears_answer(store: Path, session: PluginSession, host: ProcessIdentity) -> bool:

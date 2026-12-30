@@ -516,6 +516,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   and let that turn's `dashpot work start` bind, without a fresh prompt. The
   session read unknown under the service that had exited, and `work start` was
   refused as stale. Rerun `dashpot integrate opencode` to update the plugin.
+- Show an OpenCode session where it is after it was moved while Dashpot's plugin
+  was not loaded, as in a reload, and only there. It used to stay at the old
+  location, with everything it did next, until it was moved again. Rerun
+  `dashpot integrate opencode` to update the plugin.
 - Never renew, and so never lose, a `gh` login in `dashpot preflight codex`.
   It stops a command that takes too long, and stopping `gh` during a renewal
   can lose the login. A login that `gh` may still renew, or that could not be

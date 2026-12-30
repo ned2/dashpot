@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md
+amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md
 ---
 
 # Observe OpenCode v2 through its own session identity and event order
@@ -411,6 +411,9 @@ it.
   `SessionStart` in the new Project's store at the move, seeded from the
   record the move left, and the session's next event there writes only
   itself.
+- Amended by [ADR 0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md)
+  ([#840](https://github.com/ned2/dashpot/issues/840)): a move made while no
+  instance was loaded is published, with no sequence, once one finds it.
 - **Supersessions.** This ADR supersedes ADR 0078 and ADR 0081, and amends:
   - ADR 0077: generations no longer fence publication; OpenCode's sequence
     orders it; the Publisher Record is per hook store; the translation

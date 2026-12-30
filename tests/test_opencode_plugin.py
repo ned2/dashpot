@@ -7,7 +7,8 @@ activity to its root and a move by where its session was, prepares every
 shell, marks the server unobserved when its last instance goes, recovers a
 deletion no instance received, and bounds its queues and helpers; and to
 what ADR 0218 adds, the catch-up of the turns already running when it loads;
-and to what ADR 0219 adds, the permission asks it publishes and settles.
+to what ADR 0219 adds, the permission asks it publishes and settles; and to
+what ADR 0244 adds, the moves made while no instance was loaded.
 The fake server's events, sessions and errors take the shapes the #405 trace
 recorded at OpenCode 2.0.22; a missing session's error is also given the tag
 OpenCode 2.6.0 renamed it to (#759), and a session's execution times and
@@ -39,7 +40,8 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node
 # Answers like the helper: a registration with the roots in STUB_SESSIONS,
 # anything else accepted, after STUB_DELAY_MS (only for an event of
 # STUB_SLOW_TYPE, when that is set), save that it never answers the first
-# publication of an event of STUB_LOSE_FIRST. Each invocation is logged with
+# publication of an event of STUB_LOSE_FIRST, or the first request of that
+# kind, nor any request of STUB_REFUSED_KIND. Each invocation is logged with
 # when it started, so a test can read what the plugin sent and when.
 STUB = """#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -49,7 +51,11 @@ let input = "";
 process.stdin.on("data", (chunk) => (input += chunk));
 process.stdin.on("end", () => {
   const request = JSON.parse(input);
-  const lost = request.event?.type === (process.env.STUB_LOSE_FIRST ?? null) && !logged().includes(request.event.id);
+  const lose = process.env.STUB_LOSE_FIRST ?? null;
+  const lost =
+    request.kind === process.env.STUB_REFUSED_KIND ||
+    (request.event?.type === lose && !logged().includes(request.event.id)) ||
+    (request.kind === lose && !logged().includes(`"kind":"${lose}"`));
   appendFileSync(process.env.STUB_LOG, JSON.stringify({ ...request, started }) + "\\n");
   const answer =
     request.kind === "register"
@@ -76,6 +82,7 @@ const at = (directory) => ({ directory });
 // is pending until `end` resolves it.
 const sessions = new Map([["ses_root", { location: "/repo" }]]);
 const broken = new Set();
+const unplaced = new Set();
 const slow = new Set();
 // What a scenario makes happen while a session is being read.
 let reading = null;
@@ -137,7 +144,7 @@ const context = (directory, version = "2.0.22") => ({
       if (slow.has(sessionID)) await sleep(2000);
       const known = sessions.get(sessionID);
       if (!known) throw Object.assign(new Error(""), { _tag: process.env.STUB_NOT_FOUND ?? "Session.NotFoundError", sessionID });
-      return infoOf(sessionID);
+      return unplaced.has(sessionID) ? { ...infoOf(sessionID), location: undefined } : infoOf(sessionID);
     },
   },
   permission: {
@@ -532,6 +539,128 @@ if (scenario === "guard") {
   emit("session.execution.interrupted", "ses_child");
   await until((requests) => requests.some((request) => request.event?.type === "session.execution.interrupted"));
   await cleanup();
+} else if (scenario.startsWith("unheard-")) {
+  // Sessions this server's instances knew at /repo, each moved to /repo/wt or
+  // deleted while no instance is loaded.
+  const started = (id) => {
+    const busy = Date.now();
+    Object.assign(sessions.get(id), { busy, running: true });
+    emit("session.execution.started", id, { created: busy });
+  };
+  const unheard = (id, location = "/repo/wt") => (sessions.get(id).location = location);
+  sessions.set("ses_child", { location: "/repo", parentID: "ses_root" });
+  const first = await plugin.setup(context("/repo"));
+  await until(count("register"));
+  emit("session.created", "ses_root", { location: "/repo", data: { location: at("/repo") } });
+  emit("session.created", "ses_child", { location: "/repo", data: { location: at("/repo"), parentID: "ses_root" } });
+  if (scenario === "unheard-move") {
+    started("ses_root");
+    await until((requests) => count("event")(requests) >= 3);
+    await first();
+    unheard("ses_root");
+    const cleanups = [await plugin.setup(context("/repo")), await plugin.setup(context("/repo/wt"))];
+    // The turn ends while the move is still being written.
+    await until(count("moved"));
+    end("ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    for (const cleanup of cleanups) await cleanup();
+  } else if (scenario === "unheard-move-ended") {
+    // The turn ends while the next instance still asks whether it runs.
+    started("ses_root");
+    await until((requests) => count("event")(requests) >= 3);
+    await first();
+    unheard("ses_root");
+    const second = await plugin.setup(context("/repo/wt"));
+    await sleep(50);
+    end("ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    await sleep(500);
+    await second();
+  } else if (scenario === "unheard-move-back") {
+    started("ses_root");
+    await until((requests) => count("event")(requests) >= 3);
+    await first();
+    unheard("ses_root");
+    unheard("ses_root", "/repo");
+    const second = await plugin.setup(context("/repo"));
+    await until(count("busy"));
+    end("ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    await second();
+  } else if (scenario === "unheard-older-registry") {
+    // As a plugin from before missed moves leaves it in a reloaded server.
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    const { sessions: known } = globalThis[Symbol.for("dashpot.opencode.registry.v2")];
+    result.known = structuredClone([...known]);
+    unheard("ses_root");
+    const second = await plugin.setup(context("/repo"));
+    emit("session.execution.started", "ses_root");
+    await until((requests) => count("event")(requests) >= 3);
+    await second();
+  } else if (scenario === "unheard-move-idle") {
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    unheard("ses_root");
+    if (process.env.STUB_READ_FAILS) broken.add("ses_root");
+    if (process.env.STUB_READ_UNPLACED) unplaced.add("ses_root");
+    const second = await plugin.setup(context("/repo"));
+    // Its Sub-agent's event is the first one heard, then two of its own.
+    emit("session.execution.started", "ses_child");
+    emit("session.execution.started", "ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    broken.clear();
+    unplaced.clear();
+    emit("session.execution.succeeded", "ses_root");
+    await until((requests) => count("event")(requests) >= 5);
+    await second();
+  } else if (scenario === "unheard-move-draining") {
+    // The next instance is set up while the last one's cleanup still waits
+    // for the turn's start to be published, so nothing is marked.
+    await until((requests) => count("event")(requests) >= 2);
+    started("ses_root");
+    await sleep(50);
+    const cleaning = first();
+    unheard("ses_root");
+    const second = await plugin.setup(context("/repo/wt"));
+    await cleaning;
+    await until(count("busy"));
+    end("ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    await second();
+  } else if (scenario === "unheard-move-then-heard") {
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    unheard("ses_root");
+    const second = await plugin.setup(context("/repo"));
+    unheard("ses_root", "/other");
+    emit("session.moved", "ses_root", { location: "/repo/wt", data: { location: at("/other") } });
+    emit("session.execution.succeeded", "ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    await second();
+  } else if (scenario === "unheard-end") {
+    // Its turn ended unheard as well: only its next event says where it is.
+    started("ses_root");
+    await until((requests) => count("event")(requests) >= 3);
+    await first();
+    unheard("ses_root");
+    Object.assign(sessions.get("ses_root"), { idle: Date.now() + 1, running: false });
+    const second = await plugin.setup(context("/repo/wt"));
+    await sleep(800);
+    result.settled = logged().map((request) => request.kind);
+    await second();
+  } else if (scenario === "unheard-deletion") {
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    sessions.delete("ses_root");
+    sessions.delete("ses_child");
+    const second = await plugin.setup(context("/repo"));
+    // The child's deletion is heard once OpenCode no longer has either.
+    emit("session.deleted", "ses_child");
+    await until((requests) => count("event")(requests) >= 3);
+    await until(count("gone"));
+    await second();
+  }
 }
 console.log(JSON.stringify(result));
 process.exit(0);
@@ -1049,3 +1178,185 @@ def test_a_childs_answer_never_overtakes_the_ask_that_placed_the_child(
     # Each waited for the one before it to be acknowledged.
     starts = [request["started"] for request in events]
     assert all(later - earlier >= 300 for earlier, later in pairwise(starts))
+
+
+def told(requests: list[dict[str, Any]], session: str) -> list[tuple[Any, ...]]:
+    """What the helper was told of ``session``, in order: each publication and where."""
+    return [
+        (
+            request.get("event", {}).get("type", request["kind"]),
+            request["session"]["location"],
+            request.get("to", request.get("event", {}).get("to")),
+        )
+        for request in requests
+        if request.get("session", {}).get("id") == session
+    ]
+
+
+def test_a_running_session_moved_while_no_instance_was_loaded_is_caught_up(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move", STUB_DELAY_MS="300")
+
+    # The move no instance received is published first, from where the session
+    # was last known, so nothing leaves it there as well.
+    assert told(requests, "ses_root") == [
+        ("session.created", "/repo", None),
+        ("session.execution.started", "/repo", None),
+        ("moved", "/repo", "/repo/wt"),
+        ("busy", "/repo/wt", None),
+        ("session.execution.succeeded", "/repo/wt", None),
+    ]
+    # The last cleanup marks what runs at either location.
+    assert requests[-1]["kind"] == "unobserved"
+    assert set(requests[-1]["locations"]) == {"/repo", "/repo/wt"}
+
+
+def test_the_next_event_of_a_session_moved_unheard_publishes_the_move_first(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-idle", STUB_DELAY_MS="100")
+
+    later = [request for request in requests if "session" in request][2:]
+    # A Sub-agent's event follows its root: the root's move comes before it.
+    assert [
+        (
+            request["session"]["id"],
+            request["session"]["root"],
+            request.get("event", {}).get("type", request["kind"]),
+            request["session"]["location"],
+        )
+        for request in later
+    ] == [
+        ("ses_root", "ses_root", "moved", "/repo"),
+        ("ses_child", "ses_root", "session.execution.started", "/repo/wt"),
+        ("ses_root", "ses_root", "session.execution.started", "/repo/wt"),
+        ("ses_root", "ses_root", "session.execution.succeeded", "/repo/wt"),
+    ]
+
+
+@pytest.mark.parametrize("stub", ["STUB_READ_FAILS", "STUB_READ_UNPLACED"])
+def test_a_session_opencode_does_not_place_stays_where_it_was_until_it_does(
+    tmp_path: Path, stub: str
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-idle", **{stub: "1"})
+
+    assert told(requests, "ses_root")[1:] == [
+        ("session.execution.started", "/repo", None),
+        ("moved", "/repo", "/repo/wt"),
+        ("session.execution.succeeded", "/repo/wt", None),
+    ]
+
+
+def test_an_instance_set_up_during_the_last_cleanup_publishes_a_missed_move(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-draining", STUB_DELAY_MS="300")
+
+    assert "unobserved" not in kinds(requests)[:-1]
+    # The start admitted before the move goes where the session was then.
+    assert told(requests, "ses_root")[1:] == [
+        ("session.execution.started", "/repo", None),
+        ("moved", "/repo", "/repo/wt"),
+        ("busy", "/repo/wt", None),
+        ("session.execution.succeeded", "/repo/wt", None),
+    ]
+
+
+def test_a_move_heard_after_a_missed_one_is_published_behind_it(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-then-heard")
+
+    assert told(requests, "ses_root")[1:] == [
+        ("moved", "/repo", "/repo/wt"),
+        ("session.moved", "/repo/wt", "/other"),
+        ("session.execution.succeeded", "/other", None),
+    ]
+
+
+def test_an_end_heard_before_the_catch_up_leaves_only_the_move_to_publish(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-ended")
+
+    assert told(requests, "ses_root")[2:] == [
+        ("moved", "/repo", "/repo/wt"),
+        ("session.execution.succeeded", "/repo/wt", None),
+    ]
+
+
+def test_a_session_moved_away_and_back_unheard_has_not_moved(tmp_path: Path) -> None:
+    _result, requests = drive(tmp_path, "unheard-move-back")
+
+    assert told(requests, "ses_root")[2:] == [
+        ("busy", "/repo", None),
+        ("session.execution.succeeded", "/repo", None),
+    ]
+
+
+def test_a_reload_after_an_upgrade_finds_a_move_the_older_plugin_missed(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "unheard-older-registry")
+
+    # What a plugin from before missed moves keeps of each session.
+    assert result["known"] == [
+        ["ses_root", {"location": "/repo", "parentID": None}],
+        ["ses_child", {"location": "/repo", "parentID": "ses_root"}],
+    ]
+    assert told(requests, "ses_root")[1:] == [
+        ("moved", "/repo", "/repo/wt"),
+        ("session.execution.started", "/repo/wt", None),
+    ]
+
+
+def test_an_older_helper_that_knows_no_missed_move_loses_only_the_move(
+    tmp_path: Path,
+) -> None:
+    # It exits with no acknowledgment, as for any request it cannot read.
+    _result, requests = drive(tmp_path, "unheard-move", STUB_REFUSED_KIND="moved")
+
+    assert told(requests, "ses_root")[2:] == [
+        ("moved", "/repo", "/repo/wt"),
+        ("moved", "/repo", "/repo/wt"),
+        ("busy", "/repo/wt", None),
+        ("session.execution.succeeded", "/repo/wt", None),
+    ]
+
+
+def test_a_missed_move_the_helper_did_not_acknowledge_is_published_again(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "unheard-move", STUB_LOSE_FIRST="moved")
+
+    assert [entry[0] for entry in told(requests, "ses_root")][2:] == [
+        "moved",
+        "moved",
+        "busy",
+        "session.execution.succeeded",
+    ]
+
+
+def test_a_session_that_ended_and_moved_unheard_is_left_to_its_next_event(
+    tmp_path: Path,
+) -> None:
+    result, _requests = drive(tmp_path, "unheard-end")
+
+    assert "moved" not in result["settled"]
+    assert "busy" not in result["settled"]
+
+
+def test_a_deletion_after_no_instance_was_loaded_goes_where_its_record_is(
+    tmp_path: Path,
+) -> None:
+    roots = [{"id": "ses_root", "subagents": ["ses_child"]}]
+
+    _result, requests = drive(
+        tmp_path, "unheard-deletion", STUB_SESSIONS=json.dumps(roots)
+    )
+
+    assert ("gone", "/repo", None) in told(requests, "ses_root")
+    # OpenCode can no longer say where the child's root is, but it was here.
+    assert ("session.deleted", "/repo", None) in told(requests, "ses_child")
+    assert "moved" not in kinds(requests)

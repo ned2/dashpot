@@ -245,6 +245,14 @@ class Server:
             "busy", session={"id": session, "root": session, "location": str(at)}
         )
 
+    def missed_move(self, at: Path, to: Path, session: str = ROOT) -> OpenCodeOutcome:
+        """Say where a root moved while no instance of the plugin was loaded."""
+        return self.send(
+            "moved",
+            session={"id": session, "root": session, "location": str(at)},
+            to=str(to),
+        )
+
     def unobserved(self, *locations: Path) -> str:
         return self.send(
             "unobserved", locations=[str(location) for location in locations]
@@ -333,6 +341,21 @@ def test_a_server_the_npm_install_names_opencode_exe_is_the_host_process(
         pytest.param(
             {"kind": "busy", "session": {"id": CHILD, "root": ROOT, "location": "/"}},
             id="busy-child",
+        ),
+        # As an older helper reads a request of a kind only a newer plugin knows.
+        pytest.param({"kind": "later-kind"}, id="unknown-kind"),
+        pytest.param({"kind": "moved", "to": "/"}, id="missed-move-without-session"),
+        pytest.param(
+            {"kind": "moved", "session": {"id": ROOT, "root": ROOT, "location": "/"}},
+            id="missed-move-without-destination",
+        ),
+        pytest.param(
+            {
+                "kind": "moved",
+                "session": {"id": CHILD, "root": ROOT, "location": "/"},
+                "to": "/",
+            },
+            id="missed-move-child",
         ),
         pytest.param(
             {"kind": "event", "session": {"id": ROOT, "root": ROOT, "location": "/"}},
@@ -926,6 +949,154 @@ def test_a_move_outside_every_project_is_written_where_it_left(
     }
     # Nor is a move from there into a Project written, until its next event.
     assert server.event("moved", plain, to=project).result == "refused"
+
+
+# --- A move no instance received ---------------------------------------------
+
+
+def places(lookup: ProcessLookup, *worktrees: Path) -> list[tuple[str | None, str]]:
+    """Where one Project of ``worktrees`` shows its sessions, and in what state."""
+    found, _diagnostics = observe_agent_runs(
+        {"project:test": [target(path) for path in worktrees]},
+        state_directory(),
+        lookup=lookup,
+    )
+    return [(run.working_directory, run.state) for run in found]
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_session_moved_unheard_to_another_project_is_shown_there_alone(
+    tmp_path: Path, project: Path, server: Server, marked: bool
+) -> None:
+    other = repository(tmp_path / "other").resolve()
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+    # An instance set up during the last one's cleanup leaves nothing marked.
+    if marked:
+        server.unobserved(project)
+
+    moved = server.missed_move(project, other)
+
+    assert answer(moved) == {"result": "accepted"}
+    assert moved.written == ("SessionMoved", "SessionStart")
+    # Only where it is was learned, not what became of its turn.
+    assert places(server.lookup, project) == []
+    assert places(server.lookup, other) == [(str(other), "unknown")]
+
+    assert server.busy(other).written == ("UserPromptSubmit",)
+
+    assert places(server.lookup, project) == []
+    assert places(server.lookup, other) == [(str(other), "running")]
+    # The Sub-agent may have stopped unheard, and is listed in neither.
+    left, arrived = record(project), record(other)
+    assert left is not None
+    assert arrived is not None
+    assert (left["liveSubagents"], arrived["liveSubagents"]) == ([], [])
+    # The move claimed no sequence, so the turn's end is judged as any other.
+    assert server.finish(other) == "accepted"
+    assert places(server.lookup, other) == [(str(other), "waiting")]
+
+
+def test_a_catch_up_alone_leaves_a_session_moved_unheard_in_both_projects(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    # Why the move is published: a store learns nothing from another Project's.
+    other = repository(tmp_path / "other").resolve()
+    server.turn(project)
+    server.unobserved(project)
+
+    server.busy(other)
+
+    assert places(server.lookup, project) == [(str(project), "unknown")]
+    assert places(server.lookup, other) == [(str(other), "running")]
+
+
+@pytest.mark.parametrize("marked", [True, False])
+def test_a_missed_move_within_its_repository_carries_its_run(
+    tmp_path: Path, project: Path, server: Server, marked: bool
+) -> None:
+    linked = linked_worktree(project, tmp_path / "linked", "linked").resolve()
+    server.turn(project)
+    start_issue_work(
+        project, "build-observer", lookup=server.lookup, environ=server.claim()
+    )
+    if marked:
+        server.unobserved(project)
+
+    moved = server.missed_move(project, linked)
+
+    assert moved.written == ("SessionMoved",)
+    assert moved.publications[-1].work == "relocated"
+    assert places(server.lookup, project, linked) == [(str(linked), "unknown")]
+    assert WorkStore(project).active()[0] == []
+    (held,) = WorkStore(linked).active()[0]
+    assert held.issue_id == "I_observer"
+
+    assert server.finish(linked) == "accepted"
+    assert places(server.lookup, project, linked) == [(str(linked), "waiting")]
+
+
+def test_a_missed_move_never_replaces_what_was_published_where_it_went(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    linked = linked_worktree(project, tmp_path / "linked", "linked").resolve()
+    other = repository(tmp_path / "other").resolve()
+    server.turn(project)
+    server.turn(linked)
+    server.finish(linked)
+    before = record(linked)
+
+    assert answer(server.missed_move(project, linked)) == {"result": "stale"}
+    assert record(linked) == before
+
+    server.turn(project, FORK)
+    server.finish(other, FORK)
+    before = record(other, FORK)
+
+    # Its old Project still learns that it left.
+    assert server.missed_move(project, other, FORK).written == ("SessionMoved",)
+    assert record(other, FORK) == before
+    left = record(project, FORK)
+    assert left is not None
+    assert left["cwd"] == str(other)
+
+
+def test_a_missed_move_is_written_only_for_a_record_this_server_left(
+    tmp_path: Path,
+    project: Path,
+    server: Server,
+    below: Callable[..., ProcessLookup],
+) -> None:
+    linked = linked_worktree(project, tmp_path / "linked", "linked").resolve()
+
+    assert answer(server.missed_move(project, linked)) == {"result": "stale"}
+    Server(below(REPLACEMENT), host=REPLACEMENT).turn(project)
+    assert answer(server.missed_move(project, linked)) == {"result": "stale"}
+    assert record(linked) is None
+
+
+def test_a_missed_move_of_a_deleted_session_or_from_no_project_is_refused(
+    tmp_path: Path, project: Path, server: Server
+) -> None:
+    linked = linked_worktree(project, tmp_path / "linked", "linked").resolve()
+    plain = (tmp_path / "plain").resolve()
+    plain.mkdir()
+
+    assert answer(server.missed_move(plain, project)) == {
+        "result": "refused",
+        "reason": "outside-project",
+    }
+    server.turn(project)
+    # Moved outside every Project, it is no longer shown in the one it left.
+    server.turn(project, FORK)
+    assert server.missed_move(project, plain, FORK).written == ("SessionMoved",)
+    assert places(server.lookup, project) == [(str(project), "running")]
+
+    server.event("deleted", project)
+    assert answer(server.missed_move(linked, project)) == {
+        "result": "refused",
+        "reason": "session-deleted",
+    }
 
 
 # --- The Host Process's last instance ---------------------------------------
