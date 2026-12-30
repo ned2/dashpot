@@ -17,24 +17,27 @@ document is what is kept.
 
 **It can be built, and it is quick, readable and mostly right. Whether it
 helps is not shown.** Agents standing in for the operator answered six of ten
-questions with it, exactly the bar set beforehand, but read most answers in
-the function list and the code pane rather than in the picture. None would
-use it in place of grep and an editor. The commonest gap was data: the map
+questions with it, which meets that half of the bar set beforehand, but read
+most answers in the function list and the code pane rather than in the
+picture. None would use it in place of grep and an editor, though two would
+use it beside an editor to see who calls a function and what it leans on. The commonest gap was data: the map
 shows what a function calls, while the answer was often a constant, a
 configuration field or an attribute.
 
 | Question | Bar set beforehand | Result |
 | --- | --- | --- |
 | Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Six of ten, by agents.** The operator has not tried it yet |
-| Are the links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272.** A wider check found ty missing many callers in snek's tests |
+| Are the links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272.** Reads of constants and properties were not scored. A wider check found ty missing many callers in snek's tests |
 | Is it readable? | At 120×40, every group of non-test files visible, names uncut | **Met** for all but 39 of 2,587 functions, which are wider than 120 columns and scroll |
-| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met:** at most 0.76 s and 0.37 s |
+| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in the final run: at most 0.76 s and 0.37 s |
 | Does the editor round trip work? | Emacs opens at the line, the map refocuses from Emacs, each keeps its place | **Met** in a private tmux server and a private Emacs |
 
 ## Recommendation
 
 **Rework it, and only if the operator, having tried it, would reach for it
-again; otherwise drop it.** Do not land it as it is. Agents already read code
+again; otherwise drop it.** Do not land it as it is. The plan's rule kept
+Rework for links or pictures that fall short; here those passed and the first
+question is half open, which the rule did not foresee. Agents already read code
 quickly by text, so they are weak evidence about a picture's value to a
 person, in either direction. The operator's own trial on five of the questions
 is the evidence still missing.
@@ -42,8 +45,8 @@ is the evidence still missing.
 A rework would start with these, in order:
 
 1. Put constants, fields and attributes on the map, with what reads them, and
-   let one be opened by its line. Three of the four partly answered questions
-   needed this.
+   let one be opened by its line. All four partly answered questions needed
+   this.
 2. Reconsider ty as the first choice of server
    ([below](#where-the-links-fall-short)).
 3. Give the code more of the screen, since most of the reading happened there.
@@ -84,6 +87,7 @@ cli/worktrees.py:222     composition.py:135  ├─ CleanupConfirmation
                                              │
                                              └─ inspect_cleanup
                                                 repository/cleanup/preview.py:60
+                                                + 1 call not resolved
 ```
 
 A function with many neighbours folds them by file, and tests always fold.
@@ -131,7 +135,7 @@ How it gets its links:
   0.1 s. It has to be told the import roots: by default it silently left out
   11 of Dashpot's 2,877 imports, all of scripts in directories with no
   `__init__.py`. The roots are guessed, which was checked on these two projects
-  only; the reviewer made up a layout where the guess invents an import.
+  only; the prototype's independent reviewer made up a layout where the guess invents an import.
 
 ## Does it help?
 
@@ -139,7 +143,8 @@ Two independent agents wrote candidate questions and answer keys from the
 source, and the ten used were fixed before any trial: Dashpot's first seven and
 snek's first three. Four other agents then answered them using the map, file names and
 documentation, without grep or reading source directly. The implementing agent
-graded their answers against the keys.
+graded their answers against the keys, and the reviewer graded them again.
+"Yes" needs both the key's required points and the map as the main means.
 
 | Question | Answered? | What did the work, or was missing |
 | --- | --- | --- |
@@ -154,13 +159,20 @@ graded their answers against the keys.
 | What decides the snake's speed? | Yes | Callers and callees, with a head start from the README |
 | What does a terminal resize do to a game? | Yes | Mostly the function list and code, with links for one stretch |
 
-Read strictly, the result is weaker than six. In two of the six, the agents
+The two gradings differ on one answer. The new game option's meets every
+required point of its key, which alone would make seven; it is graded partly
+because the map did little of the work and the agent could not tell whether
+its list was complete.
+
+The six are generous in other ways. In two of the six, the agents
 credited the function list and code pane more than the links. In two others,
-documentation read beforehand gave away part of the answer. Both projects also
+documentation read beforehand gave away part of the answer, and the agent
+asked about `work start` already knew some of its rules from `AGENTS.md`. Two
+agents in the first round used terminals of 400 and 600 rows. Both projects also
 flatter the tool, with near-complete annotations, descriptive names and, in
 Dashpot, full docstrings.
 
-The agents agreed on what it is good for: "who relies on this rule?", and the
+What the agents found it good for was "who relies on this?". One added the
 shape of a function made of well-named steps.
 
 ## Where the links fall short
@@ -170,7 +182,7 @@ and grep, without seeing the tool. Both servers found 271 of the 272 links;
 the one missed is a call inside a test's nested function. ty reported one more
 caller in a test that the trace does not have.
 
-**The wider check.** The reviewer compared the map with every use of a name,
+**The wider check.** The independent reviewer compared the map with every use of a name,
 for 150 functions of each project whose names are defined only once. Some
 "missed" uses are unrelated names, so these are upper bounds. It found no
 genuine miss outside tests.
@@ -186,17 +198,18 @@ genuine miss outside tests.
   the type `Never` after an `isinstance` assertion, or `Unknown` for an
   unannotated parameter, and returned no reference. `GameScreen.restart_game`
   in snek shows one caller with ty and four with basedpyright; the other three
-  are tests. A trial agent was misled by this. basedpyright was slower in the
-  probe before the spike: 1.9 s against 0.2 s for the callers of one function.
+  are tests. A trial agent met the same fault in another method, found it by
+  comparing the servers, and called it the most serious one. basedpyright was
+  slower in a probe made while planning: 1.9 s against 0.2 s for the callers of one function.
 - **Constants and fields a function reads are not listed**, only names passed
   whole as an argument or a default. Property reads are linked from the
-  property's side only. The map does not say so, which misled every trial.
+  property's side only. The map does not say so, which hindered every trial.
 - **Run-time calls are not seen:** a framework's `on_mount`, a function called
   through a field, an implementation called through a protocol. A method's map
   names the base method it overrides, but a base's map does not name overrides.
 - **Calls through a value are counted, not followed:** a parameter, a field or a
-  local name that holds a function. That was 169 of 11,036 named calls outside
-  tests in Dashpot, and 20 of 935 in snek. A call of another call's result, or
+  local name that holds a function. That was 169 of 11,036 named calls under
+  `src` in Dashpot, and 16 of 935 in snek. A call of another call's result, or
   of an item in a table, is not counted either.
 - **A map left open shows an edit only in part.** It says when the selection's
   file has changed, but not when another file gains a new caller, until the
@@ -208,14 +221,14 @@ genuine miss outside tests.
 ### Code without annotations
 
 Every annotation except those on class fields was removed from a copy of each
-project, and the map's links compared with those of the original. Dashpot's
+project, and the map's calls compared with those of the original. Dashpot's
 figures are from a sample of 290 functions with ty and 145 with basedpyright.
 
-| Links still found | snek, ty | snek, basedpyright | Dashpot, ty | Dashpot, basedpyright |
+| Calls still found | snek, ty | snek, basedpyright | Dashpot, ty | Dashpot, basedpyright |
 | --- | --- | --- | --- | --- |
-| Callers and mentions, not in tests | 85% | 96% | 90% | 90% |
-| Callers and mentions in tests | 88% | 98% | 81% | 100% |
-| Callees and mentions | 85% | 96% | 89% | 94% |
+| Callers, not in tests | 85% | 96% | 90% | 90% |
+| Callers in tests | 88% | 98% | 81% | 100% |
+| Callees | 85% | 96% | 89% | 94% |
 
 So the approach degrades rather than fails. Every lost call was to a method,
 whose receiver the server could no longer type. The danger is a picture that
@@ -227,7 +240,7 @@ alone, folded and drawn differently.
 
 ## Readability and speed
 
-Every function outside tests was drawn at 120×40: 2,320 in Dashpot and 267 in
+Every function under `src` and `tools` was drawn at 120×40: 2,320 in Dashpot and 267 in
 snek. None failed, none was taller than 40 rows, and no entry or name was cut.
 39 of Dashpot's were wider than 120 columns, at most 155.
 
@@ -261,9 +274,9 @@ Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
 - **Agents replaced the operator** in writing the questions and in the trials,
   at the operator's request.
 - **One trial was disturbed.** An agent typed into another's private tmux
-  server through a shared script. The affected results were checked again in
-  fresh maps.
-- **The second round had fixes the first did not:** a code pane that scrolls
+  server through a shared script. The disturbed agent checked its three main
+  functions again in fresh maps, but not every view from that time.
+- **The last two trials had fixes the first two did not:** a code pane that scrolls
   and shows long functions whole, a filter that clears, and the imports view.
   The independent review's fixes came after every trial had started.
 - **An independent agent reviewed the prototype.** It found false "none found"
@@ -274,13 +287,14 @@ Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
 - **The full coverage run was waived** by the operator for the prototype's
   branch, since its code is thrown away. Focused tests and every commit hook ran.
 - Two Python projects on one Linux machine, by one author, are not a sample of
-  codebases. ty 1.5.0, basedpyright 1.40.2 and tmux 3.8a were used.
+  codebases. basedpyright 1.40.2 and tmux 3.8a were used, and each project's
+  own ty: 1.5.0 in Dashpot and 1.4.0 in snek.
 
 ## Reproduce
 
 The prototype is on the branch
-[`910-spike-a-navigable-terminal-map-of-code-structure`](https://github.com/ned2/dashpot/tree/4ed6519030114910733f1d9ce81a02eed2a4cea8)
-at `4ed65190`. In a checkout of that commit:
+[`910-spike-a-navigable-terminal-map-of-code-structure`](https://github.com/ned2/dashpot/tree/199cba0e9077851ecbbf0cd176cec7c803997170)
+at `199cba0e`. In a checkout of that commit:
 
 ```bash
 uv sync --locked --group dev
@@ -291,6 +305,8 @@ uv run pytest -q -n 8 tests/test_codeflow.py
 
 The hand traces, questions, answer keys, trial reports, results and scripts
 are in
-[`scripts/experiments/map-910/`](https://github.com/ned2/dashpot/tree/4ed6519030114910733f1d9ce81a02eed2a4cea8/scripts/experiments/map-910)
-of the same commit. They were measured on Dashpot at `a6efc770` and snek at
-`e02280c`.
+[`scripts/experiments/map-910/`](https://github.com/ned2/dashpot/tree/199cba0e9077851ecbbf0cd176cec7c803997170/scripts/experiments/map-910)
+of the same commit. Its README says which script belongs to which question and
+what to change before running one. They were measured on Dashpot at `a6efc770`,
+except the wider check, at `57068c0a`, and on snek at `e02280c`. Keep the
+branch: it is never merged, and it is the only copy of the evidence.

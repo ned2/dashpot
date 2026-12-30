@@ -1469,7 +1469,8 @@ makes it:
   capabilities, of Dashpot's data access, and of tools Dashpot could build on or
   learn from, made to inform a decision or an implementation.
 - [`docs/spikes/`](docs/spikes/README.md) — dated, reproducible experiments
-  against a harness, GitHub, or the development suite, with their raw traces
+  against a harness, GitHub, or the development suite, or with a prototype, with
+  their raw traces
   indexed in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
 - [`docs/reviews/`](docs/reviews/README.md) — point-in-time reviews and audits
   of the codebase, its models, and its open Issues.
