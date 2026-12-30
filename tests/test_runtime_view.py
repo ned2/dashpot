@@ -18,6 +18,7 @@ from textual.widgets import Select, Static
 from app_harness import (
     PROJECT_ID,
     SequenceCollector,
+    await_runtime_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -87,10 +88,7 @@ async def open_runtime(
 ) -> RuntimeScreen:
     await wait_until(lambda: first_load_landed(app))
     await pilot.press(key_name)
-    await wait_until(lambda: isinstance(app.screen, RuntimeScreen))
-    screen = app.screen
-    assert isinstance(screen, RuntimeScreen)
-    return screen
+    return await await_runtime_screen(app)
 
 
 def event_table(app: DashpotApp) -> EventTable:
@@ -198,7 +196,7 @@ async def test_the_runtime_screen_opens_from_either_peer_screen_and_over_no_popu
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
         await pilot.press("e")
-        await wait_until(lambda: isinstance(app.screen, RuntimeScreen))
+        await await_runtime_screen(app)
         await pilot.press("escape")
         await wait_until(lambda: app.screen is app.query_screen)
 
@@ -259,9 +257,7 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
 
         await wait_until(lambda: "Runtime Stats" in highlighted())
         await pilot.press("enter")
-        await wait_until(lambda: isinstance(app.screen, RuntimeScreen))
-        screen = app.screen
-        assert isinstance(screen, RuntimeScreen)
+        screen = await await_runtime_screen(app)
         assert screen.tab == "stats"
         await pilot.press("escape")
         await wait_until(lambda: app.screen is app.query_screen)

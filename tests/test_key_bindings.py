@@ -20,6 +20,7 @@ import dashpot.ui
 from app_harness import (
     SequenceCollector,
     await_cleanup_preview,
+    await_runtime_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -46,7 +47,6 @@ from dashpot.ui.key_settings import (
 )
 from dashpot.ui.legend import LEGEND, LegendScreen
 from dashpot.ui.runtime_stats_view import RuntimeStatsPane, StatsSection, next_level
-from dashpot.ui.runtime_view import RuntimeScreen
 from helpers import required, wait_until
 from test_dashboard_cleanup import (
     BEFORE,
@@ -656,10 +656,8 @@ async def test_the_runtime_screen_names_and_obeys_the_keys_in_effect(
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press(keys["app.runtime-events"])
-        await wait_until(lambda: isinstance(app.screen, RuntimeScreen))
+        screen = await await_runtime_screen(app)
         await settle_screen(app, pilot, "the Runtime screen")
-        screen = app.screen
-        assert isinstance(screen, RuntimeScreen)
         header = screen.query_one("#runtime-header", Static)
         change = keys["runtime.change-level"]
         before = app.event_log.level
