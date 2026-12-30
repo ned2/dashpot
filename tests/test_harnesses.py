@@ -12,7 +12,6 @@ from dashpot.sessions.harnesses import (
     CLAUDE_CODE,
     CODEX,
     OPENCODE,
-    OPENCODE_ACCEPTED_VERSION,
     SESSION_OVERRIDE_VARIABLE,
     HarnessError,
     SessionIdentityClaim,
@@ -264,6 +263,32 @@ def test_claude_code_adapter_claims_session_identity_with_its_host_pid() -> None
     assert without_pid.pid is None
 
 
+@pytest.mark.parametrize(
+    ("command", "hosts"),
+    [
+        ("opencode", True),
+        ("opencode.exe", True),
+        # OpenCode Desktop's bundled server; macOS reports the whole path.
+        ("opencode-cli", True),
+        ("/Applications/OpenCode.app/Contents/Resources/opencode-cli", True),
+        # Other executables of OpenCode's, and names that only resemble one.
+        ("opencode-desktop", False),
+        ("opencode-pty", False),
+        ("opencode-client", False),
+        ("my-opencode-cli", False),
+        ("node", False),
+    ],
+)
+def test_opencode_adapter_accepts_each_name_its_server_is_installed_under(
+    command: str, hosts: bool
+) -> None:
+    process = ProcessIdentity(4100, 1, command, STARTED, "opencode-cli serve")
+
+    assert OPENCODE.is_host_process(process) is hosts
+    assert not CODEX.is_host_process(process)
+    assert not CLAUDE_CODE.is_host_process(process)
+
+
 def test_opencode_adapter_hosts_only_the_opencode_backend() -> None:
     backend = ProcessIdentity(
         4100, 1, "opencode", STARTED, "/home/person/.opencode/bin/opencode serve"
@@ -299,6 +324,13 @@ def test_opencode_adapter_hosts_only_the_opencode_backend() -> None:
             "opencode",
             "/home/a person/.opencode/bin/opencode serve --stdio --port 0",
             "standalone",
+        ),
+        # The server OpenCode Desktop starts, from the copy it stages.
+        (
+            "opencode-cli",
+            "/home/a person/.local/share/rune-opencode.stable/cli/2.7.0-x64-0a1b2c3d4e5f/"
+            "opencode-cli serve --service",
+            "shared-service",
         ),
         # A server a person started for ``--server <url>`` is neither.
         (
@@ -395,7 +427,7 @@ def test_opencode_shell_refusal_says_which_shell_it_is() -> None:
         v1 = opencode_shell_refusal(refused, in_opencode=in_opencode)
         assert v1 is not None
         assert "runs in OpenCode v1, and Dashpot observes OpenCode v2 only" in v1
-        assert f"install OpenCode {OPENCODE_ACCEPTED_VERSION}" in v1
+        assert "install OpenCode 2.x and run" in v1
     other = {"DASHPOT_OPENCODE_REFUSAL": "another"}
     assert opencode_shell_refusal(other, in_opencode=False) is None
     # A v1 shell carries the refusal before any pid it might also have.

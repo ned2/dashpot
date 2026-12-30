@@ -1277,10 +1277,11 @@ session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.
 
 An OpenCode server, the process named `opencode` (`opencode.exe` from the
-npm package), is the Host Process of every session it serves, and is never
-exclusive to one. It sets up one plugin instance, a Publisher Generation, per
-location it serves; every instance sees every event of the server, and the
-instances share one registry that publishes each event once:
+npm package, `opencode-cli` when OpenCode Desktop started it), is the Host
+Process of every session it serves, and is never exclusive to one. It sets up
+one plugin instance, a Publisher Generation, per location it serves; every
+instance sees every event of the server, and the instances share one registry
+that publishes each event once:
 
 | How the session runs | Host Process | How it ends |
 | --- | --- | --- |
@@ -1297,6 +1298,22 @@ OpenCode session's tmux pane by that record alone
 [ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)).
 The record says nothing about the session's state, and no session is listed
 for it.
+
+OpenCode has other clients, and which sessions Dashpot observes depends on the
+server a client uses. This table is read from OpenCode's source at 2.7.0 and
+Dashpot's own. No run has measured any of these clients:
+
+| Client | Its server | In Dashpot |
+| --- | --- | --- |
+| OpenCode Desktop on Linux | The shared service. At launch, a stable Desktop joins a service of its own release, and otherwise [replaces the running one or starts one](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/desktop/apps/desktop/src/workspace/servers/sidecar/mod.rs#L697), from its bundled [`opencode-cli`](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/desktop/apps/desktop/src/workspace/servers/sidecar/cli.rs#L170-L172). Quitting Desktop leaves the service running, unless its setting for that is off | Observed, as is a terminal that joins that service. Desktop's window is no terminal for `Enter` to show |
+| A browser or phone, through [`opencode pair`](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/commands/handlers/pair.ts) | The shared service | Observed, with no terminal for `Enter` to show |
+| The [VS Code extension](https://github.com/anomalyco/opencode/blob/v2.7.0/sdks/vscode/src/extension.ts) | The shared service: it runs `opencode` in an editor terminal | Observed as any TUI is |
+| An editor that runs [`opencode acp`](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/cli/src/commands/handlers/acp.ts) | A private `opencode serve --stdio`, which ends with the editor's connection | Observed as `standalone`, so it neither moves itself nor leads Workers, and with no terminal for `Enter` to show |
+| A client given `--server <url>` of an `opencode serve` on this machine | That server | Observed as `unknown`, so it neither moves itself nor leads Workers |
+| A client of a server on another machine | That server | Not observed here. Only a Dashpot running on that machine could observe it |
+
+Observed does not mean supported: the list of what is not supported, at the end
+of this section, gives each reason.
 
 In the dashboard, an OpenCode session's state means:
 
@@ -1475,10 +1492,15 @@ person.
 
 Not supported, each for its reason:
 
-- **`--server <url>`, local or remote, ACP (`opencode acp`), and the web,
-  desktop and editor clients.** Not measured yet;
-  [#455](https://github.com/ned2/dashpot/issues/455) tracks supporting
-  them. `opencode web` is a v1 entry point.
+- **`--server <url>`, local or remote, ACP (`opencode acp`), and the web
+  and editor clients.** Not measured, though the table above says which are
+  observed. [#455](https://github.com/ned2/dashpot/issues/455) tracks
+  supporting them, and waits until someone opens an Issue about using ACP,
+  `--server` or a remote server with Dashpot. `opencode web` is a v1 entry
+  point.
+- **OpenCode Desktop.** Not measured: Dashpot accepts the `opencode-cli` it
+  starts as a Host Process, by the source, and has not been run with Desktop
+  itself.
 - **The SDK's own embedded server.** No user need, and whether it loads the
   plugin, and which process is its Host Process, is unknown.
 - **Workspaces**, a location with a `workspaceID`. No user need.

@@ -11,6 +11,7 @@ import os
 import shutil
 import subprocess
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -940,6 +941,8 @@ def registered(state: Path, document: str) -> Path:
     ("observed", "running"),
     [
         (ProcessPresent(SERVICE), ""),
+        # As OpenCode Desktop's bundled executable starts it.
+        (ProcessPresent(replace(SERVICE, command="opencode-cli")), ""),
         (
             ProcessUnobservable(SERVICE.pid, "ps-timeout"),
             ", could not be observed (ps-timeout)",

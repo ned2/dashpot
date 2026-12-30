@@ -103,6 +103,20 @@ SHELL_DAEMON = ProcessIdentity(
     "opencode-pty daemon --runtime-dir /home/person/.local/state/opencode/pty "
     "--name ef66d0ad-875b-4378-859b-97c7b50dc297",
 )
+# The shared service as OpenCode Desktop starts it, and the window that does,
+# which Desktop's Linux package installs as ``/usr/bin/opencode``. Read from the
+# 2.7.0 source, not recorded from a run.
+DESKTOP_WINDOW = ProcessIdentity(
+    4500, 1, "opencode", "Thu Oct 01 09:00:00 2026", "/usr/bin/opencode"
+)
+DESKTOP_SERVER = ProcessIdentity(
+    4510,
+    4500,
+    "opencode-cli",
+    "Thu Oct 01 09:00:05 2026",
+    "/home/person/.local/share/rune-opencode.stable/cli/2.7.0-x64-0a1b2c3d4e5f/"
+    "opencode-cli serve --service",
+)
 ROOT = "ses_f05e57dcaffegJ87K4r5rjvjSs"
 CHILD = "ses_f05e56ef6ffevvmI30laCCAoGe"
 FORK = "ses_f05e56a73ffeklp3IYeT79oPjQ"
@@ -329,6 +343,30 @@ def test_a_server_the_npm_install_names_opencode_exe_is_the_host_process(
     )
 
     assert Server(below(npm), host=npm).turn(project) == "accepted"
+
+
+@pytest.mark.parametrize(
+    "ancestry",
+    [
+        pytest.param((DESKTOP_SERVER, DESKTOP_WINDOW), id="desktop-running"),
+        pytest.param((DESKTOP_SERVER,), id="desktop-quit"),
+    ],
+)
+def test_the_server_opencode_desktop_starts_is_the_host_process(
+    project: Path,
+    below: Callable[..., ProcessLookup],
+    ancestry: tuple[ProcessIdentity, ...],
+) -> None:
+    server = Server(below(*ancestry), host=DESKTOP_SERVER)
+
+    assert server.turn(project) == "accepted"
+
+    (run,) = runs(project, server.lookup)
+    assert (run.harness, run.state) == ("opencode", "running")
+    # The window is named as a server is, but stands above the real one.
+    stored = record(project)
+    assert stored is not None
+    assert stored["sessionProcess"]["pid"] == DESKTOP_SERVER.pid
 
 
 @pytest.mark.parametrize(
@@ -1989,6 +2027,21 @@ def test_status_names_the_shared_service_as_a_confirmed_sessions_host(
         "OpenCode environment), confirmed by its live hook record",
         f"OpenCode Host Process mode: shared-service (pid {SERVER.pid}, the "
         "shared 'opencode serve --service')",
+    ]
+
+
+def test_status_names_the_service_opencode_desktop_started_as_shared(
+    tmp_path: Path, project: Path, below: Callable[..., ProcessLookup]
+) -> None:
+    server = Server(below(DESKTOP_SERVER, DESKTOP_WINDOW), host=DESKTOP_SERVER)
+    server.turn(project)
+
+    lines = claimed_here(tmp_path, project, server.lookup, server.claim())
+
+    assert lines[0].endswith("confirmed by its live hook record")
+    assert lines[1:] == [
+        f"OpenCode Host Process mode: shared-service (pid {DESKTOP_SERVER.pid}, "
+        "the shared 'opencode serve --service')"
     ]
 
 
