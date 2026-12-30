@@ -1278,9 +1278,11 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
         "A foreground shell that reaches its timeout moves to the background"
     ) in flowed
     assert "`timeout: 0` means the 2 minutes too" in flowed
-    assert "with `background: true` and no `timeout`" in flowed
-    assert "but not while a command runs there" in flowed
-    assert "unmeasured" not in flowed
+    assert "with `background: true`, and sets no `timeout`" in flowed
+    assert "but not while a session there has a command running" in flowed
+    assert "Since OpenCode 2.7.0 you hear nothing then" in flowed
+    assert "the hand-back is the latest text that opens with one" in flowed
+    assert "Before 2.7.0 you get a message each time the worker goes idle" in flowed
     assert "an idle Issue with no message is not a hand-back" in flowed
     assert "A shell started with `persistent: true` holds nothing back" in flowed
     assert "the agent refuses a worker those too" in flowed

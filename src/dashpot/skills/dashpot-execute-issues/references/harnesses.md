@@ -1024,13 +1024,17 @@ A worker can end its turn while its reviewer or a background shell still
 runs. Since OpenCode 2.7.0 you hear nothing then: the message comes once all
 of that has ended and the worker has finished the turns it woke for, and it
 holds the final text of each of those turns, the last one last (measured on
-2.7.0). Meanwhile the worker's Issue reads idle, as **Worker ID** says, so an
-idle Issue with no message is not a hand-back. If one stays that way, a
-background shell that never ends, such as a server, may be holding it:
-`<dashpot> worktree check <worktree-path>` names the processes running in the
-Worktree. A failed or cancelled turn is reported at once (source, OpenCode
-2.7.0). A shell started with `persistent: true` holds nothing back: the
-message comes while it still runs, and another when it ends (measured on
+2.7.0). So look for the key line at the start of each of those texts, not
+only of the message: the hand-back is the latest text that opens with one.
+
+Meanwhile the worker's Issue reads idle, as **Worker ID** says, so an idle
+Issue with no message is not a hand-back. If one stays that way, a command
+that never ends, such as a server, may be holding it: `<dashpot> worktree
+check <worktree-path>` names the processes running in the Worktree. If what
+runs is neither a gate nor a CI watch, resume the worker and have it stop
+the command. A failed or cancelled turn is reported at once (source,
+OpenCode 2.7.0). A shell started with `persistent: true` holds nothing back:
+the message comes while it still runs, and another when it ends (measured on
 2.7.0).
 
 Before 2.7.0 you get a message each time the worker goes idle. A state of
@@ -1045,17 +1049,18 @@ background and goes on, and its end wakes the worker. The timeout is 2
 minutes unless the call sets `timeout`, which can be 10 minutes at most, and
 `timeout: 0` means the 2 minutes too (measured on 2.6.7 and 2.7.0; the 10
 minutes documented). So a worker runs its gates and CI watches with
-`background: true` and no `timeout`, which would stop the command there
-(documented by OpenCode 2.7.0). A gate may take longer than an hour:
-OpenCode unloads a session's location after an hour without activity, but
-not while a command runs there, in the foreground or the background
-(measured on 2.6.7 and 2.7.0 with the hour set to one minute; since 2.1.2 by
-source). Before 2.1.2 it interrupts a foreground command at about the hour
-(measured on 2.0.22). A background shell outlives the turn that started it.
-Dashpot does not list it, and Cleanup shows it only as a process in the
-Worktree, so a worker waits for its background shells before handing back.
-From 2.7.0 it starts a server the Issue needs with `persistent: true`, and
-stops it before handing back. Add these to the brief's gotchas.
+`background: true`, and sets no `timeout`: on a background command a timeout
+stops it (documented by OpenCode 2.7.0). A gate may take longer than an
+hour: OpenCode unloads a location after an hour without activity, but not
+while a session there has a command running, in the foreground or the
+background, whatever directory the command runs in (measured on 2.6.7 and
+2.7.0 with the hour set to one minute, the other directory on 2.7.0 only;
+since 2.1.2 by source). Before 2.1.2 it interrupts a foreground command at
+about the hour (measured on 2.0.22). A background shell outlives the turn
+that started it. Dashpot does not list it, and Cleanup shows it only as a
+process in the Worktree, so a worker waits for its background shells before
+handing back, and stops any server it started. Add these to the brief's
+gotchas.
 
 **Stopping.** Deleting your session deletes its running workers. Stopping
 the OpenCode service stops every session.

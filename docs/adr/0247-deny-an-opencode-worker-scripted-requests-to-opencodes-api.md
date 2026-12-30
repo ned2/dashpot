@@ -18,8 +18,8 @@ One permission action covers them all, `opencode_api`, with the method and path
 as its resource, and OpenCode's base policy allows it.
 
 Checking 2.7.0 ([#935](https://github.com/ned2/dashpot/issues/935)), a trial of
-the self-move acceptance run had a worker without this deny make two such
-requests. It created a session under the `build` agent in another Worktree, and
+the self-move acceptance run, whose trace is not retained, had a worker without
+this deny make two such requests. It created a session under the `build` agent in another Worktree, and
 it switched its own session to `build`. The `subagent` rules then no longer
 applied to it: it launched a `general` Sub-agent, which moved the lead's session
 to another Worktree.
