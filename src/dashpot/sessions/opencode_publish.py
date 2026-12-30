@@ -23,7 +23,10 @@ last cleanup; this module decides what they mean (ADR 0090):
   own received, is written as an execution's start is, so a turn a restarted
   server resumed reads running (ADR 0218);
 - a root's move that no plugin instance received, found once one is set up,
-  is written as a move, and as saying nothing of the session's turn (ADR 0244).
+  is written as a move, and as saying nothing of the session's turn (ADR 0244);
+- an execution's end that no plugin instance received, a root's or a child's,
+  is written as a received one is, where the record still has it running
+  (ADR 0251).
 
 A publication is written to the hook store of the Worktree holding its root
 session's OpenCode location, under that store's Publisher Record lock, so
@@ -77,7 +80,9 @@ from .processes import (
 from .session_matching import session_storage_key
 
 PLUGIN_PROTOCOL = 2
-RequestKind = Literal["register", "event", "busy", "moved", "gone", "unobserved"]
+RequestKind = Literal[
+    "register", "event", "busy", "ended", "moved", "gone", "unobserved"
+]
 EventType = Literal[
     "session.created",
     "session.forked",
@@ -181,7 +186,8 @@ class PluginRequest(PublishedModel):
     def _complete(self) -> Self:
         if self.kind == "register" and self.location is None:
             raise ValueError("a registration names its instance's location")
-        if self.kind in {"event", "busy", "moved", "gone"} and self.session is None:
+        about_session = {"event", "busy", "ended", "moved", "gone"}
+        if self.kind in about_session and self.session is None:
             raise ValueError(f"a {self.kind} publication names its session")
         if (
             self.kind in {"busy", "moved"}
@@ -500,17 +506,21 @@ def _route(session: PluginSession, to: str | None) -> Route | None:
 def _publish(
     request: PluginRequest, host: ProcessIdentity, lookup: ProcessLookup
 ) -> OpenCodeOutcome:
-    """Write one session's event, catch-up or recovered deletion, under its store's lock."""
+    """Write one session's event, or what the plugin found it missed, under its store's lock."""
     session, event = request.session, request.event
     if session is None:
         # Unreachable past validation, which requires it here.
         return _acknowledge("rejected", "incomplete-publication")
     child = session.id != session.root
     caught_up = request.kind == "busy"
+    missed_end = request.kind == "ended"
     if caught_up:
         # Its execution began before any instance of this server listened, so
         # it is written as the start none of them received (ADR 0218).
         name = TRANSLATION["session.execution.started"][0]
+    elif missed_end:
+        # However it ended, it is written as the end no instance received.
+        name = TRANSLATION["session.execution.succeeded"][1 if child else 0]
     elif event is None:
         # A recovered deletion: OpenCode answered that it has no such session.
         name = "SubagentStop" if child else "SessionEnd"
@@ -537,6 +547,8 @@ def _publish(
             return _acknowledge("stale")
         if caught_up and _reads_running(route.place.store, session.root, host):
             return _acknowledge("stale")
+        if missed_end and not _lists_turn(route.place.store, session, host):
+            return _acknowledge("stale")
         if (
             name == "PermissionReplied"
             and event is not None
@@ -553,8 +565,11 @@ def _publish(
             return _acknowledge("stale")
         names: list[str] = []
         if name is not None:
-            if session.root not in record.deleted and _begins_incarnation(
-                route.place.store, session.root, host, name
+            # A missed end says nothing of a root another Host Process runs.
+            if (
+                not missed_end
+                and session.root not in record.deleted
+                and _begins_incarnation(route.place.store, session.root, host, name)
             ):
                 names.append("SessionStart")
             if name != "SessionStart" or not names:
@@ -580,8 +595,8 @@ def _publish(
             )
             for written in names
         )
-        # A catch-up and a permission event carry no sequence, so the session's
-        # next event is judged against the last one published.
+        # A catch-up, a missed end and a permission event carry no sequence, so
+        # the session's next event is judged against the last one published.
         if request.kind == "gone" or sequence is not None:
             sessions = dict(record.sessions)
             deleted = list(record.deleted)
@@ -801,6 +816,27 @@ def _reads_running(store: Path, root: str, host: ProcessIdentity) -> bool:
     """
     record = _observed_here(store, root, host)
     return record is not None and record.state == "running"
+
+
+def _lists_turn(store: Path, session: PluginSession, host: ProcessIdentity) -> bool:
+    """Whether the record ``store`` holds still has ``session``'s turn running on ``host``.
+
+    A Sub-agent's turn is its place among the root's live Sub-agents, which
+    ``host`` may run under a root another Host Process does (ADR 0107). A root
+    marked unobserved keeps its mark: its next event settles it, and an end
+    written before that would forget the Sub-agents still working (ADR 0090).
+    """
+    if session.id == session.root:
+        return _reads_running(store, session.root, host)
+    records, _unreadable = stored_session_records([store], "opencode", session.root)
+    if not records:
+        return False
+    record = records[0].record
+    process = record.session_process
+    here = process is not None and process.identity.key == host.key
+    if here and record.session_process_unobservable is not None:
+        return False
+    return session.id in subagents_hosted_by(record, SessionProcessRecord.of(host))
 
 
 def _hook_event(

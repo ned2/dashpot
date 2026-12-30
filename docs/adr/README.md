@@ -156,7 +156,7 @@ of date.
 | 0215 | [Open a Stats figure's events through the filter that counted them](0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md) | amended | [0216](0216-read-the-event-log-files-on-the-events-tab.md) |
 | 0216 | [Read the Event Log files on the Events tab](0216-read-the-event-log-files-on-the-events-tab.md) | accepted | — |
 | 0217 | [Override dashboard keys one action at a time](0217-override-dashboard-keys-one-action-at-a-time.md) | accepted | — |
-| 0218 | [Catch up on the turns OpenCode is running when the plugin loads](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) | amended | [0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md) |
+| 0218 | [Catch up on the turns OpenCode is running when the plugin loads](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) | amended | [0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md), [0251](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md) |
 | 0219 | [Show an OpenCode session waiting on a permission ask as asking](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md) | amended | [0223](0223-show-a-claude-code-session-at-a-permission-prompt-as-asking-by-a-mod.md), [0249](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md) |
 | 0220 | [Find an OpenCode session's pane by a record its terminal client keeps](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md) | accepted | — |
 | 0221 | [Never renew a gh login in a check that can be stopped](0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md) | accepted | — |
@@ -184,3 +184,4 @@ of date.
 | 0248 | [Refuse a Worktree base that does not hold its Local Issue](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md) | accepted | — |
 | 0249 | [Show a Worker that its harness names as asking as asking](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md) | accepted | — |
 | 0250 | [Install OpenCode's integration where `OPENCODE_CONFIG_DIR` points](0250-install-opencodes-integration-where-opencode-config-dir-points.md) | accepted | — |
+| 0251 | [Publish the end of an OpenCode turn that no plugin instance received](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md) | accepted | — |

@@ -142,6 +142,28 @@ def resumed_by_a_standalone_client(main: Path) -> tuple[Server, Server]:
 
 
 @pytest.mark.usefixtures("shell")
+def test_a_missed_end_reaches_only_the_turns_its_own_server_runs(
+    worktrees: list[Path],
+) -> None:
+    main, linked = worktrees
+    service, client = resumed_by_a_standalone_client(main)
+    before = record(main, ROOT)
+
+    # Neither server's plugin can end what the other one runs.
+    assert service.ended(main).result == "stale"
+    assert client.ended(main, CHILD, ROOT).result == "stale"
+    assert record(main, ROOT) == before
+
+    assert service.ended(main, CHILD, ROOT).written == ("SubagentStop",)
+
+    # The root's turn goes on, and in the client's server.
+    after = record(main, ROOT)
+    assert (after["state"], after["liveSubagents"]) == ("running", [])
+    assert after["sessionProcess"]["pid"] == CLIENT.pid
+    assert sub_agent_blockers(linked, worktrees, alive(SERVICE, CLIENT)) == []
+
+
+@pytest.mark.usefixtures("shell")
 def test_a_standalone_resume_keeps_the_services_child_until_it_stops(
     worktrees: list[Path],
 ) -> None:

@@ -1345,6 +1345,11 @@ In the dashboard, an OpenCode session's state means:
   resumed Sub-agent is not listed again until it starts another turn
   ([ADR 0218](adr/0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md),
   [measured at 2.6.7](agent-harness-server-client-reference.md#a-service-restart-with-turns-running-at-267)).
+  A turn that ended in the gap of a reload, a root's or a Sub-agent's, is over
+  here too once the plugin has loaded again. Where OpenCode does not say clearly
+  that it ended, it goes on reading running until that session next finishes a
+  turn or the server exits
+  ([ADR 0251](adr/0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md)).
 - **Unknown.** When the server's last plugin instance is cleaned up and none
   is set up again within a second, as when the plugin is removed, its running
   sessions, and those holding Sub-agents, read unknown while the server runs,
@@ -1356,7 +1361,7 @@ In the dashboard, an OpenCode session's state means:
   Cleanup names that server. `opencode reload` cleans every instance up
   before setting any up again, but at 2.0.22 sets them up within that
   second, so a reload changes no session's state but that of one asking,
-  whose asks it cancels. As for every harness, unknown also means Dashpot
+  whose asks it cancels, and of one whose turn ends meanwhile. As for every harness, unknown also means Dashpot
   cannot observe the server at all.
 - **Gone.** The server exited. A bound run is listed as an
   [Orphaned Agent Run](domain-language.md) (`◌`) under the gone server

@@ -7,14 +7,15 @@ activity to its root and a move by where its session was, prepares every
 shell, marks the server unobserved when its last instance goes, recovers a
 deletion no instance received, and bounds its queues and helpers; and to
 what ADR 0218 adds, the catch-up of the turns already running when it loads;
-to what ADR 0219 adds, the permission asks it publishes and settles; and to
-what ADR 0244 adds, the moves made while no instance was loaded.
+to what ADR 0219 adds, the permission asks it publishes and settles; to what
+ADR 0244 adds, the moves made while no instance was loaded; and to what ADR 0251
+adds, the turns that ended in that time.
 The fake server's events, sessions and errors take the shapes the #405 trace
 recorded at OpenCode 2.0.22; a missing session's error is also given the tag
 OpenCode 2.6.0 renamed it to (#759), and a session's execution times and
 `wait` behave as the #526 trace recorded at 2.6.7, except that a turn of
-another process on the same data is OpenCode's source's. A permission event's
-shape is the #527 trace's, at 2.6.7.
+another process on the same data is OpenCode's source's, and so are the times of a
+reverted session. A permission event's shape is the #527 trace's, at 2.6.7.
 """
 
 from __future__ import annotations
@@ -41,7 +42,8 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node
 # anything else accepted, after STUB_DELAY_MS (only for an event of
 # STUB_SLOW_TYPE, when that is set), save that it never answers the first
 # publication of an event of STUB_LOSE_FIRST, or the first request of that
-# kind, nor any request of STUB_REFUSED_KIND. Each invocation is logged with
+# kind, nor any request of STUB_REFUSED_KIND. It answers one of STUB_STALE_KIND
+# as stale. Each invocation is logged with
 # when it started, so a test can read what the plugin sent and when.
 STUB = """#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -60,7 +62,7 @@ process.stdin.on("end", () => {
   const answer =
     request.kind === "register"
       ? { result: "accepted", sessions: JSON.parse(process.env.STUB_SESSIONS ?? "[]") }
-      : { result: "accepted" };
+      : { result: request.kind === process.env.STUB_STALE_KIND ? "stale" : "accepted" };
   if (lost) process.exit(1);
   const slow = process.env.STUB_SLOW_TYPE;
   const delay = slow && request.event?.type !== slow ? 0 : Number(process.env.STUB_DELAY_MS ?? 0);
@@ -539,6 +541,137 @@ if (scenario === "guard") {
   emit("session.execution.interrupted", "ses_child");
   await until((requests) => requests.some((request) => request.event?.type === "session.execution.interrupted"));
   await cleanup();
+} else if (scenario.startsWith("missed-end")) {
+  // Turns this server's instances saw start, and a reload that sets the next
+  // instance up before the last one's cleanup marks anything, which a
+  // publication under way holds up.
+  const quiet = (id, times = {}) => Object.assign(sessions.get(id), { idle: Date.now(), running: false, ...times });
+  const start = (id) => {
+    const busy = Date.now();
+    Object.assign(sessions.get(id), { busy, running: true });
+    emit("session.execution.started", id, { created: busy });
+  };
+  const begin = (id, parentID) => {
+    sessions.set(id, { location: "/repo", parentID, idle: Date.now() - 5000 });
+    emit("session.created", id, { location: "/repo", data: { location: at("/repo"), parentID } });
+    start(id);
+  };
+  const reload = async (gap, location = "/repo") => {
+    emit("session.created", "ses_slow", { location: "/repo", data: { location: at("/repo") } });
+    await until((requests) => requests.some((request) => request.session?.id === "ses_slow"));
+    const cleaning = first();
+    gap();
+    const next = await plugin.setup(context(location));
+    return async () => {
+      await cleaning;
+      return next;
+    };
+  };
+  let first = await plugin.setup(context("/repo"));
+  await until(count("register"));
+  if (scenario === "missed-end") {
+    const ids = ["ses_root", "ses_busy", "ses_again", "ses_twice", "ses_other", "ses_reverted", "ses_unread"];
+    for (const id of ids) begin(id);
+    begin("ses_child", "ses_busy");
+    begin("ses_working", "ses_busy");
+    await until((requests) => count("event")(requests) >= 18);
+    const settled = await reload(() => {
+      // One root's turn ends, and a Sub-agent's of a root that works on. One
+      // ends and starts again; one does, and ends again; the times of one tell
+      // of another server's turn, which ended while this one's goes on; one's
+      // no longer tell of its turn; and one cannot be read.
+      const now = Date.now();
+      quiet("ses_root");
+      quiet("ses_child");
+      Object.assign(sessions.get("ses_again"), { idle: now, busy: now + 1 });
+      quiet("ses_twice", { busy: now + 1, idle: now + 2 });
+      quiet("ses_other", { running: true });
+      quiet("ses_reverted", { busy: 5, idle: 5 });
+      quiet("ses_unread");
+      broken.add("ses_unread");
+    });
+    first = await settled();
+    await until((requests) => count("ended")(requests) >= 3);
+    // Past the time a session has to be let go.
+    await sleep(3300);
+    result.aborted = aborted;
+    // The end arrives late, then the next turn's start, and another instance.
+    emit("session.execution.succeeded", "ses_root", { created: sessions.get("ses_root").idle });
+    start("ses_root");
+    const other = await plugin.setup(context("/repo/wt"));
+    await until((requests) => count("event")(requests) >= 20);
+    await sleep(500);
+    await other();
+  } else if (scenario === "missed-end-raced") {
+    // While a load asks, one turn's end arrives, and one's end and next start.
+    begin("ses_root");
+    begin("ses_replaced");
+    await until((requests) => count("event")(requests) >= 4);
+    const settled = await reload(() => {
+      quiet("ses_root");
+      quiet("ses_replaced");
+      reading = async () => sleep(150);
+    });
+    for (const id of ["ses_root", "ses_replaced"]) {
+      emit("session.execution.succeeded", id, { created: sessions.get(id).idle });
+    }
+    emit("session.execution.started", "ses_replaced", { created: Date.now() + 1 });
+    first = await settled();
+    await sleep(800);
+  } else if (scenario === "missed-end-refused") {
+    // A helper that does not take it: the end that arrives later is published,
+    // and the one that never does is found again by the next load.
+    begin("ses_root");
+    begin("ses_heard");
+    await until((requests) => count("event")(requests) >= 4);
+    const settled = await reload(() => {
+      quiet("ses_root");
+      quiet("ses_heard");
+    });
+    first = await settled();
+    await until((requests) => count("ended")(requests) >= 2);
+    emit("session.execution.succeeded", "ses_heard", { created: sessions.get("ses_heard").idle });
+    await until((requests) => requests.some((request) => request.event?.type === "session.execution.succeeded"));
+    await sleep(800);
+    result.first = logged().filter((request) => request.kind === "ended").map((request) => request.session.id);
+    const other = await plugin.setup(context("/repo/wt"));
+    await sleep(1200);
+    await other();
+  } else if (scenario === "missed-end-moved") {
+    // It was moved as well, and is shown where it was until its next event.
+    begin("ses_root");
+    await until((requests) => count("event")(requests) >= 2);
+    const settled = await reload(() => quiet("ses_root", { location: "/repo/wt" }), "/repo/wt");
+    first = await settled();
+    await until(count("ended"));
+    await sleep(500);
+    start("ses_root");
+    await until(count("moved"));
+    await sleep(500);
+  } else if (scenario === "missed-end-full-queue") {
+    begin("ses_root");
+    begin("ses_child", "ses_root");
+    await until((requests) => count("event")(requests) >= 4);
+    const settled = await reload(() => quiet("ses_child"));
+    for (let step = 0; step < 20; step++) {
+      emit(step % 2 ? "session.execution.started" : "session.execution.succeeded", "ses_root");
+    }
+    first = await settled();
+    await until(count("ended"));
+  } else if (scenario === "missed-end-older-registry") {
+    // As a plugin from before missed ends keeps each session's turn.
+    begin("ses_root");
+    await until((requests) => count("event")(requests) >= 2);
+    const { turns } = globalThis[Symbol.for("dashpot.opencode.registry.v2")];
+    const settled = await reload(() => {
+      turns.set("ses_root", { at: turns.get("ses_root").at, caughtUp: false });
+      quiet("ses_root");
+    });
+    first = await settled();
+    await sleep(800);
+  }
+  result.kinds = logged().map((request) => request.kind);
+  await first();
 } else if (scenario.startsWith("unheard-")) {
   // Sessions this server's instances knew at /repo, each moved to /repo/wt or
   // deleted while no instance is loaded.
@@ -1496,6 +1629,134 @@ def test_a_session_that_ended_and_moved_unheard_is_left_to_its_next_event(
 
     assert "moved" not in result["settled"]
     assert "busy" not in result["settled"]
+    # The last cleanup marked it, so it reads unknown until then.
+    assert "ended" not in result["settled"]
+
+
+def ended(requests: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+    """The turns published as having ended unheard: session, root and location."""
+    return sorted(
+        (
+            request["session"]["id"],
+            request["session"]["root"],
+            request["session"]["location"],
+        )
+        for request in requests
+        if request["kind"] == "ended"
+    )
+
+
+# Every publication takes long enough to hold the last cleanup's marking up.
+SLOW = {"STUB_DELAY_MS": "300"}
+
+
+def test_a_load_publishes_the_ends_of_known_turns_that_no_instance_received(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "missed-end", **SLOW)
+
+    assert "unobserved" not in result["kinds"]
+    # Neither the turns that still run, one of them begun unheard, nor those of
+    # which OpenCode does not clearly say that they are over.
+    assert ended(requests) == [
+        ("ses_child", "ses_busy", "/repo"),
+        ("ses_root", "ses_root", "/repo"),
+        ("ses_twice", "ses_twice", "/repo"),
+    ]
+    assert [session["id"] for session in caught_up(requests)] == ["ses_again"]
+    (missed,) = [
+        request
+        for request in requests
+        if request["kind"] == "ended" and request["session"]["id"] == "ses_root"
+    ]
+    # It is no event: it names none, and claims no sequence.
+    assert "event" not in missed
+    # An end received after it publishes nothing more, and the next turn does.
+    assert [entry[0] for entry in told(requests, "ses_root")] == [
+        "session.created",
+        "session.execution.started",
+        "ended",
+        "session.execution.started",
+    ]
+    # It let go of the `wait` of each session this process still runs.
+    assert result["aborted"] == 2
+
+
+def test_an_end_that_arrives_while_a_load_asks_settles_its_turn_itself(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "missed-end-raced", **SLOW)
+
+    assert ended(requests) == []
+    assert [entry[0] for entry in told(requests, "ses_root")][2:] == [
+        "session.execution.succeeded"
+    ]
+    assert [entry[0] for entry in told(requests, "ses_replaced")][2:] == [
+        "session.execution.succeeded",
+        "session.execution.started",
+    ]
+
+
+def test_a_missed_end_an_older_helper_refuses_loses_no_end_that_is_received(
+    tmp_path: Path,
+) -> None:
+    # It exits with no acknowledgment, as for any request it cannot read.
+    result, requests = drive(
+        tmp_path, "missed-end-refused", STUB_REFUSED_KIND="ended", **SLOW
+    )
+
+    assert sorted(result["first"]) == ["ses_heard"] * 2 + ["ses_root"] * 2
+    assert [entry[0] for entry in told(requests, "ses_heard")][2:] == [
+        "ended",
+        "ended",
+        "session.execution.succeeded",
+    ]
+    # The turn still not known to be over is found again by the next load.
+    assert [entry[0] for entry in told(requests, "ses_root")][2:] == ["ended"] * 4
+
+
+def test_a_missed_end_the_helper_wrote_nothing_for_hides_no_end_that_is_received(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(
+        tmp_path, "missed-end-refused", STUB_STALE_KIND="ended", **SLOW
+    )
+
+    assert sorted(result["first"]) == ["ses_heard", "ses_root"]
+    assert [entry[0] for entry in told(requests, "ses_heard")][2:] == [
+        "ended",
+        "session.execution.succeeded",
+    ]
+    # The helper answered, so no later load asks again.
+    assert [entry[0] for entry in told(requests, "ses_root")][2:] == ["ended"]
+
+
+def test_a_turn_that_ended_unheard_ends_where_its_session_was_last_known(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "missed-end-moved", **SLOW)
+
+    # Its record is there, and its next event publishes the move first.
+    assert told(requests, "ses_root")[2:] == [
+        ("ended", "/repo", None),
+        ("moved", "/repo", "/repo/wt"),
+        ("session.execution.started", "/repo/wt", None),
+    ]
+
+
+def test_a_full_queue_refuses_no_missed_end(tmp_path: Path) -> None:
+    _result, requests = drive(tmp_path, "missed-end-full-queue", STUB_DELAY_MS="150")
+
+    assert ended(requests) == [("ses_child", "ses_root", "/repo")]
+
+
+def test_a_reload_after_an_upgrade_ends_no_turn_the_older_plugin_knew(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(tmp_path, "missed-end-older-registry", **SLOW)
+
+    # It kept only when each turn last changed, not whether that was its start.
+    assert ended(requests) == []
 
 
 def test_a_deletion_after_no_instance_was_loaded_goes_where_its_record_is(
