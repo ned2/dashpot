@@ -164,8 +164,9 @@ Details that matter:
   mixed repository it indexes
   [only the dominant language](https://github.com/AbakahAlexander/codeview/blob/main/docs/reference.md),
   so run it once per subproject.
-- **CodeWizh** has a `path` command that can start from an HTTP route, such as
-  `GET /records`. With srcly's, it is the nearest thing found to a call-path query.
+- **CodeWizh** has a `path` command that takes both ends of a call path. The start
+  can be an HTTP route, as in `path 'GET /records' Clean`. It is the only query for
+  a call path from A to B that was found.
 
 ## Building blocks
 
