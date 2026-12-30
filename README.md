@@ -1399,7 +1399,8 @@ document or a changed title, `status` or `date` is listed by running
 makes it:
 
 - [`docs/research/`](docs/research/README.md) — investigations of upstream
-  capabilities and of Dashpot's data access that informed a decision.
+  capabilities, of Dashpot's data access, and of tools Dashpot could build on or
+  learn from, made to inform a decision or an implementation.
 - [`docs/spikes/`](docs/spikes/README.md) — dated, reproducible experiments
   against a harness, GitHub, or the development suite, with their raw traces
   indexed in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).

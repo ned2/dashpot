@@ -46,7 +46,7 @@ paths and changes, and opens the editor. The analysis need not be written.
 | # | Tool | Use it as | Deciding reason |
 |---|---|---|---|
 | 1 | **Eglot call hierarchy** (Emacs 31.1) | Adopt now, in Emacs | Built in, resolves by type through the language server, handles both languages, jumps in the editor. It is a tree with no code preview, imports or changes. |
-| 2 | **[Callmap](https://github.com/TylerIllman/Callmap)** (Neovim) | Tried; copy its design | Callers left, function in the middle, callees right, code always visible. MIT. Needs Neovim; one day of commits and one star. |
+| 2 | **[Callmap](https://github.com/TylerIllman/Callmap)** (Neovim) | Tried; copy its design | Callers left, function in the middle, callees right, code always visible. MIT. Needs Neovim; six commits and one star. |
 | 3 | **[Graph-It-Live's `graph-it`](https://github.com/magic5644/Graph-It-Live)** (terminal) | Try as the no-build option | The only interactive terminal tool found with calls, imports and branch review for both languages. Active and MIT. Its results are navigable text, not a graph. |
 | 4 | **[srcly](https://github.com/byronwall/srcly)** (browser) | Adopt if a browser tab is acceptable | One `uvx` command; focused import, symbol and data-flow graphs, plus branch, PR and worktree comparison. MIT and very active. |
 | 5 | **[flowsegul](https://github.com/hackertehlike/flowsegul)** (browser) | Try only if the backend is FastAPI | The only visual tool found that joins React requests to FastAPI routes and shows the diff in the flow. **It has no licence**, so its code can't be reused. |
@@ -71,14 +71,18 @@ on 2026-12-19 and starts from name matching.
   language server returns.
 - **Frontend to backend:** the OpenAPI operation ID, if the client is generated.
 - **Where:** a Dashpot command beside the editor in tmux, with an engine that knows
-  nothing of Issues or sessions. #910 plans it.
+  nothing of Issues or sessions.
+
+#910 tests the calls and imports parts of this, for Python only. It leaves out
+TypeScript, change marks and frontend links.
 
 ## The app that prompted this
 
 **Not identified.** A screenshot of an unnamed app prompted the survey. It
 shows a dark app with a `Layers | Groups` switch, a commit compared with a
-Worktree, `All changes`, and file cards listing Defines, Uses and Used by. Extended web searches, GitHub searches and checks of likely products
-found no match. One GitHub code search failed with a server error and was not
+Worktree, `All changes`, and file cards listing Defines, Uses and Used by.
+Extended web searches, GitHub searches and checks of likely products found no
+match. One GitHub code search failed with a server error and was not
 repeated, so this is not proof that the app is unpublished.
 
 Checked without a match: [Code Canvas](https://codecanvas.app),
@@ -119,7 +123,7 @@ confused. "Type" means a language server or compiler resolves them.
 
 Details that matter:
 
-- **Eglot:** the installed 31.1 source defines `eglot-show-call-hierarchy`. A
+- **Eglot:** the source in Emacs 31.1 defines `eglot-show-call-hierarchy`. A
   prefix argument asks for the direction, and nodes load when opened. Its default
   servers include basedpyright and `typescript-language-server`. A May 2025
   report, bug#78250, described a jump to the wrong place; whether it is fixed is
@@ -149,8 +153,10 @@ Details that matter:
 | [CodeWizh](https://github.com/daemonctl/codewizh) | Both, among others | CLI queries, HTML report | *Unconfirmed* | None found | Script, Homebrew or pip; macOS arm64 and Linux | MIT | 1; 2.1.5, 2026-11-30; same day |
 
 - **srcly** says it runs locally with
-  [no account and no upload](https://github.com/byronwall/srcly#readme). It has
-  no path query that I found, and no frontend-to-backend join is documented.
+  [no account and no upload](https://github.com/byronwall/srcly#readme). Its
+  `srcly path <function> "<question>"` lists the call chains that match a question,
+  which is close to a path from A to B but starts from one function. No
+  frontend-to-backend join is documented.
 - **flowsegul** serves on `127.0.0.1` and writes one self-contained HTML file.
   GitHub reports no licence and the repository has no licence file. Its React
   mode needs the project's `typescript` package.
@@ -159,7 +165,7 @@ Details that matter:
   [only the dominant language](https://github.com/AbakahAlexander/codeview/blob/main/docs/reference.md),
   so run it once per subproject.
 - **CodeWizh** has a `path` command that can start from an HTTP route, such as
-  `GET /records`. It is the nearest thing found to a call-path query.
+  `GET /records`. With srcly's, it is the nearest thing found to a call-path query.
 
 ## Building blocks
 
@@ -184,14 +190,14 @@ Run on 2026-12-30 on Ubuntu.
   `run_command` in `src/dashpot/core/commands.py`, in 0.2 s and 1.9 s.
 - **FastAPI dependencies:** neither server shows a caller for a function used only
   in `Depends(...)`. Both return the place as a reference.
-- **Emacs:** the installed 31.1 has `eglot-show-call-hierarchy`. It was not used
+- **Emacs:** 31.1 has `eglot-show-call-hierarchy`. It was not used
   on real code.
 
 ### Calls
 
 | Engine | Finding |
 |---|---|
-| [basedpyright](https://github.com/DetachHead/basedpyright) 1.40.3 | Its [server source](https://github.com/DetachHead/basedpyright/blob/main/packages/pyright-internal/src/languageServerBase.ts) advertises call hierarchy. Ready in about 1.8 s here, and lookups took up to 1.9 s. The fallback to ty. |
+| [basedpyright](https://github.com/DetachHead/basedpyright) 1.40.3 | Its [server source](https://github.com/DetachHead/basedpyright/blob/main/packages/pyright-internal/src/languageServerBase.ts) advertises call hierarchy. Release 1.40.2 was ready in about 1.8 s here, and lookups took up to 1.9 s. The fallback to ty. |
 | [ty](https://docs.astral.sh/ty/features/language-server/) 1.5.0 | Lists `callHierarchy/*` as supported. Faster here, with the same callers on the function compared. Best default. |
 | [Pyrefly](https://github.com/pyrefly-org/pyrefly) 1.5.3 | Has a [call hierarchy module](https://github.com/pyrefly-org/pyrefly/blob/main/pyrefly/lib/lsp/non_wasm/call_hierarchy.rs). Release notes say cross-file results now work without opening each file. |
 | [typescript-language-server](https://github.com/typescript-language-server/typescript-language-server) 6.1.0 | Its [source](https://github.com/typescript-language-server/typescript-language-server/blob/master/src/lsp-server.ts) enables call hierarchy for TypeScript 3.8+. The match for a project on 5.9 or 6.0. |
@@ -224,7 +230,7 @@ unresolved call as unresolved, not as absent.
 | [rataflow](https://github.com/furkankly/rataflow) 0.2.0 | Yes | Rust/ratatui: arrow-key movement between nodes, layered layouts, custom node content. MIT, 219 stars. The strongest true graph widget. |
 | [termaid](https://github.com/fasouto/termaid), [mermaid-ascii](https://github.com/AlexanderGrooff/mermaid-ascii), [beautiful-mermaid](https://github.com/lukilabs/beautiful-mermaid) | No | Static Mermaid as text. Good for `graph-it` or cymbal output. |
 | [D2](https://d2lang.com/blog/ascii/) | No | `d2 in.d2 out.txt` prints text; its docs call this renderer alpha. |
-| [Graphviz](https://graphviz.org/docs/outputs/kitty/) | No | `-Tkitty` draws a sharp image. Whether it survives this tmux setup is untested. |
+| [Graphviz](https://graphviz.org/docs/outputs/kitty/) | No | `-Tkitty` draws a sharp image. Whether it works inside tmux is untested. |
 
 ### Frontend call to backend endpoint
 
@@ -233,7 +239,8 @@ unresolved call as unresolved, not as absent.
    and shows how to set it from the route's function name. The join is then
    client method → operation ID → handler.
 2. **Handwritten requests:** match HTTP method and path template. flowsegul does
-   this for `fetch`, axios, useSWR and common wrappers.
+   this for `fetch`, axios, useSWR and common wrappers, and for some generated
+   clients.
    [stack-intel](https://github.com/ADolkun/stack-intel) (MIT, 3 stars) has
    `route_match` and `route_unmatched`, but as agent tools with no picture. Its
    `init` writes files into the repository, so start with `--dry-run`.
@@ -257,7 +264,7 @@ only exercised code, so treat them as a second source.
 |---|---|
 | [Sourcetrail fork](https://github.com/petermost/Sourcetrail/releases), [NumbatUI](https://github.com/quarkslab/NumbatUI) | The fork's 2026.10 notes say "Remove Python support". NumbatUI's Python indexing is disabled. |
 | [Code Canvas](https://codecanvas.app) | Paid for private repositories. Analysis is local, but its page says "the visualization is sent to the canvas". |
-| [CodeBoarding](https://github.com/CodeBoarding/CodeBoarding), [Understand-Anything](https://github.com/KnowifyLab/Understand-Anything) | Architecture maps written with an LLM, not exact call navigation. |
+| [CodeBoarding](https://github.com/CodeBoarding/CodeBoarding), [Understand-Anything](https://github.com/KnowifyLab/Understand-Anything) | Architecture-level maps: static analysis finds the structure and an LLM describes it. Not focused call navigation. |
 | [code-review-graph](https://github.com/tirth8205/code-review-graph), [codegraph](https://github.com/colbymchenry/codegraph) | Popular, but built to feed coding agents. codegraph has usage telemetry, with an off switch. |
 | [emerge](https://github.com/glato/emerge) | Whole-codebase browser graph; last release 2024-07-12. |
 | [CodeCompass](https://github.com/Ericsson/CodeCompass) | Web server aimed at large C/C++, C# and Python code; its description lists no TypeScript. |
@@ -273,6 +280,10 @@ only exercised code, so treat them as a second source.
 with a different settings file. They follow each project's docs, except where
 marked. Use a disposable Worktree. Pick one function and one import question whose
 answers you already know, and count wrong or missing edges.
+
+The pass conditions were written to decide whether to build anything. Since then
+Callmap's layout was tried and liked, and #910 was opened to test building one. The
+rest remain useful for comparison.
 
 **1. Eglot.** Install the two servers, then open a file in its tree-sitter or
 language mode:
@@ -312,7 +323,7 @@ tmux display-popup -d "$PWD" -w 90% -h 90% -E 'nvim -u /var/tmp/callmap.lua path
 Put the cursor on a function and run `:Callmap`. Pass if the layout answers
 "what happens here" faster than reading the file.
 
-**3. graph-it.** Writes a self-ignoring `.graph-it/` cache in the worktree:
+**3. graph-it.** Writes a self-ignoring `.graph-it/` cache in the Worktree:
 
 ```sh
 export GRAPH_IT_DISABLE_UPDATE_CHECK=1 GRAPH_IT_NO_STATS=1
