@@ -1437,9 +1437,9 @@ activity there, but not while a session there has a command running, in the
 foreground or the background, so a validation gate longer than an hour
 finishes. This is so since 2.1.2 by
 [source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/location-activity.ts#L109-L112),
-and measured at 2.6.7 and 2.7.0 with commands of five minutes and the hour set
-to one minute
-([at 2.7.0](agent-harness-server-client-reference.md#the-shared-service-through-dashpot-at-2022)).
+and measured with commands of five minutes and the hour set to one minute, at
+2.7.0 and by a trial whose trace is not retained at 2.6.7
+([outcomes](agent-harness-server-client-reference.md#the-shared-service-through-dashpot-at-2022)).
 Before 2.1.2 OpenCode interrupts such a session and kills its foreground
 command at about the hour
 ([measured at 2.0.22](spikes/opencode-v2-spike.md#idle-eviction)).

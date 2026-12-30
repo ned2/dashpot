@@ -3598,11 +3598,11 @@ not retained:
 
 | Boundary | Measured outcome in OpenCode 2.7.0 |
 | --- | --- |
-| A location idle for its timeout | Unloaded, and its plugin instance cleaned up. Not while a command runs in one of its sessions: a foreground command, one that moved to the background, a background command, and a worker's background command all finish. The same at 2.6.7. A background command that runs in another directory than its session's finishes too |
+| A location idle for its timeout | Unloaded. Not while a command runs in one of its sessions: a foreground command, one that moved to the background, a background command, and a worker's background command all finish. The same at 2.6.7. A background command that runs in another directory than its session's finishes too |
 | `shell` with `timeout: 0` | Moves to the background after 2 minutes, the default `timeout`. The same at 2.6.7 |
 | `shell` with `persistent: true` | Runs on in the background, and holds back no Sub-agent's result: its parent is sent one at once, and another when the command ends |
 | A Sub-agent that ends its turn while its own background work runs | Its parent is sent nothing until the work has ended and the Sub-agent has finished the turns it woke for, then one `<background-result kind="subagent" … state="completed">` with the final text of each of those turns. At 2.6.7 it was sent one with `state="running"` first |
-| `fetch("opencode:///api/…")` in a Code Mode script | Reaches part of OpenCode's HTTP API, creating a session and switching a session's agent among it. An agent whose permissions deny `opencode_api` is answered `Permission denied: opencode_api`; a `fetch` of a web address is a separate action, `webfetch` ([ADR 0247](adr/0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md)) |
+| `fetch("opencode:///api/…")` in a Code Mode script | Reaches part of OpenCode's HTTP API, creating a session among it, and by a trial whose trace is not retained, switching a session's agent. An agent whose permissions deny `opencode_api` is answered `Permission denied: opencode_api`; a `fetch` of a web address is a separate action, `webfetch` ([ADR 0247](adr/0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md)) |
 | A session rule whose effect is `ask` for `*session_move` | OpenCode asks the person before a move made through `execute`, and one they decline fails with `Permission.DeclinedError` and leaves the session where it was. At 2.0.22, 2.2.5 and 2.6.7 nothing was asked |
 
 ### A service restart with turns running at 2.6.7

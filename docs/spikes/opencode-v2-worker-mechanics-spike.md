@@ -321,6 +321,13 @@ gate must finish well within the hour, or run outside OpenCode. A foreground
 shell's 2-minute default timeout needs `timeout: 0` or `background: true` for
 any long gate.
 
+Neither holds for later releases (noted 2026-12-30,
+[#935](https://github.com/ned2/dashpot/issues/935)). Since OpenCode 2.1.2 a
+location stays loaded while a command runs there, so a gate may take longer than
+an hour ([The hour's limit](../agent-sessions.md#opencode-hosting-modes)). At
+2.6.7 and 2.7.0 `timeout: 0` means the 2 minutes too, after which the command
+goes on in the background.
+
 ### 8. Skill loading
 
 **Measured.**

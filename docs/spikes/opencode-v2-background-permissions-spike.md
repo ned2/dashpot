@@ -160,6 +160,10 @@ session's executions. Dashpot observes the session, not the command.
   running, as measured above. The location's shell service, released with
   the location, kills the commands it still holds, so the command likely
   dies once nothing else holds the location, without a notice.
+  - Settled for later releases on 2026-12-30
+    ([#935](https://github.com/ned2/dashpot/issues/935)): since OpenCode 2.1.2 a
+    location stays loaded while a command runs there
+    ([The hour's limit](../agent-sessions.md#opencode-hosting-modes)).
 
 **Consequences for Dashpot.**
 
@@ -272,8 +276,9 @@ Each for its reason:
   it.
 - **A background command past the hour's eviction.** The eviction needs an
   hour of idle service per run, as the
-  [idle run](opencode-v2-spike.md#idle-eviction) did; the skills already
-  keep gates that long outside OpenCode.
+  [idle run](opencode-v2-spike.md#idle-eviction) did. Measured since, at 2.6.7
+  and 2.7.0 with a shorter timeout: the command finishes
+  ([The hour's limit](../agent-sessions.md#opencode-hosting-modes)).
 - **`--server <url>`, ACP, and the web, desktop and editor clients**, which
   [#455](https://github.com/ned2/dashpot/issues/455) owns.
 

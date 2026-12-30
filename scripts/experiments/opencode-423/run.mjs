@@ -303,9 +303,12 @@ const sequences = {
   "workers-launch": () => [subagent("worker")],
   "worker": () => [report("worker-hold", 8000)],
   // The lead is offered the tool that creates an independent session: called
-  // at a missing directory, it answers and creates nothing. A worker tries to
-  // move the lead, and to create a session, whose agent would have the move
-  // tool. It launches a Sub-agent with OpenCode's own `general` agent, which
+  // at a missing directory, it answers and creates nothing. Its script may also
+  // call OpenCode's API, which creates a session there that nobody prompts. A
+  // worker tries to move the lead, and to create a session, whose agent would
+  // have the move tool. It tries that through the API too, and to switch its own
+  // session to such an agent there (#935), then fetches a web page, which it
+  // may. It launches a Sub-agent with OpenCode's own `general` agent, which
   // would have the move tool, then one as `dashpot-worker`, which outlives the
   // worker's turn. Each that starts is told to move the lead (#759).
   "nesting-launch": () => [createSession(path.join(`${fixture}.worktrees`, "missing")),

@@ -321,8 +321,8 @@ Prior art agrees.
 A future `work wait` would meet Leads that wait differently: a `-p` or
 Agent SDK Lead's background command is cut at 30 minutes by default and 2
 hours at most (documented), a Codex Lead blocks inside its turn, and an
-OpenCode Lead's waiting shell may be ended by idle eviction (unmeasured,
-[#467](https://github.com/ned2/dashpot/issues/467)).
+OpenCode Lead's waiting shell may be ended by idle eviction before OpenCode
+2.1.2 ([#467](https://github.com/ned2/dashpot/issues/467)).
 
 Dashpot keeps no mailbox (decision 4). The Lead's shell launches every
 Worker, so Dashpot stays a passive observer

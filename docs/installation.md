@@ -1179,7 +1179,8 @@ configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
 session, or its own, by mistake. They let it create no session, launch no
 agent but `dashpot-worker`, and make no request to OpenCode's API from a script
-(`opencode_api`, since 2.7.0), so neither can an agent it starts. They also deny it `question`, since a worker's question would wait for a
+(`opencode_api`, since 2.7.0), so an agent it starts cannot move one either.
+They also deny it `question`, since a worker's question would wait for a
 person. These denies are no security boundary, since a
 shell can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
