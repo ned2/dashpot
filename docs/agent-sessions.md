@@ -1460,16 +1460,18 @@ or quitting a `--standalone` client, kills it, as measured at 2.0.22. By
 OpenCode's release notes, a command survives a server handoff
 since 2.3.0, which is not measured.
 
-**`opencode run` and permission asks.** Under OpenCode's default rules,
-which ask before reading `.env` files or a path outside the session's
-location, `opencode run` never waits for a person: without `--auto` it
-rejects every ask in its session, and by the source in the session's
-Sub-agents, and the turn goes on without the action; with `--auto` it
-approves each ask no rule denies. So a Lead turn that a Worker's
-`opencode run --session <lead>` report starts has its asks rejected, as
-measured without a TUI attached to the Lead, and while the report runs, by
-the source, so do the Lead's Workers. An ask no client answers keeps the
-session asking until it is answered; a TUI shows it to the person.
+**`opencode run` and permission asks.** OpenCode's default rules allow a
+path outside the session's location, and ask before a file tool reads a
+`.env` file, by the source of 2.7.0; before 2.0.25 they asked for both. A
+person's own rules can ask for more. `opencode run` never waits for a person
+to answer an ask: without `--auto` it rejects every ask in its session, and
+by the source in the session's Sub-agents, and the turn goes on without the
+action; with `--auto` it approves each ask no rule denies. So a Lead turn
+that a Worker's `opencode run --session <lead>` report starts has its asks
+rejected, as measured without a TUI attached to the Lead, and while the
+report runs, by the source, so do the Lead's Workers. An ask no client
+answers keeps the session asking until it is answered; a TUI shows it to the
+person.
 
 Not supported, each for its reason:
 

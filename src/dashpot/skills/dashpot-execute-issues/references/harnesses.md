@@ -954,11 +954,11 @@ worker may use either wherever its brief says `cd <path> && …`.
 **Capacity.** OpenCode sets no worker limit. Size waves by the machine.
 
 **Scratch directories.** Create each worker's scratch directory inside the
-Worktree Root ([In every harness](#worker-mechanics-by-harness)). A
-worker's writes there ask for permission
-as its edits in its Issue Worktree do, and the standing rule under
-**Permission posture** below covers both (documented by OpenCode, not
-measured).
+Worktree Root ([In every harness](#worker-mechanics-by-harness)). OpenCode
+treats a worker's writes there as it does edits in its Issue Worktree: by
+default it asks for neither, and for a user who needs the standing rule
+under **Permission posture** below, that rule covers both (source, OpenCode
+2.7.0).
 
 **Your session ID.** Workers report to you by your session's ID. Read it
 from the `Agent Session identity claimed here` line of
@@ -974,9 +974,10 @@ waits until the lead's turn ends. If it fails, append an entry to
 and your scratch directory. Your final message is your hand-back." Read
 the worker files
 ([Worker files](arc-ledger.md#worker-files)) at the start of each turn of
-yours and whenever a worker's report is overdue. Whether OpenCode asks
-permission for that write outside the worker's Worktree is not measured; a
-rejected ask leaves you only its hand-back.
+yours and whenever a worker's report is overdue. By default OpenCode does
+not ask before that write outside the worker's Worktree (source, OpenCode
+2.7.0).
+Where the user's own rules do, a rejected ask leaves you only its hand-back.
 
 **A report's turn.** A lead turn that a worker's report starts cannot ask
 the person: the report's `opencode run` rejects every permission ask the
@@ -984,35 +985,58 @@ turn raises, and the turn goes on without the action. While a report runs,
 an ask any worker raises is rejected too. Act on a report that needs an
 approval in a turn the person can answer.
 
-**Permission posture.** Documented by OpenCode 2.0.22 and 2.0.24, not
-measured. Every agent, `dashpot-worker` included, starts from a base
-policy that allows everything but asks before it touches a directory
-outside its session's location, and before it reads a `.env` file. A worker's session
-is created at your session's location, your checkout, so under that policy
-each edit it makes in its Issue Worktree, and each `cd <Worktree> && …`,
-asks. Only the user can answer an ask, and while a worker's
-report runs, every ask is rejected, as **A report's turn** says, so a
-posture that leaves each ask to the user loses some. A worker asks no
-questions: `dashpot-worker` denies the `question` tool, as OpenCode's own
-`general` agent does (documented by OpenCode 2.6.7). A question would wait
-for a person, and any report running then would cancel it (source, OpenCode
-2.6.7), so a worker puts what it needs to know in a report or its hand-back.
-To grant the Worktrees as standing, the user adds a rule to their OpenCode
-configuration before you dispatch:
+**Permission posture.** Read from OpenCode 2.7.0's source and
+documentation, not measured. Every agent, `dashpot-worker` included, starts
+from a base policy that allows everything but asks before a file tool reads
+a `.env` file: a path ending in `.env` or holding `.env.`, but not one
+ending in `.env.example`. A worker's session is created at your session's
+location, your checkout, so its Issue Worktree is outside that location.
+Since OpenCode 2.0.25 the base policy allows that too, so a worker's edits
+there, and each `cd <Worktree> && …`, go ahead without an ask.
+
+So with no rules of their own, tell the user only that a worker's read of a
+`.env` file waits for their answer. Only the user can answer an ask, and
+while a worker's report runs, every ask is rejected, as **A report's turn**
+says, so a posture that leaves each ask to the user loses some. A worker
+asks no questions: `dashpot-worker` denies the `question` tool, as OpenCode's
+own `general` agent does (documented by OpenCode 2.6.7). A question would
+wait for a person, and any report running then would cancel it (source,
+OpenCode 2.6.7), so a worker puts what it needs to know in a report or its
+hand-back.
+
+Ask the user whether their own OpenCode configuration asks for or denies
+`external_directory`, the action for paths outside a session's location,
+whether by that name or by a wildcard such as `*`. Offer a standing rule
+only if it does, since each edit and `cd` above then asks or fails. The last
+matching rule wins, so before you dispatch they add the second rule below
+after their own, in the same `permissions` list:
 
 ```jsonc
 {
   "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "ask" }, // theirs
     { "action": "external_directory", "resource": "<Worktree Root>/*", "effect": "allow" }
   ]
 }
 ```
 
-Otherwise their first "Allow always" saves the pattern OpenCode suggests
-as a rule for the project, not the arc. Measured on OpenCode 2.0.22, such
-a rule also answered the lead's asks at the main Worktree and outlived a
-service restart, so tell the user it reaches further than the arc. Where
-a worker's ask appears for the user to answer is not measured.
+Elsewhere it may do nothing: OpenCode reads the global configuration's list,
+then the project's, then an administrator's, then the agent's own. A command
+OpenCode's shell scanner cannot parse still asks or fails, because it is
+checked against every directory. No permission rule or approval lifts a
+denial or an ask that comes from the configuration's `policies`.
+
+The rule settles that one action. Ask too whether their rules ask for or
+deny `edit` or `shell`, by name or by a wildcard, even if none covers
+`external_directory`. If so, tell them that a worker's edits or commands
+still wait for their answer or fail.
+
+Where their own rule asks and they add none, their first "Allow always"
+saves the pattern OpenCode suggests as a rule for the project, not the arc.
+Measured on OpenCode 2.0.22, such a rule also answered the lead's asks at
+the main Worktree and outlived a service restart, so tell the user it
+reaches further than the arc. Where a worker's ask appears for the user to
+answer is not measured.
 
 **Completion.** A `<background-result kind="subagent" sessionID="…"
 state="completed">` message carrying the worker's final text wakes you,

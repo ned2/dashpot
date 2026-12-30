@@ -276,6 +276,9 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     assert "your merges under merge authority of a PR no human has approved" in (
         " ".join(posture.split())
     )
+    assert "or a worker's read of a `.env` file, under OpenCode" in (
+        " ".join(posture.split())
+    )
     assert "how to grant it as a standing approval before you dispatch" in posture
     assert "Record what they chose in the arc map" in posture
     flowed = " ".join(posture.split())
@@ -459,9 +462,29 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     )
     opencode = " ".join(section(harnesses, "OpenCode").split())
     assert (
-        "**Permission posture.** Documented by OpenCode 2.0.22 and 2.0.24, not "
-        "measured."
+        "**Permission posture.** Read from OpenCode 2.7.0's source and "
+        "documentation, not measured."
     ) in opencode
+    # Issue #913: the defaults allow a worker's Worktree and ask for `.env` reads.
+    assert "asks before a file tool reads a `.env` file" in opencode
+    assert "Since OpenCode 2.0.25 the base policy allows that too" in opencode
+    assert "asks before it touches a directory outside" not in opencode
+    assert (
+        "Ask the user whether their own OpenCode configuration asks for or denies "
+        "`external_directory`"
+    ) in opencode
+    assert "whether by that name or by a wildcard such as `*`" in opencode
+    assert "Offer a standing rule only if it does" in opencode
+    assert (
+        "Ask too whether their rules ask for or deny `edit` or `shell`, by name or "
+        "by a wildcard, even if none covers `external_directory`. If so, tell them "
+        "that a worker's edits or commands still wait for their answer or fail."
+    ) in opencode
+    # The last matching rule wins, so the printed list holds the user's rule first.
+    assert "after their own, in the same `permissions` list" in opencode
+    assert opencode.index('"resource": "*", "effect": "ask" }') < opencode.index(
+        '"resource": "<Worktree Root>/*"'
+    )
     assert (
         '{ "action": "external_directory", "resource": "<Worktree Root>/*", '
         '"effect": "allow" }'
@@ -1270,6 +1293,7 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     )
     flowed = " ".join(opencode.split())
     assert "rejects every permission ask the turn raises" in flowed
+    assert "By default OpenCode does not ask before that write" in flowed
     assert "waits for its background shells before handing back" in flowed
     assert "an ask any worker raises is rejected too" in flowed
     # Issues #467 and #935: measured on 2.7.0, with the hour set to a minute,
@@ -1484,9 +1508,12 @@ def test_each_worker_gets_a_scratch_directory_of_its_own() -> None:
         codex
     )
     opencode = section(harnesses, "OpenCode")
-    assert "the standing rule under **Permission posture** below covers both" in (
-        opencode
-    )
+    flowed = " ".join(opencode.split())
+    assert "by default it asks for neither" in flowed
+    assert (
+        "a user who needs the standing rule under **Permission posture** below, "
+        "that rule covers both"
+    ) in flowed
 
     skill = shipped("SKILL.md")
     dispatch = section(skill, "3. Dispatch a wave")
