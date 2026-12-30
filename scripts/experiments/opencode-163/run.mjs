@@ -852,9 +852,10 @@ try {
 
   // Scenario 9: the service replaced and stopped. A TUI of an older 2.x
   // release replaces it, and a session resumed there continues its Issue
-  // work only through `work start`; the first release's TUI resuming another session
-  // as the skill says to replaces it again; `opencode service stop` leaves
-  // every bound run orphaned, and a killed service leaves its registration.
+  // work only through `work start`; a TUI of the release under test, resuming
+  // another session as the skill says to, replaces it again; `opencode service
+  // stop` leaves every bound run orphaned, and a killed service leaves its
+  // registration.
   trace("scenario", { name: "replacement" });
   let previous = service.pid;
   const olderTui = client("older-tui", ["--prompt", "PROBE:older-tui"], { terminal: true, bin: olderBin });

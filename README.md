@@ -801,14 +801,16 @@ expects the accepted release, except `codex-678`'s verifier, which expects
 | OpenCode | [`opencode-423`](scripts/experiments/opencode-423/run.mjs) | `<opencode> <release>` | `<trace> <release>` | 2 minutes |
 
 Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
-`codex-161` passed on. Claude Code's idle-eviction run takes an hour more and
-can wait until the release is to be accepted.
+`codex-161` passed on. Claude Code's idle-eviction run takes an hour more, and
+its session-ends run about 11 minutes; both can wait until the release is to be
+accepted.
 
 Name each executable by its absolute path, in the directory its own installer
 gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
-or `~/.local/share/claude/versions/<release>`. Start a runner from a checkout
-whose environment is installed, detached so that no harness session is above
-it, with `TMPDIR` naming a private directory:
+or `~/.local/share/claude/versions/<release>`. An OpenCode executable can be
+anywhere. Start a runner from a checkout whose environment is installed,
+detached so that no harness session is above it, with `TMPDIR` naming a private
+directory:
 
 ```bash
 TMPDIR=<private dir> setsid -f node scripts/experiments/codex-161/run.mjs <codex> <release> > <log> 2>&1
@@ -818,10 +820,10 @@ node scripts/experiments/codex-161/verify.mjs <trace> <release>
 The log ends by naming the `Metadata trace`, and says `All scenarios
 completed` before that if the run got to its end.
 
-For `opencode-163`, first set `opencode` in `ACCEPTED_RELEASES`
+Before an `opencode-163` run, set `opencode` in `ACCEPTED_RELEASES`
 ([`harness_names.py`](src/dashpot/core/harness_names.py)) to the release in
-that checkout, without committing it, because the verifier checks that Dashpot
-names the release as the accepted one.
+that checkout, without committing it: the runner installs Dashpot from there,
+and the verifier checks that Dashpot names the release as the accepted one.
 
 Do not commit the trace: one is retained only when its release is accepted. A
 verifier stops at the first claim that fails, so the claims after it are
