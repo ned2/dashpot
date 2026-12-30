@@ -955,7 +955,9 @@ Python 3.13 and 3.14, exercises Debian 12’s maintained Git 2.39.x package in a
 the package once per run. Installed-artifact jobs
 install the wheel and source distribution
 independently on the same platforms and Python versions as the tests,
-including TUI and hook-publisher checks. No
+including TUI and hook-publisher checks and a start of the installed `dashpot`
+command in a pseudo-terminal
+([`scripts/pseudo_terminal.py`](scripts/pseudo_terminal.py)). No
 credentials are provided and no live GitHub collection happens in CI; the test
 suite exercises Issue collection against fakes. Ubuntu/Python 3.14 collects
 line coverage during its test run and writes the report to the job summary.

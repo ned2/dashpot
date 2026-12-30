@@ -39,20 +39,25 @@ class PeerFooter(Footer):
     def compose(self) -> ComposeResult:
         # Recorded here, beside the base class's own reading, rather than in
         # ``recompose``: that awaits the old entries' removal first, and the
-        # keys can change meanwhile. The base class composes nothing until the
-        # bindings are ready, which must not count as having shown them.
-        keys = self.shown_keys()
-        composed = False
+        # keys can change meanwhile. Read only once the base class yields an
+        # entry: it yields none until the bindings are ready, and before that
+        # the app may have no screen to read them from.
+        keys: ShownKeys | None = None
         for widget in super().compose():
-            composed = True
+            if keys is None:
+                keys = self.shown_keys()
             yield widget
-        self._composed_keys = keys if composed else None
+        self._composed_keys = keys
 
     @override
     async def recompose(self) -> None:
         # A Footer removed while this waited has no screen to read keys from;
         # the base class returns quietly for one.
-        if self.is_attached and self._composed_keys == self.shown_keys():
+        if (
+            self.is_attached
+            and self._composed_keys is not None
+            and self._composed_keys == self.shown_keys()
+        ):
             return
         await super().recompose()
 
