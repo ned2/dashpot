@@ -498,6 +498,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `.venv`, and `--status` no longer warns of it. `dashpot worktree create` in
   a submodule now puts Issue Worktrees beside the submodule's checkout by
   default, not inside the outer Repository's `.git/modules/`.
+- Refuse `dashpot worktree create` for a Local Issue that the base does not
+  hold, as when its file is not committed or not pushed yet. It created a
+  Worktree in which `dashpot issue show` and `work start` could not find the
+  Issue. The refusal names the Issue and the base, and `--dry-run` reports it
+  too. A Local Issue document at the base that cannot be read or parsed is
+  refused by name. GitHub Projects are unchanged.
 - List a Git submodule's checkout among its Repository's Worktrees, not its Git
   directory. In a submodule, `dashpot work start` and `work stop` no longer say
   no Agent Session encloses them, `work show` names the run's sub-agents, and

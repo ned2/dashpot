@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-05
-amended-by: 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0039-anchor-the-default-worktree-root-on-the-main-working-tree.md, 0052-read-machine-local-settings-as-toml.md
+amended-by: 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0039-anchor-the-default-worktree-root-on-the-main-working-tree.md, 0052-read-machine-local-settings-as-toml.md, 0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md
 ---
 
 # Prepare Issue Worktrees by convention, and only report their removability
@@ -132,3 +132,5 @@ conventions the command owns, so that no agent skill re-derives them.
   `dashpot integrate`, which refuses an environment-level binding — a hook
   publisher inside a linked Worktree's `.venv` — that the Worktree's
   lifetime would break.
+- Amended by [ADR 0248](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md):
+  in a Local Markdown Project the base must also hold the Issue itself.

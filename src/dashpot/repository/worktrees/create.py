@@ -38,6 +38,7 @@ from ...project.project_config import (
 )
 from ...project.settings import WORKTREE_ROOT_VARIABLE, Settings, load_settings
 from .base import BaseSource, commit_of, resolve_base
+from .base_issue import check_base_holds_issue
 from .records import (
     INITIALIZING_LOCK,
     registered_at,
@@ -114,7 +115,7 @@ def create_issue_worktree(
     anchor = worktree_root(current, git)
     if git is None:
         # A partial clone lacks files the new Worktree checks out, and may lack
-        # the base's Project configuration (ADR 0237).
+        # the base's Project configuration (ADR 0237) and Local Issues.
         git = Git(anchor, timeout, git_runner(fetches_missing=True))
     git = git.at(anchor)
     config = load_project_config(anchor)
@@ -146,7 +147,11 @@ def create_issue_worktree(
     if resolution.commit is not None:
         refusals.extend(
             _check_base_compatibility(
-                git, config, resolution.ref or resolution.commit, resolution.commit
+                git,
+                config,
+                issue,
+                resolution.ref or resolution.commit,
+                resolution.commit,
             )
         )
 
@@ -269,10 +274,11 @@ def _local_branches(git: Git) -> list[str]:
 def _check_base_compatibility(
     git: Git,
     config: ProjectConfig,
+    issue: IssueProfile,
     base_ref: str,
     base_commit: str,
 ) -> list[str]:
-    """The base revision must carry the anchor's Project and Repository Identity."""
+    """The base revision must carry the anchor's identities, and a Local Issue itself."""
     shown = git.run("show", f"{base_commit}:{PROJECT_CONFIG_NAME}")
     if shown.returncode != 0:
         # The base may hold the file and Git still not read it, as when a
@@ -311,7 +317,11 @@ def _check_base_compatibility(
             + " and ".join(mismatches)
             + "; it configures a different Project"
         ]
-    return []
+    if config.issue_source.kind != "markdown":
+        return []
+    return check_base_holds_issue(
+        git, issue, base_config, f"base {base_ref} ({base_commit[:12]})", base_commit
+    )
 
 
 def _check_collisions(

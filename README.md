@@ -1132,8 +1132,8 @@ match, or an ambiguous hint is refused with exit code 2; nothing is written.
 it creates one linked Worktree at one path outside every Worktree of the
 Project, on one new Branch, and never fetches, pushes, merges, deletes, or
 moves anything. Only in a partial clone does Git fetch: the files it lacks,
-to read the base's configuration, even under `--dry-run`, and to check the
-Worktree out. Its conventions are recorded in
+to read the base's configuration and Local Issues, even under `--dry-run`, and
+to check the Worktree out. Its conventions are recorded in
 [ADR 0011](docs/adr/0011-prepare-issue-worktrees-by-convention.md):
 
 - **Worktree Root:** `--worktree-root DIR`, else `DASHPOT_WORKTREE_ROOT`,
@@ -1156,6 +1156,17 @@ Worktree out. Its conventions are recorded in
   to an exact commit, never fetched, and reported with its source. The base
   revision's `.dashpot/config.json` must carry the anchor's Project and
   Repository Identity, checked before anything is created.
+- **Local Issue at the base:** in a Local Markdown Project, the base's own
+  documents must hold the Issue too, or `dashpot issue show` and `work start`
+  would not find it in the new Worktree. An Issue that is not committed, or
+  not pushed when the base is `origin/HEAD`, is refused: commit and push it,
+  or pass a `--base` that holds it. It is looked for by Issue Identity under
+  the path the base's configuration names, so a renamed document still
+  counts. A document there that cannot be read or parsed is refused by name,
+  whichever Issue it holds, since the new Worktree could then list no Issues.
+  Documents are read as committed, without Git's filters, so Local Issues
+  kept under git-crypt or Git LFS are refused
+  ([ADR 0248](docs/adr/0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md)).
 - **Branch:** `--branch NAME`, else `<number>-<title-slug>` (a Local Issue's
   slug), validated with `git check-ref-format --branch`; a name that extends
   an existing Branch with `/` is refused. The path leaf is the Branch with
