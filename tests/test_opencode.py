@@ -1835,18 +1835,18 @@ def test_status_reads_a_server_that_exits_after_confirming_as_unknown(
 ) -> None:
     server.turn(project)
     confirmed = False
-    validate = diagnostics.validate_session_claim
+    judge = diagnostics.judge_session_claims
 
     def confirm(*args: Any, **kwargs: Any) -> Any:
         nonlocal confirmed
-        validated = validate(*args, **kwargs)
+        judged = judge(*args, **kwargs)
         confirmed = True
-        return validated
+        return judged
 
     def lookup(pid: int) -> ProcessObservation:
         return ProcessAbsent(pid) if confirmed else server.lookup(pid)
 
-    monkeypatch.setattr(diagnostics, "validate_session_claim", confirm)
+    monkeypatch.setattr(diagnostics, "judge_session_claims", confirm)
 
     lines = claimed_here(tmp_path, project, lookup, server.claim())
 

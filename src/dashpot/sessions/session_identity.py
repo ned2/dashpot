@@ -50,6 +50,36 @@ class IssueWorkError(DashpotError):
 
 
 @dataclass(frozen=True, slots=True)
+class JudgedClaims:
+    """The identities a ``work`` command here weighs, each judged by its hook record.
+
+    A claim no live hook record confirms is not counted, so it makes no
+    other claim ambiguous (ADR 0007).
+    """
+
+    validated: tuple[ValidatedSessionIdentity, ...]
+    failures: Mapping[SessionIdentityClaim, str]
+
+    @property
+    def ambiguity(self) -> str | None:
+        """Why no one session is meant, where more than one claim is confirmed.
+
+        Every ``work`` command refuses it, and ``integrate --status`` reports it.
+        """
+        if len(self.validated) < 2:
+            return None
+        names = " and ".join(
+            f"{HARNESS_DISPLAY[item.harness]} session {item.session_id}"
+            for item in self.validated
+        )
+        return (
+            f"the environment claims more than one live Agent Session ({names}); "
+            f"set {SESSION_OVERRIDE_VARIABLE}=<harness>:<session id> to say which "
+            f"session this command belongs to"
+        )
+
+
+@dataclass(frozen=True, slots=True)
 class AgentSessionIdentity:
     """Represent a confirmed Agent Session and its corroborating process evidence.
 
@@ -136,7 +166,7 @@ def _identify_agent_session(
 ) -> AgentSessionIdentity:
     environment = environ if environ is not None else os.environ
     ancestry = observe_agent_ancestry(lookup)
-    claims = _session_claims(environment)
+    claims = session_claims(environment)
     if not claims:
         raise IssueWorkError(_no_session_message(ancestry, environment))
     if worktree is None:
@@ -144,40 +174,26 @@ def _identify_agent_session(
             "an Agent Session Identity claimed by the environment can only be "
             "validated at a Worktree with a Project-local hook record store"
         )
-    validated: list[ValidatedSessionIdentity] = []
-    failures: list[str] = []
-    for claim in claims:
-        try:
-            validated.append(
-                validate_session_claim(claim, worktree, lookup, stores=stores)
-            )
-        except SessionClaimError as exc:
-            failures.append(str(exc))
-    if len(validated) == 1:
-        confirmed = validated[0]
-        mismatch = enclosing_harness_mismatch(confirmed, ancestry)
-        if mismatch is not None:
-            raise IssueWorkError(f"{mismatch}; nothing was written")
-        host = enclosing_host(ancestry)
-        if host is not None:
-            harness, process = host
-            return _process_identity(
-                harness, process, confirmed.session_id, confirmed.delegate
-            )
-        return _session_identity(confirmed)
-    if validated:
-        names = " and ".join(
-            f"{HARNESS_DISPLAY[item.harness]} session {item.session_id}"
-            for item in validated
-        )
+    judged = judge_session_claims(claims, worktree, lookup, stores=stores)
+    if judged.ambiguity is not None:
+        raise IssueWorkError(judged.ambiguity)
+    if not judged.validated:
         raise IssueWorkError(
-            f"the environment claims more than one live Agent Session ({names}); "
-            f"set {SESSION_OVERRIDE_VARIABLE}=<harness>:<session id> to say which "
-            f"session this command belongs to"
+            "; ".join(
+                (_no_session_message(ancestry, environment), *judged.failures.values())
+            )
         )
-    raise IssueWorkError(
-        _no_session_message(ancestry, environment) + "; " + "; ".join(failures)
-    )
+    [confirmed] = judged.validated
+    mismatch = enclosing_harness_mismatch(confirmed, ancestry)
+    if mismatch is not None:
+        raise IssueWorkError(f"{mismatch}; nothing was written")
+    host = enclosing_host(ancestry)
+    if host is not None:
+        harness, process = host
+        return _process_identity(
+            harness, process, confirmed.session_id, confirmed.delegate
+        )
+    return _session_identity(confirmed)
 
 
 def enclosing_host(
@@ -221,12 +237,36 @@ def enclosing_harness_mismatch(
     return None
 
 
-def _session_claims(environment: Mapping[str, str]) -> list[SessionIdentityClaim]:
-    """The identities to validate: an explicit override alone, else every native claim."""
+def session_claims(environment: Mapping[str, str]) -> list[SessionIdentityClaim]:
+    """The identities to validate: an explicit override alone, else every native claim.
+
+    Every ``work`` command weighs these and no other, and ``integrate
+    --status`` confirms none it does not find here.
+    """
     explicit = override_claim(environment)
     if explicit is not None:
         return [explicit]
     return native_claims(environment)
+
+
+def judge_session_claims(
+    claims: Sequence[SessionIdentityClaim],
+    worktree: Path,
+    lookup: ProcessLookup,
+    *,
+    stores: Sequence[Path] | None = None,
+) -> JudgedClaims:
+    """Judge each of ``claims`` by the hook records reachable from ``worktree``."""
+    validated: list[ValidatedSessionIdentity] = []
+    failures: dict[SessionIdentityClaim, str] = {}
+    for claim in claims:
+        try:
+            validated.append(
+                validate_session_claim(claim, worktree, lookup, stores=stores)
+            )
+        except SessionClaimError as exc:
+            failures[claim] = str(exc)
+    return JudgedClaims(tuple(validated), failures)
 
 
 def _no_session_message(ancestry: AgentAncestry, environment: Mapping[str, str]) -> str:

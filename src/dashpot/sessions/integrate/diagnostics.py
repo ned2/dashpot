@@ -23,9 +23,7 @@ from ..harnesses import (
     adapter,
     opencode_host_mode,
     opencode_shell_refusal,
-    override_claim,
 )
-from ..hook_claims import SessionClaimError, validate_session_claim
 from ..hook_records import session_directory, state_directory
 from ..hook_scan import (
     SessionRecordSummary,
@@ -42,7 +40,12 @@ from ..processes import (
     one_process_observation,
 )
 from ..session_exits import forget_subagents_command, named_subagents
-from ..session_identity import enclosing_harness_mismatch, enclosing_host
+from ..session_identity import (
+    enclosing_harness_mismatch,
+    enclosing_host,
+    judge_session_claims,
+    session_claims,
+)
 from .registry import HarnessIntegration
 
 
@@ -96,8 +99,10 @@ def claimed_identity_status(
 
     This is the identity a sandboxed ``dashpot work start`` would use, so
     whether it names a live hook record here is what to check when opt-in
-    from a sandbox is refused. A claim ``work start`` refuses because it is
-    not of the harness enclosing this command is rejected here too.
+    from a sandbox is refused. It reads as confirmed only where a
+    ``work`` command goes by it: not where an override names another
+    harness's session, where another harness's claim is live too, or where
+    the claim is not of the harness enclosing this command.
     """
     # The ancestry and the claim are two readings of one Host Process.
     with one_process_observation():
@@ -111,11 +116,22 @@ def _claimed_identity_status(
     environ: Mapping[str, str],
 ) -> list[str]:
     try:
-        claim = override_claim(environ)
+        claims = session_claims(environ)
     except HarnessError as exc:
         return [f"Agent Session identity claimed here: {exc}"]
-    if claim is None or claim.harness != spec.harness:
-        claim = adapter(spec.harness).claim_session_identity(environ)
+    claim = next((item for item in claims if item.harness == spec.harness), None)
+    if claim is None:
+        unused = adapter(spec.harness).claim_session_identity(environ)
+        if unused is not None:
+            # Only an override, which stands alone, sets a native claim aside.
+            [override] = claims
+            return [
+                f"Agent Session identity claimed here: {spec.display} session "
+                f"{unused.session_id} (from {unused.source}), overridden: "
+                f"{override.source} names {HARNESS_DISPLAY[override.harness]} "
+                f"session {override.session_id}, and 'dashpot work' goes by that "
+                f"alone (check 'dashpot integrate {override.harness} --status')"
+            ]
     if claim is None and spec.harness == "opencode":
         # Asked as a refused ``work`` command asks it, so both say the same.
         ancestry = observe_agent_ancestry(lookup)
@@ -142,10 +158,12 @@ def _claimed_identity_status(
         root = worktree_root(current or current_directory())
     except GitError:
         return [f"{prefix}, not validated: not inside a Git worktree"]
-    try:
-        validated = validate_session_claim(claim, root, lookup)
-    except SessionClaimError as exc:
-        return [f"{prefix}, rejected: {exc}"]
+    judged = judge_session_claims(claims, root, lookup)
+    if claim in judged.failures:
+        return [f"{prefix}, rejected: {judged.failures[claim]}"]
+    if judged.ambiguity is not None:
+        return [f"{prefix}, ambiguous: {judged.ambiguity}"]
+    [validated] = judged.validated
     ancestry = observe_agent_ancestry(lookup)
     mismatch = enclosing_harness_mismatch(validated, ancestry)
     if mismatch is not None:

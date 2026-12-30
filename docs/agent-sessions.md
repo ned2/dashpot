@@ -1966,7 +1966,12 @@ harness, as `work start` does. An identity that a shell of OpenCode inherited
 from Codex is therefore reported as rejected, below a running server and below
 an orphaned `opencode-pty` daemon alike. Where neither a harness process nor
 its shell daemon can be seen, as from a sandbox, the hook record alone confirms
-the claim.
+the claim. The report confirms only the identity `work` goes by. When
+the environment names live sessions of two harnesses, it reports each as
+ambiguous and names both. When `DASHPOT_AGENT_SESSION` names another harness's
+session, it reports the harness's own identity as overridden and names the
+session that `work` goes by instead. An identity whose hook record does not
+confirm it is rejected, and makes no other identity ambiguous.
 
 The Work Store is the sole authority for Issue association. Collection
 correlates each recorded run with the hook's lifecycle observations by Agent
