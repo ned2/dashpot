@@ -82,6 +82,7 @@ from dashpot.ui.issue_view import IssueScreen, issue_metadata_items, selection_t
 from dashpot.ui.key_actions import DEFAULT_KEYS, EffectiveKeys
 from dashpot.ui.list_pane import ListPane, ListRow
 from dashpot.ui.pane_layout import PANE_MARGIN
+from dashpot.ui.runtime_view import RuntimeScreen
 from helpers import required, settled, snapshot_of, wait_until
 
 NOW = "2026-08-25T01:00:00Z"
@@ -775,6 +776,24 @@ async def await_cleanup_preview(app: DashpotApp) -> CleanupScreen:
     """Wait until a Cleanup preview has mounted, and return it."""
     await wait_until(lambda: mounted_cleanup_preview(app) is not None)
     return required(mounted_cleanup_preview(app))
+
+
+def mounted_runtime_screen(app: DashpotApp) -> RuntimeScreen | None:
+    """The current Runtime screen once it has mounted, or ``None``.
+
+    It is pushed without being awaited, as a Cleanup preview is, so it too is
+    the current screen before it has any widget. Once it has mounted, so has
+    every widget it composes, and it has drawn the tab it opened on. The
+    Footer's keys come later: wait on them with ``footer_showing``.
+    """
+    screen = app.screen
+    return screen if isinstance(screen, RuntimeScreen) and screen.is_mounted else None
+
+
+async def await_runtime_screen(app: DashpotApp) -> RuntimeScreen:
+    """Wait until the Runtime screen has mounted, and return it."""
+    await wait_until(lambda: mounted_runtime_screen(app) is not None)
+    return required(mounted_runtime_screen(app))
 
 
 async def await_resolved_identities(app: DashpotApp, *issue_ids: str) -> None:

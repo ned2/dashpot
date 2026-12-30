@@ -15,6 +15,7 @@ from textual.widgets import Checkbox, Select, Static
 
 from app_harness import (
     SequenceCollector,
+    await_runtime_screen,
     dashboard_app,
     footer_entries,
     footer_showing,
@@ -608,7 +609,7 @@ async def test_before_any_project_is_observed_the_tab_says_so(tmp_path: Path) ->
     async with app.run_test(size=(140, 40)) as pilot:
         await wait_until(lambda: app.store.has_observations)
         await pilot.press("e")
-        await wait_until(lambda: isinstance(app.screen, RuntimeScreen))
+        await await_runtime_screen(app)
         await wait_until(lambda: "no Project is observed yet" in str(detail(app)))
         assert header(app).endswith("Event Log files")
         # Nothing to reload is not a failure.
@@ -738,14 +739,21 @@ async def test_r_refreshes_the_dashboard_where_no_files_are_shown(
 
 @pytest.mark.asyncio
 async def test_the_dashboards_refresh_timer_reads_what_changed(
-    tmp_path: Path, repository: Path
+    tmp_path: Path, repository: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A first read of over 1.25 seconds, as on a loaded machine, would be
+    # followed by a rest of four times as long, which outlasts the wait
+    # below. The rest has its own test.
+    monkeypatch.setattr(event_files, "READ_REST", 0)
     directory = events_directory(repository)
     write_command(directory, NOW - timedelta(minutes=2), "git")
     app = files_app(tmp_path, repository, refresh_seconds=0.05)
 
     async with app.run_test(size=(140, 40)) as pilot:
-        await files_shown(app, pilot)
+        await open_runtime(app, pilot, "e")
+        # Not ``files_shown``: with no rest, slow reads leave the reader idle
+        # only from the end of one to the next tick.
+        await wait_until(lambda: summaries(app) == ["git status"])
         write_command(directory, NOW - timedelta(minutes=1), "gh")
         await wait_until(lambda: summaries(app) == ["git status", "gh status"])
 
