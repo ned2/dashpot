@@ -830,15 +830,20 @@ async def test_entering_each_pane_keeps_its_cursor_and_scroll(entry: str) -> Non
     async with app.run_test(size=(120, 55)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         panes = app.dashboard.list_panes()
+        empty_caps = {pane.id: pane.content_height_cap for pane in panes}
         for pane in panes:
             prepare_pane(app, str(pane.id)).show_rows(
                 tuple(ListRow(str(index), (str(index), "-")) for index in range(30))
             )
         # The panes grow to their content-height cap at a later layout; a
         # scroll captured while a pane is still short is clamped when it lands.
+        # The rows can be laid out under the empty pane's cap first, so the cap
+        # itself must have grown too.
         await wait_until(
             lambda: all(
-                pane.table.size.height == 1 + pane.content_height_cap for pane in panes
+                pane.content_height_cap > empty_caps[pane.id]
+                and pane.table.size.height == 1 + pane.content_height_cap
+                for pane in panes
             )
         )
         tables = app.dashboard.focus_tables()

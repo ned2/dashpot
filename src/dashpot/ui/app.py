@@ -25,7 +25,7 @@ from textual.screen import Screen
 from textual.theme import Theme
 from textual.timer import Timer
 from textual.widget import Widget
-from textual.widgets import DataTable, Footer, Input, Select, Static
+from textual.widgets import DataTable, Input, Select, Static
 from textual.worker import get_current_worker
 
 from ..core.commands import RunningCommands
@@ -119,6 +119,7 @@ from .panes import (
     PaneContext,
     PaneSpec,
 )
+from .peer_screen import PeerFooter, PeerScreen
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
 from .runtime_events_view import EventProject, EventsPane, EventTable
@@ -239,7 +240,7 @@ def update_peer_diagnostics(screen: Screen[None], app: DashpotApp) -> None:
     update_peer_alert(screen, app)
 
 
-class DashboardScreen(Screen[None]):
+class DashboardScreen(PeerScreen):
     """Present Sessions, Worktrees and Branches as the default long-lived peer."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -264,7 +265,7 @@ class DashboardScreen(Screen[None]):
             # into; see the pane stack's note in the stylesheet.
             yield Static("", id="alert", markup=False)
         yield Static("", id="diagnostics", markup=False)
-        yield Footer()
+        yield PeerFooter()
 
     def status_bar(self) -> PeerStatusBar:
         """The persistent peer navigation chrome on this screen."""
@@ -421,7 +422,9 @@ class DashboardScreen(Screen[None]):
     def on_screen_suspend(self, _: events.ScreenSuspend) -> None:
         self.update_related_rows(clear=True)
 
-    def on_screen_resume(self, _: events.ScreenResume) -> None:
+    # Runs beside the ``PeerScreen`` handler, so it does not call ``super()``.
+    @override
+    def on_screen_resume(self, event: events.ScreenResume) -> None:
         self.call_after_refresh(self.update_related_rows)
 
     def on_worktree_table_open_requested(
@@ -493,7 +496,7 @@ class DashboardScreen(Screen[None]):
         update_peer_alert(self, self.dashpot)
 
 
-class IssuesPullRequestsScreen(Screen[None]):
+class IssuesPullRequestsScreen(PeerScreen):
     """Own the Pull Request and Issue query panes and their contextual actions."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -589,7 +592,7 @@ class IssuesPullRequestsScreen(Screen[None]):
                     )
             yield Static("", id="alert", markup=False)
         yield Static("", id="diagnostics", markup=False)
-        yield Footer()
+        yield PeerFooter()
 
     def issue_table(self) -> IssueTable:
         """The Issue table; `query_one` cannot name the cell type itself."""
@@ -1077,9 +1080,11 @@ class DashpotApp(App[None]):
 
     def show_peer(self, peer: PeerName) -> None:
         """Replace the active peer directly without adding Back history."""
-        if self.screen not in self.peer_screens():
+        leaving = self.screen
+        if not isinstance(leaving, PeerScreen):
             return
         if self.current_mode != peer:
+            leaving.note_style_inputs()
             self.switch_mode(peer)
 
     def action_show_dashboard(self) -> None:
@@ -1265,6 +1270,8 @@ class DashpotApp(App[None]):
         # default peer. Their long-lived widgets can accept every result even
         # before a person first switches screens.
         await self.switch_mode("issues-pull-requests")
+        # Noted as ``show_peer`` notes it, so the first switch there is cheap too.
+        self.query_screen.note_style_inputs()
         await self.switch_mode("dashboard")
         dashboard = self.dashboard
         dashboard.query_one(WorktreeTable).launch_available = (

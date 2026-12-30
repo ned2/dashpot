@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import replace
+
 import pytest
 from textual.geometry import Region
-from textual.widgets import Input, Static
+from textual.pilot import Pilot
+from textual.screen import Screen
+from textual.widget import AwaitMount, Widget
+from textual.widgets import Footer, Input, Static
+from textual.widgets._footer import FooterKey
 
 import factories
 from app_harness import (
@@ -12,19 +19,21 @@ from app_harness import (
     await_issue_page,
     dashboard_app,
     first_load_landed,
+    footer_entries,
     footer_showing,
     issue,
     observation_landed,
     serve_snapshot,
+    settle_screen,
     show_issue_states,
     workspace_snapshot,
 )
 from dashpot.queries.pages import QueryRequest
-from dashpot.ui.app import DashboardScreen, IssuesPullRequestsScreen
+from dashpot.ui.app import DashboardScreen, DashpotApp, IssuesPullRequestsScreen
 from dashpot.ui.issue_table import COLUMN_KEYS
 from dashpot.ui.issue_view import IssueScreen
 from dashpot.ui.legend import LegendScreen
-from helpers import settled, wait_until
+from helpers import required, settled, wait_until
 
 
 @pytest.mark.asyncio
@@ -356,3 +365,210 @@ async def test_footer_tracks_the_active_peer_and_focused_query_pane() -> None:
 
         app.query_screen.issue_table().focus()
         await footer_showing(app, {"c", "enter"})
+
+
+@pytest.fixture
+def switch_work(monkeypatch: pytest.MonkeyPatch) -> Counter[str]:
+    """Count the Footer rebuilds and whole-screen restyles the dashboard does."""
+    work: Counter[str] = Counter()
+    mount_all = Footer.mount_all
+    update_node_styles = Screen.update_node_styles
+
+    def counted_mount(self: Footer, widgets: list[Widget]) -> AwaitMount:
+        work["footer"] += 1
+        return mount_all(self, widgets)
+
+    def counted_restyle(self: Screen[object], animate: bool = True) -> None:
+        work["restyle"] += 1
+        update_node_styles(self, animate=animate)
+
+    monkeypatch.setattr(Footer, "mount_all", counted_mount)
+    monkeypatch.setattr(Screen, "update_node_styles", counted_restyle)
+    return work
+
+
+async def switch_peer(app: DashpotApp, pilot: Pilot[None], key: str) -> None:
+    """Press a peer's number key and wait for its screen and Footer to settle."""
+    peer = {"1": app.dashboard, "2": app.query_screen}[key]
+    await pilot.press(key)
+    await wait_until(lambda: app.screen is peer)
+    await settle_screen(app, pilot, "the resumed peer")
+    await pilot.pause()
+
+
+def one_issue_app() -> DashpotApp:
+    return dashboard_app(
+        SequenceCollector(workspace_snapshot(issue("test/repo#1", "Issue"))),
+        refresh_seconds=0,
+    )
+
+
+@pytest.mark.asyncio
+async def test_switching_unchanged_peers_rebuilds_no_footer_and_restyles_no_screen(
+    switch_work: Counter[str],
+) -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        dashboard_keys = await footer_showing(app, {"f"})
+        await pilot.pause()
+        # Without this the counts below could read zero for want of a counter.
+        assert switch_work["footer"] > 0
+        assert switch_work["restyle"] > 0
+        switch_work.clear()
+
+        # Counted from the first switch, which startup prepares both peers for.
+        for _ in range(2):
+            await switch_peer(app, pilot, "2")
+            assert "slash" in footer_entries(app)
+            await switch_peer(app, pilot, "1")
+            assert footer_entries(app) == dashboard_keys
+
+        assert switch_work == Counter()
+
+
+@pytest.mark.asyncio
+async def test_footer_follows_an_enabled_state_that_changes_without_its_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)):
+        await wait_until(lambda: first_load_landed(app))
+        await footer_showing(app, {"f"})
+        check_action = app.dashboard.check_action
+
+        def dimmed(action: str, parameters: tuple[object, ...]) -> bool | None:
+            return None if action == "fetch" else check_action(action, parameters)
+
+        def fetch_key() -> FooterKey | None:
+            return next(
+                (key for key in app.screen.query(FooterKey) if key.key == "f"), None
+            )
+
+        assert not required(fetch_key()).has_class("-disabled")
+        monkeypatch.setattr(app.dashboard, "check_action", dimmed)
+        app.dashboard.refresh_bindings()
+
+        await wait_until(
+            lambda: (key := fetch_key()) is not None and key.has_class("-disabled")
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["description", "tooltip"])
+async def test_footer_follows_a_label_or_tooltip_that_changes_without_its_key(
+    field: str,
+) -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)):
+        await wait_until(lambda: first_load_landed(app))
+        await footer_showing(app, {"f"})
+        bindings = app.dashboard._bindings.key_to_bindings
+        bindings["f"] = [
+            replace(binding, **{field: "Changed"}) for binding in bindings["f"]
+        ]
+        app.dashboard.refresh_bindings()
+
+        await wait_until(
+            lambda: any(
+                key.key == "f" and getattr(key, field) == "Changed"
+                for key in app.screen.query(FooterKey)
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_removed_footer_ignores_a_rebuild_it_was_still_waiting_for() -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)):
+        await wait_until(lambda: first_load_landed(app))
+        await footer_showing(app, {"f"})
+        footer = app.dashboard.query_one(Footer)
+        await footer.remove()
+
+        await footer.recompose()
+
+        assert not footer.is_attached
+
+
+@pytest.mark.asyncio
+async def test_a_theme_changed_while_a_peer_is_inactive_shows_when_it_resumes() -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.theme = "textual-dark"
+        await switch_peer(app, pilot, "2")
+        await switch_peer(app, pilot, "1")
+        dark = app.dashboard.styles.background
+
+        await switch_peer(app, pilot, "2")
+        app.theme = "textual-light"
+        await wait_until(lambda: app.query_screen.styles.background != dark)
+        light = app.query_screen.styles.background
+        await switch_peer(app, pilot, "1")
+
+        assert app.dashboard.styles.background == light
+        table = app.dashboard.sessions_pane().table
+        assert table.get_component_styles("datatable--related-activity").background == (
+            app.query_screen.pull_requests_pane()
+            .table.get_component_styles("datatable--related-activity")
+            .background
+        )
+
+
+@pytest.mark.asyncio
+async def test_an_application_class_changed_while_a_peer_is_inactive_restyles_it(
+    switch_work: Counter[str],
+) -> None:
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await switch_peer(app, pilot, "2")
+        app.add_class("-changed")
+        await pilot.pause()
+        switch_work.clear()
+
+        await switch_peer(app, pilot, "1")
+
+        assert switch_work["restyle"] == 1
+
+        # Changed after the switch but before the peer it leaves handles it.
+        app.show_peer("issues-pull-requests")
+        app.remove_class("-changed")
+        await wait_until(lambda: app.screen is app.query_screen)
+        await pilot.pause()
+        switch_work.clear()
+
+        await switch_peer(app, pilot, "1")
+
+        assert switch_work["restyle"] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_breakpoint_crossed_while_a_peer_is_inactive_shows_when_it_resumes() -> (
+    None
+):
+    app = one_issue_app()
+
+    async with app.run_test(size=(120, 32)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        summary = app.dashboard.query_one("#peer-summary", Static)
+        assert app.dashboard.has_class("-wide")
+        wide = summary.styles.text_align
+
+        await switch_peer(app, pilot, "2")
+        await pilot.resize_terminal(80, 32)
+        await wait_until(lambda: app.query_screen.has_class("-compact"))
+        compact = app.query_screen.query_one("#peer-summary", Static).styles.text_align
+        assert compact != wide
+        await switch_peer(app, pilot, "1")
+
+        await wait_until(lambda: app.dashboard.has_class("-compact"))
+        assert not app.dashboard.has_class("-wide")
+        assert summary.styles.text_align == compact
