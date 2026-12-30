@@ -337,6 +337,52 @@ def test_a_base_whose_configuration_cannot_be_read_is_not_called_unconfigured(
     assert plan.refusals[0].endswith("from promisor remote")
 
 
+def test_the_local_issues_a_partial_clone_lacks_are_fetched_together(
+    origin: Path,
+) -> None:
+    configured(origin)
+    root = partial_clone(origin)
+    for document in (origin / "issues").glob("*.md"):
+        document.write_text(f"{document.read_text()}more\n")
+    commit(origin, "later")
+    assert remote_fetcher(10)(root) is not None
+    packs = root / ".git" / "objects" / "pack"
+    fetched = len(list(packs.glob("*.promisor")))
+
+    plan = create_issue_worktree(
+        root,
+        "35",
+        base="origin/main",
+        dry_run=True,
+        environ={},
+        settings=Settings(),
+    )
+
+    assert plan.refusals == ()
+    assert len(list(packs.glob("*.promisor"))) == fetched + 1
+
+
+def test_a_local_issue_that_cannot_be_read_at_the_base_is_named(
+    origin: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured(origin)
+    root = partial_clone(origin)
+    document = origin / "issues" / "other.md"
+    document.write_text(f"{document.read_text()}more\n")
+    commit(origin, "later")
+    assert remote_fetcher(10)(root) is not None
+    monkeypatch.setenv("GIT_ALLOW_PROTOCOL", "https")
+
+    plan = create_issue_worktree(
+        root, "35", base="origin/main", environ={}, settings=Settings()
+    )
+
+    assert not plan.created
+    (refusal,) = plan.refusals
+    assert refusal.startswith("cannot read issues/other.md at base refs/remotes/")
+    assert refusal.endswith("from promisor remote")
+
+
 def test_creating_a_worktree_honours_the_transports_a_person_allows(
     origin: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

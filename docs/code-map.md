@@ -127,6 +127,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Remote Fetch | [`repository/fetch.py`](../src/dashpot/repository/fetch.py) | Fetches every remote of one Repository Anchor on explicit invocation. |
 | Issue Worktree, Worktree Root | [`repository/worktrees/create.py`](../src/dashpot/repository/worktrees/create.py) | Prepares an Issue Worktree after validating its plan. |
 | | [`repository/worktrees/base.py`](../src/dashpot/repository/worktrees/base.py) | Resolves a new Worktree's base ref and commit. |
+| | [`repository/worktrees/base_issue.py`](../src/dashpot/repository/worktrees/base_issue.py) | Checks that a new Worktree's base holds the Local Issue it is created for. |
 | Cleanup | [`repository/cleanup/__init__.py`](../src/dashpot/repository/cleanup/__init__.py) | The Cleanup seam the CLI, serialization and dashboard import. |
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |

@@ -888,8 +888,10 @@ observed Project.
 
 **Issue Worktree**:
 A linked Worktree `dashpot worktree create` prepared for an Issue, on a new
-Branch from a base commit that carries the Project's configuration
-([ADR 0011](adr/0011-prepare-issue-worktrees-by-convention.md)). Its
+Branch from a base commit that carries the Project's configuration and, where
+the Issue is a Local Issue, the Issue itself
+([ADR 0011](adr/0011-prepare-issue-worktrees-by-convention.md),
+[ADR 0248](adr/0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md)). Its
 path and Branch name are Issue Hints for people and launchers; only a
 `work start` run inside a session there creates an Issue Binding, and one
 Issue may have any number of Issue Worktrees.
