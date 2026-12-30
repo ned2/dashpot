@@ -56,9 +56,10 @@ from its Git remotes.
 Dashpot observes Agent Sessions of three coding-agent harnesses. Each is
 supported at the release its [acceptance run](#harness-acceptance-runs) last
 passed on, on Linux. These are accepted releases, not minimum versions: other
-releases are unsupported until that run passes on them, and no lower bound has
-been established yet. Supporting newer releases without a new acceptance run,
-and finding each harness's real lower bound, is tracked in
+releases are unsupported until that run passes on them, and no lower bound for
+everything Dashpot observes has been established yet. Supporting newer releases
+without a new acceptance run, and finding each harness's real lower bound, is
+tracked in
 [#416](https://github.com/ned2/dashpot/issues/416).
 
 | Harness | Observed through | Accepted release | Other releases |

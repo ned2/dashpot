@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-27
-amended-by: 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md
+amended-by: 0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md, 0243-ask-each-harness-on-path-for-its-release.md
 ---
 
 # End a Claude Code turn cut short only when it is the one running

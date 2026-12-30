@@ -182,8 +182,16 @@ class HooksFile(HookInstaller):
         status: bool,
         current: Path | None = None,
     ) -> list[str]:
+        # An installation reports before it writes, and registers every event.
+        registered: Container[str] = (
+            _installed_commands(load_hooks_document(spec, home / spec.hooks_file))
+            if status
+            else spec.events
+        )
         return [
-            *release_status(spec.harness, environment.version_probe(spec.harness)),
+            *release_status(
+                spec.harness, environment.version_probe(spec.harness), registered
+            ),
             *_config_toml_coexistence_warning(spec, home),
         ]
 

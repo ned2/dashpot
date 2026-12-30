@@ -1346,16 +1346,18 @@ one of:
 A session that is already running may use another release than the one on PATH,
 as after an update.
 
-A Claude Code older than 2.1.335 also gets a warning, since it does not know the
-`Interrupt` event Dashpot subscribes: each interactive start opens a Settings
-Warning, and no hook runs until you answer it
+A Claude Code older than 2.1.335 also gets a warning while Dashpot's `Interrupt`
+hook is registered, since it does not know that event: each interactive start
+opens a Settings Warning, and no hook runs until you answer it
 ([measured at 2.1.317](spikes/claude-code-cut-short-turns-spike.md#a-release-that-does-not-know-interrupt);
 Claude Code's changelog names 2.1.335). Update Claude Code to remove it.
 
 None of these refuses the integration or changes the exit status. `dashpot
-integrate --status` asks only the harnesses it reports in full. Asking runs
+integrate --status` asks only the harnesses it reports in full, and a report
+that ends because the hooks file cannot be read names no release. Asking runs
 `codex --version` or `claude --version`. Codex is asked with a `CODEX_HOME` that
-does not exist, for that one command, so that it does not write to yours.
+does not exist, for that one command, so that it does not write to yours
+([ADR 0243](adr/0243-ask-each-harness-on-path-for-its-release.md)).
 
 ### Approve Codex's hooks
 

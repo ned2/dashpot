@@ -6,6 +6,7 @@ The programs asked are stand-ins: no test starts a real harness, which
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -41,6 +42,7 @@ PROGRAMS: dict[Harness, str] = {
 }
 HOOKS_FILE_HARNESSES: tuple[Harness, ...] = ("codex", "claude-code")
 ELSEWHERE = "; a running session may use another"
+REGISTERED = ("SessionStart", "Interrupt")
 
 
 @pytest.fixture
@@ -136,7 +138,7 @@ def release_lines(messages: list[str]) -> list[str]:
 def test_a_release_is_compared_with_the_last_verified_one_in_one_line(
     harness: Harness, reported: str, said: str
 ) -> None:
-    assert release_status(harness, reported) == [
+    assert release_status(harness, reported, REGISTERED) == [
         f"{HARNESS_DISPLAY[harness]} release on PATH: {said}{ELSEWHERE}"
     ]
 
@@ -145,7 +147,9 @@ def test_a_release_is_compared_with_the_last_verified_one_in_one_line(
 def test_a_claude_code_that_does_not_know_interrupt_is_warned_about(
     release: str,
 ) -> None:
-    named, warning = release_status("claude-code", f"{release} (Claude Code)")
+    named, warning = release_status(
+        "claude-code", f"{release} (Claude Code)", REGISTERED
+    )
 
     assert named == (
         f"Claude Code release on PATH: {release}, older than the last verified "
@@ -153,16 +157,18 @@ def test_a_claude_code_that_does_not_know_interrupt_is_warned_about(
     )
     assert warning == (
         f"warning: Claude Code {release} does not know the Interrupt event Dashpot "
-        "subscribes, which 2.1.335 added: each interactive start opens a Settings "
+        "registered, which 2.1.335 added: each interactive start opens a Settings "
         "Warning, and no hook runs until it is answered; update Claude Code"
     )
 
 
 def test_a_harness_that_is_absent_or_silent_is_reported_as_such() -> None:
-    assert release_status("codex", None) == ["Codex release on PATH: none found"]
-    assert release_status("claude-code", VersionUnreadable("no answer")) == [
-        "Claude Code release on PATH: unreadable: no answer"
+    assert release_status("codex", None, REGISTERED) == [
+        "Codex release on PATH: none found"
     ]
+    assert release_status(
+        "claude-code", VersionUnreadable("no answer"), REGISTERED
+    ) == ["Claude Code release on PATH: unreadable: no answer"]
 
 
 @pytest.mark.parametrize(
@@ -180,12 +186,13 @@ def test_a_harness_that_is_absent_or_silent_is_reported_as_such() -> None:
 def test_output_that_names_no_release_is_quoted_short_on_one_line(
     harness: Harness, reported: str
 ) -> None:
-    [line] = release_status(harness, reported)
+    [line] = release_status(harness, reported, REGISTERED)
 
     assert line.startswith(
         f"{HARNESS_DISPLAY[harness]} release on PATH: unreadable: "
         f"'{PROGRAMS[harness]} --version' printed "
     )
+    assert reported[:7] in line
     assert line.isprintable()
     assert len(line) < 200
 
@@ -248,7 +255,7 @@ def test_a_harness_that_cannot_be_run_is_unreadable(programs: Path) -> None:
 def test_output_that_is_not_text_is_no_release(programs: Path) -> None:
     stand_in(programs, "claude-code", r"printf '2.1.358\377 (Claude Code)'")
 
-    [line] = release_status("claude-code", harness_version("claude-code"))
+    [line] = release_status("claude-code", harness_version("claude-code"), ())
 
     assert line.startswith("Claude Code release on PATH: unreadable: ")
 
@@ -316,7 +323,7 @@ def test_integrate_and_status_each_name_the_release_once(
     tmp_path: Path, user_home: Path, harness: Harness
 ) -> None:
     environment = IntegrationEnvironment(environ={}, version_probe=accepted_version)
-    expected = release_status(harness, accepted_version(harness))
+    expected = release_status(harness, accepted_version(harness), REGISTERED)
 
     installed = install_integration(
         harness,
@@ -343,7 +350,7 @@ def test_a_claude_code_below_the_bound_is_warned_about_and_still_integrated(
     )
 
     assert (user_home / ".claude" / "settings.json").is_file()
-    expected = release_status("claude-code", "2.1.317 (Claude Code)")
+    expected = release_status("claude-code", "2.1.317 (Claude Code)", REGISTERED)
     assert len(expected) == 2
     assert release_lines(installed) == expected
     assert (
@@ -352,6 +359,40 @@ def test_a_claude_code_below_the_bound_is_warned_about_and_still_integrated(
         )
         == expected
     )
+
+
+def test_an_old_claude_code_without_the_interrupt_hook_gets_no_warning(
+    tmp_path: Path, user_home: Path
+) -> None:
+    environment = IntegrationEnvironment(
+        environ={}, version_probe=lambda _harness: "2.1.317 (Claude Code)"
+    )
+    settings = user_home / ".claude" / "settings.json"
+    named = [
+        "Claude Code release on PATH: 2.1.317, older than the last verified "
+        f"release, 2.1.358{ELSEWHERE}"
+    ]
+
+    def reported() -> list[str]:
+        return integration_status(
+            "claude-code", current=tmp_path, environment=environment
+        )
+
+    nothing_installed = reported()
+    assert nothing_installed[0] == f"not installed: no {settings}"
+    assert not any(line.startswith("warning: ") for line in nothing_installed)
+    assert release_lines(nothing_installed) == named
+
+    # As an installation from before Dashpot subscribed the event left it.
+    install_integration(
+        "claude-code",
+        command_path=publisher(tmp_path, "claude-code"),
+        environment=environment,
+    )
+    document = json.loads(settings.read_text())
+    del document["hooks"]["Interrupt"]
+    settings.write_text(json.dumps(document))
+    assert release_lines(reported()) == named
 
 
 def test_a_report_across_harnesses_gives_each_integrated_one_its_release(
@@ -371,7 +412,7 @@ def test_a_report_across_harnesses_gives_each_integrated_one_its_release(
     # One not integrated keeps its single line, and is not asked.
     assert named == {
         "claude-code": [],
-        "codex": release_status("codex", accepted_version("codex")),
+        "codex": release_status("codex", accepted_version("codex"), REGISTERED),
         "opencode": [],
     }
 

@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-27
+amended-by: 0243-ask-each-harness-on-path-for-its-release.md
 ---
 
 # Ask Codex whether it runs the registered hooks

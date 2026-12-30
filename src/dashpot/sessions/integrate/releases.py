@@ -10,8 +10,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
-import textwrap
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Container, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -39,7 +38,7 @@ _PROGRAMS: Mapping[Harness, str] = {
 # Set for one harness's ``--version`` alone. ``codex --version`` creates helper
 # links in the directory ``CODEX_HOME`` names, and ``~/.codex`` itself when it
 # is missing. A path below a file can never be created, so Codex 0.180.0 warns
-# on stderr, writes nothing, and answers.
+# on stderr, writes nothing, and answers (ADR 0243).
 _PROBE_VARIABLES: Mapping[Harness, Mapping[str, str]] = {
     "codex": {"CODEX_HOME": f"{os.devnull}/codex-home"},
 }
@@ -99,12 +98,15 @@ def harness_version(harness: Harness) -> str | VersionUnreadable | None:
 
 
 def release_status(
-    harness: Harness, reported: str | VersionUnreadable | None
+    harness: Harness,
+    reported: str | VersionUnreadable | None,
+    registered: Container[str],
 ) -> list[str]:
     """Name the release a hooks-file harness reported, and how it compares.
 
     One line, and one more to warn of a Claude Code that does not know the
-    ``Interrupt`` event Dashpot subscribes.
+    ``Interrupt`` event, when that is among the ``registered`` events: only
+    then does it open a Settings Warning.
     """
     display = HARNESS_DISPLAY[harness]
     label = f"{display} release on PATH"
@@ -114,7 +116,9 @@ def release_status(
         return [f"{label}: unreadable: {reported.reason}"]
     match = _REPORTED[harness].fullmatch(reported)
     if match is None:
-        printed = textwrap.shorten(reported, QUOTED_WIDTH, placeholder=" …")
+        printed = " ".join(reported.split())
+        if len(printed) > QUOTED_WIDTH:
+            printed = f"{printed[: QUOTED_WIDTH - 1]}…"
         return [
             f"{label}: unreadable: '{_PROGRAMS[harness]} --version' printed {printed!r}"
         ]
@@ -128,11 +132,12 @@ def release_status(
     messages = [f"{label}: {release}, {standing}; a running session may use another"]
     if (
         harness == "claude-code"
+        and "Interrupt" in registered
         and _compared(release, CLAUDE_CODE_INTERRUPT_RELEASE) == "older"
     ):
         messages.append(
             f"warning: Claude Code {release} does not know the Interrupt event "
-            f"Dashpot subscribes, which {CLAUDE_CODE_INTERRUPT_RELEASE} added: each "
+            f"Dashpot registered, which {CLAUDE_CODE_INTERRUPT_RELEASE} added: each "
             "interactive start opens a Settings Warning, and no hook runs until it "
             "is answered; update Claude Code"
         )

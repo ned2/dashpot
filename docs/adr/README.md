@@ -133,10 +133,10 @@ of date.
 | 0159 | [Check a Codex Arc launch profile on explicit invocation](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md) | amended | [0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md), [0221](0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md) |
 | 0160 | [Name the Agent Session a process inside a Worktree descends from](0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md) | accepted | — |
 | 0161 | [Observe a Codex Sub-agent's follow-up turn from the call that starts it](0161-observe-a-codex-sub-agents-follow-up-turn-from-the-call-that-starts-it.md) | amended | [0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md) |
-| 0162 | [End a Claude Code turn cut short only when it is the one running](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md) | amended | [0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) |
+| 0162 | [End a Claude Code turn cut short only when it is the one running](0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md) | amended | [0192](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md), [0243](0243-ask-each-harness-on-path-for-its-release.md) |
 | 0163 | [Name a resumed Codex Lead's directories as writable roots](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) | accepted | — |
 | 0164 | [Keep the run of a Codex session resumed inside the settler's window](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md) | amended | [0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) |
-| 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | accepted | — |
+| 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | amended | [0243](0243-ask-each-harness-on-path-for-its-release.md) |
 | 0176 | [Tell a resumed Codex session that its Agent Run ended](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) | accepted | — |
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | accepted | — |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
@@ -176,4 +176,5 @@ of date.
 | 0239 | [Keep only whether a Host Process is the managed daemon of its command line](0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md) | accepted | — |
 | 0240 | [Support only Linux in the first release](0240-support-only-linux-in-the-first-release.md) | accepted | — |
 | 0241 | [Deny an OpenCode worker questions, and report other definitions of its agent](0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md) | accepted | — |
+| 0243 | [Ask each harness on PATH for its release](0243-ask-each-harness-on-path-for-its-release.md) | accepted | — |
 | 0244 | [Publish the move of an OpenCode session that no plugin instance received](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md) | accepted | — |
