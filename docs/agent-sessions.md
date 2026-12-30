@@ -1254,12 +1254,13 @@ publishes nothing about a session's state and is
 It also writes the managed `dashpot-worker` agent to `agent/dashpot-worker.md`
 there: the agent the `dashpot-execute-issues` skill launches each worker
 Sub-agent as, whose permissions deny `*session_move` and let it launch no
-agent but `dashpot-worker`, and create no session. A worker, or an agent it
+agent but `dashpot-worker`, create no session, and ask no questions. A worker, or an agent it
 starts, can otherwise move its lead's session, and Dashpot would relocate the lead's Agent Run with
 it. The deny guards against a worker's mistake, not a determined process,
 which can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
-[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
+[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md),
+[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md)).
 The server's plugin is thin: it reports OpenCode's own session events, in each
 session's own order, to the helper, once per event under a 3 s deadline, and
 every decision is the helper's.

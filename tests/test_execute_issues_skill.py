@@ -1300,6 +1300,25 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
         shipped("SKILL.md").split()
     )
     assert "`opencode/autoinvoke: false`" in opencode
+    # Issue #645: the documented TUI route, and OpenCode's own `workdir`.
+    assert "`@dashpot-execute-issues` (documented by OpenCode 2.6.7, not measured)" in (
+        flowed
+    )
+    assert "How the TUI invokes a skill was not measured" not in flowed
+    assert "the shell tool's `workdir` parameter, set to the Worktree" in flowed
+    # OpenCode's own system prompt suggests the move the arc forbids.
+    assert "That advice does not apply during an arc" in flowed
+    assert "never move your session into a Worktree you created" in flowed
+    assert "once you have created the Worktrees, run `<dashpot> work show`" in flowed
+    # A worker's report replaces the lead's environment with the service's.
+    assert "replaces the target session's whole environment with its caller's" in flowed
+    assert "start the shared service from a terminal that has the credentials" in flowed
+    assert "use `gh`'s own login at its default place" in flowed
+    assert opencode.index("**Environment and credentials.**") < (
+        opencode.index("**Launch.**")
+    )
+    assert "`dashpot-worker` denies the `question` tool" in flowed
+    assert "warns of another definition of `dashpot-worker`" in flowed
 
 
 def test_every_brief_placeholder_is_explained() -> None:

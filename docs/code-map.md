@@ -191,6 +191,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/claude_code_mod.py`](../src/dashpot/sessions/integrate/claude_code_mod.py) | Installs, removes and reports Claude Code's managed mod, beside its hooks file. |
 | | [`sessions/integrate/codex_hooks.py`](../src/dashpot/sessions/integrate/codex_hooks.py) | Asks Codex which hooks it loads, and reports which of Dashpot's it skips as unapproved, changed, disabled or not loaded. |
 | | [`sessions/integrate/opencode_plugin.py`](../src/dashpot/sessions/integrate/opencode_plugin.py) | Installs, removes and reports OpenCode's managed server and terminal plugins, and the OpenCode they run under. |
+| | [`sessions/integrate/opencode_configuration.py`](../src/dashpot/sessions/integrate/opencode_configuration.py) | Finds the configuration directories OpenCode reads, and reports other definitions of a bundled agent in them. |
 | | [`sessions/integrate/skill_copies.py`](../src/dashpot/sessions/integrate/skill_copies.py) | Manages each harness's copy of a bundled skill. |
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |
@@ -198,7 +199,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/diagnostics.py`](../src/dashpot/sessions/integrate/diagnostics.py) | Reports the session record stores and the Agent Session Identity claimed where `--status` runs. |
 | Bundled skills, agent, plugins and mod | [`skills/dashpot-issue-work/`](../src/dashpot/skills/dashpot-issue-work/) | The model-invoked skill for Issue work: opt-in, Worktree dispatch, handoff, recovery and finish. |
 | | [`skills/dashpot-execute-issues/`](../src/dashpot/skills/dashpot-execute-issues/) | The user-invoked skill a Lead runs to land an Arc of Issues through Workers. |
-| | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, and every other agent as a Sub-agent. |
+| | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, its questions, and every other agent as a Sub-agent. |
 | | [`plugins/claude-code/.claude-plugin/plugin.json`](../src/dashpot/plugins/claude-code/.claude-plugin/plugin.json) | The manifest that names the Claude Code mod. |
 | | [`plugins/claude-code/hooks/hooks.json`](../src/dashpot/plugins/claude-code/hooks/hooks.json) | Names the mod's module to Claude Code. |
 | | [`plugins/claude-code/hooks/register.js`](../src/dashpot/plugins/claude-code/hooks/register.js) | The Claude Code mod that tells the hook publisher when a permission prompt opens, when none is open, and when a turn goes on after its `Stop`. |

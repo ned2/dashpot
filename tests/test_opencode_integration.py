@@ -975,21 +975,22 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
 ) -> None:
     home = opencode_home(tmp_path)
     install_integration("opencode", home, command_path=helper(tmp_path))
-    worktree = tmp_path / "project"
+    worktree = _home / "project"
     (worktree / ".git").mkdir(parents=True)
     current = worktree / "src"
     configured = tmp_path / "custom"
     # OpenCode loads every plugin file of each directory, whatever its name.
+    # It looks for a project's from the working directory to the filesystem
+    # root, so one above the Worktree counts too.
     copies = [
         home / "plugin" / "dashpot-old.ts",
         worktree / ".opencode" / "plugins" / "dashpot.js",
         _home / ".opencode" / "plugins" / "other.js",
+        tmp_path / ".opencode" / "plugins" / "dashpot.js",
         configured / "plugin" / "dashpot.js",
     ]
-    # A user's own plugin of the same name, and a copy above the Worktree,
-    # are not copies OpenCode loads for this Worktree.
-    above = tmp_path / ".opencode" / "plugins" / "dashpot.js"
-    for copy in (*copies, above):
+    # A user's own plugin of the same name is no copy of Dashpot's.
+    for copy in copies:
         copy.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(plugin_file(home), copy)
     plugin_file(current / ".opencode").parent.mkdir(parents=True)
@@ -1015,14 +1016,14 @@ def test_status_warns_about_another_copy_of_the_plugin_opencode_also_loads(
     assert warned({"OPENCODE_CONFIG_DIR": str(configured)}) == [
         str(copy) for copy in copies
     ]
-    # Without project configuration, and with the configured directory one
-    # OpenCode reads anyway, each copy is reported once at most.
+    # Without project configuration, OpenCode looks in no directory above, the
+    # home directory among them. One it reads anyway is reported once at most.
     assert warned(
         {
             "OPENCODE_DISABLE_PROJECT_CONFIG": "true",
             "OPENCODE_CONFIG_DIR": str(home),
         }
-    ) == [str(copies[0]), str(copies[2])]
+    ) == [str(copies[0])]
     assert warned({"OPENCODE_CONFIG_DIR": str(worktree / ".opencode")}) == [
-        str(copy) for copy in copies[:3]
+        str(copy) for copy in copies[:4]
     ]

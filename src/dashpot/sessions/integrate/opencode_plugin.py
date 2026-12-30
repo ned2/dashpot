@@ -4,8 +4,9 @@ OpenCode's server loads one plugin in place of hook definitions (ADR 0079),
 and each of its terminal clients loads another, the terminal plugin, which
 records the session on its screen (ADR 0220). The report also names the
 OpenCode releases on PATH and in the shared service, other copies of the
-plugin OpenCode would load, and the other harnesses' skill copies OpenCode
-also discovers (ADR 0090).
+plugin OpenCode would load, other definitions of a bundled agent it would
+merge (ADR 0241), and the other harnesses' skill copies OpenCode also
+discovers (ADR 0090).
 """
 
 from __future__ import annotations
@@ -25,7 +26,6 @@ from pydantic import Field, ValidationError
 from ...core.harness_names import Harness
 from ...core.pydantic import PublishedModel, describe_validation_error
 from ...core.record_store import replace_atomically
-from ...core.working_directory import current_directory
 from ...core.worktree_paths import same_path
 from ..harnesses import OPENCODE_ACCEPTED_VERSION, is_opencode_host_process
 from ..processes import (
@@ -34,8 +34,14 @@ from ..processes import (
     ProcessPresent,
     ProcessUnobservable,
 )
+from .agent_copies import agent_copies
 from .environment import IntegrationEnvironment
 from .installer import HookInstaller
+from .opencode_configuration import (
+    configuration_directories,
+    flag_enabled,
+    other_agent_definitions,
+)
 from .publisher import bind_helper, bound_helper, publisher_status
 from .registry import (
     BundledSkill,
@@ -180,9 +186,15 @@ class OpenCodePlugin(HookInstaller):
     ) -> list[str]:
         messages = _opencode_skill_copies(skills, environment.environ)
         if status:
+            directories = configuration_directories(home, current, environment.environ)
             messages.extend(
-                _opencode_plugin_copies(
-                    home / spec.hooks_file, current, environment.environ
+                _opencode_plugin_copies(home / spec.hooks_file, directories)
+            )
+            messages.extend(
+                other_agent_definitions(
+                    agent_copies(spec, home, environment.agents),
+                    directories,
+                    environment.environ,
                 )
             )
             messages.extend(_opencode_runtime_status(environment))
@@ -407,36 +419,17 @@ def _may_hold_a_skill(directory: Path) -> bool:
     return mode is not None and stat.S_ISREG(mode)
 
 
-def _opencode_plugin_copies(
-    own: Path, current: Path | None, environ: Mapping[str, str]
-) -> list[str]:
+def _opencode_plugin_copies(own: Path, directories: Sequence[Path]) -> list[str]:
     """Report other copies of the managed plugin that OpenCode would also load.
 
     OpenCode loads every ``{plugin,plugins}/*.{js,ts}`` of each configuration
-    directory it reads: the global one, every project ``.opencode`` from the
-    working directory up to its Worktree, ``~/.opencode``, and
-    ``$OPENCODE_CONFIG_DIR``. A second copy, under any name, is another
-    plugin in the same server: it shares the first's registry, but may be
-    bound to another helper, which then writes whichever events its instances
-    admit first (ADR 0090).
+    directory it reads. A second copy, under any name, is another plugin in
+    the same server: it shares the first's registry, but may be bound to
+    another helper, which then writes whichever events its instances admit
+    first (ADR 0090).
     """
-    directories = [own.parent.parent]
-    if not _enabled(environ.get("OPENCODE_DISABLE_PROJECT_CONFIG")):
-        start = (current or current_directory()).resolve()
-        for directory in (start, *start.parents):
-            directories.append(directory / ".opencode")
-            if (directory / ".git").exists():
-                break
-    directories.append(Path.home() / ".opencode")
-    configured = environ.get("OPENCODE_CONFIG_DIR")
-    if configured:
-        directories.append(Path(configured))
-    seen: set[Path] = set()
     messages: list[str] = []
     for directory in directories:
-        if directory.resolve() in seen:
-            continue
-        seen.add(directory.resolve())
         for candidate in sorted(
             path
             for folder in ("plugin", "plugins")
@@ -456,11 +449,6 @@ def _opencode_plugin_copies(
                     f"helper, so remove it"
                 )
     return messages
-
-
-def _enabled(value: str | None) -> bool:
-    """Whether an OpenCode flag variable is set to true."""
-    return (value or "").lower() in {"1", "true"}
 
 
 def opencode_release(reported: str) -> str | None:
@@ -590,7 +578,7 @@ def _opencode_runtime_status(environment: IntegrationEnvironment) -> list[str]:
         ),
         *_opencode_service_status(environment.environ, environment.lookup),
     ]
-    if _enabled(environment.environ.get("OPENCODE_PURE")):
+    if flag_enabled(environment.environ.get("OPENCODE_PURE")):
         messages.append(
             "warning: OPENCODE_PURE is set here; OpenCode started with it, or "
             "with --pure, loads no plugin and publishes nothing"

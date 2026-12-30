@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
@@ -206,6 +207,10 @@ def test_the_worker_agent_denies_the_session_move_to_itself_and_its_sub_agents()
         "- action: subagent",
         "resource: dashpot-worker",
         "effect: allow",
+        # A worker's question would wait for a person (ADR 0241).
+        "- action: question",
+        'resource: "*"',
+        "effect: deny",
     ]
     # No body, so OpenCode's default system prompt applies; no model is set,
     # so the user's own does.
@@ -215,6 +220,337 @@ def test_the_worker_agent_denies_the_session_move_to_itself_and_its_sub_agents()
     assert "cannot move any session" in description
     # A colon-free description stays a plain YAML scalar.
     assert ":" not in description.removeprefix("description:")
+
+
+DEFINITION = "warning: another definition of dashpot-worker is in "
+LIFTS = (
+    "OpenCode reads it after Dashpot's and merges them, so its permission rules "
+    "may lift Dashpot's denies; rename or remove it"
+)
+HOLDS = (
+    "OpenCode reads it before Dashpot's and merges them, so Dashpot's denies "
+    "still hold, but whatever else it sets applies too; rename or remove it"
+)
+TURNS_OFF = (
+    "OpenCode reads it after Dashpot's, and it turns the agent off; rename or remove it"
+)
+UNKNOWN = (
+    "with OPENCODE_CONFIG_DIR set, Dashpot cannot tell how it combines with "
+    "Dashpot's; rename or remove it"
+)
+
+
+def written(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def definitions(
+    current: Path, environ: Mapping[str, str] | None = None
+) -> dict[Path, str]:
+    """What ``--status`` run in ``current`` says of each other definition."""
+    messages = integration_status(
+        "opencode",
+        opencode_home(),
+        state_dir=current / "state",
+        current=current,
+        environment=IntegrationEnvironment(
+            version_probe=accepted, environ=environ or {}
+        ),
+    )
+    found = [
+        message.removeprefix(DEFINITION).split("; ", 1)
+        for message in messages
+        if message.startswith(DEFINITION)
+    ]
+    reported = {Path(path): effect for path, effect in found}
+    # Each is reported once.
+    assert len(reported) == len(found)
+    return reported
+
+
+def unreadable(current: Path) -> list[str]:
+    return [message for message in status(current) if "could not read" in message]
+
+
+def test_status_reports_every_other_definition_in_the_global_directory(
+    tmp_path: Path,
+) -> None:
+    install(tmp_path)
+    assert definitions(tmp_path) == {}
+    home = opencode_home()
+    body = "---\nmode: subagent\n---\n"
+    named = "---\nname: dashpot-worker\n---\n"
+    # OpenCode reads the configuration files, then agent/ and agents/ by
+    # path, then mode/ and modes/, and the last rule that matches decides.
+    before = [
+        written(home / "opencode.json", '{"agents": {"dashpot-worker": {}}}'),
+        written(home / "agent" / "another.md", named),
+    ]
+    after = [
+        written(home / "agent" / "team" / "mine.md", named),
+        written(home / "agents" / "dashpot-worker.md", body),
+        written(home / "mode" / "dashpot-worker.md", body),
+        written(home / "modes" / "dashpot-worker.md", body),
+    ]
+    # None of these is an agent OpenCode knows as dashpot-worker.
+    written(home / "agents" / "team" / "dashpot-worker.md", body)
+    written(home / "agents" / "node_modules" / "mine.md", named)
+    written(home / "modes" / "team" / "mine.md", named)
+    written(home / "agents" / "dashpot-worker.txt", body)
+    written(home / "agents" / "reviewer.md", body)
+    contents = {path: path.read_bytes() for path in home.rglob("*") if path.is_file()}
+
+    assert definitions(tmp_path) == dict.fromkeys(before, HOLDS) | dict.fromkeys(
+        after, LIFTS
+    )
+
+    # A report only: neither a refresh nor a removal touches any of them.
+    install(tmp_path)
+    assert {path: path.read_bytes() for path in contents} == contents
+    remove()
+    assert all(path.read_bytes() == contents[path] for path in (*before, *after))
+
+
+def test_status_reports_the_definitions_of_the_project_it_runs_in(
+    home: Path, tmp_path: Path
+) -> None:
+    install(tmp_path)
+    worktree = home / "project"
+    (worktree / ".git").mkdir(parents=True)
+    current = worktree / "src"
+    current.mkdir()
+    configured = tmp_path / "custom"
+    defined = '{"agents": {"dashpot-worker": {"mode": "subagent"}}}'
+    project = [
+        written(current / "opencode.json", defined),
+        written(worktree / ".opencode" / "opencode.jsonc", defined),
+        written(worktree / ".opencode" / "agent" / "dashpot-worker.md", "Mine.\n"),
+        # OpenCode goes on past the Worktree, to the filesystem root.
+        written(home / ".opencode" / "agent" / "dashpot-worker.md", "Mine.\n"),
+    ]
+    above = written(tmp_path / ".opencode" / "agents" / "dashpot-worker.md", "Mine.\n")
+    custom = written(configured / "opencode.json", defined)
+    written(tmp_path / "elsewhere" / "opencode.json", defined)
+
+    assert definitions(current) == dict.fromkeys([*project, above], LIFTS)
+    # OpenCode has no fixed place for ~/.opencode: it reads one only on the way
+    # up from the working directory.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    assert definitions(outside) == {above: LIFTS}
+    # OpenCode may read that directory in place of the one Dashpot's copy is in.
+    assert definitions(current, {"OPENCODE_CONFIG_DIR": str(configured)}) == (
+        dict.fromkeys([*project, above, custom], UNKNOWN)
+    )
+    assert definitions(current, {"OPENCODE_CONFIG_DIR": str(opencode_home())}) == (
+        dict.fromkeys([*project, above], LIFTS)
+    )
+    # The newer variable wins whenever it is set.
+    old, new = "OPENCODE_DISABLE_PROJECT_CONFIG", "OPENCODE_CONFIG_PROJECT_DISABLE"
+    assert definitions(current, {old: "1"}) == {}
+    assert definitions(current, {new: "true"}) == {}
+    assert definitions(current, {old: "1", new: "0"}) == definitions(current)
+
+
+def test_a_definition_without_dashpots_beside_it_is_said_to_lack_the_denies(
+    tmp_path: Path,
+) -> None:
+    alone = "Dashpot's own is not installed, so its denies do not apply; rename or remove it"
+    mine = written(
+        opencode_home() / "opencode.json", '{"agents": {"dashpot-worker": {}}}'
+    )
+    assert definitions(tmp_path) == {mine: alone}
+
+    # Nor is an agent of the user's own at Dashpot's path Dashpot's.
+    written(copy_of(WORKER_AGENT), "Mine.\n")
+    assert definitions(tmp_path) == {mine: alone}
+
+
+def test_a_definition_that_turns_the_agent_off_is_reported_as_such(
+    tmp_path: Path,
+) -> None:
+    install(tmp_path)
+    home = opencode_home()
+    off = [
+        written(
+            tmp_path / "opencode.json",
+            '{"agents": {"dashpot-worker": {"disabled": true}}}',
+        ),
+        written(
+            home / "agents" / "dashpot-worker.md", "---\ndisabled: true  # mine\n---\n"
+        ),
+        # OpenCode still reads v1's names.
+        written(
+            tmp_path / ".opencode" / "opencode.json",
+            '{"agent": {"dashpot-worker": {"disable": true}}}',
+        ),
+        written(home / "mode" / "dashpot-worker.md", "---\ndisable: true\n---\n"),
+        written(
+            home / "mode" / "mine.md",
+            '---\nname: dashpot-worker\n"disabled": true\n---\n',
+        ),
+    ]
+    # Read before Dashpot's, which defines the agent again.
+    earlier = written(
+        home / "opencode.json", '{"mode": {"dashpot-worker": {"disable": true}}}'
+    )
+    on = [
+        written(home / "modes" / "dashpot-worker.md", "---\ndisabled: false\n---\n"),
+        # Beside a key only v2 has, OpenCode ignores v1's.
+        written(
+            home / "modes" / "mine.md",
+            "---\nname: dashpot-worker\ndisable: true\npermissions: []\n---\n",
+        ),
+    ]
+
+    assert definitions(tmp_path) == (
+        dict.fromkeys(off, TURNS_OFF) | {earlier: HOLDS} | dict.fromkeys(on, LIFTS)
+    )
+
+
+def test_an_empty_agent_file_defines_nothing(tmp_path: Path) -> None:
+    written(opencode_home() / "agents" / "dashpot-worker.md", "")
+    assert definitions(tmp_path) == {}
+
+
+@pytest.mark.parametrize(
+    ("frontmatter", "claimed"),
+    [
+        ("name: dashpot-worker", True),
+        ('"name": "dashpot-worker"  # mine', True),
+        ("name: 'dashpot-worker'\r", True),
+        ("description: Mine.\nname:   dashpot-worker   ", True),
+        ("name: dashpot-worker-2", False),
+        ("name: my dashpot-worker", False),
+        ("nickname: dashpot-worker", False),
+        ("request:\n  name: dashpot-worker", False),
+        ("# name: dashpot-worker", False),
+        ("description: Mine.\n---\nname: dashpot-worker", False),
+        ("---\nname: dashpot-worker", False),
+    ],
+)
+def test_an_agent_files_own_name_decides_which_agent_it_defines(
+    tmp_path: Path, frontmatter: str, claimed: bool
+) -> None:
+    agents = opencode_home() / "agents"
+    other = written(agents / "other.md", f"---\n{frontmatter}\n---\n")
+    assert (other in definitions(tmp_path)) == claimed
+
+
+@pytest.mark.parametrize(
+    ("frontmatter", "claimed"),
+    [
+        ("name: other", False),
+        ("name:", True),
+        ("name: null", True),
+        # OpenCode takes any string as the name, an empty one included.
+        ('name: ""', False),
+    ],
+)
+def test_an_agent_file_without_a_name_of_its_own_is_named_by_its_path(
+    tmp_path: Path, frontmatter: str, claimed: bool
+) -> None:
+    path = opencode_home() / "agents" / "dashpot-worker.md"
+    written(path, f"---\n{frontmatter}\n---\n")
+    assert (path in definitions(tmp_path)) == claimed
+
+
+def test_a_configuration_file_is_read_with_comments_and_trailing_commas(
+    tmp_path: Path,
+) -> None:
+    install(tmp_path)
+    path = written(
+        opencode_home() / "opencode.jsonc",
+        """\ufeff// Mine.
+        {
+          "$schema": "https://opencode.ai/config.json", /* a
+          comment */
+          "username": "a \\" // , ] /* name",
+          "agents": {
+            "dashpot-worker": { "permissions": [], }, // its last comma
+          },
+        }
+        """,
+    )
+    assert definitions(tmp_path) == {path: HOLDS}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"model": "a/b"}',
+        '{"agents": ["dashpot-worker"]}',
+        '{"agents": {"dashpot-worker": null}}',
+        '{"agents": {"other": {"description": "dashpot-worker"}}}',
+        '{"dashpot-worker": {}} // "agents"',
+    ],
+)
+def test_a_configuration_file_that_defines_no_such_agent_is_not_reported(
+    tmp_path: Path, text: str
+) -> None:
+    written(opencode_home() / "opencode.json", text)
+    assert definitions(tmp_path) == {}
+    assert unreadable(tmp_path) == []
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"", b'{"agents": ', b"[]", b"{} /* open", b"\xff{}", b"[" * 200_000],
+    ids=["empty", "cut off", "no object", "open comment", "not text", "too deep"],
+)
+def test_a_configuration_file_that_cannot_be_parsed_is_said_to_be_unread(
+    tmp_path: Path, content: bytes
+) -> None:
+    install(tmp_path)
+    path = opencode_home() / "opencode.json"
+    path.write_bytes(content)
+    also = written(opencode_home() / "agents" / "dashpot-worker.md", "Mine.\n")
+
+    (message,) = unreadable(tmp_path)
+    assert message.startswith(
+        f"warning: could not read OpenCode's configuration file {path}, so cannot "
+        "tell whether it defines an agent of Dashpot's: "
+    )
+    # The rest of the report goes on.
+    assert definitions(tmp_path) == {also: LIFTS}
+    assert path.read_bytes() == content
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+def test_an_agent_file_that_cannot_be_read_is_reported_when_its_path_names_the_agent(
+    tmp_path: Path,
+) -> None:
+    install(tmp_path)
+    agents = opencode_home() / "agents"
+    mine = written(agents / "dashpot-worker.md", "Mine.\n")
+    other = written(agents / "other.md", "Mine.\n")
+    mine.chmod(0)
+    other.chmod(0)
+
+    (message,) = unreadable(tmp_path)
+    assert message.startswith(
+        f"warning: could not read OpenCode's agent file {mine}, so cannot tell what "
+        "it changes in dashpot-worker: "
+    )
+
+
+def test_links_among_the_agent_directories_are_followed_once(tmp_path: Path) -> None:
+    install(tmp_path)
+    home = opencode_home()
+    # The whole directory linked under its other name holds Dashpot's own copy.
+    (home / "agents").symlink_to(home / "agent")
+    (home / "agent" / "loop").symlink_to(home / "agent")
+    shared = written(
+        tmp_path / "shared" / "mine.md", "---\nname: dashpot-worker\n---\n"
+    )
+    (home / "agent" / "team").symlink_to(shared.parent)
+
+    assert definitions(tmp_path) == {
+        home / "agent" / "team" / "mine.md": LIFTS,
+        home / "agents" / "team" / "mine.md": LIFTS,
+    }
 
 
 @pytest.mark.parametrize("harness", ["codex", "claude-code"])

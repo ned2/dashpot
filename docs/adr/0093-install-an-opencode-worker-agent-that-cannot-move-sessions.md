@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md
+amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md, 0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md
 ---
 
 # Install an OpenCode worker agent that cannot move sessions
@@ -160,3 +160,7 @@ misled.
   [ADR 0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md): since
   OpenCode 2.6.0 a worker can launch Sub-agents and create sessions, so the
   agent also denies `*session_create` and may launch only `dashpot-worker`.
+- Amended by
+  [ADR 0241](0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md):
+  the agent also denies `question`, and `--status` reports the other
+  definitions of the agent that this ADR left unreported.

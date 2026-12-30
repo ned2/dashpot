@@ -1162,11 +1162,13 @@ configuration directory (`$XDG_CONFIG_HOME/opencode`, by default
 `dashpot-execute-issues` skill launches each worker Sub-agent as. Its
 permissions deny `*session_move`, so a worker Sub-agent cannot move its lead
 session, or its own, by mistake, and let it create no session
-and launch no agent but `dashpot-worker`, so neither can an agent it starts. These denies are no
-security boundary, since a
+and launch no agent but `dashpot-worker`, so neither can an agent it starts.
+They also deny it `question`, since a worker's question would wait for a
+person. These denies are no security boundary, since a
 shell can still move a session through OpenCode's HTTP API
 ([ADR 0093](adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md),
-[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md)).
+[ADR 0186](adr/0186-let-an-opencode-worker-launch-only-its-own-agent.md),
+[ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md)).
 Codex and Claude Code get no agent definition. A plugin or an agent file of
 that name that Dashpot did not write is refused and left in place.
 The terminal plugin runs in each OpenCode terminal, not in the server, and
@@ -1185,9 +1187,27 @@ reports a differing copy of any bundled skill in
 Claude Code's or the `.agents` directory that OpenCode would also discover,
 a second copy of the plugin, under any name, in a `plugin/` or `plugins/`
 directory OpenCode also reads (its global configuration directory,
-`~/.opencode`, `$OPENCODE_CONFIG_DIR`, or a project `.opencode` directory),
+`$OPENCODE_CONFIG_DIR`, or a `.opencode` directory in the
+working directory or any directory above it),
 each of which may publish through its own helper,
-and an `OPENCODE_PURE` setting that keeps every plugin out. OpenCode loads
+and an `OPENCODE_PURE` setting that keeps every plugin out.
+
+`--status` also warns of every other definition of `dashpot-worker` it finds in
+those configuration directories: an agent file, under any file name, or an
+entry in an `opencode.json` or `opencode.jsonc` there, in the working directory,
+or in any directory above it. OpenCode merges every definition of one agent, and the last
+permission rule that matches decides. So one it reads after Dashpot's, as it
+does every project's, can lift the denies above or turn the agent off, and one
+it reads before cannot. Rename or remove the definition, or keep it if its
+rules are what you want: Dashpot never changes one it did not install. A
+configuration file it cannot parse is reported as unread. The report covers the
+project it runs in, so run it in the checkout your lead session works in. It
+does not look at `OPENCODE_CONFIG`, `OPENCODE_CONFIG_CONTENT`, system-wide
+managed configuration, what a connected service supplies, or the personal
+project directory OpenCode can keep beside its global configuration
+([ADR 0241](adr/0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md)).
+
+OpenCode loads
 the plugin when it sets up a plugin instance. A running 2.0.22 server sets
 its instances up again when installing or updating changes the plugin file;
 after removing the plugin, run `opencode reload`, or restart the OpenCode
