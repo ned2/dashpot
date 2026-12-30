@@ -291,8 +291,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `dashpot-worker` OpenCode agent, whose permissions deny `*session_move` so
   that a worker Sub-agent the `dashpot-execute-issues` skill launches cannot
   move its lead's session by mistake. They also deny it creating a session or
-  launching any other agent, either of which could. An agent file of that name that Dashpot
+  launching any other agent, either of which could, and asking a question, which
+  would wait for a person. An agent file of that name that Dashpot
   did not write is reported and never overwritten or removed.
+- `dashpot integrate opencode --status` warns of every other definition of the
+  `dashpot-worker` agent it finds, in OpenCode's agent directories and
+  `opencode.json` files, the project's included. OpenCode merges them all, so
+  one can undo what Dashpot's denies a worker. Dashpot never changes them. Both
+  this report and the one on other copies of Dashpot's plugin cover each
+  `.opencode` directory from the working directory up to the filesystem root, as
+  OpenCode reads them, not only up to the Git root.
 - Ship the user-invoked `dashpot-execute-issues` skill, which `integrate`
   installs for Claude Code, Codex and OpenCode. A lead session lands an arc
   of GitHub Issues through background workers, one Issue Worktree each,

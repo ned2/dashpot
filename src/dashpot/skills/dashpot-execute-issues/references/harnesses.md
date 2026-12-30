@@ -865,10 +865,11 @@ v1 worker has no spawn tool, so you launch its reviewer.
 
 Dashpot supports OpenCode v2.
 
-**Invoke** the skill by naming it in the prompt's `skills` input. Its
-`opencode/autoinvoke: false` metadata hides it from the model's list. How
-the TUI invokes a skill was not measured: there, name the skill in your
-request and confirm the model loaded it before going on.
+**Invoke** the skill in the TUI by mentioning it in the prompt as
+`@dashpot-execute-issues` (documented by OpenCode 2.6.7, not measured), and
+through the API by naming it in the prompt's `skills` input. Its
+`opencode/autoinvoke: false` metadata hides it from the model's list, so
+confirm the model loaded it before going on.
 
 **Lead only on the shared service.** While you set up, before you bind,
 read the `OpenCode Host Process mode` line of
@@ -882,6 +883,38 @@ on their shared OpenCode service. A worker's report is a client of that shared s
 the shared service and your client's private server would both run your
 session at once, which has not been measured.
 
+**Stay where you bound.** OpenCode's system prompt suggests that an agent
+that creates a worktree move its own session there, with
+`tools.opencode.session.move` in `execute` or the `opencode_session_move`
+tool (source, OpenCode 2.6.7). That advice does not apply during an arc:
+never move your session into a Worktree you created. A move would also take
+along the workers that run at your location (measured on 2.6.7). Nothing
+denies you the tool, so once you have created the Worktrees, run
+`<dashpot> work show` and confirm your session and its Issue work are still
+where you bound. If they are not, launch no worker and tell the user.
+
+**Environment and credentials.** A worker's commands get the environment of
+the shared service, which is that of the terminal that started it, not
+yours, unless a terminal shows the worker's own session. A `GH_TOKEN` or
+`GH_CONFIG_DIR` that only your own terminal has does not otherwise reach a
+worker (measured on 2.6.7). A worker's report then takes yours
+away too: `opencode run --session` replaces the target session's whole
+environment with its caller's, so from the first report your own commands
+have the service's environment, until a terminal shows your session again
+(each step measured on 2.6.7, a worker's own report not). So while you set
+up, before you bind, if your credentials come from the environment, ask the
+user for one of these:
+
+- start the shared service from a terminal that has the credentials. If it
+  is already running, they stop it first with `opencode service stop`, which
+  stops every session on it, yours included;
+- use `gh`'s own login at its default place, with `GH_TOKEN` and
+  `GH_CONFIG_DIR` set neither in your terminal nor in the service's. You and
+  your workers then find the same login (measured on 2.6.7 with a login in a
+  file, not in the system keyring).
+
+Never put a token in a brief, a prompt or a command.
+
 **Launch.** Call `subagent` with `agent: "dashpot-worker"`, a
 `description` and a short `prompt` pointing at the brief. Before OpenCode
 2.3.0 add `background: true`; since then every sub-agent runs in the
@@ -894,16 +927,26 @@ the runs you resume, its Issue reads idle.
 
 `dashpot-worker` is the worker agent `<dashpot> integrate opencode` installs.
 It removes the session-move tool, so a worker cannot move your session by
-mistake. It also keeps a worker from creating a session, and lets a worker
-launch no agent but `dashpot-worker`, so neither can a sub-agent of its own.
-It does not stop a determined process, which can still move a session
-through OpenCode's HTTP API. If the agent is missing, ask the user
+mistake. It also keeps a worker from creating a session or asking a
+question, and lets a worker launch no agent but `dashpot-worker`, so neither
+can a sub-agent of its own. It does not stop a determined process, which can
+still move a session through OpenCode's HTTP API. If the agent is missing, ask the user
 to run `<dashpot> integrate opencode` from the environment that holds their
 hooks. Until then, launch workers with the `general` agent, add to each
 brief "Never move any session, your own or the lead's, launch no
 sub-agent, and create no session", and run
 `<dashpot> work show` after each worker ends to confirm your session and
 its Issue work are still where you bound.
+
+OpenCode merges every definition of one agent, and a later one can lift
+these denies. If `<dashpot> integrate opencode --status` warns of another
+definition of `dashpot-worker`, show the user the warning before you launch
+a worker.
+
+**Commands in a Worktree.** OpenCode's own form is the shell tool's
+`workdir` parameter, set to the Worktree, in place of a `cd` in the command
+(documented by OpenCode 2.6.7). Both forms work (measured on 2.0.22), so a
+worker may use either wherever its brief says `cd <path> && …`.
 
 **Capacity.** OpenCode sets no worker limit. Size waves by the machine.
 
@@ -944,11 +987,14 @@ policy that allows everything but asks before it touches a directory
 outside its session's location, and before it reads a `.env` file. A worker's session
 is created at your session's location, your checkout, so under that policy
 each edit it makes in its Issue Worktree, and each `cd <Worktree> && …`,
-asks. `dashpot-worker` also allows questions, and a worker's question
-waits for a person. Only the user can answer either, and while a worker's
+asks. Only the user can answer an ask, and while a worker's
 report runs, every ask is rejected, as **A report's turn** says, so a
-posture that leaves each ask to the user loses some. To grant the
-Worktrees as standing, the user adds a rule to their OpenCode
+posture that leaves each ask to the user loses some. A worker asks no
+questions: `dashpot-worker` denies the `question` tool, as OpenCode's own
+`general` agent does (documented by OpenCode 2.6.7). A question would wait
+for a person, and any report running then would cancel it (source, OpenCode
+2.6.7), so a worker puts what it needs to know in a report or its hand-back.
+To grant the Worktrees as standing, the user adds a rule to their OpenCode
 configuration before you dispatch:
 
 ```jsonc
