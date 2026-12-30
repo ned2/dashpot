@@ -27,7 +27,12 @@ from .project.workspace import (
     resolve_workspace_projects,
 )
 from .queries.cached_source import UnresolvedQuerySource, configured_query_source
-from .queries.pages import QUERY_SOURCE_KEYS, QuerySource
+from .queries.pages import (
+    QUERY_SOURCE_KEYS,
+    QuerySource,
+    ResourceKind,
+    asks_github,
+)
 from .repository.cleanup import (
     NO_ACKNOWLEDGEMENT,
     Acknowledgement,
@@ -57,30 +62,20 @@ class RefreshPeriods:
     """How often a dashboard refreshes by itself, in seconds; 0 switches a period off.
 
     ``local`` paces local observation: Worktrees, Branches, Agent Sessions and
-    Agent Runs. ``github`` paces the queries GitHub meters against the hourly
-    allowance. ``unattended`` is how long without a key or mouse event
-    pauses the GitHub period (ADR 0068).
+    Agent Runs, with the queries of a Query Source that reads files. ``github``
+    paces the queries GitHub meters against the hourly allowance.
+    ``unattended`` is how long without a key or mouse event pauses the GitHub
+    period (ADR 0068).
     """
 
     local: float = DEFAULT_REFRESH_SECONDS
     github: float = DEFAULT_GITHUB_REFRESH_SECONDS
     unattended: float = DEFAULT_UNATTENDED_SECONDS
 
-    def query_seconds(self, sources: Mapping[str, QuerySource]) -> float:
-        """The period of the dashboard's Query Sources.
-
-        Only a GitHub Query Source takes the GitHub period; a local one costs
-        nothing, so it keeps pace with local observation.
-        """
-        return self.github if reads_github(sources) else self.local
-
 
 def reads_github(sources: Mapping[str, QuerySource]) -> bool:
     """Whether any of the dashboard's Query Sources asks GitHub."""
-    return any(
-        source.context is not None and source.context.source == "github"
-        for source in sources.values()
-    )
+    return any(asks_github(source) for source in sources.values())
 
 
 def refresh_periods(
@@ -262,9 +257,11 @@ def create_collector(
     )
 
 
-def command_query_source(directory: Path, *, timeout: float) -> QuerySource:
-    """The configured Query Source of the Worktree ``directory`` lies in, for one command."""
-    return configured_query_source(worktree_root(directory), timeout=timeout)
+def command_query_source(
+    directory: Path, kind: ResourceKind, *, timeout: float
+) -> QuerySource:
+    """The Query Source of one kind for the Worktree ``directory`` lies in, for one command."""
+    return configured_query_source(worktree_root(directory), kind, timeout=timeout)
 
 
 def create_query_sources(
@@ -285,8 +282,12 @@ def create_query_sources(
     # reading, so each reports the most recent any of them received.
     latest_rate_limit = latest_rate_limit or LatestRateLimit()
     return {
+        # Identities are Issues, so they are asked of the Issues' source.
         key: configured_query_source(
-            root, timeout=collector.timeout, latest_rate_limit=latest_rate_limit
+            root,
+            "pull-requests" if key == "pull-requests" else "issues",
+            timeout=collector.timeout,
+            latest_rate_limit=latest_rate_limit,
         )
         for key in QUERY_SOURCE_KEYS
     }

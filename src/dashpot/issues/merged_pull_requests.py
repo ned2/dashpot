@@ -23,6 +23,7 @@ from ..github.authentication import diagnostic_text
 from ..github.github import (
     DEFAULT_REFRESH_BUDGET,
     MALFORMED_RESPONSE,
+    NOT_FOUND,
     RATE_LIMIT_SELECTION,
     CursorTrail,
     GitHubGateway,
@@ -32,7 +33,7 @@ from ..github.github import (
 )
 from ..github.github_wire import PageInfo
 from ..project.project_config import (
-    GitHubIssueSourceConfig,
+    PULL_REQUEST_SOURCE_KEY,
     ProjectConfigError,
     load_project_config,
 )
@@ -231,16 +232,20 @@ def read_merged_pull_requests(
 
 
 def _repository_id(root: Path) -> str:
-    """The GitHub repository the Project at ``root`` declares."""
+    """The GitHub repository the Project at ``root`` has its Pull Requests in."""
     try:
         config = load_project_config(root)
     except ProjectConfigError as exc:
         reason = f"the Project's GitHub repository could not be read: {exc}"
         raise MergeLookupError(reason, reason) from exc
-    if not isinstance(config.issue_source, GitHubIssueSourceConfig):
-        reason = "a Project with Local Markdown Issues has no Pull Requests to read"
+    repository_id = config.pull_request_repository_id
+    if repository_id is None:
+        reason = (
+            f"a Project with Local Markdown Issues and no {PULL_REQUEST_SOURCE_KEY} "
+            "has no Pull Requests to read"
+        )
         raise MergeLookupError(reason, reason)
-    return config.repository_id
+    return repository_id
 
 
 def _merged_from(
@@ -288,6 +293,11 @@ def _pages(
     """One page for each alias, from an answer holding those and nothing else."""
     expected = set(aliases)
     repository = data.get("node")
+    if repository == {}:
+        # What GitHub answers for the id of something else, such as a user.
+        raise GitHubRequestError(
+            NOT_FOUND, f"GitHub has no repository with the id {repository_id}"
+        )
     if not isinstance(repository, dict) or set(repository) != {"id", *expected}:
         raise _malformed()
     if repository["id"] != repository_id:

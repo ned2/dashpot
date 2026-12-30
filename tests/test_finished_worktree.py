@@ -166,6 +166,27 @@ def an_agent() -> str | None:
     return DOUBT
 
 
+# The GitHub repository a Local Markdown Project names for its Pull Requests, and
+# GitHub's answer for one that is gone or that the login cannot see.
+DECLARED = "R_declared"
+NOT_VISIBLE = completed(
+    json.dumps(
+        {
+            "data": {"node": None},
+            "errors": [
+                {
+                    "type": "NOT_FOUND",
+                    "path": ["node"],
+                    "message": "Could not resolve to a node with the global id of "
+                    f"'{DECLARED}'",
+                }
+            ],
+        }
+    ),
+    returncode=1,
+)
+
+
 class Landed:
     """A Repository whose Branch ``feat`` landed by a squash merge, checked out apart.
 
@@ -1043,6 +1064,103 @@ def test_a_local_markdown_project_stays_blocked(landed: Landed) -> None:
 
     assert "no Pull Requests" in assert_kept(landed, "pull-request")["pull-request"]
     assert github.asked == []
+
+
+def with_pull_request_source(landed: Landed, *answers: CommandResult) -> FakeGitHub:
+    """Give the Local Markdown Project of ``landed`` a repository, answering for it."""
+    write_project_config(
+        landed.root,
+        pull_request_source={"kind": "github", "repositoryId": DECLARED},
+    )
+    github = FakeGitHub(*answers)
+    landed.finished = FinishedCheck(
+        github_merged_pull_requests(5, runner=github), a_person
+    )
+    return github
+
+
+def test_a_local_markdown_project_finishes_by_the_repository_it_names(
+    landed: Landed,
+) -> None:
+    merged = page(node(headRefOid=landed.tip), repository=DECLARED)
+    github = with_pull_request_source(landed, *[merged] * 3)
+
+    report = landed.check()
+    preview = landed.preview()
+
+    assert report.finished is not None and report.finished.finished is True
+    assert preview.finished is not None and preview.finished.finished is True
+    assert landed.remove(preview).performed is True
+    assert not landed.path.exists()
+    # The declared repository is asked, not the Project's own identity.
+    assert github.asked
+    assert all(f"repositoryId={DECLARED}" in asked for asked in github.asked)
+
+
+@pytest.mark.parametrize(
+    ("changes", "repository", "reason"),
+    [
+        ({"isCrossRepository": True}, None, "no merged Pull Request of the Branch"),
+        ({"headRefOid": "b" * 40}, None, "and the Branch is now at"),
+        ({}, "repository:test", "GitHub answered for the repository"),
+        ({}, "R_another", "GitHub answered for the repository"),
+    ],
+    ids=["fork", "same-name-elsewhere", "own-identity", "another-repository"],
+)
+def test_another_pull_request_of_the_same_branch_name_finishes_nothing(
+    landed: Landed, changes: dict[str, object], repository: str | None, reason: str
+) -> None:
+    answer = page(
+        node(**{"headRefOid": landed.tip, **changes}),
+        repository=repository or DECLARED,
+    )
+    with_pull_request_source(landed, *[answer] * 4)
+
+    assert reason in assert_kept(landed, "pull-request")["pull-request"]
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (
+            completed("", returncode=1, stderr="error connecting to api.github.com"),
+            "error connecting",
+        ),
+        (completed("", returncode=4, stderr="run gh auth login"), "gh auth login"),
+        (completed("", returncode=1, stderr="API rate limit exceeded"), "rate limit"),
+        (NOT_VISIBLE, "Could not resolve to a node"),
+        (
+            completed(json.dumps({"data": {"node": {}}})),
+            f"GitHub has no repository with the id {DECLARED}",
+        ),
+    ],
+    ids=["network", "logged-out", "rate-limited", "not-visible", "not-a-repository"],
+)
+def test_a_declared_repository_github_does_not_answer_for_finishes_nothing(
+    landed: Landed, failure: CommandResult, reason: str
+) -> None:
+    with_pull_request_source(landed, *[failure] * 2)
+
+    # The first answer alone: after a rate limit refusal the rest are not sent.
+    preview = landed.preview()
+    assert reason in unmet(preview)["pull-request"]
+    assert "sub-agent" in kinds(preview.targets[0])
+    assert landed.remove(preview).performed is False
+    assert landed.path.exists()
+
+
+def test_a_pull_request_that_no_longer_answers_keeps_a_previewed_worktree(
+    landed: Landed,
+) -> None:
+    # It was finished at the preview, and GitHub is gone at the confirmation.
+    merged = page(node(headRefOid=landed.tip), repository=DECLARED)
+    offline = completed("", returncode=1, stderr="error connecting to api.github.com")
+    with_pull_request_source(landed, merged, offline)
+    preview = landed.preview()
+    assert preview.finished is not None and preview.finished.finished is True
+
+    assert landed.remove(preview).performed is False
+    assert landed.path.exists()
 
 
 def test_the_verdict_answers_for_a_worktree_no_sub_agent_holds(

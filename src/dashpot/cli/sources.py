@@ -57,7 +57,7 @@ def _list_page(
     The page's Diagnostics carry what the source reports about itself
     beside it, such as a rate limit running low.
     """
-    source = command_query_source(current_directory(), timeout=timeout)
+    source = command_query_source(current_directory(), kind, timeout=timeout)
     observation = source.query_page(
         QueryRequest(
             kind=kind, query=query, state=state, page_size=page_size, cursor=cursor

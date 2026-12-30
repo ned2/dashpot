@@ -24,6 +24,16 @@ def init(
             )
         ),
     ] = None,
+    pull_requests: Annotated[
+        str | None,
+        Parameter(
+            help=(
+                "OWNER/NAME: with --markdown, also declare the GitHub repository "
+                "the Project's Pull Requests are in; its durable id is resolved "
+                "through the authenticated gh CLI"
+            )
+        ),
+    ] = None,
     timeout: Timeout = 10.0,
 ) -> int:
     """Configure the current repository as a Dashpot Project.
@@ -36,7 +46,12 @@ def init(
         current = current_directory()
         outcome.target_path = current
         print_lines(
-            initialize_project(current, markdown_path=markdown, timeout=timeout)
+            initialize_project(
+                current,
+                markdown_path=markdown,
+                pull_requests=pull_requests,
+                timeout=timeout,
+            )
         )
         outcome.action = "initialized"
         # The process opened its Event Log before the Project was declared,

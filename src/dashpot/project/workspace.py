@@ -30,6 +30,7 @@ from ..github.github_repository import (
 )
 from .anchors import RepositoryAnchor, Workspace
 from .project_config import (
+    PULL_REQUEST_SOURCE_KEY,
     GitHubIssueSourceConfig,
     ProjectConfig,
     load_project_config,
@@ -271,6 +272,22 @@ def resolve_workspace_projects(
                     message=f"Project Identity {project_id} has conflicting Issue Sources "
                     f"across Repository Anchors: {evidence}",
                     code="project-source-conflict",
+                )
+            )
+            continue
+        pull_request_sources = _ordered_unique(
+            anchor.config.pull_request_source for anchor in anchors
+        )
+        if len(pull_request_sources) != 1:
+            evidence = ", ".join(anchor.root for anchor in anchors)
+            diagnostics.append(
+                Diagnostic(
+                    source=f"project:{project_id}",
+                    severity="error",
+                    message=f"Project Identity {project_id} has conflicting "
+                    f"{PULL_REQUEST_SOURCE_KEY} values across Repository Anchors: "
+                    f"{evidence}",
+                    code="project-pull-request-source-conflict",
                 )
             )
             continue

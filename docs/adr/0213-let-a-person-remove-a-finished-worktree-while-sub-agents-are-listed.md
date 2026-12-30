@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-29
-amended-by: 0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md
+amended-by: 0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md, 0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md
 ---
 
 # Let a person remove a Finished Worktree while sub-agents are listed
@@ -193,3 +193,6 @@ recorded all the same.
   a landed Branch whose later commit undoes its work now reads as unintegrated,
   save for the cases listed there. Git's state alone is still not enough, since
   a Branch with no commits of its own reads as integrated.
+- Amended by [ADR 0246](0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md):
+  a Local Markdown Project that names the GitHub repository of its Pull Requests
+  has them, and this decision then holds for it as for a GitHub Project.

@@ -539,8 +539,9 @@ stays, and the message gives the reason. When the Pull Request merged but Git
 does not find the work, the block stays too, and the message goes by the commit
 the merge put on the Integration Branch. If that commit is missing here, fetch
 and check again. If it is there, the work landed and is not there now, as after
-a revert, and a fetch does not help. A Local Markdown Project has no Pull
-Requests, so the block stays there.
+a revert, and a fetch does not help. In a Local Markdown Project the block stays
+unless the Project [names the GitHub repository of its Pull
+Requests](../README.md#pull-requests-of-a-local-markdown-project).
 
 GitHub is asked again on confirmation, once and before the first step. Every
 other condition is checked again before each step up to the Worktree's removal,

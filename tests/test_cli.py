@@ -499,25 +499,29 @@ def test_the_unattended_period_comes_from_its_flag_then_its_setting(
     ) == composition.RefreshPeriods(unattended=30)
 
 
-def test_only_a_github_query_source_takes_the_github_period() -> None:
-    periods = composition.RefreshPeriods(local=15.0, github=60.0)
+def test_one_github_query_source_is_enough_to_read_github() -> None:
+    issues = source_of("local-markdown")
 
-    assert periods.query_seconds({"issues": source_of("github")}) == periods.github
-    assert (
-        periods.query_seconds({"issues": source_of("local-markdown")}) == periods.local
+    assert not composition.reads_github({"issues": issues})
+    assert composition.reads_github(
+        {"issues": issues, "pull-requests": source_of("github")}
     )
 
 
 def test_query_sources_are_configured_per_key_at_the_first_project_anchor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    built: list[tuple[Path, float]] = []
+    built: list[tuple[Path, str, float]] = []
     readings: list[LatestRateLimit | None] = []
 
     def configured(
-        root: Path, *, timeout: float, latest_rate_limit: LatestRateLimit | None
+        root: Path,
+        kind: str,
+        *,
+        timeout: float,
+        latest_rate_limit: LatestRateLimit | None,
     ) -> object:
-        built.append((root, timeout))
+        built.append((root, kind, timeout))
         readings.append(latest_rate_limit)
         return object()
 
@@ -538,7 +542,11 @@ def test_query_sources_are_configured_per_key_at_the_first_project_anchor(
     # queries never share a source's caches across executor threads.
     assert tuple(sources) == QUERY_SOURCE_KEYS
     assert len({id(source) for source in sources.values()}) == len(sources)
-    assert built == [(Path("/clone-one"), 7.5)] * len(QUERY_SOURCE_KEYS)
+    # Identities are Issues, so they come from the Issues' source.
+    assert built == [
+        (Path("/clone-one"), kind, 7.5)
+        for kind in ("issues", "pull-requests", "issues")
+    ]
     # They share one rate limit reading, so the dashboard reports the most
     # recent one GitHub gave any of them.
     assert readings[0] is not None
@@ -1001,7 +1009,10 @@ def test_init_command_prints_messages_and_exits_cleanly(
 
     assert code == 0
     init.assert_called_once_with(
-        Path.cwd().resolve(), markdown_path="issues", timeout=10.0
+        Path.cwd().resolve(),
+        markdown_path="issues",
+        pull_requests=None,
+        timeout=10.0,
     )
     assert "created config" in capsys.readouterr().out
 
@@ -2411,7 +2422,9 @@ def test_timeout_is_accepted_after_the_subcommand_it_applies_to(
 
     with mock.patch.object(cli_init, "initialize_project", return_value=[]) as init:
         assert cli.main(["init", "--timeout", "5"]) == 0
-    init.assert_called_once_with(Path.cwd().resolve(), markdown_path=None, timeout=5.0)
+    init.assert_called_once_with(
+        Path.cwd().resolve(), markdown_path=None, pull_requests=None, timeout=5.0
+    )
 
     with mock.patch.object(cli_work, "start_issue_work", return_value=[]) as start:
         assert cli.main(["work", "start", "12", "--timeout", "0.5"]) == 0

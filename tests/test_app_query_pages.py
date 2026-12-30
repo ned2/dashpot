@@ -16,6 +16,7 @@ from textual.widgets import Static
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
+    SnapshotQuerySource,
     SnapshotScheduler,
     await_issue_page,
     dashboard_app,
@@ -35,9 +36,11 @@ from dashpot.queries.cached_source import UnresolvedQuerySource
 from dashpot.queries.page_navigation import PageNavigation, page_text, totals_text
 from dashpot.queries.pages import QUERY_SOURCE_KEYS, QueryRequest
 from dashpot.ui.app import DashpotApp
+from dashpot.ui.attendance import Attendance
 from dashpot.ui.legend import LegendScreen
 from factories import agent_run
 from helpers import wait_until
+from test_app_attendance import Clock
 from test_query_pages import markdown
 
 
@@ -53,7 +56,14 @@ class LocalOnlyCollector:
 
 
 def application(
-    tmp_path, *, launcher_configuration=None, collector=None, query_refresh_seconds=0
+    tmp_path,
+    *,
+    launcher_configuration=None,
+    collector=None,
+    refresh_seconds=0,
+    query_refresh_seconds=0,
+    pull_requests=None,
+    attendance=None,
 ):
     source = markdown(tmp_path)
     context = source.context
@@ -72,12 +82,15 @@ def application(
         agent_observer=lambda targets: ([], []),
     )
     sources = {key: markdown(tmp_path) for key in QUERY_SOURCE_KEYS}
+    if pull_requests is not None:
+        sources["pull-requests"] = pull_requests
     app = DashpotApp(
         coordinator,
         sources=sources,
-        refresh_seconds=0,
+        refresh_seconds=refresh_seconds,
         query_refresh_seconds=query_refresh_seconds,
         launcher_configuration=launcher_configuration,
+        attendance=attendance,
     )
     app.queries.navigation["issues"].request = QueryRequest(page_size=1)
     return app
@@ -373,7 +386,7 @@ async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path):
             await wait_until(started.is_set)
             generation = app.queries.navigation["issues"].generation
             for _ in range(3):
-                app.timer_query_refresh()
+                app.timer_refresh()
             assert app.queries.navigation["issues"].generation == generation
             release.set()
             await wait_until(lambda: app.queries.navigation["issues"].page is not None)
@@ -457,9 +470,14 @@ async def local_tick(app, observed):
     await wait_until(lambda: not app.queries.busy)
 
 
+def github_pull_requests():
+    """A Pull Request source that asks GitHub, beside the local Issues."""
+    return SnapshotQuerySource(workspace_snapshot())
+
+
 @pytest.mark.asyncio
-async def test_a_local_tick_observes_and_a_query_tick_queries(tmp_path):
-    app = application(tmp_path)
+async def test_each_tick_repeats_only_the_queries_of_its_own_sources(tmp_path):
+    app = application(tmp_path, pull_requests=github_pull_requests())
     counts = count_queries(app)
     observed = observe_agent_runs(app, [])
     async with app.run_test(size=(150, 55)):
@@ -467,24 +485,59 @@ async def test_a_local_tick_observes_and_a_query_tick_queries(tmp_path):
         await wait_until(lambda: not app.observations.in_flight)
         queried = dict(counts)
 
+        # Reading Local Issue files is free, so it keeps the local period.
         await local_tick(app, observed)
-        assert counts == queried
+        assert counts == {**queried, "issues": queried["issues"] + 1}
 
-        ticks = len(observed)
+        queried, ticks = dict(counts), len(observed)
         app.timer_query_refresh()
-        await wait_until(lambda: counts["issues"] > queried["issues"])
+        await wait_until(lambda: counts["pull-requests"] > queried["pull-requests"])
         await wait_until(lambda: not app.queries.busy)
+        assert counts == {**queried, "pull-requests": queried["pull-requests"] + 1}
+        assert len(observed) == ticks
+
+
+@pytest.mark.asyncio
+async def test_with_no_github_source_the_local_tick_repeats_every_query(tmp_path):
+    app = application(tmp_path, query_refresh_seconds=60)
+    counts = count_queries(app)
+    observed = observe_agent_runs(app, [])
+    async with app.run_test(size=(150, 55)):
+        await wait_until(lambda: first_load_landed(app) and bool(observed))
+        await wait_until(lambda: not app.observations.in_flight)
+        # Nothing asks GitHub, so its period has nothing to pace.
+        assert app.query_refresh_timer is None
+        queried = dict(counts)
+
+        await local_tick(app, observed)
         assert counts == {
             **queried,
             "issues": queried["issues"] + 1,
             "pull-requests": queried["pull-requests"] + 1,
         }
-        assert len(observed) == ticks
+
+
+@pytest.mark.asyncio
+async def test_a_github_project_queries_nothing_on_a_local_tick():
+    app = dashboard_app(
+        SequenceCollector(workspace_snapshot(issue("test/repo#1", "First")))
+    )
+    counts = count_queries(app)
+    async with app.run_test(size=(150, 55)):
+        await wait_until(lambda: first_load_landed(app))
+        await wait_until(lambda: not app.observations.in_flight)
+        queried = dict(counts)
+
+        app.timer_refresh()
+        await wait_until(lambda: not app.observations.in_flight)
+        assert counts == queried
 
 
 @pytest.mark.asyncio
 async def test_the_query_period_requeries_without_observing(tmp_path):
-    app = application(tmp_path, query_refresh_seconds=0.05)
+    app = application(
+        tmp_path, query_refresh_seconds=0.05, pull_requests=github_pull_requests()
+    )
     counts = count_queries(app)
     observed = observe_agent_runs(app, [])
     async with app.run_test(size=(150, 55)):
@@ -492,20 +545,60 @@ async def test_the_query_period_requeries_without_observing(tmp_path):
         # waits on the observation alone.
         await wait_until(lambda: bool(observed) and not app.observations.in_flight)
         runs = len(observed)
-        queried = counts["issues"]
+        queried = counts["pull-requests"]
 
-        await wait_until(lambda: counts["issues"] >= queried + 2)
+        await wait_until(lambda: counts["pull-requests"] >= queried + 2)
         assert len(observed) == runs
 
 
 @pytest.mark.asyncio
-async def test_bound_issues_resolve_on_a_local_tick_only_when_they_change(tmp_path):
+async def test_an_unattended_pause_holds_only_the_queries_that_ask_github(tmp_path):
+    clock = Clock()
+    app = application(
+        tmp_path,
+        pull_requests=github_pull_requests(),
+        attendance=Attendance(idle_seconds=600, probe=None, clock=clock),
+    )
+    project_id = app.queries.sources["issues"].context.project_id
+    runs = []
+    counts = count_queries(app)
+    observed = observe_agent_runs(app, runs)
+    async with app.run_test(size=(150, 55)):
+        await wait_until(lambda: first_load_landed(app) and bool(observed))
+        await wait_until(lambda: not app.observations.in_flight)
+        queried = dict(counts)
+        clock.now += 600
+        app.timer_query_refresh()
+        assert app.unattended()
+
+        # Local Issues, and a run newly bound to one, are still followed.
+        runs.append(
+            agent_run("one", project_id, issue_id="I_1", target_path=str(tmp_path))
+        )
+        await local_tick(app, observed)
+        await wait_until(lambda: "I_1" in app.store.resolved)
+        assert counts["issues"] == queried["issues"] + 1
+        assert counts["pull-requests"] == queried["pull-requests"]
+
+        # The resume asks GitHub again, and only GitHub.
+        issues = counts["issues"]
+        app.note_attended()
+        await wait_until(lambda: counts["pull-requests"] > queried["pull-requests"])
+        assert counts["issues"] == issues
+
+
+@pytest.mark.asyncio
+async def test_bound_issues_on_github_resolve_on_a_local_tick_only_when_they_change(
+    tmp_path,
+):
     app = application(tmp_path)
     project_id = app.queries.sources["issues"].context.project_id
     runs = []
     observed = observe_agent_runs(app, runs)
     resolved = []
     identities = app.queries.sources["identities"]
+    # The local source stands in for one that asks GitHub.
+    identities.context = identities.context.model_copy(update={"source": "github"})
     resolve = identities.resolve_identities
 
     def recorded(requested):

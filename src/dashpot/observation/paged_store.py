@@ -187,19 +187,21 @@ class PagedObservationStore(WorkspaceObservationStore):
         """Query every Worktree; none looks finished where no Pull Request can merge.
 
         A Finished Worktree needs its Branch's merged Pull Request, which a
-        Project with Local Markdown Issues never has.
+        Project with Local Markdown Issues has only where it names their
+        GitHub repository.
         """
-        without_pull_requests = {
+        totals = self.totals.get("pull-requests")
+        without_pull_requests = (
             totals.context.project_id
-            for totals in self.totals.values()
-            if totals.context.source == "local-markdown"
-        }
+            if totals is not None and totals.context.source == "local-markdown"
+            else None
+        )
         found = super().query_worktrees()
         return replace(
             found,
             rows=tuple(
                 replace(row, looks_finished=False)
-                if row.project.project_id in without_pull_requests
+                if row.project.project_id == without_pull_requests
                 else row
                 for row in found.rows
             ),

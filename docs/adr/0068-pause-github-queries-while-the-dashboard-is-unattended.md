@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-01
+amended-by: 0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md
 ---
 
 # Pause GitHub queries while the dashboard is unattended
@@ -120,6 +121,9 @@ no allowance, so it is not the concern here; its process spend is
   starts long before the idle period.
 - **The pause belongs to one dashboard.** Two dashboards in one tmux
   session pause together only because they see the same signals.
+- Amended by [ADR 0246](0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md):
+  a Project can have Local Issues beside Pull Requests on GitHub. The pause then
+  holds only its Pull Requests, and a change of bound Issues is resolved at once.
 
 ## Considered options
 

@@ -7,6 +7,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 
 - Observe GitHub Issues or Local Issue Markdown, with complete profiles,
   freshness, and actionable Diagnostics.
+- Keep Issues in Markdown and still see the Pull Requests a Project has on
+  GitHub. `pullRequestSource` in `.dashpot/config.json` names their repository,
+  and `dashpot init --markdown issues --pull-requests OWNER/NAME` writes it. The
+  Pull Requests pane, `dashpot pr list`, `⚑`, `X` and the merged Pull Request
+  check of `worktree check` and `worktree remove` then work as in a GitHub
+  Project. Without the key such a Project still never asks GitHub. An earlier
+  development build refuses a configuration that has the key.
 - Name the cause when GitHub authentication fails. Every command that fails
   for it, and the Diagnostic the dashboard, `dashpot issue list` and
   `dashpot pr list` show, says on one line which source `gh` used —

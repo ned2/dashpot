@@ -19,6 +19,7 @@ from ..github.authentication import explain_authentication_failure, github_host
 from ..github.github import (
     AUTHENTICATION,
     DEFAULT_REFRESH_BUDGET,
+    NOT_FOUND,
     RATE_LIMIT_SELECTION,
     GitHubGateway,
     GitHubRequestError,
@@ -49,7 +50,12 @@ from ..issues.github_pull_requests import (
     GitHubPullRequestsSource,
     normalize_github_pull_request,
 )
-from ..project.project_config import ProjectConfig, load_project_config
+from ..project.project_config import (
+    PROJECT_CONFIG_NAME,
+    PULL_REQUEST_SOURCE_KEY,
+    ProjectConfig,
+    load_project_config,
+)
 from .cached_source import CachedQuerySource
 from .pages import (
     PAGED_KINDS,
@@ -218,10 +224,11 @@ class GitHubQuerySource(CachedQuerySource):
         other source given the same one, so the warning the source reports is
         the most recent reading any of them received.
         """
+        repository_id = self.configured_repository(config)
         super().__init__(
             SourceContext(
                 project_id=config.project_id,
-                repository_id=config.repository_id,
+                repository_id=repository_id,
                 source="github",
                 location=github_host(os.environ),
             )
@@ -240,7 +247,7 @@ class GitHubQuerySource(CachedQuerySource):
         self.profiles = GitHubIssuesSource(
             root,
             project_id=config.project_id,
-            repository_id=config.repository_id,
+            repository_id=repository_id,
             timeout=timeout,
             runner=runner,
             budget=budget,
@@ -248,7 +255,7 @@ class GitHubQuerySource(CachedQuerySource):
         )
         self.pull_requests = GitHubPullRequestsSource(
             root,
-            repository_id=config.repository_id,
+            repository_id=repository_id,
             timeout=timeout,
             runner=runner,
             budget=budget,
@@ -256,6 +263,11 @@ class GitHubQuerySource(CachedQuerySource):
         )
         self.repository_name = ""
         self._last_context: SourceContext | None = None
+
+    @staticmethod
+    def configured_repository(config: ProjectConfig) -> str:
+        """The durable id of the GitHub repository the source asks about."""
+        return config.repository_id
 
     @property
     @override
@@ -271,8 +283,8 @@ class GitHubQuerySource(CachedQuerySource):
         """Warn while the hour's points run low, and while GitHub queries are paused."""
         latest = self.latest_rate_limit
         return (
-            *rate_limit_diagnostics(latest.reading, self.context.source),
-            *pause_diagnostics(latest.pause, self.context.source),
+            *rate_limit_diagnostics(latest.reading, self.diagnostic_source),
+            *pause_diagnostics(latest.pause, self.diagnostic_source),
         )
 
     @override
@@ -822,3 +834,83 @@ class GitHubQuerySource(CachedQuerySource):
             last_good_at=pulls.last_good_at,
             diagnostics=tuple(pulls.diagnostics),
         )
+
+
+class GitHubPullRequestsQuerySource(GitHubQuerySource):
+    """The Pull Requests of the GitHub repository a Local Markdown Project names.
+
+    Its Diagnostics name the Pull Requests, since the Project's Issues do not
+    come from GitHub and are not affected (ADR 0246).
+    """
+
+    @staticmethod
+    @override
+    def configured_repository(config: ProjectConfig) -> str:
+        repository_id = config.pull_request_repository_id
+        assert repository_id is not None
+        return repository_id
+
+    @property
+    @override
+    def diagnostic_source(self) -> str:
+        return self.pull_requests.name
+
+    @override
+    def diagnostic(self, exc: Exception) -> Diagnostic:
+        """Report a failure, naming the key when its repository was not found."""
+        reported = super().diagnostic(exc)
+        if isinstance(exc, GitHubRequestError) and len(exc.path) > 1:
+            # Something inside the answer was not found, not the repository.
+            return reported
+        return _explain_missing_repository(reported)
+
+    @override
+    def _verify(
+        self,
+        data: Mapping[str, Any],
+        context: SourceContext,
+        *,
+        principal: str | None = None,
+    ) -> SourceContext:
+        """Verify the context, first refusing an id that names no Repository.
+
+        GitHub answers an empty object for the id of something else.
+        """
+        if not data.get("repository"):
+            raise GitHubRequestError(
+                NOT_FOUND,
+                f"GitHub has no repository with the id {self.context.repository_id}",
+            )
+        return super()._verify(data, context, principal=principal)
+
+    @override
+    def enumerate_source(self, kind: ResourceKind) -> SourceEnumeration:
+        """Enumerate the Pull Requests, explaining a repository not found alike."""
+        found = super().enumerate_source(kind)
+        return found.model_copy(
+            update={
+                "diagnostics": tuple(
+                    _explain_missing_repository(diagnostic)
+                    for diagnostic in found.diagnostics
+                )
+            }
+        )
+
+
+def _explain_missing_repository(diagnostic: Diagnostic) -> Diagnostic:
+    """Say what a repository not found can mean, and which key named it.
+
+    GitHub answers alike for a repository that is gone and for one it will
+    not show this login.
+    """
+    if diagnostic.code != NOT_FOUND:
+        return diagnostic
+    return diagnostic.model_copy(
+        update={
+            "message": (
+                f"the repository {PULL_REQUEST_SOURCE_KEY} names in "
+                f"{PROJECT_CONFIG_NAME} no longer exists, or this GitHub login "
+                f"cannot see it: {diagnostic.message}"
+            )
+        }
+    )

@@ -100,6 +100,14 @@ The local Markdown representation of an Issue.
 The authoritative representation through which a Project declares its Issues.
 A Project has exactly one active Issue Source.
 
+**Pull Request Source**:
+Where a Project's Pull Requests are observed. In a Project with a GitHub Issue
+Source it is the same GitHub repository. A Project with a Local Markdown Issue
+Source has one only where its configuration names a GitHub repository, by durable
+id, under `pullRequestSource`; Dashpot never infers one from a Git remote
+([ADR 0246](adr/0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md)).
+_Avoid_: second Issue Source
+
 **Project Identity**:
 A stable opaque identity for a Project, independent of repository hosting and
 local filesystem location.
@@ -299,7 +307,8 @@ family — a GitHub Issue Source reports `github-authentication`,
 `github-malformed-response`, `github-profile` and
 `github-linked-pull-requests` — and
 are read from the tracker's structured signals before its prose. A Project
-whose Issue Source is Local Markdown reports `pull-requests-not-configured`
+whose Issue Source is Local Markdown, and that names no GitHub repository for its
+Pull Requests, reports `pull-requests-not-configured`
 rather than inferring GitHub hosting from a Git remote
 ([ADR 0021](adr/0021-bound-each-github-refresh-by-a-budget.md)). The
 dashboard's own failures are Diagnostics too: a failed refresh of one
@@ -1005,7 +1014,8 @@ _Avoid_: keymap; there is no second complete set of keys, only what differs
 The configured adapter that observes one Project's Query Pages, Project Totals,
 Resolved Issues and Source Enumeration on demand. The dashboard is built from
 one Query Source per query it runs; the command line constructs them beside
-the collector. _Avoid_: treating a Query Source as a collector — it never
+the collector. The queries of one Project can ask different places: its Issues
+from Markdown files and its Pull Requests from GitHub. _Avoid_: treating a Query Source as a collector — it never
 publishes a Workspace Snapshot.
 
 **Query Page**:

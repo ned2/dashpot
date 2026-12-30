@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
@@ -52,7 +52,7 @@ from ..observation.session_list import SessionListRow, resume_command
 from ..observation.worktree_list import WorktreeListRow
 from ..project.settings import default_settings_path
 from ..queries.page_navigation import totals_text
-from ..queries.pages import QuerySource, ResourceKind
+from ..queries.pages import QUERY_SOURCE_KEYS, QuerySource, ResourceKind
 from ..repository.change_review import ChangeReviewer, ReviewLauncher
 from ..repository.cleanup import CleanupAdapter, FinishedCleanupAdapter
 from ..repository.fetch import RemoteFetcher
@@ -982,9 +982,9 @@ class DashpotApp(App[None]):
         # thread inside one releases before interpreter exit joins it; both
         # pools below adopt it.
         self.running_commands = RunningCommands()
-        # Local observation and the source queries refresh on periods of
-        # their own: observing Git and the hooks is free, while a GitHub query
-        # spends the hourly allowance.
+        # Local observation and the GitHub queries refresh on periods of
+        # their own: observing Git, the hooks and Local Issue files is free,
+        # while a GitHub query spends the hourly allowance.
         self.refresh_seconds = refresh_seconds
         self.query_refresh_seconds = query_refresh_seconds
         self.refresh_timer: Timer | None = None
@@ -1270,7 +1270,7 @@ class DashpotApp(App[None]):
                 self.timer_refresh,
                 name="workspace refresh",
             )
-        if self.query_refresh_seconds > 0:
+        if self.query_refresh_seconds > 0 and self.queries.keys_asking(github=True):
             self.query_refresh_timer = self.set_interval(
                 self.query_refresh_seconds,
                 self.timer_query_refresh,
@@ -1625,14 +1625,22 @@ class DashpotApp(App[None]):
         self.request_refresh("manual")
 
     def timer_refresh(self) -> None:
-        """One automatic local tick: coalesce onto whatever is still in flight."""
-        self.observations.refresh("timer")
+        """One automatic local tick: coalesce onto whatever is still in flight.
+
+        It repeats the queries that read files too. One refresh span covers both.
+        """
+        refresh = Refresh(self.event_log, refresh_trigger("timer"))
+        self.observations.refresh("timer", refresh=refresh)
+        local = self.queries.keys_asking(github=False)
+        if local:
+            self.refresh_queries(restart=False, refresh=refresh, keys=local)
+        refresh.seal()
         self.measure_event_log()
         if not self.closing and isinstance(self.screen, RuntimeScreen):
             self.screen.check_files()
 
     def timer_query_refresh(self) -> None:
-        """One automatic query tick, repeating each displayed page.
+        """One automatic GitHub tick, repeating each displayed page that asks GitHub.
 
         While an Unattended Pause holds, the tick sends nothing; it still
         checks whether anyone has come back, or has gone.
@@ -1646,9 +1654,11 @@ class DashpotApp(App[None]):
         self.query_tick()
 
     def query_tick(self) -> None:
-        """Repeat each displayed page, and resolve the identities, as a GitHub refresh."""
+        """Repeat the queries that ask GitHub, as a GitHub refresh."""
         refresh = Refresh(self.event_log, "github")
-        self.refresh_queries(restart=False, refresh=refresh)
+        self.refresh_queries(
+            restart=False, refresh=refresh, keys=self.queries.keys_asking(github=True)
+        )
         refresh.seal()
 
     def unattended(self) -> bool:
@@ -1732,10 +1742,17 @@ class DashpotApp(App[None]):
         refresh.seal()
         self.measure_event_log()
 
-    def refresh_queries(self, *, restart: bool, refresh: Refresh | None = None) -> None:
-        """Re-query the pages, totals and identities, as part of ``refresh``."""
-        self.queries.refresh(restart=restart, refresh=refresh)
-        self.request_identities(refresh=refresh)
+    def refresh_queries(
+        self,
+        *,
+        restart: bool,
+        refresh: Refresh | None = None,
+        keys: Collection[str] = QUERY_SOURCE_KEYS,
+    ) -> None:
+        """Re-query the pages, totals and identities among ``keys``, as part of ``refresh``."""
+        self.queries.refresh(restart=restart, refresh=refresh, keys=keys)
+        if "identities" in keys:
+            self.request_identities(refresh=refresh)
         self.render_pages()
 
     def submit_page(self, kind: ResourceKind, **updates: str) -> None:
@@ -1847,10 +1864,13 @@ class DashpotApp(App[None]):
         self.session_changes.observe(self.store.agent_runs())
         self.show_observation(landed)
         # Agent Runs are observed on the local period; resolving their Issues
-        # again follows the query period unless which Issues are bound changed.
-        # While an Unattended Pause holds they wait for the resume, which
-        # resolves every bound Issue.
-        if message.ticket.key.kind == "agent-runs" and not self.unattended():
+        # again follows their source's period unless which Issues are bound
+        # changed. While an Unattended Pause holds, Issues on GitHub wait for
+        # the resume, which resolves every bound Issue.
+        held = self.unattended() and "identities" in self.queries.keys_asking(
+            github=True
+        )
+        if message.ticket.key.kind == "agent-runs" and not held:
             self.request_identities(changed_only=True)
 
     def show_observation(self, landed: Acceptance) -> None:
