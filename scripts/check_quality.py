@@ -5,6 +5,15 @@ Direct runs check the current working tree. Under the pre-push hook, the
 and that revision is checked in a temporary detached worktree instead. The
 pre-push hook skips tests because CI runs them on the pull request.
 
+A push publishes each of its commits, so under the hook the local-path check
+also reads what every commit no remote has adds, not only the revision's own
+files. The pushing checkout's `check_local_paths.py` does that, so it covers a
+Branch whose revision is older than the check.
+
+pre-commit runs its pre-push hooks once, for the first ref Git lists that is
+not a deletion and has something to check. So `git push origin a b` checks one
+of the two, and Git decides which. Push such Branches one at a time.
+
 Each run also warns, without failing, when Git does not run this Repository's
 tracked hooks from `.githooks`; `--hooks-path-only` gives that warning alone,
 for the commit hook that reaches a checkout whose hooks were never set up.
@@ -22,7 +31,9 @@ from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PRE_COMMIT_FROM_REF = "PRE_COMMIT_FROM_REF"
 PRE_COMMIT_TO_REF = "PRE_COMMIT_TO_REF"
+PRE_COMMIT_LOCAL_BRANCH = "PRE_COMMIT_LOCAL_BRANCH"
 HOOKS_PATH = ".githooks"
 
 
@@ -95,11 +106,33 @@ def is_null_ref(revision: str) -> bool:
     return bool(revision) and set(revision) == {"0"}
 
 
-def run_pushed_revision(revision: str, *, include_tests: bool = True) -> None:
-    """Run the pushed revision's own quality gate in a detached worktree."""
+def pushed_revision() -> str | None:
+    """The revision a pre-push hook is checking, or None outside one.
+
+    When a push includes the history's root commit, as one to a remote never
+    fetched does, pre-commit names no revision, only the ref being pushed.
+    """
+    return os.environ.get(PRE_COMMIT_TO_REF) or os.environ.get(PRE_COMMIT_LOCAL_BRANCH)
+
+
+def run_pushed_revision(
+    revision: str, *, published: str | None = None, include_tests: bool = True
+) -> None:
+    """Check the commits being pushed, then run the revision's own quality gate.
+
+    ``published`` is a commit the remote is known to have. The revision's gate
+    runs in a detached worktree.
+    """
     if is_null_ref(revision):
         print("Skipping quality gates for a deleted ref.")
         return
+
+    paths_command = uv_run(
+        "python", "scripts/check_local_paths.py", "--pushed", revision
+    )
+    if published:
+        paths_command += ["--published", published]
+    run_gate("Local paths in the commits being pushed", paths_command)
 
     with TemporaryDirectory(prefix="dashpot-pushed-ref-") as temporary_directory:
         checkout = Path(temporary_directory) / "checkout"
@@ -117,7 +150,8 @@ def run_pushed_revision(revision: str, *, include_tests: bool = True) -> None:
             child_environment = {
                 name: value
                 for name, value in os.environ.items()
-                if name != PRE_COMMIT_TO_REF and not name.startswith("GIT_")
+                if name not in (PRE_COMMIT_TO_REF, PRE_COMMIT_LOCAL_BRANCH)
+                and not name.startswith("GIT_")
             }
             quality_command = uv_run("python", "scripts/check_quality.py")
             if not include_tests:
@@ -143,6 +177,9 @@ def run_quality_gates(*, include_tests: bool = True) -> None:
     run_gate("Ruff format", uv_run("ruff", "format", "--check", "."))
     run_gate("Type checking", uv_run("ty", "check"))
     run_gate("Documents", uv_run("python", "scripts/maintain_docs.py"))
+    run_gate(
+        "Local paths", uv_run("python", "scripts/check_local_paths.py", "--tracked")
+    )
     if include_tests:
         run_gate("Tests", uv_run("pytest", "-q"))
 
@@ -201,11 +238,15 @@ def main(arguments: Sequence[str] | None = None) -> int:
         warn_about_hooks_path()
         return 0
     include_tests = options.include_tests
-    pushed_revision = os.environ.get(PRE_COMMIT_TO_REF)
+    revision = pushed_revision()
     try:
-        if pushed_revision:
+        if revision:
             # The pushed revision's own gate is a direct run, which warns.
-            run_pushed_revision(pushed_revision, include_tests=include_tests)
+            run_pushed_revision(
+                revision,
+                published=os.environ.get(PRE_COMMIT_FROM_REF),
+                include_tests=include_tests,
+            )
         else:
             warn_about_hooks_path()
             run_quality_gates(include_tests=include_tests)

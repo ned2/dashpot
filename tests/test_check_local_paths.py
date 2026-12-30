@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import gzip
+import os
 import sys
 from pathlib import Path
 
 import pytest
+
+from factories import git
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # The maintenance script is intentionally not part of the installed package.
@@ -183,3 +186,187 @@ def test_every_exemption_is_still_needed() -> None:
             text = check_local_paths.text_of(PROJECT_ROOT / name)
             assert text is not None
             assert check_local_paths.local_paths(text, [rule]), name
+
+
+# --- The files and commits of a push -----------------------------------------
+
+REFUSED = f"local path {HOME}: write $HOME, ~ or /home/example instead"
+
+
+def commit(root: Path, files: dict[str, str | bytes | None], *options: str) -> str:
+    """Commit files with the content given, None removing one, and return the commit."""
+    for name, content in files.items():
+        if content is None:
+            (root / name).unlink()
+        else:
+            write(root, name, content)
+    git(root, "add", "--all")
+    git(root, "commit", "-q", "--allow-empty", "-m", "Change files", *options)
+    return git(root, "rev-parse", "HEAD")
+
+
+@pytest.fixture
+def published(git_repository: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A checkout whose first commit its remote has, as the working directory."""
+    monkeypatch.chdir(git_repository)
+    commit(git_repository, {"README.md": "Clean\n"})
+    git(git_repository, "update-ref", "refs/remotes/origin/main", "HEAD")
+    return git_repository
+
+
+def pushed(capsys: pytest.CaptureFixture[str], *options: str) -> list[str]:
+    """The refusals of a push of ``HEAD``, without the advice that follows them."""
+    failed = check_local_paths.main(["--pushed", "HEAD", *options])
+    refusals, _, advice = capsys.readouterr().err.partition("\n\n")
+    assert failed == bool(refusals) == bool(advice)
+    return refusals.splitlines()
+
+
+def test_every_tracked_file_is_read_from_the_checkout(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(published, "docs/a note.md", f"\n{HOME}/x\n")
+    write(published, "removed.md", f"{HOME}/x")
+    (published / "link.md").symlink_to("docs/a note.md")
+    git(published, "add", "--all")
+    (published / "removed.md").unlink()
+    write(published, "untracked.md", f"{HOME}/x")
+
+    assert check_local_paths.main(["--tracked"]) == 1
+
+    assert capsys.readouterr().err.splitlines() == [f"docs/a note.md:2: {REFUSED}"]
+
+
+def test_a_path_a_later_commit_removes_is_refused_at_the_commit_that_adds_it(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    adding = commit(published, {"note.md": f"# Note\nsecret {HOME}/a\n"})
+    commit(published, {"note.md": f"# A note\nsecret {HOME}/a\n"})
+    commit(published, {"note.md": "# A note\n"})
+
+    assert check_local_paths.main(["--tracked"]) == 0
+    assert check_local_paths.main(["--pushed", "HEAD"]) == 1
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"commit {adding[:12]}: note.md:2: {REFUSED}",
+        "",
+        "A push publishes every commit in it, so a later commit that removes the "
+        "path does not help.",
+        "Rewrite each commit named above, for example with "
+        f"`git rebase -i --rebase-merges {adding[:12]}^`, then push again.",
+        "Mark the commit `edit`, or for a merge add `break` after its line.",
+        "If a remote has the commit already, run `git fetch` for that remote first.",
+    ]
+
+
+def test_each_commit_that_adds_a_path_is_named(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = commit(published, {"note.md": f"{HOME}/a\n"})
+    commit(published, {"note.md": None})
+    second = commit(published, {"note.md": f"{HOME}/a\n", "b.md": f"{HOME}\n"})
+
+    assert pushed(capsys) == [
+        f"commit {first[:12]}: note.md:1: {REFUSED}",
+        f"commit {second[:12]}: b.md:1: {REFUSED}",
+        f"commit {second[:12]}: note.md:1: {REFUSED}",
+    ]
+
+
+def test_commits_are_held_to_the_hooks_rules_and_exemptions(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    exempt = sorted(check_local_paths.RULES[0].exempt)[0]
+    line = f"{HOME}/x\n"
+    adding = commit(
+        published,
+        {
+            exempt: line,
+            "binary": f"\0{line}".encode(),
+            "trace.jsonl.gz": gzip.compress(f"{{}}\n{line}".encode()),
+            "example.md": "/home/example/x\n",
+        },
+    )
+    os.symlink(f"{HOME}/x", published / "link")
+    commit(published, {})
+
+    assert pushed(capsys) == [f"commit {adding[:12]}: trace.jsonl.gz:2: {REFUSED}"]
+
+
+def test_a_file_that_replaces_a_symlink_is_read(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    os.symlink(f"{HOME}/x", published / "note.md")
+    commit(published, {})
+    (published / "note.md").unlink()
+    adding = commit(published, {"note.md": f"{HOME}/x"})
+
+    assert pushed(capsys) == [f"commit {adding[:12]}: note.md:1: {REFUSED}"]
+
+
+def test_a_commit_the_remote_has_is_not_read_again(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    public = commit(published, {"note.md": f"{HOME}/a\n"})
+    commit(published, {"note.md": f"{HOME}/a\nmore\n"})
+
+    assert len(pushed(capsys)) == 1
+    # As the push's own remote reports it, with no Remote-Tracking Branch.
+    assert pushed(capsys, "--published", public) == []
+
+    git(published, "update-ref", "refs/remotes/fork/topic", public)
+    assert pushed(capsys) == []
+
+
+def test_a_merge_is_refused_only_for_what_no_parent_has(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(published, "switch", "-q", "-c", "side")
+    side = commit(published, {"side.md": f"{HOME}/side\n"})
+    git(published, "switch", "-q", "main")
+    commit(published, {"main.md": "Clean\n"})
+    git(published, "merge", "-q", "--no-ff", "side")
+
+    assert pushed(capsys) == [f"commit {side[:12]}: side.md:1: {REFUSED}"]
+
+    merge = commit(
+        published,
+        {
+            "side.md": f"{HOME}/side\n{HOME}/merge\n",
+            "new.md": f"{HOME}/new\n",
+        },
+        "--amend",
+    )
+
+    assert pushed(capsys) == [
+        f"commit {side[:12]}: side.md:1: {REFUSED}",
+        f"commit {merge[:12]}: new.md:1: {REFUSED}",
+        f"commit {merge[:12]}: side.md:2: {REFUSED}",
+    ]
+
+
+def test_with_no_remote_fetched_the_whole_history_is_read(
+    git_repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.chdir(git_repository)
+    root = commit(git_repository, {"note.md": f"{HOME}/a\n"})
+    commit(git_repository, {"note.md": "Clean\n"})
+
+    assert check_local_paths.main(["--pushed", "HEAD"]) == 1
+
+    refused = capsys.readouterr().err
+    assert refused.startswith(f"commit {root[:12]}: note.md:1: {REFUSED}\n")
+    assert "`git rebase -i --rebase-merges --root`" in refused
+
+
+def test_a_file_name_is_never_read_as_part_of_the_listing(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    names = [":100644 100644 a b M", "HEAD", "tab\there.md"]
+    adding = commit(published, dict.fromkeys(names, f"{HOME}/x\n"))
+
+    assert pushed(capsys) == [
+        f"commit {adding[:12]}: {name}:1: {REFUSED}" for name in names
+    ]
