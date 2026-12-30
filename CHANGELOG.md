@@ -184,8 +184,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - The last verified Claude Code release is 2.1.358, up from 2.1.317.
 - The last verified OpenCode release is 2.7.0, up from 2.6.7. Where
   `dashpot integrate opencode` or its `--status` refuses OpenCode 1.x or warns
-  about a later major release, it now says to install OpenCode 2.x rather than
-  one release of it.
+  about a later major release, or `dashpot work start` is refused inside
+  OpenCode 1.x, it now says to install OpenCode 2.x rather than one release of
+  it.
 - A validation gate can run for longer than an hour in OpenCode 2.1.2 or later.
   Dashpot's documents and the `dashpot-execute-issues` skill wrongly said that
   OpenCode kills a command after about an hour. The skill also now says that,
@@ -261,6 +262,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   another action in the same place keeps every key built in, with a
   Diagnostic that says why. `dashpot --default-keys` opens the dashboard with
   the built-in keys, and the command palette (`Ctrl+P`) now lists the Legend.
+- See OpenCode sessions when OpenCode Desktop started the shared service. Desktop
+  starts it from its own bundled `opencode-cli`, which Dashpot did not take for
+  an OpenCode server, so neither Desktop's sessions nor those of a terminal that
+  joined that service were listed, and their agents' `dashpot work start` was
+  refused. [OpenCode hosting modes](docs/agent-sessions.md#opencode-hosting-modes)
+  now says which other OpenCode clients are observed, and how.
 - Show the tmux pane of an OpenCode session with `Enter` in the Sessions pane,
   on the shared service or with `--standalone`, also while the terminal shows
   one of its Sub-agents. Run `dashpot integrate opencode` again to install the

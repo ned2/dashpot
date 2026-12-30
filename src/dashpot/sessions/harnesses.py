@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Annotated, Literal
 from pydantic import AfterValidator, BeforeValidator
 
 from ..core.errors import DashpotError
-from ..core.harness_names import ACCEPTED_RELEASES, Harness, is_harness
+from ..core.harness_names import Harness, is_harness
 from .claude_subagent_metadata import claude_code_subagent_parent
 from .record_places import SESSION_ID
 from .subagent_parents import SubagentParent
@@ -460,8 +460,14 @@ def _claude_code_claim(environ: Mapping[str, str]) -> SessionIdentityClaim | Non
     )
 
 
+# The names OpenCode's own server executable is installed under: by the curl
+# install; by the npm package, on Linux too; and by OpenCode Desktop, which
+# starts the shared service from the copy it bundles.
+OPENCODE_SERVER_NAMES = frozenset({"opencode", "opencode.exe", "opencode-cli"})
+
+
 def is_opencode_host_process(process: ProcessIdentity) -> bool:
-    """Whether a process is an OpenCode server: the ``opencode`` executable.
+    """Whether a process is an OpenCode server, by its executable's name.
 
     The shared service (``opencode serve --service``) and a ``--standalone``
     client's private server each run every plugin helper of their sessions as
@@ -472,13 +478,14 @@ def is_opencode_host_process(process: ProcessIdentity) -> bool:
     server is the shell's ancestor, so only the plugin's claim names it.
     :func:`is_opencode_shell_daemon` identifies no session: it has another
     harness's claim refused there, explains a refusal, and raises a doubt that
-    a person runs the command. The curl install names the executable
-    ``opencode`` and the npm one ``opencode.exe``, on Linux too. A client can
-    be a shell's ancestor too: ``opencode run`` stands above the private
-    ``opencode serve --stdio`` server it starts, measured at 2.6.7. The server
-    is still the nearest match.
+    a person runs the command. A client can be a shell's ancestor too:
+    ``opencode run`` stands above the private ``opencode serve --stdio`` server
+    it starts, measured at 2.6.7. By the 2.7.0 source, OpenCode Desktop's
+    window, which its Linux package installs as ``opencode``, likewise stands
+    above the ``opencode-cli serve --service`` it starts. The server is still
+    the nearest match.
     """
-    return Path(process.command).name.lower() in {"opencode", "opencode.exe"}
+    return Path(process.command).name.lower() in OPENCODE_SERVER_NAMES
 
 
 # The daemon's own subcommand, at the start of the argument vector. The
@@ -537,8 +544,6 @@ OPENCODE_SESSION_VARIABLE = "OPENCODE_SESSION_ID"
 OPENCODE_MARKER_VARIABLE = "OPENCODE"
 # The Host Process pid Dashpot's plugin gives every shell it prepares.
 OPENCODE_PID_VARIABLE = "DASHPOT_OPENCODE_PID"
-# Any other 2.x release is observed too (ADR 0245); v1 is refused (ADR 0090).
-OPENCODE_ACCEPTED_VERSION = ACCEPTED_RELEASES["opencode"]
 # The plugin's v1 entry sets this on each shell OpenCode v1's ``shell.env``
 # hook prepares, to the reason it cannot opt in: Dashpot observes OpenCode v2
 # only (ADR 0090).
@@ -581,8 +586,7 @@ def opencode_shell_refusal(environ: Mapping[str, str], in_opencode: bool) -> str
     if environ.get(OPENCODE_REFUSAL_VARIABLE) == OPENCODE_V1_REFUSAL:
         return (
             "this command runs in OpenCode v1, and Dashpot observes OpenCode v2 "
-            f"only; install OpenCode {OPENCODE_ACCEPTED_VERSION} and run "
-            "'dashpot integrate opencode'"
+            "only; install OpenCode 2.x and run 'dashpot integrate opencode'"
         )
     if environ.get(OPENCODE_PID_VARIABLE, "").isdigit():
         return (
