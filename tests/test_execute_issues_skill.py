@@ -16,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from dashpot.core.harness_names import Harness
-from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
 from dashpot.sessions.integrate import (
     BUNDLED_SKILLS,
     IntegrationEnvironment,
@@ -27,11 +26,10 @@ from dashpot.sessions.integrate import (
     remove_integration,
     skill_directory,
 )
+from helpers import accepted_version
 
 HARNESSES: tuple[Harness, ...] = ("codex", "claude-code", "opencode")
-ACCEPTED = IntegrationEnvironment(
-    version_probe=lambda: f"opencode v{OPENCODE_ACCEPTED_VERSION}"
-)
+ACCEPTED = IntegrationEnvironment(version_probe=accepted_version)
 
 SKILL = next(
     skill for skill in BUNDLED_SKILLS if skill.name == "dashpot-execute-issues"

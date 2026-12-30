@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
+from dashpot.core.harness_names import ACCEPTED_RELEASES, Harness
 from dashpot.core.issue_profile import IssueProfile, conform_issue
 from dashpot.core.model import ProjectObservation, ProjectSnapshot
 from dashpot.sessions.processes import (
@@ -38,6 +39,16 @@ _CONFORMANCE_FIXTURES = Path(__file__).parents[1] / "conformance" / "issue" / "f
 _GITHUB_FIXTURE: dict[str, Any] = json.loads(
     (_CONFORMANCE_FIXTURES / "github.json").read_text()
 )
+
+
+def accepted_version(harness: Harness) -> str:
+    """What ``--version`` of a harness prints at its accepted release."""
+    release = ACCEPTED_RELEASES[harness]
+    return {
+        "codex": f"codex-cli {release}",
+        "claude-code": f"{release} (Claude Code)",
+        "opencode": f"opencode v{release}",
+    }[harness]
 
 
 async def wait_until(predicate: Callable[[], bool], timeout: float = 5.0) -> None:

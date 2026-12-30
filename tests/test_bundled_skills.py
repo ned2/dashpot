@@ -15,8 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from dashpot.core.harness_names import Harness
-from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION
+from dashpot.core.harness_names import ACCEPTED_RELEASES, Harness
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
     BUNDLED_SKILLS,
@@ -37,6 +36,7 @@ from dashpot.sessions.integrate import (
     skill_directory,
 )
 from dashpot.sessions.integrate.skill_copies import SKILL_MANIFEST
+from helpers import accepted_version
 
 HARNESSES: tuple[Harness, ...] = ("codex", "claude-code", "opencode")
 
@@ -91,10 +91,6 @@ def publisher(tmp_path: Path, spec: HarnessIntegration) -> Path:
     return command
 
 
-def accepted() -> str:
-    return f"opencode v{OPENCODE_ACCEPTED_VERSION}"
-
-
 def install(
     harness: Harness, tmp_path: Path, skills: tuple[BundledSkill, ...]
 ) -> list[str]:
@@ -103,7 +99,9 @@ def install(
         harness,
         config_home(harness),
         command_path=publisher(tmp_path, spec),
-        environment=IntegrationEnvironment(skills=skills, version_probe=accepted),
+        environment=IntegrationEnvironment(
+            skills=skills, version_probe=accepted_version
+        ),
     )
 
 
@@ -116,7 +114,7 @@ def status(
         state_dir=tmp_path / "state",
         current=tmp_path,
         environment=IntegrationEnvironment(
-            skills=skills, version_probe=accepted, environ={}
+            skills=skills, version_probe=accepted_version, environ={}
         ),
     )
 
@@ -957,7 +955,7 @@ def test_an_unwritable_copy_among_the_skills_refuses_before_anything_is_written(
                 home,
                 command_path=other_publisher(tmp_path, harness),
                 environment=IntegrationEnvironment(
-                    skills=skills, version_probe=accepted
+                    skills=skills, version_probe=accepted_version
                 ),
             )
     finally:
@@ -1009,6 +1007,8 @@ def test_a_write_that_fails_past_the_checks_carries_on_and_names_every_failure(
         f"hook publisher: {publisher(tmp_path, integration('codex'))}",
         f"installed Dashpot First skill in {first}",
         f"installed Dashpot Third skill in {third}",
+        f"Codex release on PATH: {ACCEPTED_RELEASES['codex']}, the last verified "
+        "release; a running session may use another",
     )
     assert not hooks.exists()
     assert files_in(first) == {*skills[0].files, SKILL_MANIFEST}

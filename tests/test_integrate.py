@@ -19,7 +19,7 @@ import pytest
 from dashpot.core.harness_names import Harness
 from dashpot.repository.cleanup import DESPITE_SUBAGENTS_FLAG
 from dashpot.repository.cleanup.obstacles import session_exit
-from dashpot.sessions.harnesses import OPENCODE_ACCEPTED_VERSION, HarnessError
+from dashpot.sessions.harnesses import HarnessError
 from dashpot.sessions.hook_records import HookRecord, HookRecordStore
 from dashpot.sessions.integrate import (
     BUNDLED_SKILL_VERSION,
@@ -56,7 +56,7 @@ from factories import (
     init_repository,
     write_config_marker,
 )
-from helpers import absent, present, table_lookup, unobservable
+from helpers import absent, accepted_version, present, table_lookup, unobservable
 
 # The matcher `dashpot integrate codex` installs on `PostToolUse` (ADR 0161),
 # spelt out rather than imported, so the test pins the wire value.
@@ -2116,14 +2116,10 @@ def publishers(directory: Path) -> dict[Harness, Path]:
     return commands
 
 
-def opencode_accepted() -> str:
-    return f"opencode v{OPENCODE_ACCEPTED_VERSION}"
-
-
 def accepting(**seams: Any) -> IntegrationEnvironment:
-    """This process's environment with ``seams`` in place, OpenCode's release accepted."""
+    """This process's environment with ``seams`` in place, each harness's release accepted."""
     return dataclasses.replace(
-        IntegrationEnvironment(version_probe=opencode_accepted), **seams
+        IntegrationEnvironment(version_probe=accepted_version), **seams
     )
 
 
@@ -2617,7 +2613,11 @@ def test_one_refused_harness_does_not_stop_the_others(
         default_home(harness)
 
     reports = refresh(
-        tmp_path, "opencode", "codex", "claude-code", version_probe=lambda: "1.18.30"
+        tmp_path,
+        "opencode",
+        "codex",
+        "claude-code",
+        version_probe=lambda _harness: "1.18.30",
     )
 
     assert outcomes(reports) == [

@@ -21,6 +21,7 @@ from ...core.record_store import replace_atomically
 from .hooks_file import HooksFile, load_hooks_document, named_with_target
 from .publisher import bind_helper, bound_helper, publisher_status
 from .registry import HarnessIntegration
+from .releases import VersionProbe
 from .writes import IntegrationError, PendingWrite, Planned
 
 MOD_NAME = "dashpot-mod"
@@ -60,7 +61,7 @@ class ClaudeCodeHooks(HooksFile):
         home: Path,
         command: Path,
         *,
-        version_probe: Callable[[], str | None],
+        version_probe: VersionProbe,
     ) -> list[Planned]:
         return [
             *super().plan(spec, home, command, version_probe=version_probe),
