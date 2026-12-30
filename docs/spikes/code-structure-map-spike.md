@@ -44,11 +44,12 @@ is the evidence still missing.
 
 A rework would start with these, in order:
 
-1. Put constants, fields and attributes on the map, with what reads them, and
+1. Show the uses of a name that ty cannot explain as possible callers, apart
+   from the confirmed ones ([below](#why-ty-loses-callers)). An unmarked "no
+   callers" that is wrong does more harm than a missing constant.
+2. Put constants, fields and attributes on the map, with what reads them, and
    let one be opened by its line. All four partly answered questions needed
    this.
-2. Reconsider ty as the first choice of server
-   ([below](#where-the-links-fall-short)).
 3. Give the code more of the screen, since most of the reading happened there.
 
 The imports view and the chain between two files should be dropped or left
@@ -188,7 +189,8 @@ caller in a test that the trace does not have.
 **The wider check.** The independent reviewer compared the map with every use of a name,
 for 150 functions of each project whose names are defined only once. Some
 "missed" uses are unrelated names, so these are upper bounds. It found no
-genuine miss outside tests.
+genuine miss outside tests, though a later sample did
+([below](#why-ty-loses-callers)).
 
 | Project, server | Uses | Missed | Of those, in tests |
 | --- | --- | --- | --- |
@@ -197,13 +199,11 @@ genuine miss outside tests.
 | snek, ty | 640 | 83 | 80 |
 | snek, basedpyright | 640 | 24 | 21 |
 
-- **ty loses callers it cannot type.** Where it was looked into, ty gave the receiver
-  the type `Never` after an `isinstance` assertion, or `Unknown` for an
-  unannotated parameter, and returned no reference. `GameScreen.restart_game`
-  in snek shows one caller with ty and four with basedpyright; the other three
-  are tests. A trial agent met the same fault in another method, found it by
-  comparing the servers, and called it the most serious one. basedpyright was
-  slower in a probe made while planning: 1.9 s against 0.2 s for the callers of one function.
+- **ty loses callers it cannot type**, and returns no reference and no error.
+  [Why](#why-ty-loses-callers) is below. `GameScreen.restart_game` in snek shows
+  one caller with ty and four with basedpyright; the other three are tests. A
+  trial agent met the same fault in another method, found it by comparing the
+  servers, and called it the most serious one.
 - **Constants and fields a function reads are not listed**, only names passed
   whole as an argument or a default. Property reads are linked from the
   property's side only. The map does not say so, which hindered every trial.
@@ -221,6 +221,50 @@ genuine miss outside tests.
   definition, renamed imports lose mentions, and an outer function claims the
   calls of the ones nested in it.
 
+### Why ty loses callers
+
+This was worked out after the trials. The 83 uses that ty missed in snek, by the
+type it gave what the method is called on:
+
+| Uses | What ty made of it |
+| --- | --- |
+| 58 | `Never`: it takes the code to be unreachable |
+| 10 | `Screen[object]`, which has no such method: `app.screen` used without a check |
+| 9 | `Unknown`, from a parameter without an annotation |
+| 6 | Not misses: another thing of the same name |
+
+Textual types `App.screen` as `Screen[object]`, and snek's screens are
+`Screen[None]`. `Screen` is invariant in that parameter, so after
+`assert isinstance(app.screen, GameScreen)` ty concludes that the code below can
+never run, and finds no references in it. basedpyright narrows to the subclass
+instead. ty 1.4.0 and 1.5.0 do the same, with `strict-generic-narrowing` on or
+off. Type checking the tests would not show it, since ty reports nothing in code
+it takes to be unreachable. It is not only in tests: ty also misses Dashpot's two
+calls of `DashboardScreen.cycle_list_focus` in `src/dashpot/ui/app.py`, which
+follow such a check.
+
+Using basedpyright throughout is a poor trade. For 40 functions of Dashpot, its
+median time to read the links was 0.20 s against ty's 0.02 s, 10 took over
+0.5 s, and opening the map took over 4 s, which is past the bar of 3 s.
+
+A better way was tried in a script, not in the prototype: find every other use of
+the function's name, and ask ty what each refers to. Where ty names something
+else, the use is unrelated. Where ty has no answer, it is a possible caller. For
+150 random functions of each project:
+
+| | Dashpot | snek |
+| --- | --- | --- |
+| Uses only basedpyright found | 7 | 51 |
+| Of those, flagged as possible | 7 | 51 |
+| All uses flagged | 55 | 72 |
+| Of those, clearly unrelated when read | about 22 | 5 |
+| Functions with any flagged | 8 | 15 |
+| Added time, 90th percentile (worst) | 0.06 s (1.07 s) | 0.003 s (0.06 s) |
+
+The times leave out indexing the names once. A use that both servers miss and
+ty explains wrongly would still be missed, and so would a call that never spells
+the name.
+
 ### Code without annotations
 
 Every annotation except those on class fields was removed from a copy of each
@@ -237,9 +281,8 @@ So the approach degrades rather than fails. Every lost call was to a method,
 whose receiver the server could no longer type. The danger is a picture that
 looks complete: with ty, 12 snek functions that had callers then showed none.
 The map now counts a function's own calls that the server could not resolve,
-but cannot count callers it was never told of. Ideas not tried: prefer
-basedpyright for such projects, and show possible callers matched by name
-alone, folded and drawn differently.
+but cannot count callers it was never told of. The check for
+[possible callers](#why-ty-loses-callers) was not tried on this code.
 
 ## Readability and speed
 
@@ -318,7 +361,10 @@ uv run pytest -q -n 8 tests/test_codeflow.py
 The hand traces, questions, answer keys, trial reports, results and scripts
 are in
 [`scripts/experiments/map-910/`](https://github.com/ned2/dashpot/tree/199cba0e9077851ecbbf0cd176cec7c803997170/scripts/experiments/map-910)
-of the same commit. Its README says which script belongs to which question and
+of the same commit, and those behind
+[why ty loses callers](#why-ty-loses-callers) are at the later commit
+[`41f5fe05`](https://github.com/ned2/dashpot/tree/41f5fe05af9f6698b2e09f57b08659091bd1853e/scripts/experiments/map-910).
+Its README says which script belongs to which question and
 what to change before running one. They were measured on Dashpot at `a6efc770`,
 except the wider check, at `57068c0a`, and on snek at `e02280c`. Keep the
 branch: it is never merged, and it is the only copy of the evidence.
