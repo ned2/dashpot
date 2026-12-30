@@ -349,8 +349,10 @@ the default source query, without restoring a background inventory.
 The Issue lifecycle selector also offers Ready: the open Issues none of whose
 blockers is still open, so they can be picked up now. A GitHub Project asks
 GitHub for `is:open -is:blocked`, which counts only open blockers; a Markdown
-Project judges each blocker against its own Issues, and a blocker that is not
-one of them counts as open, so an Issue is never shown Ready on a guess.
+Project judges each blocker against its own Issues. There a blocker counts when
+either Issue's file names it, under `blockedBy` or `blocking`, and one that is
+not among the Project's Issues counts as open, so an Issue is never shown Ready
+on a guess.
 
 `n` requests Next, `p` returns to Previous, and `g` restarts the focused query
 pane from page one. Eight accepted pages are retained; an evicted Previous is

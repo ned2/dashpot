@@ -68,6 +68,15 @@ The front matter requires exactly these fields:
 | `issueType`, `milestone` | Optional GitHub-compatible classification facts. |
 | `createdAt`, `updatedAt`, `closedAt` | Explicit lifecycle timestamps or `null` where the profile permits known absence. |
 
+Either side of a blocking relationship is enough. An open Issue that names
+another under `blocking` is an Open Blocker of it, whether or not the other
+file names it under `blockedBy`; when both files do, it counts once. A
+`blockedBy` identity that no document has counts as open, since nothing shows
+it closed. A `blocking` identity that no document has blocks nothing. A closed
+Issue blocks nothing, whichever file names the relationship. An Issue that
+names itself under either is an error, as for every relationship. The profile
+keeps each file's own `blockedBy` and `blocking` as written.
+
 All field values follow the Issue profile rules. Missing and unexpected
 metadata fields are errors; omission never means unsupported or not fetched.
 

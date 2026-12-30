@@ -189,11 +189,11 @@ class MarkdownQuerySource(CachedQuerySource):
         if parsed.refusals:
             raise ValueError("; ".join(parsed.refusals))
         terms = tuple(term.casefold() for term in parsed.terms)
-        collection = {issue.id: issue for issue in self.records}
+        open_blockers = collection_open_blockers(self.records)
         records = [
             issue
             for issue in self.records
-            if in_lifecycle(issue, request.state, collection)
+            if in_lifecycle(issue, request.state, open_blockers)
             and matches_issue_search(issue, project, frozenset(IssueSearchField), terms)
         ]
         ordering = (
@@ -242,7 +242,7 @@ class MarkdownQuerySource(CachedQuerySource):
                     status="fresh",
                     attempted_at=attempted,
                     last_good_at=attempted,
-                    open_blockers=collection_open_blockers(issue, collection),
+                    open_blockers=open_blockers[issue.id],
                 )
                 for issue in page
             },
