@@ -535,7 +535,9 @@ def test_a_paged_row_counts_the_workers_assigned_to_its_issue() -> None:
 
 
 @pytest.mark.asyncio
-async def test_the_issue_list_shows_a_worker_running_until_it_stops() -> None:
+async def test_the_issue_list_shows_a_worker_running_then_asking_until_it_stops() -> (
+    None
+):
     arc_issue = app_issue("test-repo#1", "Arc")
     first = app_issue("test-repo#2", "First")
 
@@ -548,7 +550,9 @@ async def test_the_issue_list_shows_a_worker_running_until_it_stops() -> None:
             update={"issue_runs": {arc_issue.id: (lead.id,), first.id: ()}}
         )
 
-    app = dashboard_app(SequenceCollector(observed("running"), observed(None)))
+    app = dashboard_app(
+        SequenceCollector(observed("running"), observed("asking"), observed(None))
+    )
     async with app.run_test(size=(150, 55)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
@@ -561,6 +565,11 @@ async def test_the_issue_list_shows_a_worker_running_until_it_stops() -> None:
 
         await wait_until(lambda: glyph(first.id) != "")
         assert glyph(first.id) == SESSION_STATE_GLYPHS["running"].symbol
+        assert glyph(arc_issue.id) == SESSION_STATE_GLYPHS["waiting"].symbol
+
+        asking = SESSION_STATE_GLYPHS["asking"].symbol
+        app.request_refresh("manual")
+        await wait_until(lambda: glyph(first.id) == asking)
         assert glyph(arc_issue.id) == SESSION_STATE_GLYPHS["waiting"].symbol
 
         app.request_refresh("manual")

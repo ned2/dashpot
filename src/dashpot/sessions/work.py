@@ -663,8 +663,8 @@ def _worker_standing(worker: AssignedWorker, may_wait: str | None) -> str:
     """What ``work show`` says of an assigned Worker, as the dashboard would report it.
 
     A Worker that is not listed is active while a sub-agent that descends
-    from it is (ADR 0209). ``may_wait`` says that its harness does not list
-    one that only waits.
+    from it is (ADR 0209), and one or the other may be what asks (ADR 0249).
+    ``may_wait`` says that its harness does not list one that only waits.
     """
     count = worker.descendants
     if worker.listed:
@@ -679,6 +679,8 @@ def _worker_standing(worker: AssignedWorker, may_wait: str | None) -> str:
     if worker.state == "unknown":
         joined = ", but" if worker.listed else ";"
         standing += f"{joined} its session's liveness is unknown"
+    elif worker.state == "asking":
+        standing += f"; asking a person for permission since {worker.asked_at}"
     if not worker.listed and may_wait:
         standing += f". {may_wait}"
     return standing
@@ -694,7 +696,8 @@ def show_issue_work(
     may never be reported stopped, so the line names the harness's way out
     (#374, #419).
     Then come the Workers the run assigned (ADR 0096), each saying whether
-    its session lists it as working and how many of its sub-agents, and, for a
+    its session lists it as working and how many of its sub-agents, since when
+    it or one of them asks a person for permission (ADR 0249), and, for a
     harness that stops listing one that only waits, that it may be waiting
     (ADR 0188). The sub-agents under no Worker are counted after them, those
     of unknown parentage apart (ADR 0209).

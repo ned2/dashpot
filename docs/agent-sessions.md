@@ -1810,14 +1810,16 @@ assignments they ended. `work show` lists each assignment under its run, and
 whether the Lead's records list the Worker as working, list it with unknown
 liveness, or do not list it, as the Issues pane would report it, with how many
 listed sub-agents descend from it. One below two nested Workers is counted for
-both, as both their Issues count it. A Claude
+both, as both their Issues count it. An asking Worker's line says since when it
+has asked. A Claude
 Code Worker that is not listed may be waiting on background work of its own,
 and the line says so. The session's other sub-agents are counted after the
 Workers, those of unknown parentage apart. In
 `dashpot --json`, each Agent Run carries its assignments as
 `workers`, each with its observed `state`, or `null` when nothing reports the
-Worker or a sub-agent of its own; `listed`, whether the Worker itself is
-listed; and `descendants`, how many listed sub-agents descend from it.
+Worker or a sub-agent of its own; `askedAt`, when the oldest ask that holds it
+`asking` was opened, or `null` in any other state; `listed`, whether the Worker
+itself is listed; and `descendants`, how many listed sub-agents descend from it.
 
 The Issues pane counts an assigned Worker toward its own Issue's `◈` cell,
 never toward its Lead's Issue, and only while the Lead's hook records report
@@ -1826,6 +1828,10 @@ the Worker or a sub-agent that descends from it, at any depth
 
 - **`running`** while the Lead's freshest current hook record lists
   either, and that record's Host Process is the run's own and is live.
+- **`asking`** in place of `running` while a permission ask open in that
+  record names either
+  ([ADR 0249](adr/0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)).
+  Only an OpenCode ask names who asks.
 - **`unknown`** while that record's Host Process cannot be observed, or while
   an ended record that
   [kept its Sub-agents](#sub-agents-and-worktree-cleanup) lists either,
@@ -1842,6 +1848,11 @@ the cell lit. No harness reports a Worker's turn state, so a Worker is never
 
 What each harness reports bounds what the cell can claim:
 
+- **Who asks for permission.** Claude Code reports a prompt without saying
+  whose it is, so its Lead reads `asking` and every Worker still reads
+  `running`. Under Codex both read `running`. An OpenCode ask from a Worker's
+  own sub-agent, such as its reviewer, shows on the Lead alone, since the
+  sub-agent's parent is unknown.
 - **A stop that is never reported.** A Claude Code Worker stopped with
   `TaskStop` and an interrupted Codex child publish no stop, so each still
   reads `running` until the Lead runs `work unassign` or its run ends.

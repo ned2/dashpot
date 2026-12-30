@@ -56,6 +56,8 @@ class HookSessionObservation:
     # The sub-agents the session's freshest current record lists as working,
     # with what is known to have started each.
     lineage: SubagentLineage = NO_SUBAGENTS
+    # When the oldest open ask of each of them that has one was opened.
+    subagent_asks: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,6 +769,7 @@ def record_to_session(
             ),
             record.session_id,
             record.lineage,
+            record.subagent_asks,
         ),
         diagnostics,
     )

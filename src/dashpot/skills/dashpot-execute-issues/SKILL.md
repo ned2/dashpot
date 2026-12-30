@@ -351,8 +351,12 @@ The Issue then reads `running` in Dashpot's Issues pane while your hooks
 report the worker working, and goes quiet when its stop is recorded. Under
 Claude Code, a sub-agent the worker started keeps it `running` too, once
 Dashpot has read what started it. Under Codex and OpenCode Dashpot cannot
-tell, so only the worker itself does. The assignment does not change your binding, your location, or what blocks
-Cleanup, though an offer to remove the worker's Worktree may warn of it.
+tell, so only the worker itself does. Under OpenCode it reads `asking`
+instead while the worker itself waits on a permission ask, and
+`<dashpot> work show` says since when. Under Claude Code and Codex a worker
+that waits on one still reads `running`. The assignment does not change your
+binding, your location, or what blocks Cleanup, though an offer to remove the
+worker's Worktree may warn of it.
 `<dashpot> work show` lists every assignment and whether its worker, or a
 sub-agent known to be the worker's, is still listed as working. Assignments end with your Issue work.
 Maintain them as workers come and go:
