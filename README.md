@@ -25,8 +25,9 @@ read-only preview and confirmed
 ([ADR 0019](docs/adr/0019-remove-branches-and-worktrees-on-explicit-confirmation.md)).
 
 > [!NOTE]
-> Dashpot 0.1.0 is being prepared as its first alpha release. Publication and
-> real-host acceptance are tracked in [#5](https://github.com/ned2/dashpot/issues/5).
+> Dashpot 0.1.0, for Linux only, is being prepared as its first alpha release.
+> Publication and real-host acceptance are tracked in
+> [#5](https://github.com/ned2/dashpot/issues/5).
 > The [release policy](docs/adr/0034-publish-an-alpha-with-patch-compatible-interfaces.md)
 > preserves documented interfaces within 0.1.x.
 
@@ -80,8 +81,11 @@ Once the first release is published, install Dashpot in an isolated tool environ
 uv tool install --python 3.14 dashpot
 ```
 
-The release targets CPython 3.13–3.14 on Linux x86-64 and Apple Silicon macOS,
-Git 2.39+, and gh 2.100.0+ for GitHub-backed Projects. See
+The first release supports Linux x86-64 only, with CPython 3.13–3.14, Git 2.39+,
+and gh 2.100.0+ for GitHub-backed Projects. macOS on Apple Silicon is planned
+for a later release, once its
+[acceptance checklist](docs/releasing.md#macos-acceptance) passes
+([ADR 0240](docs/adr/0240-support-only-linux-in-the-first-release.md)). See
 [installation and support](docs/installation.md) for current host-validation
 status, candidate installation before publication, PATH setup, harness setup,
 diagnosis, upgrades, and uninstall instructions.

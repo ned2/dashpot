@@ -1,9 +1,16 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-28
+amended-by: 0240-support-only-linux-in-the-first-release.md
 ---
 
 # Run the macOS CI jobs for releases, not for pull requests
+
+Amended by [ADR 0240](0240-support-only-linux-in-the-first-release.md): the
+first release supports Linux only. Apple Silicon is a target of a later release,
+and its host acceptance is tracked in
+[#911](https://github.com/ned2/dashpot/issues/911), not in #5. The decision on CI
+below stands.
 
 Every full-lane pull request started four macOS jobs, `test` and `install` on
 both Python versions, and `CI required` needed all four. When GitHub has no

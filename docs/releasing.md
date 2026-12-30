@@ -1,13 +1,16 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-30
 ---
 
 # Release Dashpot
 
 Publication is an explicit operator action after acceptance. Implementation of
 this workflow is not permission to publish. The release policy is
-[ADR 0034](adr/0034-publish-an-alpha-with-patch-compatible-interfaces.md).
+[ADR 0034](adr/0034-publish-an-alpha-with-patch-compatible-interfaces.md). The
+first release, 0.1.0, supports Linux only
+([ADR 0240](adr/0240-support-only-linux-in-the-first-release.md)); macOS follows
+in a later release, once its [checklist](#macos-acceptance) passes.
 
 ## One-time publisher setup
 
@@ -43,8 +46,9 @@ attestations using the same OIDC identity. Only its top-level publish jobs have
   Relock after a version or dependency change as
   [AGENTS.md](../AGENTS.md#code-conventions) describes.
 - Write the matching `## X.Y.Z` changelog entry and update support evidence.
-  Before tagging, remove the “not yet published” qualification in the changelog
-  and installation guide and set the intended publication date.
+  Before tagging, update the changelog, the installation guide and the README so
+  that they no longer say the release is unpublished, and set the intended
+  publication date.
 - Land the reviewed preparation on `main` through the repository's normal
   workflow. Do not close #5 just because preparation has landed.
 
@@ -90,20 +94,17 @@ metadata, and uploads one `distributions` artifact containing:
 Installed-artifact jobs download those files, verify the hashes, and install
 each independently. They run outside the source checkout with fresh runtime
 dependency resolution, exercise a Local Issue Markdown Project without gh,
-open the TUI at two sizes, and execute both hook publishers from an environment
-whose path contains spaces. Unrelated harness settings survive install/remove.
-These tests do not replace real-host acceptance.
+open the TUI at two sizes, and execute all three hook publishers from an
+environment whose path contains spaces. Unrelated harness settings survive
+install/remove. These tests do not replace real-host acceptance.
 
 ## Host acceptance
 
 Record the candidate commit and artifact hashes with every result, plus OS
-version, architecture, Python, Git, gh, terminal, Codex, and Claude Code versions.
-Final publication requires passing evidence for every claimed combination.
-Record all host evidence in [#5](https://github.com/ned2/dashpot/issues/5).
-The macOS checklist was consolidated from #4 and runs on `omar`; install the
-locked development environment there and run the complete test suite and
-package build as well as the installed-candidate checks below. Verify BSD
-`ps -o` process identity against a live Codex Agent Session.
+version, architecture, Python, Git, gh, terminal, Codex, Claude Code and OpenCode
+versions. Final publication requires passing evidence for every claimed
+combination. For 0.1.0 that is Linux x86-64 with each supported harness. Record
+that evidence in [#5](https://github.com/ned2/dashpot/issues/5).
 
 - [ ] Install the candidate through `uv tool install /absolute/path/to/wheel`;
   verify `dashpot --version` and `--help` outside the Dashpot source checkout.
@@ -126,11 +127,35 @@ package build as well as the installed-candidate checks below. Verify BSD
   integration; confirm repaired publisher paths and matching managed skills.
   Remove integration and verify unrelated hooks remain.
 
-The initial host baselines to validate are Codex 0.154.0 and Claude Code
-2.1.261. Record a newer tested version if the host has moved on. Failures in a
+Validate each harness at the accepted release that the README's
+[Supported harnesses](../README.md#supported-harnesses) table names. If the host
+has moved on to a newer release, that one is not accepted until its
+[acceptance run](../README.md#harness-acceptance-runs) passes. Failures in a
 claimed contract block publication until fixed or the supported surface is
 explicitly narrowed and the docs/metadata updated. A newly filed follow-up
 Issue does not by itself waive acceptance.
+
+### macOS acceptance
+
+These checks do not hold up 0.1.0. The later release that adds macOS on Apple
+Silicon ([#911](https://github.com/ned2/dashpot/issues/911)) must pass them on a
+real host before it claims support. CI's macOS jobs do not replace them. On an
+Apple Silicon host, complete the whole checklist above, and:
+
+- [ ] Install the locked development environment with
+  `uv sync --locked --group dev`, then run the complete test suite and the
+  package build.
+- [ ] Collect a real Git Repository from its main checkout and from a linked
+  Worktree, and confirm that every Worktree is listed.
+- [ ] Verify BSD `ps -o` process identity against a live Codex Agent Session.
+- [ ] Capture each failure that only macOS has in an Issue, then fix it or
+  narrow what the release claims.
+
+Record the evidence in #911, not in #5. The change that then claims macOS
+restores the `Operating System :: MacOS` classifier in `pyproject.toml`, updates
+the support text in the README, `README-pypi.md`, the changelog and the
+[installation guide](installation.md#supported-environments), and amends ADR 0240
+with a new ADR.
 
 ## Rehearse
 

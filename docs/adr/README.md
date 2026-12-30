@@ -49,7 +49,7 @@ of date.
 | 0031 | [Observe complete Pull Request lifecycle history](0031-observe-complete-pull-request-lifecycle-history.md) | amended | [0032](0032-submit-pull-request-queries-to-github-advanced-search.md), [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0032 | [Submit Pull Request queries to GitHub advanced search](0032-submit-pull-request-queries-to-github-advanced-search.md) | amended | [0033](0033-query-pages-and-independent-issue-resolution.md) |
 | 0033 | [Query pages and independent Issue resolution](0033-query-pages-and-independent-issue-resolution.md) | amended | [0055](0055-verify-the-query-context-in-the-response-that-carries-it.md), [0057](0057-observe-project-totals-in-the-query-page-request.md), [0139](0139-share-the-local-issue-reader-and-contain-linked-pull-request-completion.md) |
-| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md), [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) |
+| 0034 | [Publish an alpha with patch-compatible interfaces](0034-publish-an-alpha-with-patch-compatible-interfaces.md) | amended | [0105](0105-raise-the-python-floor-to-3-13.md), [0189](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md), [0240](0240-support-only-linux-in-the-first-release.md) |
 | 0035 | [Open Worktrees on explicit key press](0035-open-worktrees-on-explicit-key-press.md) | accepted | — |
 | 0036 | [Keep Cleanup subjects fixed and fetch inside their previews](0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md) | amended | [0054](0054-finish-a-worktree-with-its-branch-by-default.md), [0214](0214-remove-finished-worktrees-together-after-one-confirmation.md) |
 | 0037 | [Review locally and verify the PR head before integration](0037-review-locally-and-verify-pr-head-before-integration.md) | amended | [0044](0044-integrate-pull-requests-through-a-merge-queue.md), [0045](0045-drop-the-up-to-date-rule-where-a-merge-queue-is-unavailable.md) |
@@ -141,7 +141,7 @@ of date.
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | accepted | — |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
 | 0188 | [Leave a Claude Code Sub-agent unlisted while it waits on its own background work](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md) | amended | [0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md), [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
-| 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | accepted | — |
+| 0189 | [Run the macOS CI jobs for releases, not for pull requests](0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md) | amended | [0240](0240-support-only-linux-in-the-first-release.md) |
 | 0190 | [Load only what a command runs, and read records without models for a key](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) | amended | [0226](0226-show-a-turn-no-prompt-announced-as-running-from-the-harnesss-own-report.md) |
 | 0192 | [Ignore a cut-short turn's end once its session has moved on](0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md) | accepted | — |
 | 0197 | [Record the hook events `integrate` registers, so a refresh can add new ones](0197-record-the-hook-events-integrate-registers.md) | accepted | — |
@@ -174,3 +174,4 @@ of date.
 | 0235 | [Refuse a Worktree removal while the main checkout is unknown](0235-refuse-a-worktree-removal-while-the-main-checkout-is-unknown.md) | accepted | — |
 | 0237 | [Let only commands for a remote reach one](0237-let-only-commands-for-a-remote-reach-one.md) | accepted | — |
 | 0239 | [Keep only whether a Host Process is the managed daemon of its command line](0239-keep-only-whether-a-host-process-is-the-managed-daemon-of-its-command-line.md) | accepted | — |
+| 0240 | [Support only Linux in the first release](0240-support-only-linux-in-the-first-release.md) | accepted | — |
