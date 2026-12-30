@@ -26,7 +26,7 @@ configuration field or an attribute.
 
 | Question | Bar set beforehand | Result |
 | --- | --- | --- |
-| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Six of ten, by agents.** The operator has not tried it yet |
+| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Six of ten, by agents.** The operator has begun trying it and has not decided |
 | Are the links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272.** Reads of constants and properties were not scored. A wider check found ty missing many callers in snek's tests |
 | Is it readable? | At 120×40, every group of non-test files visible, names uncut | **Met** for all but 39 of 2,587 functions, which are wider than 120 columns and scroll |
 | Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in the final run: at most 0.76 s and 0.37 s |
@@ -288,6 +288,14 @@ Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
   above were run again afterwards, and the reviewer repeated snek's runs without
   annotations with the same result. The wider check and Dashpot's runs without
   annotations were not repeated.
+- **The prototype tested here has a fault found later:** on a map larger than its
+  pane, an arrow key can scroll the map instead of moving the selection. No trial
+  report mentions it. The branch's later commit
+  [`70d69101`](https://github.com/ned2/dashpot/commit/70d69101) fixes it. The two
+  commits after the tested one also put the code beside the map in a terminal of
+  140 columns or more, and scroll the map across to the selection. The operator
+  asked for both after trying the prototype, and nothing above was measured
+  again with them.
 - **The full coverage run was waived** by the operator for the prototype's
   branch, since its code is thrown away. Focused tests and every commit hook ran.
 - Two Python projects on one Linux machine, by one author, are not a sample of
