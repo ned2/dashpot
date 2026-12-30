@@ -653,6 +653,20 @@ if (scenario === "guard") {
     emit("session.execution.succeeded", "ses_root");
     await until((requests) => count("event")(requests) >= 5);
     await second();
+  } else if (scenario === "unheard-move-new-child-then-heard") {
+    // Its root is moved again, and heard, while the Sub-agent is still read.
+    await until((requests) => count("event")(requests) >= 2);
+    await first();
+    unheard("ses_root");
+    sessions.set("ses_new", { location: "/repo/wt", parentID: "ses_root" });
+    const second = await plugin.setup(context("/repo"));
+    reading = async (id) => (id === "ses_new" ? sleep(100) : undefined);
+    emit("session.execution.started", "ses_new");
+    await sleep(40);
+    unheard("ses_root", "/other");
+    emit("session.moved", "ses_root", { location: "/repo/wt", data: { location: at("/other") } });
+    await until((requests) => count("event")(requests) >= 4);
+    await second();
   } else if (scenario === "unheard-move-new-child") {
     // The first event heard is of a Sub-agent begun unheard, while its root's
     // start may still wait to be published; the root's end follows.
@@ -1374,6 +1388,28 @@ def test_nothing_overtakes_a_missed_move_that_a_new_sub_agent_uncovers(
     if not draining:
         # Each of them waited for the move to be acknowledged.
         assert min(entry["started"] for entry in later) - move["started"] >= 300
+
+
+def test_a_new_sub_agent_waits_for_a_missed_move_and_the_heard_one_behind_it(
+    tmp_path: Path,
+) -> None:
+    _result, requests = drive(
+        tmp_path, "unheard-move-new-child-then-heard", STUB_DELAY_MS="300"
+    )
+
+    published = [request for request in requests if "session" in request][2:]
+    assert [
+        (session, *entry)
+        for request in published
+        for session in [request["session"]["id"]]
+        for entry in told([request], session)
+    ] == [
+        ("ses_root", "moved", "/repo", "/repo/wt"),
+        ("ses_root", "session.moved", "/repo/wt", "/other"),
+        ("ses_new", "session.execution.started", "/other", None),
+    ]
+    starts = [request["started"] for request in published]
+    assert all(later - earlier >= 300 for earlier, later in pairwise(starts))
 
 
 def test_a_session_its_ask_placed_is_caught_up_where_it_went(tmp_path: Path) -> None:

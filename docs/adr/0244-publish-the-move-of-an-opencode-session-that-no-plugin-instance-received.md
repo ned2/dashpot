@@ -52,9 +52,12 @@ A root's doubt is settled once, for the first of these to be published:
   the session was last known, the move before it is published first.
 
 Everything admitted while the root was in doubt waits for that one settlement,
-and the doubt ends only once the missed move has been published. Waiting in the
-root's queue is not enough: a Sub-agent the plugin did not know yet has a queue
-of its own, and its first event may be the one that uncovers the move.
+and the doubt ends only once the missed move has been published, or given up
+after a second try. Waiting in the root's queue is not enough: a Sub-agent the
+plugin did not know yet has a queue of its own, and its first event may be the
+one that uncovers the move. That event also waits, for at most ten seconds, for
+what its root's queue held when the plugin learned whose Sub-agent it is, so it
+overtakes neither the root's earlier events nor a move heard meanwhile.
 
 A move may also be heard after other events of a root in doubt, and before they
 are published. OpenCode then already names where that move took the session, so
@@ -78,8 +81,8 @@ out of it, as for any other. It differs in three ways:
   against the last one published.
 - **The records order it.** It is written only if this Host Process holds the
   session's record where the session was, and never over a fresher record where
-  it went. The plugin's queue already keeps that order; this holds should a
-  publication ever overtake it.
+  it went. The plugin's queues and that settlement already keep that order; this
+  holds should a publication ever overtake it.
 - **The new record keeps the turn of the one left.** Only the session's location
   was learned. A move that is heard falls inside a turn, so it reads as running;
   a missed one may have been followed by the turn's end, or have been found long

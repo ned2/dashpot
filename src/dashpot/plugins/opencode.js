@@ -26,6 +26,8 @@ const PUBLICATION_DEADLINE_MS = 3000;
 // A shell waits at most this long for the publications already admitted.
 const SHELL_WAIT_MS = 3000;
 const METADATA_DEADLINE_MS = 500;
+// How long a session's own queue waits for what its root's queue held.
+const ROOT_QUEUE_WAIT_MS = 10000;
 // The admitted publications the last instance's cleanup lets finish first.
 const CLEANUP_DRAIN_MS = 1000;
 const QUEUE_LIMIT = 16;
@@ -259,10 +261,12 @@ const settleRoot = (shared, generation, root, known) => {
 };
 
 // The same route, reading unknown sessions and doubted roots from OpenCode:
-// unknown parentage is never read as a root. What a session's own queue
-// publishes for a doubted root waits for what the root's queue held when the
-// session's parent was learned. From then on the session's events join that
-// queue and wait for this one, so a later look at it could wait for itself.
+// unknown parentage is never read as a root. The first publication of a
+// session's own queue waits for what its root's queue held when the session's
+// parent was learned, since a move may be among it. From then on the session's
+// events join that queue and wait for this one, so a later look at it could
+// wait for itself. A recovered deletion of the session may have joined it even
+// before, so the wait is bounded.
 const route = async (shared, generation, sessionID) => {
   let current = sessionID;
   let ahead;
@@ -279,7 +283,7 @@ const route = async (shared, generation, sessionID) => {
       }
     }
     if (!known.parentID) {
-      if (known.doubted) await ahead;
+      if (ahead) await Promise.race([ahead, sleep(ROOT_QUEUE_WAIT_MS)]);
       return { root: current, location: await settleRoot(shared, generation, current, known) };
     }
     current = known.parentID;
