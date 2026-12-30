@@ -56,8 +56,8 @@ also answered: it has its own action, `webfetch`, which the agent does not deny.
 - A worker cannot read from the API either, such as another session's messages.
 - An earlier release still loads the agent, since a permission rule's action is
   any string (measured on 2.6.7). It has no use for the deny: 2.6.7 refuses
-  these requests outside OpenCode's own development builds unless a flag turns
-  them on ([source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/core/src/codemode/api.ts#L18)).
+  these requests outside OpenCode's own development builds, whatever its flags
+  say ([source](https://github.com/anomalyco/opencode/blob/v2.6.7/packages/schema/src/config/flag.ts#L64-L65)).
 - The limit ADR 0093 states still stands: a shell can reach OpenCode's HTTP API,
   the move included, so this guards against a mistake, not against a determined
   process.

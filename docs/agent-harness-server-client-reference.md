@@ -3586,7 +3586,7 @@ runs on OpenCode 2.7.0, the acceptance run with 2.6.7 as the older 2.x release
 and 1.18.30 as the 1.x release; the
 [acceptance trace](spikes/measurements/issue-163-opencode-2.7.0-trace.jsonl.gz)
 (SHA-256
-`5145daadf0b5282f704969a8513c5ccdd69d1a4da0ba8f0b578965107bad7b3b` uncompressed)
+`bb3083aaf722ec00db61b40c46cd3131e4e384076c3d5da97756bd8a03f8d088` uncompressed)
 and the
 [self-move trace](spikes/measurements/issue-423-opencode-2.7.0-trace.jsonl)
 are retained beside the earlier ones. Dashpot's plugin and helper needed no
