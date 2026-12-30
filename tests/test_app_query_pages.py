@@ -19,6 +19,7 @@ from app_harness import (
     SnapshotQuerySource,
     SnapshotScheduler,
     await_issue_page,
+    current,
     dashboard_app,
     first_load_landed,
     issue,
@@ -39,7 +40,7 @@ from dashpot.ui.app import DashpotApp
 from dashpot.ui.attendance import Attendance
 from dashpot.ui.legend import LegendScreen
 from factories import agent_run
-from helpers import wait_until
+from helpers import required, snapshot_of, wait_until
 from test_app_attendance import Clock
 from test_query_pages import markdown
 
@@ -64,7 +65,7 @@ def application(
     query_refresh_seconds=0,
     pull_requests=None,
     attendance=None,
-):
+) -> DashpotApp:
     source = markdown(tmp_path)
     context = source.context
     project = ResolvedProject(
@@ -102,11 +103,13 @@ async def test_first_page_navigation_and_submitted_text(tmp_path):
     async with app.run_test(size=(150, 55)) as pilot:
         await wait_until(lambda: app.query_screen.issue_table().row_count == 1)
         await show_query_peer(app, pilot)
-        assert app.queries.navigation["issues"].page.issues[0].number == 1
+        assert required(app.queries.navigation["issues"].page).issues[0].number == 1
         app.query_screen.issue_table().focus()
         await pilot.press("n")
         await wait_until(
-            lambda: app.queries.navigation["issues"].page.issues[0].number == 2
+            lambda: (
+                required(app.queries.navigation["issues"].page).issues[0].number == 2
+            )
         )
         # Restarting begins a new generation at page one instead of stepping back
         # through history.
@@ -120,11 +123,15 @@ async def test_first_page_navigation_and_submitted_text(tmp_path):
         assert len(app.queries.navigation["issues"].history) == 1
         await pilot.press("n")
         await wait_until(
-            lambda: app.queries.navigation["issues"].page.issues[0].number == 2
+            lambda: (
+                required(app.queries.navigation["issues"].page).issues[0].number == 2
+            )
         )
         await pilot.press("p")
         await wait_until(
-            lambda: app.queries.navigation["issues"].page.issues[0].number == 1
+            lambda: (
+                required(app.queries.navigation["issues"].page).issues[0].number == 1
+            )
         )
         await pilot.press("p")
         await wait_until(
@@ -145,7 +152,7 @@ async def test_first_page_navigation_and_submitted_text(tmp_path):
                 and app.queries.navigation["issues"].page.issues[0].number == 3
             ),
         )
-        assert not app.store.checkpoint().projects[0].snapshot.issues
+        assert not snapshot_of(app.store.checkpoint().projects[0]).issues
 
 
 @pytest.mark.asyncio
@@ -186,7 +193,7 @@ async def test_with_no_project_resolved_the_anchor_diagnostics_are_the_only_ones
 
 
 @pytest.mark.asyncio
-async def test_paging_while_a_restart_is_in_flight_keeps_loading(tmp_path):
+async def test_paging_while_a_restart_is_in_flight_keeps_loading(tmp_path, monkeypatch):
     app = application(tmp_path)
     source = app.queries.sources["issues"]
     query_page = source.query_page
@@ -205,7 +212,7 @@ async def test_paging_while_a_restart_is_in_flight_keeps_loading(tmp_path):
             await wait_until(lambda: app.query_screen.issue_table().row_count == 1)
             await show_query_peer(app, pilot)
             app.query_screen.issue_table().focus()
-            source.query_page = held
+            monkeypatch.setattr(source, "query_page", held)
             await pilot.press("g")
             await wait_until(started.is_set)
             await pilot.press("n", "p")
@@ -218,7 +225,8 @@ async def test_paging_while_a_restart_is_in_flight_keeps_loading(tmp_path):
                 await pilot.press("n")
                 await wait_until(
                     lambda number=number: (
-                        app.queries.navigation["issues"].page.issues[0].number == number
+                        required(app.queries.navigation["issues"].page).issues[0].number
+                        == number
                     )
                 )
             await pilot.press("n")
@@ -286,8 +294,7 @@ async def test_the_legend_lists_the_shipped_screen_and_worktree_keys(tmp_path):
         await pilot.press("question_mark")
         await pilot.pause()
 
-        legend = app.screen
-        assert isinstance(legend, LegendScreen)
+        legend = current(app, LegendScreen)
         rendered = legend_keys_text(app)
         listed = {
             (binding.key, binding.description)
@@ -343,6 +350,7 @@ async def test_pending_repository_state_does_not_report_unavailable(tmp_path):
 @pytest.mark.asyncio
 async def test_failing_source_query_reports_its_error_and_keeps_the_app_running(
     tmp_path,
+    monkeypatch,
 ):
     app = application(tmp_path)
     # Square brackets, as a Pydantic validation error or a quoted identifier
@@ -355,7 +363,7 @@ async def test_failing_source_query_reports_its_error_and_keeps_the_app_running(
     async with app.run_test(size=(150, 55)) as pilot:
         await wait_until(lambda: app.query_screen.issue_table().row_count == 1)
         await show_query_peer(app, pilot)
-        app.queries.sources["issues"].query_page = failing
+        monkeypatch.setattr(app.queries.sources["issues"], "query_page", failing)
         app.query_screen.issue_table().focus()
         await pilot.pause()
         app.query_screen.action_restart_page()
@@ -369,7 +377,7 @@ async def test_failing_source_query_reports_its_error_and_keeps_the_app_running(
 
 
 @pytest.mark.asyncio
-async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path):
+async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path, monkeypatch):
     app = application(tmp_path)
     source = app.queries.sources["issues"]
     query_page = source.query_page
@@ -380,7 +388,7 @@ async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path):
         release.wait(5)
         return query_page(request)
 
-    source.query_page = delayed
+    monkeypatch.setattr(source, "query_page", delayed)
     try:
         async with app.run_test(size=(150, 55)):
             await wait_until(started.is_set)
@@ -390,8 +398,8 @@ async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path):
             assert app.queries.navigation["issues"].generation == generation
             release.set()
             await wait_until(lambda: app.queries.navigation["issues"].page is not None)
-            assert app.queries.navigation["issues"].page.status == "fresh"
-            assert app.queries.navigation["issues"].page.issues[0].number == 1
+            assert required(app.queries.navigation["issues"].page).status == "fresh"
+            assert required(app.queries.navigation["issues"].page).issues[0].number == 1
     finally:
         release.set()
 
@@ -435,7 +443,14 @@ def test_snapshot_scheduler_publishes_a_whole_checkpoint_once() -> None:
     assert store.checkpoint().collected_at == "2026-08-28T00:00:00Z"
 
 
-def count_queries(app):
+def coordinator_of(app: DashpotApp) -> ObservationCoordinator:
+    """The shipped coordinator an ``application`` observes through."""
+    scheduler = app.observations.scheduler
+    assert isinstance(scheduler, ObservationCoordinator)
+    return scheduler
+
+
+def count_queries(app) -> dict[str, int]:
     """Count each query key's requests to its Query Source."""
     counts = dict.fromkeys(QUERY_SOURCE_KEYS, 0)
     for key, source in app.queries.sources.items():
@@ -450,7 +465,7 @@ def count_queries(app):
     return counts
 
 
-def observe_agent_runs(app, runs):
+def observe_agent_runs(app, runs) -> list[object]:
     """Serve ``runs`` as the observed Agent Runs, recording each observation."""
     calls = []
 
@@ -458,11 +473,11 @@ def observe_agent_runs(app, runs):
         calls.append(targets)
         return list(runs), []
 
-    app.observations.scheduler.agent_observer = observer
+    coordinator_of(app).agent_observer = observer
     return calls
 
 
-async def local_tick(app, observed):
+async def local_tick(app, observed) -> None:
     """Fire one local tick and wait until it and any query it caused land."""
     before = len(observed)
     app.timer_refresh()
@@ -470,7 +485,7 @@ async def local_tick(app, observed):
     await wait_until(lambda: not app.queries.busy)
 
 
-def github_pull_requests():
+def github_pull_requests() -> SnapshotQuerySource:
     """A Pull Request source that asks GitHub, beside the local Issues."""
     return SnapshotQuerySource(workspace_snapshot())
 
@@ -559,7 +574,7 @@ async def test_an_unattended_pause_holds_only_the_queries_that_ask_github(tmp_pa
         pull_requests=github_pull_requests(),
         attendance=Attendance(idle_seconds=600, probe=None, clock=clock),
     )
-    project_id = app.queries.sources["issues"].context.project_id
+    project_id = required(app.queries.sources["issues"].context).project_id
     runs = []
     counts = count_queries(app)
     observed = observe_agent_runs(app, runs)
@@ -590,22 +605,24 @@ async def test_an_unattended_pause_holds_only_the_queries_that_ask_github(tmp_pa
 @pytest.mark.asyncio
 async def test_bound_issues_on_github_resolve_on_a_local_tick_only_when_they_change(
     tmp_path,
+    monkeypatch,
 ):
     app = application(tmp_path)
-    project_id = app.queries.sources["issues"].context.project_id
+    project_id = required(app.queries.sources["issues"].context).project_id
     runs = []
     observed = observe_agent_runs(app, runs)
     resolved = []
     identities = app.queries.sources["identities"]
     # The local source stands in for one that asks GitHub.
-    identities.context = identities.context.model_copy(update={"source": "github"})
+    context = required(identities.context).model_copy(update={"source": "github"})
+    monkeypatch.setattr(identities, "context", context)
     resolve = identities.resolve_identities
 
     def recorded(requested):
         resolved.append(tuple(requested))
         return resolve(requested)
 
-    identities.resolve_identities = recorded
+    monkeypatch.setattr(identities, "resolve_identities", recorded)
     async with app.run_test(size=(150, 55)):
         await wait_until(lambda: first_load_landed(app) and bool(observed))
         await wait_until(lambda: not app.observations.in_flight)

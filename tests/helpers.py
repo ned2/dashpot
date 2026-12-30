@@ -108,6 +108,17 @@ async def settled[T](
     )
 
 
+def reread[T](read: Callable[[], T]) -> T:
+    """Read state again that an earlier assertion checked and has since changed.
+
+    ty keeps what ``assert table.loading`` proved through every wait that
+    follows, so it takes a later ``assert not table.loading`` to be
+    impossible and leaves the rest of the test unchecked. It does not carry
+    that proof into ``reread(lambda: table.loading)``.
+    """
+    return read()
+
+
 def required[T](value: T | None) -> T:
     """Fail the test rather than dereference an absent value."""
     assert value is not None

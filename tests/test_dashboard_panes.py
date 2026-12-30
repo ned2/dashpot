@@ -39,7 +39,7 @@ from dashpot.core.model import (
     WorkspaceSnapshot,
 )
 from dashpot.observation.issue_list import row_key
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.glyphs import SESSION_STATE_GLYPHS
 from dashpot.ui.issue_view import IssueScreen
 from dashpot.ui.list_pane import ListColumn, PaneRows
@@ -131,7 +131,7 @@ async def test_pull_requests_pane_refreshes_and_keeps_its_cursor_by_identity() -
         # Enter is intentionally unbound for Pull Requests in the first cut.
         await pilot.press("enter")
         await pilot.pause()
-        assert not isinstance(app.screen, IssueScreen)
+        assert not isinstance(current_screen(app), IssueScreen)
         assert pane.table.has_focus
 
         # A timer refresh repeats the shown page, so the cursor can follow
@@ -443,12 +443,12 @@ async def test_enter_on_a_session_does_not_open_or_select_an_issue() -> None:
             "issue", "I_test/repo#1"
         )
         assert selected_title(app) == "#1: First"
-        assert not isinstance(app.screen, IssueScreen)
+        assert not isinstance(current_screen(app), IssueScreen)
 
         await pilot.press("up")
         await pilot.press("enter")
         await pilot.pause()
-        assert app.screen is app.dashboard
+        assert current_screen(app) is app.dashboard
         assert app.query_screen.issue_table_controller.selected_row_key == row_key(
             "issue", "I_test/repo#1"
         )
@@ -575,7 +575,7 @@ async def test_worktrees_pane_lists_observed_targets_and_follows_the_topology() 
         assert app.query_screen.issue_table_controller.selected_row_key == row_key(
             "issue", "I_test/repo#1"
         )
-        assert not isinstance(app.screen, IssueScreen)
+        assert not isinstance(current_screen(app), IssueScreen)
 
         # A retained topology names stale explicitly without restoring STATE.
         app.request_refresh("manual")

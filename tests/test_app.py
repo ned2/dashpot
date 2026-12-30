@@ -41,6 +41,7 @@ from app_harness import (
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.model import AgentRun, WorkspaceSnapshot
 from dashpot.github.github import GitHubRequestError, LatestRateLimit
+from dashpot.observation.collect import ObservationCoordinator
 from dashpot.observation.issue_list import row_key
 from dashpot.observation.keys import (
     ObservationKey,
@@ -53,7 +54,10 @@ from dashpot.ui.issue_table import COLUMN_KEYS, DEFAULT_COLUMNS
 from dashpot.ui.issue_view import selection_title
 from dashpot.ui.messages import ObservationFinished, ObservationTrigger
 from dashpot.ui.pane_layout import PANE_MARGIN
-from helpers import settled, snapshot_of, wait_until
+from helpers import reread, settled, snapshot_of, wait_until
+from test_coordinator import Clock, ScriptedCollector, ScriptedSource, resolved
+from test_coordinator import issue as coordinated_issue
+from test_coordinator import target as coordinated_target
 
 
 @pytest.mark.asyncio
@@ -200,8 +204,8 @@ async def test_the_issue_table_shows_loading_until_its_first_page_lands() -> Non
 
             release.set()
             await wait_until(lambda: first_load_landed(app))
-            assert not table.loading
-            assert table.row_count == 1
+            assert not reread(lambda: table.loading)
+            assert reread(lambda: table.row_count) == 1
     finally:
         release.set()
 
@@ -929,7 +933,7 @@ async def test_only_a_timer_tick_coalesces_without_a_rerun(tmp_path: Path) -> No
                 for key, rerun in app.observations.pending_reruns.items()
             } == {beta_issues: "manual"}
             # The press is acknowledged at once, ahead of the indicator delay.
-            assert app.observations.refreshing_visible
+            assert reread(lambda: app.observations.refreshing_visible)
             assert "refreshing Beta" in alert_text(app)
 
             collectors["beta"].source.release.set()
@@ -1010,11 +1014,10 @@ async def test_a_refresh_failure_toast_shows_bracketed_error_text_as_written() -
         )
 
 
-def coordinated_workspace(tmp_path: Path):
+def coordinated_workspace(
+    tmp_path: Path,
+) -> tuple[ObservationCoordinator, dict[str, ScriptedCollector]]:
     """A two-Project coordinator whose sources can be paused per Project."""
-    from dashpot.observation.collect import ObservationCoordinator
-    from test_coordinator import Clock, ScriptedCollector, ScriptedSource, resolved
-
     clock = Clock()
     projects = []
     collectors: dict[str, ScriptedCollector] = {}
@@ -1037,15 +1040,12 @@ def coordinated_app(
     *,
     refresh_seconds: float = 0,
     refresh_indicator_seconds: float = 0.75,
-):
+) -> tuple[DashpotApp, dict[str, ScriptedCollector]]:
     """The shipped app over a coordinated workspace, its pages served for Alpha.
 
     The coordinator observes both Projects; the Query Sources answer for the
     first one, as the shipped app consults one Project's source.
     """
-    from test_coordinator import issue as coordinated_issue
-    from test_coordinator import target as coordinated_target
-
     coordinator, collectors = coordinated_workspace(tmp_path)
     alpha = factories.project(
         "alpha",

@@ -253,6 +253,11 @@ The conventions the tooling enforces or the code assumes:
 
 - Full type annotations on everything in `src/` (Ruff `ANN`), and ty clean
   with no blanket `type: ignore` — an ignore names its rule and says why.
+- Check which screen is current through `current_screen` in
+  `src/dashpot/ui/app.py`, or `current` in `tests/app_harness.py`, never on
+  `app.screen` itself: ty takes such a check to be impossible, and silently
+  skips the code after it or accepts any use of the screen there. The gate
+  sees only skipped code, so review looks for the rest.
 - Python 3.13 is the floor: a typing feature Python 3.13 provides
   (`TypeIs`, `deprecated`, a type parameter default) is imported from
   `typing` or `warnings`, never from `typing_extensions`, and Python

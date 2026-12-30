@@ -21,6 +21,7 @@ from app_harness import (
     SequenceCollector,
     await_cleanup_preview,
     await_runtime_screen,
+    current,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -28,7 +29,7 @@ from app_harness import (
     settle_screen,
 )
 from dashpot.repository.cleanup import CleanupBlocker
-from dashpot.ui.app import DashpotApp, priority_key_actions
+from dashpot.ui.app import DashpotApp, current_screen, priority_key_actions
 from dashpot.ui.cleanup_view import CleanupScreen
 from dashpot.ui.finished_view import FinishedWorktreesScreen
 from dashpot.ui.key_actions import (
@@ -478,13 +479,12 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
         )
 
         await pilot.press("question_mark")
-        assert app.screen is app.dashboard
+        assert current_screen(app) is app.dashboard
         await pilot.press(keys["app.legend"])
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
-        lines = [
-            tuple(line.split(maxsplit=1)) for line in legend_keys_text(app).splitlines()
-        ]
-        descriptions = dict(lines)
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        descriptions = dict(
+            line.split(maxsplit=1) for line in legend_keys_text(app).splitlines()
+        )
         assert descriptions[keys["dashboard.cleanup"]] == "Delete Branch/Worktree"
         assert descriptions[keys["issues.columns"]] == "Columns"
         assert descriptions["f7"] == "Previous Peer Screen"
@@ -519,7 +519,7 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
         assert not PLACEHOLDER.search(sections + " ".join(headings))
         # The same key closes the Legend again.
         await pilot.press(keys["app.legend"])
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -540,7 +540,7 @@ async def test_an_issue_header_tooltip_names_the_key_in_effect() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         await settle_screen(app, pilot, "the query peer")
         table = app.query_screen.issue_table()
         index = table.get_column_index("title")
@@ -611,7 +611,7 @@ async def test_the_legend_shows_the_character_a_key_types() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("euro_sign")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         shown = legend_keys_text(app)
         assert re.search(r"^\s*€ +Legend", shown, re.M)
         assert re.search(r"^\s*space +Quit", shown, re.M)
@@ -709,17 +709,17 @@ async def test_a_letter_given_to_an_action_still_types_into_a_filter() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("z")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         await settle_screen(app, pilot, "the query peer")
         search = app.query_screen.query_one("#issue-search", Input)
         search.focus()
         await pilot.press("u", "z", "k", "-", "q")
         assert search.value == "uzk-q"
-        assert app.screen is app.query_screen
+        assert current_screen(app) is app.query_screen
         # Out of the filter the same letter is the action again.
         app.query_screen.issue_table().focus()
         await pilot.press("minus")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -728,11 +728,11 @@ async def test_the_built_in_cycling_keys_still_work_from_a_filter() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         await settle_screen(app, pilot, "the query peer")
         app.query_screen.query_one("#issue-search", Input).focus()
         await pilot.press("ctrl+shift+right")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -750,9 +750,9 @@ async def test_a_dialog_keeps_the_app_and_dashboard_keys_out() -> None:
         await pilot.press("v")
         screen = await await_cleanup_preview(app)
         await pilot.press("w", "z", "v")
-        assert app.screen is screen
+        assert current_screen(app) is screen
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         assert cleaner.confirmations == []
 
 
@@ -768,7 +768,7 @@ async def test_a_held_cleanup_key_never_confirms(key: str) -> None:
         screen = await await_cleanup_preview(app)
         chosen = screen.selected()
         await pilot.press(*[key] * 10)
-        assert isinstance(app.screen, CleanupScreen)
+        assert isinstance(current_screen(app), CleanupScreen)
         assert screen.selected() == chosen
         assert len(cleaner.requests) == 1
         assert cleaner.confirmations == []
@@ -783,12 +783,13 @@ async def test_a_held_finished_worktrees_key_never_confirms(key: str) -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", MAIN_KEY)
         await pilot.press(*[key] * 10)
-        await wait_until(lambda: isinstance(app.screen, FinishedWorktreesScreen))
+        await wait_until(
+            lambda: isinstance(current_screen(app), FinishedWorktreesScreen)
+        )
         await settle_screen(app, pilot, "the finished Worktrees")
-        screen = app.screen
-        assert isinstance(screen, FinishedWorktreesScreen)
+        screen = current(app, FinishedWorktreesScreen)
         await pilot.press(*[key] * 10)
-        assert app.screen is screen
+        assert current_screen(app) is screen
         assert len(screen.selected()) == 2
         assert len(cleaner.listed) == 1
         assert cleaner.confirmed == []
@@ -807,13 +808,13 @@ async def test_ctrl_q_quits_and_the_palette_lists_the_legend_on_any_keys(
         commands = {one.title: one for one in app.get_system_commands(app.screen)}
         assert "Quit" in commands
         commands["Legend"].callback()
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         # Over a dialog it would only cover what the dialog asks.
         assert "Legend" not in {
             one.title for one in app.get_system_commands(app.screen)
         }
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         await pilot.press("ctrl+q")
         await wait_until(lambda: not app.is_running)
 
@@ -831,4 +832,4 @@ async def test_wrong_overrides_open_the_dashboard_on_its_built_in_keys(
             lambda: "app.quit and dashboard.cleanup are both x" in str(readout.render())
         )
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))

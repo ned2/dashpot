@@ -15,6 +15,8 @@ from app_harness import (
     with_first_project_snapshot,
 )
 from dashpot.repository.fetch import FetchReport, RemoteFetch
+from dashpot.ui.app import current_screen
+from dashpot.ui.cleanup_view import CleanupScreen
 from helpers import wait_until
 from test_dashboard_cleanup import (
     ANCHOR,
@@ -37,7 +39,7 @@ from test_dashboard_cleanup import (
 from test_dashboard_fetch import RecordingFetcher
 
 
-async def open_preview(app, pilot, kind):
+async def open_preview(app, pilot, kind) -> CleanupScreen:
     await wait_until(lambda: first_load_landed(app))
     await focus_row(
         app,
@@ -84,7 +86,7 @@ async def test_fetch_stays_in_same_dialog_and_holds_confirmation(kind):
             app.dashboard.branches_pane().table.move_cursor(row=0)
             fetcher.release.set()
             await wait_until(lambda: not app.fetches.fetching and not screen.busy)
-            assert app.screen is screen and screen.preview_valid
+            assert current_screen(app) is screen and screen.preview_valid
             assert cleaner.requests == [request, request]
             assert "fetched and pruned origin" in screen.fetch_status
             assert app.cleanups.cleaning and not cleaner.confirmations
@@ -199,13 +201,15 @@ async def test_fetch_dismissal_never_reopens_or_performs_cleanup():
             await pilot.press("f")
             await wait_until(lambda: bool(fetcher.anchors))
             await pilot.press("escape")
-            await wait_until(lambda: app.screen is app.dashboard)
+            await wait_until(lambda: current_screen(app) is app.dashboard)
             assert not app.cleanups.cleaning and app.fetches.fetching
             await pilot.press("x")
-            assert app.screen is app.dashboard
+            assert current_screen(app) is app.dashboard
             fetcher.release.set()
             await wait_until(lambda: not app.fetches.fetching)
-            assert app.screen is app.dashboard and screen not in app.screen_stack
+            assert (
+                current_screen(app) is app.dashboard and screen not in app.screen_stack
+            )
             assert len(cleaner.requests) == 1 and not cleaner.confirmations
             assert collector.calls == 2
     finally:
@@ -671,7 +675,7 @@ async def test_dismissal_during_recomposition_does_not_reopen_preview(monkeypatc
         await pilot.press("escape")
         release.set()
         await wait_until(lambda: not app.fetches.fetching)
-        assert app.screen is app.dashboard and not app.cleanups.cleaning
+        assert current_screen(app) is app.dashboard and not app.cleanups.cleaning
         assert not cleaner.confirmations
 
 
@@ -728,7 +732,7 @@ async def test_paged_dashboard_fetch_waits_for_its_target_observation(tmp_path):
             assert screen.query_one("#cleanup-confirm", Button).disabled
             collector.release_observation.set()
             await wait_until(lambda: len(cleaner.requests) == 2 and not screen.busy)
-            assert app.screen is screen and screen.preview_valid
+            assert current_screen(app) is screen and screen.preview_valid
             assert app.fetches.fetcher.anchors == [Path(ANCHOR)]
             assert "2026-09-12" in str(
                 screen.query_one("#cleanup-freshness", Static).tooltip

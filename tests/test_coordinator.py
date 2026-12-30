@@ -147,7 +147,14 @@ def resolved(root: Path, project_id: str) -> ResolvedProject:
 
 
 @pytest.fixture
-def workspace(tmp_path: Path):
+def workspace(
+    tmp_path: Path,
+) -> tuple[
+    ObservationCoordinator,
+    dict[str, ScriptedCollector],
+    list[AgentRun],
+    list[dict[str, Any]],
+]:
     """Two configured Projects with scripted sources and a shared clock."""
     clock = Clock()
     projects: list[ResolvedProject] = []
@@ -173,7 +180,9 @@ def workspace(tmp_path: Path):
     return coordinator, collectors, runs, observed_targets
 
 
-def observe_all(coordinator: ObservationCoordinator, project_id: str | None = None):
+def observe_all(
+    coordinator: ObservationCoordinator, project_id: str | None = None
+) -> None:
     for ticket in coordinator.request(coordinator.keys(project_id)):
         coordinator.observe(ticket)
 

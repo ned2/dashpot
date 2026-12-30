@@ -688,7 +688,11 @@ checkout:
   checking. Ruff and ty run through `uv run --locked`, so the hooks use the
   versions [`uv.lock`](uv.lock) pins, as the pre-push gate and every other
   `uv run` do. Ruff's rule selection and ty's rule levels live in
-  [`pyproject.toml`](pyproject.toml). Then
+  [`pyproject.toml`](pyproject.toml). ty reports nothing in code it takes to be
+  unreachable, so [`scripts/check_unreachable.py`](scripts/check_unreachable.py)
+  then asks it which statements it skipped, and fails on any that the script does
+  not list with a reason. Its message gives the usual fixes.
+  Then
   [`scripts/maintain_docs.py`](scripts/maintain_docs.py) resolves every in-repo
   Markdown link (its path, heading anchor, or `#L` line fragment) in the
   tracked Markdown and in the docstrings and comments of the tracked Python
@@ -710,9 +714,9 @@ checkout:
   `.githooks`, outside CI.
 - **On push**: the pushed-revision gate in
   [`scripts/check_quality.py`](scripts/check_quality.py), which verifies the
-  lockfile, Ruff lint and formatting, ty, the documents, the tracked files'
-  local paths, and the distribution
-  build for the exact revision being pushed, in a temporary detached worktree. The test suite
+  lockfile, Ruff lint and formatting, ty and the code it skips, the documents,
+  the tracked files' local paths, and the distribution build for the exact
+  revision being pushed, in a temporary detached worktree. The test suite
   runs in CI, on the platforms [Continuous integration](#continuous-integration)
   gives for each kind of run. Before that it refuses
   [a local path in any commit being pushed](#local-paths-in-a-push).
@@ -919,9 +923,9 @@ uv run --locked python -c 'import sys; sys.path[:0] = ["scripts"]; import ci_lan
 
 The pushed-revision gate can also run against the working tree. Its default
 includes pytest with the same automatic parallel policy; `--skip-tests` uses already completed local coverage
-and avoids another test run. It covers the lockfile, Ruff, ty, documentation,
-local paths in tracked files, and distributions, but omits hygiene hooks, the
-commits a push would publish, and coverage collection:
+and avoids another test run. It covers the lockfile, Ruff, ty and the code it
+skips, documentation, local paths in tracked files, and distributions, but
+omits hygiene hooks, the commits a push would publish, and coverage collection:
 
 ```bash
 uv run --locked python scripts/check_quality.py --skip-tests

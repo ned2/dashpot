@@ -10,7 +10,7 @@ from textual.geometry import Region
 from textual.pilot import Pilot
 from textual.screen import Screen
 from textual.widget import AwaitMount, Widget
-from textual.widgets import Footer, Input, Static
+from textual.widgets import DataTable, Footer, Input, Static
 from textual.widgets._footer import FooterKey
 
 import factories
@@ -29,7 +29,12 @@ from app_harness import (
     workspace_snapshot,
 )
 from dashpot.queries.pages import QueryRequest
-from dashpot.ui.app import DashboardScreen, DashpotApp, IssuesPullRequestsScreen
+from dashpot.ui.app import (
+    DashboardScreen,
+    DashpotApp,
+    IssuesPullRequestsScreen,
+    current_screen,
+)
 from dashpot.ui.issue_table import COLUMN_KEYS
 from dashpot.ui.issue_view import IssueScreen
 from dashpot.ui.legend import LegendScreen
@@ -50,7 +55,7 @@ async def test_number_keys_switch_long_lived_peers_with_their_own_content() -> N
 
     async with app.run_test(size=(120, 32)) as pilot:
         await wait_until(lambda: first_load_landed(app))
-        assert isinstance(app.screen, DashboardScreen)
+        assert isinstance(current_screen(app), DashboardScreen)
         assert app.screen.query_one("#sessions").has_focus
         assert not app.screen.query("#pull-requests-pane")
         assert not app.screen.query("#issues-pane")
@@ -67,10 +72,12 @@ async def test_number_keys_switch_long_lived_peers_with_their_own_content() -> N
         assert issues_selector.region.x - dashboard_selector.region.right == 1
 
         await pilot.press("2")
-        await wait_until(lambda: isinstance(app.screen, IssuesPullRequestsScreen))
+        await wait_until(
+            lambda: isinstance(current_screen(app), IssuesPullRequestsScreen)
+        )
         assert app.screen.query_one("#pull-requests").has_focus
-        assert app.screen.query_one("#pull-requests").row_count == 1
-        assert app.screen.query_one("#issues").row_count == 1
+        assert app.screen.query_one("#pull-requests", DataTable).row_count == 1
+        assert app.screen.query_one("#issues", DataTable).row_count == 1
         assert not app.screen.query("#sessions-pane")
         dashboard_selector = app.screen.query_one("#peer-dashboard")
         issues_selector = app.screen.query_one("#peer-issues-pull-requests")
@@ -83,7 +90,7 @@ async def test_number_keys_switch_long_lived_peers_with_their_own_content() -> N
         assert issues_selector.styles.background == active_background
 
         await pilot.press("1")
-        await wait_until(lambda: isinstance(app.screen, DashboardScreen))
+        await wait_until(lambda: isinstance(current_screen(app), DashboardScreen))
         assert app.screen.query_one("#sessions").has_focus
 
 
@@ -105,13 +112,15 @@ async def test_status_bar_is_identical_across_peers_and_labels_are_clickable() -
         assert dashboard_summary == "Open PRs: 1 | Open Issues: 1 | ◆"
 
         assert await pilot.click("#peer-issues-pull-requests")
-        await wait_until(lambda: isinstance(app.screen, IssuesPullRequestsScreen))
+        await wait_until(
+            lambda: isinstance(current_screen(app), IssuesPullRequestsScreen)
+        )
         assert str(app.screen.query_one("#peer-summary", Static).render()) == (
             dashboard_summary
         )
 
         assert await pilot.click("#peer-dashboard")
-        await wait_until(lambda: isinstance(app.screen, DashboardScreen))
+        await wait_until(lambda: isinstance(current_screen(app), DashboardScreen))
 
 
 @pytest.mark.asyncio
@@ -124,13 +133,15 @@ async def test_number_keys_type_into_query_inputs_instead_of_switching() -> None
     async with app.run_test(size=(120, 32)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2")
-        await wait_until(lambda: isinstance(app.screen, IssuesPullRequestsScreen))
+        await wait_until(
+            lambda: isinstance(current_screen(app), IssuesPullRequestsScreen)
+        )
         search = app.screen.query_one("#issue-search", Input)
         search.focus()
 
         await pilot.press("1", "2")
 
-        assert app.screen is app.query_screen
+        assert current_screen(app) is app.query_screen
         assert search.value == "12"
         # The Footer recomposes once the search has focus.
         await footer_showing(
@@ -149,16 +160,16 @@ async def test_modified_arrows_cycle_peers_with_wrap_from_query_inputs() -> None
         await wait_until(lambda: first_load_landed(app))
 
         await pilot.press("ctrl+shift+left")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         search = app.query_screen.issue_filter_bar.search
         search.focus()
 
         await pilot.press("ctrl+shift+right")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         await pilot.press("ctrl+shift+right")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         await pilot.press("ctrl+shift+left")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
 
 @pytest.mark.asyncio
@@ -177,7 +188,7 @@ async def test_switching_preserves_each_peers_native_focus_cursor_and_draft() ->
     async with app.run_test(size=(120, 32)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         issues = app.query_screen.issue_table()
         draft = app.query_screen.issue_filter_bar.search
         draft.value = "not submitted"
@@ -187,19 +198,19 @@ async def test_switching_preserves_each_peers_native_focus_cursor_and_draft() ->
         assert issues.cursor_row == 1
 
         await pilot.press("1")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         worktrees = app.dashboard.worktrees_pane().table
         worktrees.focus()
         await pilot.pause()
 
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         assert issues.has_focus
         assert issues.cursor_row == 1
         assert draft.value == "not submitted"
 
         await pilot.press("1")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         assert worktrees.has_focus
 
 
@@ -214,7 +225,7 @@ async def test_switching_preserves_the_complete_query_presentation_state() -> No
     async with app.run_test(size=(80, 20)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         search = app.query_screen.issue_filter_bar.search
         search.value = "Issue"
@@ -235,9 +246,9 @@ async def test_switching_preserves_the_complete_query_presentation_state() -> No
         scroll_y = issues.scroll_y
 
         await pilot.press("1")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         navigation = app.queries.navigation["issues"]
         assert navigation.request.query == "Issue"
@@ -263,20 +274,20 @@ async def test_temporary_screens_return_to_origin_and_disable_peer_keys() -> Non
     async with app.run_test(size=(120, 32)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("2", "question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
 
         await pilot.press("1", "2", "ctrl+shift+left", "ctrl+shift+right")
-        assert isinstance(app.screen, LegendScreen)
+        assert isinstance(current_screen(app), LegendScreen)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
         app.query_screen.issue_table().focus()
         await pilot.press("enter")
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
         await pilot.press("1", "ctrl+shift+left", "ctrl+shift+right")
-        assert isinstance(app.screen, IssueScreen)
+        assert isinstance(current_screen(app), IssueScreen)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
 
 
 @pytest.mark.asyncio
@@ -294,7 +305,7 @@ async def test_refresh_updates_the_inactive_peer_and_both_status_bars() -> None:
 
     async with app.run_test(size=(120, 32)):
         await wait_until(lambda: first_load_landed(app))
-        assert app.screen is app.dashboard
+        assert current_screen(app) is app.dashboard
         serve_snapshot(app, second)
         app.request_refresh("manual")
         await wait_until(lambda: observation_landed(app, 2))
@@ -359,7 +370,7 @@ async def test_footer_tracks_the_active_peer_and_focused_query_pane() -> None:
         assert {"c", "o", "n", "p", "g", "slash"}.isdisjoint(keys)
 
         await pilot.press("2")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         keys = await footer_showing(app, {"o", "n", "p", "g", "slash"})
         assert {"f", "x", "c", "enter"}.isdisjoint(keys)
 
@@ -391,7 +402,7 @@ async def switch_peer(app: DashpotApp, pilot: Pilot[None], key: str) -> None:
     """Press a peer's number key and wait for its screen and Footer to settle."""
     peer = {"1": app.dashboard, "2": app.query_screen}[key]
     await pilot.press(key)
-    await wait_until(lambda: app.screen is peer)
+    await wait_until(lambda: current_screen(app) is peer)
     await settle_screen(app, pilot, "the resumed peer")
     await pilot.pause()
 
@@ -541,7 +552,7 @@ async def test_an_application_class_changed_while_a_peer_is_inactive_restyles_it
         # Changed after the switch but before the peer it leaves handles it.
         app.show_peer("issues-pull-requests")
         app.remove_class("-changed")
-        await wait_until(lambda: app.screen is app.query_screen)
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         await pilot.pause()
         switch_work.clear()
 

@@ -6,10 +6,12 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -20,14 +22,14 @@ from dashpot.preflight_probe import probe
 from dashpot.project.settings import Settings
 
 
-def repository(tmp_path):
+def repository(tmp_path: Path) -> Path:
     root = tmp_path / "repository"
     root.mkdir()
     subprocess.run(["git", "init", "-q", str(root)], check=True)
     return root
 
 
-def observed(**changes):
+def observed(**changes) -> dict[str, Any]:
     return {
         "worktreeRoot": True,
         "gitDirectory": True,
@@ -42,7 +44,9 @@ def observed(**changes):
     }
 
 
-def runner_for(document, calls, *, version="0.180.0", returncode=0):
+def runner_for(
+    document, calls, *, version="0.180.0", returncode=0
+) -> Callable[..., CommandResult]:
     def run(args, cwd, timeout):
         calls.append((list(args), cwd, timeout))
         if args == ["codex", "--version"]:
@@ -252,7 +256,7 @@ def test_cli_reports_all_checks_and_uses_nonzero_status_on_failure(
             assert "Provide approved authentication" in output.out
 
 
-def executable(path, code):
+def executable(path, code) -> None:
     path.write_text(f"#!{sys.executable}\n{code}\n")
     path.chmod(0o755)
 
@@ -285,7 +289,7 @@ TOKEN_REJECTED = {
 OFFLINE = {**REJECTED, "error": 'Get "https://api.github.com/": dial tcp: refused'}
 
 
-def expires(account, *, login, renewal=90 * 24 * 3600):
+def expires(account, *, login, renewal=90 * 24 * 3600) -> dict[str, Any]:
     """The account with its login and its renewal expiring in so many seconds."""
     now = datetime.now(UTC)
     return {
@@ -297,14 +301,14 @@ def expires(account, *, login, renewal=90 * 24 * 3600):
 
 
 def fake_tools(
-    tmp_path,
+    tmp_path: Path,
     monkeypatch,
     answer,
     *,
     flags=("--no-refresh", "--active", "--json"),
     url,
     used=None,
-):
+) -> Path:
     """Put a ``git`` and a ``gh`` with those flags on PATH; the log they write is returned.
 
     ``used`` is the URL Git reads the remote ``url`` from, where they differ.

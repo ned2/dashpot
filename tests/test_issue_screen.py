@@ -17,6 +17,7 @@ from textual.widgets import DataTable, Input, Markdown, Static
 from app_harness import (
     NOW,
     SequenceCollector,
+    current,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -36,7 +37,7 @@ from app_harness import (
 from dashpot.core.issue_profile import IssueProfile, MarkdownIssueOrigin
 from dashpot.core.model import AgentRun, IssueActivity, LinkedPullRequest
 from dashpot.observation.issue_list import IssueListQuery, row_key, row_open_blockers
-from dashpot.ui.app import DashpotApp, legend_keys
+from dashpot.ui.app import DashpotApp, current_screen, legend_keys
 from dashpot.ui.column_editor import IssueColumnEditor
 from dashpot.ui.detail_fields import DetailFields, detail_items_text
 from dashpot.ui.glyphs import SESSION_STATE_GLYPHS
@@ -51,6 +52,7 @@ from dashpot.ui.issue_view import (
 from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs, section_heading
 from dashpot.ui.list_pane import ISSUE_PANE_LABEL
+from dashpot.ui.marked_widgets import MarkedSelectionList
 from dashpot.ui.panes import LIST_PANE_SPECS
 from helpers import required, settled, wait_until
 
@@ -181,16 +183,16 @@ async def test_issue_view_color_follows_the_opened_issue() -> None:
         await pilot.pause()
 
         app.query_screen.open_issue(row_key("issue", open_issue.id))
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
         await pilot.pause()
         view = app.screen.query_one("#issue-view")
         assert view.has_class("-issue-open")
         assert border_color(app.screen.query_one("#issue-view-body")) == "#238636"
 
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), IssueScreen))
         app.query_screen.open_issue(row_key("issue", completed_issue.id))
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
         await pilot.pause()
         view = app.screen.query_one("#issue-view")
         assert view.has_class("-issue-completed")
@@ -222,15 +224,15 @@ async def test_column_editor_applies_visibility_and_order_without_losing_selecti
 
         table.focus()
         await pilot.press("c")
-        editor = app.screen
-        assert isinstance(editor, IssueColumnEditor)
-        selections = editor.query_one("#column-editor-list")
+        editor = current(app, IssueColumnEditor)
+        selections = editor.query_one("#column-editor-list", MarkedSelectionList)
         selected_line = selections.render_line(editor.column_order.index("title"))
         unselected_line = selections.render_line(editor.column_order.index("project"))
         assert selected_line.text.startswith("▐X▌")
         assert unselected_line.text.startswith("▐ ▌")
         assert (
-            list(selected_line)[1].style.color == list(unselected_line)[1].style.color
+            required(list(selected_line)[1].style).color
+            == required(list(unselected_line)[1].style).color
         )
         selections.select("project")
         selections.highlighted = editor.column_order.index("last_action")
@@ -366,7 +368,7 @@ async def test_issue_view_uses_one_current_store_projection() -> None:
             [observed_run], {selected_issue.id: [observed_run.id]}
         )
         app.query_screen.open_issue(selected_key)
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
         await pilot.pause()
 
         assert "codex-session:current (running, issue/current)" in detail_plain(
@@ -448,7 +450,7 @@ async def test_enter_opens_the_issue_view_and_escape_restores_the_table() -> Non
         assert not view.stacked
 
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), IssueScreen))
         assert app.query_screen.issue_table_controller.selected_row_key == selected_key
         # Typed but unsubmitted text is still there to submit or clear.
         assert app.query_screen.query_one("#issue-search", Input).value == "s"
@@ -578,7 +580,7 @@ async def test_a_refresh_keeps_the_place_a_person_is_reading(
         # The body is parsed again only when it changed.
         assert (list(markdown.children) == blocks) is not body_changes
 
-        assert app.screen is view
+        assert current_screen(app) is view
         assert view.query_one("#issue-view-body") is body
         assert view.query_one("#issue-view-metadata") is metadata
         assert view.query_one("#issue-view-markdown") is markdown
@@ -644,7 +646,7 @@ async def test_a_projection_after_the_view_closed_is_a_no_op() -> None:
         )
         view = await open_issue_view(app, pilot)
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), IssueScreen))
 
         # A projection landing after Escape must not touch the dismissed view.
         view.show(
@@ -719,7 +721,7 @@ async def test_issue_view_does_nothing_without_an_issue_row() -> None:
         app.query_screen.issue_table().focus()
         await pilot.press("enter")
         await pilot.pause()
-        assert not isinstance(app.screen, IssueScreen)
+        assert not isinstance(current_screen(app), IssueScreen)
 
 
 @pytest.mark.asyncio
@@ -742,12 +744,12 @@ async def test_refresh_while_the_issue_view_is_open_reaches_both_screens() -> No
         await wait_until(
             lambda: app.query_screen.query_one("#issues", DataTable).row_count == 2
         )
-        assert app.screen is view
+        assert current_screen(app) is view
         # The open Issue follows the page it came from.
         await wait_until(lambda: view.issue.title == "Renamed")
 
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), IssueScreen))
         assert app.query_screen.query_one("#issues", DataTable).row_count == 2
 
 
@@ -970,7 +972,7 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
         await footer_showing(app, {"question_mark"})
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         screen = app.screen
         headings = [
             str(heading.render()) for heading in screen.query(".legend-heading")
@@ -1011,11 +1013,11 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
 
         # A second ? is absorbed by the Legend rather than stacking another.
         await pilot.press("question_mark")
-        await wait_until(lambda: not isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), LegendScreen))
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), LegendScreen))
         assert app.query_one("#sessions", DataTable).has_focus
 
 
@@ -1030,7 +1032,7 @@ async def test_the_legend_scrolls_through_every_column_description() -> None:
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         # The Legend is pushed before it is laid out, and its scroll extent
         # with it.
         await settle_screen(app, pilot, "the Legend")
@@ -1072,7 +1074,7 @@ async def test_the_legend_scrolls_through_every_column_description() -> None:
         await pilot.press("home")
         await wait_until(lambda: dialog.scroll_y == 0)
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: not isinstance(current_screen(app), LegendScreen))
 
 
 @pytest.mark.asyncio
@@ -1091,7 +1093,7 @@ async def test_dashboard_keys_are_not_on_the_issue_views_binding_chain() -> None
         lifecycle = app.query_screen.list_queries.issues.lifecycle
         app.query_screen.issue_table().focus()
         await pilot.press("enter")
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
 
         for key in ("c", "slash", "o", "enter"):
             await pilot.press(key)
@@ -1100,7 +1102,7 @@ async def test_dashboard_keys_are_not_on_the_issue_views_binding_chain() -> None
         # Peer keys live on the covered query screen, so they are never
         # dispatched here: no editor stacked over the Issue view, the search not
         # focused, its state filter unchanged.
-        assert isinstance(app.screen, IssueScreen)
+        assert isinstance(current_screen(app), IssueScreen)
         assert not app.query_screen.query_one("#issue-search", Input).has_focus
         assert app.query_screen.list_queries.issues.lifecycle == lifecycle
         assert len(app.screen_stack) == 2
@@ -1117,9 +1119,9 @@ async def test_legend_is_reachable_from_the_issue_view() -> None:
         await show_query_peer(app, pilot)
         app.query_screen.issue_table().focus()
         await pilot.press("enter")
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         await pilot.press("escape")
-        await wait_until(lambda: isinstance(app.screen, IssueScreen))
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))

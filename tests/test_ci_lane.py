@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -17,18 +18,18 @@ sys.path.pop(0)
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
-def git(root, *args):
+def git(root, *args) -> str:
     return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
 
 
-def commit(root):
+def commit(root) -> str:
     git(root, "add", ".")
     git(root, "commit", "-qm", "Change")
     return git(root, "rev-parse", "HEAD")
 
 
 @pytest.fixture
-def checkout(tmp_path, monkeypatch):
+def checkout(tmp_path: Path, monkeypatch) -> tuple[Path, str]:
     git(tmp_path, "init", "-q")
     (tmp_path / "README.md").write_text("Initial\n")
     base = commit(tmp_path)
@@ -79,13 +80,13 @@ PLATFORMS = re.compile(
 )
 
 
-def workflow_text(name):
+def workflow_text(name) -> str:
     """A workflow with its comments removed."""
     text = (WORKFLOWS / name).read_text()
     return re.sub(r"^\s*#.*\n", "", text, flags=re.MULTILINE)
 
 
-def workflow_jobs():
+def workflow_jobs() -> dict[str, str]:
     """Each job of ci.yml by its id, as text."""
     _, _, jobs = workflow_text("ci.yml").partition("\njobs:\n")
     parts = re.split(r"^  ([\w-]+):\n", jobs, flags=re.MULTILINE)
@@ -187,7 +188,7 @@ def test_empty_or_unavailable_diff_runs_full(checkout):
     assert ci_lane.classify("pull_request", "missing", base) == "full"
 
 
-def results(lane):
+def results(lane) -> dict[str, Any]:
     return {
         "changes": {"result": "success", "outputs": {"lane": lane}},
         "quality": {"result": "success"},

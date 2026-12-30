@@ -30,7 +30,7 @@ from dashpot.core.event_filter import EventFilter
 from dashpot.core.model import ProjectObservation, WorkspaceSnapshot
 from dashpot.core.runtime_events import CommandAttributes
 from dashpot.ui import event_files
-from dashpot.ui.app import DashpotApp
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.event_files import EventSource, first_file_day
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.runtime_events_view import EventsPane
@@ -534,7 +534,7 @@ async def test_the_selected_rows_project_is_read_until_another_is_chosen(
         await files_shown(app, pilot)
         assert summaries(app) == ["git status"]
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
 
         worktrees = app.dashboard.worktrees_pane()
         table = worktrees.table
@@ -559,7 +559,7 @@ async def test_the_selected_rows_project_is_read_until_another_is_chosen(
         choose(app, "project", first)
         await wait_until(lambda: summaries(app) == ["git status"])
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         await files_shown(app, pilot)
         assert summaries(app) == ["git status"]
 
@@ -685,7 +685,7 @@ async def test_leaving_during_a_read_ends_it(
         await open_runtime(app, pilot, "e")
         await wait_until(lambda: reads.held == 1)
         await pilot.press("escape")
-        await wait_until(lambda: app.screen is app.dashboard)
+        await wait_until(lambda: current_screen(app) is app.dashboard)
         reads.release.set()
         await pilot.pause(0.1)
         assert app.runtime_event_files == {}
@@ -867,7 +867,7 @@ async def test_the_legend_lists_the_reload_key(
     async with app.run_test(size=(120, 60)) as pilot:
         await files_shown(app, pilot)
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(app.screen, LegendScreen))
+        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Reload Files") for line in lines)
 
