@@ -17,7 +17,8 @@ answered ([#909](https://github.com/ned2/dashpot/issues/909)).
 **Ask all three.** `integrate` and `--status` run `--version` on the `codex`,
 `claude` or `opencode` on PATH, with five seconds to answer. Codex and Claude
 Code are asked whether or not a Dashpot hook is registered, since which release
-is installed does not depend on it.
+is installed does not depend on it. The all-harness `--status` still gives one
+that is not integrated a single line, and does not ask it.
 
 **Report, and refuse nothing.** The line says whether the release is the last
 verified one, newer or older, and that a running session may use another. A
@@ -64,7 +65,7 @@ Measured with `strace` on Linux, each in a throwaway home without a login:
   whatever the release, because the hooks are installed once per user while the
   release changes under them.
 - The accepted releases have one home, `ACCEPTED_RELEASES` in
-  `sessions/harnesses.py`, which `preflight codex` qualifies too, so moving
+  `core/harness_names.py`, which `preflight codex` qualifies too, so moving
   Codex's also needs the qualification
   [ADR 0159](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md)
   asks for.

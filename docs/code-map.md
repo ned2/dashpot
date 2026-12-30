@@ -147,7 +147,7 @@ calls them. The `work` commands, which change the Work Store, are under
 
 | Concept | Module | Role |
 | --- | --- | --- |
-| Harness | [`core/harness_names.py`](../src/dashpot/core/harness_names.py) | The closed set of Harnesses, and the names a person reads. |
+| Harness | [`core/harness_names.py`](../src/dashpot/core/harness_names.py) | The closed set of Harnesses, the names a person reads, and the accepted release of each. |
 | Harness Adapter | [`sessions/harnesses.py`](../src/dashpot/sessions/harnesses.py) | The Harness Adapters: how each harness identifies an Agent Session and which events locate it. |
 | Host Process, Session Liveness | [`sessions/processes.py`](../src/dashpot/sessions/processes.py) | Observes host processes, harness ancestry and PID-namespace isolation. |
 | | [`sessions/liveness.py`](../src/dashpot/sessions/liveness.py) | Derives Session Liveness from a session's recorded Host Process. |

@@ -1,4 +1,4 @@
-"""Name the supported harnesses, for code, records and people alike.
+"""Name the supported harnesses and their accepted releases, for code and people alike.
 
 Every hook names its harness, so this vocabulary loads without the read
 model that also uses it.
@@ -6,6 +6,7 @@ model that also uses it.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Literal, TypeIs
 
 # The supported harnesses and how each is named to a person; every harness
@@ -16,6 +17,16 @@ HARNESS_DISPLAY: dict[Harness, str] = {
     "codex": "Codex",
     "claude-code": "Claude Code",
     "opencode": "OpenCode",
+}
+# The release each harness's acceptance run last passed on, whose hooks or
+# plugin API, events and process shape were measured. Tests keep the README's
+# "Supported harnesses" table and the installation guide's in step with it.
+# ``dashpot preflight codex`` qualifies this same Codex release and refuses any
+# other (ADR 0159), so moving Codex's needs that qualification too.
+ACCEPTED_RELEASES: Mapping[Harness, str] = {
+    "codex": "0.180.0",
+    "claude-code": "2.1.358",
+    "opencode": "2.6.7",
 }
 
 

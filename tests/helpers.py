@@ -17,10 +17,9 @@ from typing import Any, Protocol
 
 from pydantic import BaseModel
 
-from dashpot.core.harness_names import Harness
+from dashpot.core.harness_names import ACCEPTED_RELEASES, Harness
 from dashpot.core.issue_profile import IssueProfile, conform_issue
 from dashpot.core.model import ProjectObservation, ProjectSnapshot
-from dashpot.sessions.harnesses import ACCEPTED_RELEASES
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,

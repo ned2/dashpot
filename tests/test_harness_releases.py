@@ -17,8 +17,7 @@ from pathlib import Path
 import pytest
 
 from dashpot import cli
-from dashpot.core.harness_names import HARNESS_DISPLAY, Harness
-from dashpot.sessions.harnesses import ACCEPTED_RELEASES
+from dashpot.core.harness_names import ACCEPTED_RELEASES, HARNESS_DISPLAY, Harness
 from dashpot.sessions.integrate import (
     IntegrationEnvironment,
     install_integration,

@@ -16,8 +16,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...core.commands import CommandError, run_command
-from ...core.harness_names import HARNESS_DISPLAY, Harness
-from ..harnesses import ACCEPTED_RELEASES
+from ...core.harness_names import ACCEPTED_RELEASES, HARNESS_DISPLAY, Harness
 
 VERSION_TIMEOUT_SECONDS = 5.0
 # Output that names no release is quoted, but could be of any length.
