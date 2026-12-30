@@ -754,7 +754,7 @@ file 1.1 seconds, on a Linux workstation in December 2026.
 
 #### Harness acceptance runs
 
-Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, never in CI. The release a harness's run last passed on is its last verified release, and the run's trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
+Each supported harness release is pinned by an acceptance run: a runner that drives the real harness in an isolated, disposable fixture through Dashpot's real hook publisher and `dashpot work` commands, and a verifier that checks the documented claims against the runner's metadata-only trace, which records the SHA-256 of the runner and of the Dashpot sources it exercised. They launch real harness processes, so they run by hand when the pinned release or the lifecycle code changes, or to check a newer release, never in CI. The release a harness's run last passed on is its last verified release, and the run's trace is retained in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
 
 - **Codex 0.180.0**: [runner](scripts/experiments/codex-161/run.mjs) and
   [verifier](scripts/experiments/codex-161/verify.mjs),
@@ -786,6 +786,52 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   [verifier](scripts/experiments/opencode-379/verify.mjs) and
   [trace](docs/spikes/measurements/issue-379-opencode-trace.jsonl)
   ([experiment](docs/spikes/opencode-v2-background-permissions-spike.md)).
+
+To check a release newer than the last verified one, do its harness's runs
+below. Every script takes the release it expects as an argument. Without one it
+expects the last verified release, except `codex-678`'s verifier, which expects
+0.166.0, so always give it the release.
+
+| Harness | Run | Arguments of `run.mjs` | Arguments of `verify.mjs` | Takes about |
+| --- | --- | --- | --- | --- |
+| Codex | [`codex-161`](scripts/experiments/codex-161/run.mjs) | `<codex> <release>` | `<trace> <release>` | 5 minutes |
+| Codex | [`codex-678`](scripts/experiments/codex-678/run.mjs), how a Lead is launched | `<codex> <release>` | `<trace> <release>` | 5 minutes |
+| Claude Code | [`claude-162`](scripts/experiments/claude-162/run.mjs) | `<claude> <release>` | `<trace> <release>` | 4 minutes |
+| OpenCode | [`opencode-163`](scripts/experiments/opencode-163/run.mjs) | `<opencode> <older opencode 2.x> <opencode 1.18.30> <release> <older release>` | `<trace> <release> <older release>` | 4 minutes |
+| OpenCode | [`opencode-423`](scripts/experiments/opencode-423/run.mjs) | `<opencode> <release>` | `<trace> <release>` | 2 minutes |
+
+Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
+`codex-161` passed on. Claude Code's idle-eviction run takes an hour more, and
+its session-ends run about 11 minutes; both can wait until the release is to
+become the last verified one.
+
+Name each executable by its absolute path, in the directory its own installer
+gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
+or `~/.local/share/claude/versions/<release>`. An OpenCode executable can be
+anywhere. Start a runner from a checkout whose environment is installed,
+detached so that no harness session is above it, with `TMPDIR` naming a private
+directory:
+
+```bash
+TMPDIR=<private dir> setsid -f node scripts/experiments/codex-161/run.mjs <codex> <release> > <log> 2>&1
+node scripts/experiments/codex-161/verify.mjs <trace> <release>
+```
+
+The log ends by naming the `Metadata trace`, and says `All scenarios
+completed` before that if the run got to its end.
+
+Until [#935](https://github.com/ned2/dashpot/issues/935) is done, the
+`opencode-163` verifier stops early on any new trace, where it checks what
+`integrate opencode` says about a release, and leaves about 40 of its 48 claims
+unchecked. It expects the wording from before
+[ADR 0245](docs/adr/0245-expect-newer-harness-releases-to-work.md), and the
+release being checked to be the last verified one.
+
+Do not commit the trace: one is retained only when its release becomes the last
+verified one. A verifier stops at the first claim that fails, so the claims
+after it are unchecked. A person judges the failure, because some claims follow
+the harness's wording or how one release behaves, and a changed one is not
+always a break. If it is a break, open an Issue for it.
 
 #### Local review gate
 

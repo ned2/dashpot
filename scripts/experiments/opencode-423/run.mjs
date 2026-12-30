@@ -19,9 +19,12 @@
 // runner asserts only what it needs to keep going, and the independent
 // verifier checks the trace against the acceptance record.
 //
-// Usage: TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode 2.6.7 binary> > log 2>&1
-// It is done when it prints "All scenarios completed". SPIKE_REMOVE_FIXTURE=1
-// deletes the fixture afterwards.
+//   TMPDIR=<private dir> setsid -f node run.mjs <absolute opencode binary> [expected version] > log 2>&1
+//   node verify.mjs <trace.jsonl> [expected version]
+//
+// The version defaults to 2.6.7, the last verified release. It is done when it
+// prints "All scenarios completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture
+// afterwards.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -43,8 +46,8 @@ const above = [];
 for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry = describe(pid); above.push(entry); pid = entry.ppid; } catch { break; } }
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
-const [binary] = process.argv.slice(2);
-assert(binary && path.isAbsolute(binary), "Pass the absolute path to the OpenCode 2.6.7 binary");
+const [binary, expectedVersion = "2.6.7"] = process.argv.slice(2);
+assert(binary && path.isAbsolute(binary), `Pass the absolute path to the OpenCode ${expectedVersion} binary`);
 const uv = execFileSync("sh", ["-c", "command -v uv"], { encoding: "utf8" }).trim();
 
 const root = mkdtempSync(path.join(os.tmpdir(), "dashpot-opencode-423-"));
@@ -136,7 +139,7 @@ chmodSync(path.join(curlBin, "opencode"), 0o755);
 const basePath = `${path.dirname(process.execPath)}:/usr/bin:/bin`;
 env.PATH = `${curlBin}:${basePath}`;
 const version = execFileSync(path.join(curlBin, "opencode"), ["--version"], { env, encoding: "utf8" }).trim();
-assert.equal(version, "opencode v2.6.7", `unexpected OpenCode version: ${version}`);
+assert.equal(version, `opencode v${expectedVersion}`, `unexpected OpenCode version: ${version}`);
 
 // A Dashpot Project with a markdown Issue Source, one Issue per binding.
 const project = (directory, name, issues) => {

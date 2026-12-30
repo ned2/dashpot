@@ -3,8 +3,8 @@
 // clients and supervised workers through Dashpot's shared runtime model
 // against the recorded hook, shell, listing and observation evidence.
 //
-// Usage: node verify.mjs <trace.jsonl> [<idle trace.jsonl>]
-//        node verify.mjs <session-ends trace.jsonl.gz>
+// Usage: node verify.mjs <trace.jsonl> [<idle trace.jsonl>] [expected version]
+//        node verify.mjs <session-ends trace.jsonl.gz> [expected version]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -16,9 +16,10 @@ const main = "$ROOT/repository";
 const sibling = "$ROOT/repository.worktrees/sibling";
 const nested = "$ROOT/repository/nested";
 const managed = "$ROOT/repository/.claude/worktrees/managed";
-// The pinned release, which the trace's environment and its replacement
-// worker's command line both name.
-const pinned = "2.1.358";
+// The one argument that is a release rather than a trace: the trace's
+// environment and its replacement worker's command line both name it.
+const isRelease = (argument) => /^\d+\.\d+\.\d+$/.test(argument);
+const expectedVersion = process.argv.slice(2).find(isRelease) ?? "2.1.358";
 
 const evidence = (records) => {
   const hooks = records.filter((record) => record.kind === "hook");
@@ -35,7 +36,7 @@ const evidence = (records) => {
 
 const verifyEnvironment = (records, label) => {
   const environment = records.find((record) => record.kind === "environment");
-  check(`${label}: pinned Claude Code release`, () => assert.equal(environment.version, `${pinned} (Claude Code)`));
+  check(`${label}: pinned Claude Code release`, () => assert.equal(environment.version, `${expectedVersion} (Claude Code)`));
   check(`${label}: subscribed as \`dashpot integrate claude-code\` subscribes`, () => assert.deepEqual(environment.subscriptions, {
     events: ["SessionStart", "UserPromptSubmit", "Stop", "Interrupt", "StopFailure", "SubagentStart", "SubagentStop", "SessionEnd"],
     matched: [["PostToolUse", "EnterWorktree"], ["PostToolUse", "ExitWorktree"]],
@@ -157,7 +158,7 @@ const verifyAcceptance = (records) => {
     assert.equal(replacementStart.payload.cwd, main);
     const probe = records.find((record) => record.kind === "replacement" && record.label === "started");
     assert.equal(probe.cwd, sibling);
-    assert(probe.cmdline.includes(`/claude/versions/${pinned} --resume `), probe.cmdline);
+    assert(probe.cmdline.includes(`/claude/versions/${expectedVersion} --resume `), probe.cmdline);
   });
   check("until its next turn the run is orphaned and the other worker's is untouched", () => {
     assert.deepEqual(runs("w1-replaced").filter(([issue]) => issue !== "I_fixture_2"), [["I_fixture_1", sibling, true], ["I_fixture_4", main, false]]);
@@ -361,7 +362,7 @@ const verifySessionEnds = (records) => {
   });
 };
 
-const [trace, idleTrace] = process.argv.slice(2);
+const [trace, idleTrace] = process.argv.slice(2).filter((argument) => !isRelease(argument));
 assert(trace, "Pass the acceptance trace, and optionally the idle-eviction trace, or the session-ends trace");
 const loaded = load(trace);
 if (loaded.find((record) => record.kind === "environment").sessionEnds) verifySessionEnds(loaded);

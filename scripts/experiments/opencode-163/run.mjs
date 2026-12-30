@@ -16,8 +16,11 @@
 // asserts only what it needs to keep going, and the independent verifier
 // checks the trace against the documented claims.
 //
-// Usage: TMPDIR=<private dir> setsid -f node run.mjs <opencode 2.6.7> <opencode 2.6.6> <opencode 1.18.30> > log 2>&1
-// Each binary is an absolute path. It is done when it prints "All scenarios
+//   TMPDIR=<private dir> setsid -f node run.mjs <opencode> <older opencode 2.x> <opencode 1.18.30> [expected version] [expected older version] > log 2>&1
+//   node verify.mjs <trace.jsonl> [expected version] [expected older version]
+//
+// Each binary is an absolute path; the versions default to 2.6.7, the last
+// verified release, and 2.6.6. It is done when it prints "All scenarios
 // completed". SPIKE_REMOVE_FIXTURE=1 deletes the fixture afterwards, and
 // SPIKE_STARTED_BY names who started the run in the trace's environment.
 import assert from "node:assert/strict";
@@ -44,8 +47,8 @@ const above = [];
 for (let pid = process.ppid; pid > 1 && above.length < 64;) { try { const entry = describe(pid); above.push(entry); pid = entry.ppid; } catch { break; } }
 const host = above.find((entry) => /^(claude|codex|opencode|opencode2|opencode\.exe)$/.test(entry.comm) || /\/claude\/versions\//.test(entry.cmdline));
 assert(!host, `Run this outside every harness session (for example with \`setsid -f\`): pid ${host?.pid} is ${host?.comm}`);
-const [binary, olderBinary, v1Binary] = process.argv.slice(2);
-for (const [given, what] of [[binary, "OpenCode 2.6.7"], [olderBinary, "an older OpenCode 2.x"], [v1Binary, "OpenCode 1.18.30"]]) {
+const [binary, olderBinary, v1Binary, expectedVersion = "2.6.7", expectedOlderVersion = "2.6.6"] = process.argv.slice(2);
+for (const [given, what] of [[binary, `OpenCode ${expectedVersion}`], [olderBinary, `older OpenCode ${expectedOlderVersion}`], [v1Binary, "OpenCode 1.18.30"]]) {
   assert(given && path.isAbsolute(given), `Pass the absolute path to the ${what} binary`);
 }
 const uv = execFileSync("sh", ["-c", "command -v uv"], { encoding: "utf8" }).trim();
@@ -142,9 +145,9 @@ const basePath = `${path.dirname(process.execPath)}:/usr/bin:/bin`;
 env.PATH = `${curlBin}:${basePath}`;
 const versionOf = (bin) => execFileSync(path.join(bin, "opencode"), ["--version"], { env: { ...env, PATH: `${bin}:${basePath}` }, encoding: "utf8" }).trim();
 const version = versionOf(curlBin);
-assert.equal(version, "opencode v2.6.7", `unexpected OpenCode version: ${version}`);
+assert.equal(version, `opencode v${expectedVersion}`, `unexpected OpenCode version: ${version}`);
 const olderVersion = versionOf(olderBin);
-assert.match(olderVersion, /^opencode v2\.\d+\.\d+$/);
+assert.equal(olderVersion, `opencode v${expectedOlderVersion}`, `unexpected older OpenCode version: ${olderVersion}`);
 assert.notEqual(olderVersion, version, "the older binary must be another release");
 const v1Version = versionOf(v1Bin);
 assert.equal(v1Version, "1.18.30", `unexpected OpenCode v1 version: ${v1Version}`);
@@ -849,9 +852,10 @@ try {
 
   // Scenario 9: the service replaced and stopped. A TUI of an older 2.x
   // release replaces it, and a session resumed there continues its Issue
-  // work only through `work start`; a 2.6.7 TUI resuming another session
-  // as the skill says to replaces it again; `opencode service stop` leaves
-  // every bound run orphaned, and a killed service leaves its registration.
+  // work only through `work start`; a TUI of the release under test, resuming
+  // another session as the skill says to, replaces it again; `opencode service
+  // stop` leaves every bound run orphaned, and a killed service leaves its
+  // registration.
   trace("scenario", { name: "replacement" });
   let previous = service.pid;
   const olderTui = client("older-tui", ["--prompt", "PROBE:older-tui"], { terminal: true, bin: olderBin });

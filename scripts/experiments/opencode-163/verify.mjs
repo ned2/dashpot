@@ -5,7 +5,10 @@
 // against the recorded installer output, shell commands, hook and publisher
 // records, observations and Cleanup reports.
 //
-// Usage: node verify.mjs <trace.jsonl> [--strict]
+// Usage: node verify.mjs <trace.jsonl> [expected version] [expected older version] [--strict]
+// The expected version is also the one Dashpot's own messages are checked to
+// name: as "the accepted release", the text they had when the 2.6.7 trace was
+// recorded.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -14,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const strict = process.argv.includes("--strict");
-const [tracePath] = process.argv.slice(2).filter((argument) => argument !== "--strict");
+const [tracePath, expectedVersion = "2.6.7", expectedOlderVersion = "2.6.6"] = process.argv.slice(2).filter((argument) => argument !== "--strict");
 assert(tracePath, "Pass the acceptance trace");
 const text = readFileSync(tracePath, "utf8");
 const records = text.trim().split("\n").map((line) => JSON.parse(line));
@@ -57,6 +60,8 @@ const integration = (label) => {
 };
 const serviceOf = (label) => labelled("service", label);
 const helperSummary = one("events").summary;
+// Each expected version as a pattern matches it in Dashpot's messages.
+const [release, olderRelease] = [expectedVersion, expectedOlderVersion].map((version) => version.replaceAll(".", "\\."));
 // The instance counts, by the label of the step that took them.
 const counts = Object.fromEntries(kind("instances").map((record) => [record.label, record]));
 
@@ -98,7 +103,7 @@ const hex = /^[0-9a-f]{64}$/;
 
 check("the accepted OpenCode release, driving the installed copy of this checkout's plugin and helper", () => {
   // As each binary's --version prints it: v2 names itself, v1 does not.
-  assert.deepEqual([environment.version, environment.olderVersion, environment.v1Version], ["opencode v2.6.7", "opencode v2.6.6", "1.18.30"]);
+  assert.deepEqual([environment.version, environment.olderVersion, environment.v1Version], [`opencode v${expectedVersion}`, `opencode v${expectedOlderVersion}`, "1.18.30"]);
   for (const name of ["binarySHA256", "olderBinarySHA256", "v1BinarySHA256"]) assert.match(environment[name], hex, name);
   assert.equal(environment.installedMatchesSource, true);
 });
@@ -138,7 +143,7 @@ check("the helper runs as a child of the Host Process that loaded the plugin", (
 // The installer, beside unrelated configuration and plugins.
 check("integrate refuses OpenCode v1 on PATH and writes nothing", () => {
   assert.equal(integration("v1-on-path").status, 2);
-  assert.match(integration("v1-on-path").text, /the opencode on PATH is OpenCode 1\.18\.30, and Dashpot observes OpenCode v2 only; install OpenCode 2\.6\.7 and retry/);
+  assert.match(integration("v1-on-path").text, new RegExp(`the opencode on PATH is OpenCode 1\\.18\\.30, and Dashpot observes OpenCode v2 only; install OpenCode ${release} and retry`));
   const contents = ({ plugin, skill, unrelated }) => ({ plugin, skill, unrelated });
   assert.deepEqual(contents(labelled("files", "after-v1")), contents(labelled("files", "before")));
 });
@@ -150,7 +155,7 @@ check("install, reinstall, remove and install again leave unrelated configuratio
   assert.equal(files("reinstalled").plugin, files("installed").plugin);
   assert.deepEqual([files("removed").plugin, files("removed").skill], [null, false]);
   assert.equal(files("final").plugin, files("installed").plugin);
-  assert.match(integration("install").text, /^OpenCode release on PATH: 2\.6\.7, the accepted release$/m);
+  assert.match(integration("install").text, new RegExp(`^OpenCode release on PATH: ${release}, the accepted release$`, "m"));
   assert.match(integration("reinstall").text, /OpenCode plugin already installed/);
   assert.match(integration("remove").text, /removed the OpenCode plugin/);
 });
@@ -160,18 +165,18 @@ check("a plugin file the user owns is refused and kept", () => {
   assert.equal(one("foreign").kept, true);
 });
 check("status names the accepted release, on PATH and as the running service, with nothing to warn of", () => {
-  assert.match(integration("status").text, /^OpenCode release on PATH: 2\.6\.7, the accepted release$/m);
+  assert.match(integration("status").text, new RegExp(`^OpenCode release on PATH: ${release}, the accepted release$`, "m"));
   assert.match(integration("status").text, /^OpenCode service: none registered in \$ROOT\/state\/opencode\/service\.json$/m);
   const service = integration("status-service").text;
   assert.match(service, new RegExp(`^OpenCode service: pid ${shared}, registered in `, "m"));
-  assert.match(service, /^OpenCode service release: 2\.6\.7, the accepted release$/m);
+  assert.match(service, new RegExp(`^OpenCode service release: ${release}, the accepted release$`, "m"));
   for (const label of ["status", "status-service"]) assert.doesNotMatch(integration(label).text, /warning:/, label);
 });
 check("status warns of another 2.x release, on PATH or as the service, and refuses v1", () => {
-  assert.match(integration("status-older-on-path").text, /warning: OpenCode 2\.6\.6 is not the accepted release 2\.6\.7; the plugin observes it/);
+  assert.match(integration("status-older-on-path").text, new RegExp(`warning: OpenCode ${olderRelease} is not the accepted release ${release}; the plugin observes it`));
   const service = integration("status-older-service").text;
   assert.match(service, new RegExp(`^OpenCode service: pid ${older}, registered`, "m"));
-  assert.match(service, /^OpenCode service release: 2\.6\.6\nwarning: OpenCode 2\.6\.6 is not the accepted release 2\.6\.7/m);
+  assert.match(service, new RegExp(`^OpenCode service release: ${olderRelease}\nwarning: OpenCode ${olderRelease} is not the accepted release ${release}`, "m"));
   const v1 = integration("status-v1-on-path").text;
   assert.match(v1, /^OpenCode release on PATH: 1\.18\.30, refused$/m);
   assert.match(v1, /warning: Dashpot observes OpenCode v2 only: under 1\.18\.30 the plugin publishes nothing and no command can opt in/);
@@ -415,7 +420,7 @@ check("late, earlier, deleted, misplaced and forged publications change nothing"
 
 // The service replaced, stopped and killed.
 check("another release's TUI replaces the service, orphaning every run on it", () => {
-  assert.equal(serviceOf("older").version, "2.6.6");
+  assert.equal(serviceOf("older").version, expectedOlderVersion);
   assert.equal(serviceOf("older").process.exe, "$ROOT/older/bin/opencode");
   for (const [issue, [state, orphaned, pid]] of Object.entries(runs("older-service"))) assert.deepEqual([state, orphaned, pid], ["unknown", true, shared], issue);
 });
@@ -425,10 +430,10 @@ check("a session continues its run on a new service only through work start", ()
   assert.match(dashpot("a1-on-older-start").stdout, /^already working on issue-7; run restarted$/m);
   assert.deepEqual(runs("a1-on-older")["issue-7"], ["waiting", false, older, main]);
 });
-check("a 2.6.7 TUI resuming a session as the skill says replaces the service again, and work start continues the run", () => {
+check(`a ${expectedVersion} TUI resuming a session as the skill says replaces the service again, and work start continues the run`, () => {
   const spawned = one("client.spawn", (record) => record.name === "q-resumed");
   assert.deepEqual(spawned.args.slice(0, 3), [treeA, "--session", q]);
-  assert.equal(serviceOf("newer").version, "2.6.7");
+  assert.equal(serviceOf("newer").version, expectedVersion);
   assert.equal(claimed("q-resumed-start").OPENCODE_SESSION_ID, q);
   assert.match(dashpot("q-resumed-start").stdout, /^already working on issue-10; run restarted$/m);
   assert.deepEqual(runs("q-resumed")["issue-10"], ["waiting", false, newer, treeA]);
@@ -482,7 +487,7 @@ check("a --standalone TUI hosts its session in a private server, and quitting it
 // The npm package's layout.
 check("the npm package's service is opencode.exe, a Host Process like any other", () => {
   const service = serviceOf("npm");
-  assert.deepEqual([service.version, service.process.comm], ["2.6.7", "opencode.exe"]);
+  assert.deepEqual([service.version, service.process.comm], [expectedVersion, "opencode.exe"]);
   assert.equal(claimed("npm-start").DASHPOT_OPENCODE_PID, String(service.pid));
   assert.equal(dashpot("npm-start").status, 0);
   assert.deepEqual(runs("npm-bound")["issue-17"], ["waiting", false, service.pid, main]);
