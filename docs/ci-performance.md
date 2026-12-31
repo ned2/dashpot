@@ -152,6 +152,20 @@ reports sooner what a test left open. Neither Git maintenance nor a threshold of
 10,000 without the CSS setting has a figure here: the first was not measured
 alone, and the runs of the second varied too much to use.
 
+CI gained less certainly, with its two workers. In the
+[first run with these settings](https://github.com/ned2/dashpot/actions/runs/52935840590)
+the Python 3.13 step took 421 seconds, against 441–594 in the six runs before
+it, Debian's 392, against 388–577, and Python 3.14's, which measures coverage,
+572, against 465–586.
+
+That last job runs Python 3.14.4, which collects garbage in many small steps;
+later releases, such as 3.14.8, collect as 3.15 does. On 3.14.4 the same 30 tests
+took a median of 17.3 seconds of CPU time with neither setting (16.9–18.6), 16.9
+with the garbage collection one alone (16.8–22.1), and 14.9 with both
+(14.6–19.6). The garbage collection setting made no clear difference there and
+took about 75 MB more a worker. Both together still saved time, under coverage
+too, so the sample does not explain why that step was no faster.
+
 ## Repeatable measurements
 
 The benchmark helper runs the full suite with zero, two, and four workers,
