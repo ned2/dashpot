@@ -108,6 +108,30 @@ def spent_first(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(subprocess, "Popen", start)
 
 
+class Clock:
+    """The time ``commands`` reads, which passes only when a test moves it."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        # Later than any wait of a test that is going to pass or fail by itself.
+        self._gives_up = time.monotonic() + 6 * PROMPT
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        """Pause for real, failing a wait that only this clock could end."""
+        assert time.monotonic() < self._gives_up, "a wait on the still clock hung"
+        time.sleep(seconds)
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
+    clock = Clock()
+    monkeypatch.setattr(commands, "time", clock)
+    return clock
+
+
 def renewing(tmp_path: Path, manner: str = "dies") -> list[str]:
     return [program(tmp_path, "gh", GH), str(tmp_path), manner]
 
@@ -314,6 +338,84 @@ def test_a_helper_that_outlives_its_git_is_asked_to_stop_when_overdue(
     assert not (tmp_path / "stored").exists()
 
 
+def git_timing_out_at(
+    clock: Clock, now: float, tmp_path: Path, manner: str = "dies"
+) -> None:
+    """Time out a Git command, with the ``gh`` it asked, when the clock reads ``now``."""
+
+    def start(*args: Any, **kwargs: Any) -> Any:
+        process = REAL_POPEN(*args, **kwargs)
+        wait_for(tmp_path / "spent")
+        clock.now = now
+        return process
+
+    with mock.patch.object(subprocess, "Popen", start):
+        time_out(git_asking_gh(tmp_path, manner))
+
+
+def test_a_helper_whose_time_passes_while_its_git_stops_is_asked_at_once(
+    tmp_path: Path, left: LeftRunning, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wait_for_git = commands.await_exit_unreaped
+
+    def slowly(process: subprocess.Popen[bytes], grace: float) -> None:
+        # Git alone was asked, just before the time; it has passed when Git ends.
+        wait_for_git(process, grace)
+        clock.now = commands.LOGIN_RENEWAL_TIME + 0.1
+
+    monkeypatch.setattr(commands, "await_exit_unreaped", slowly)
+    git_timing_out_at(clock, commands.LOGIN_RENEWAL_TIME - 0.1, tmp_path)
+
+    # The clock stands still from here, so a request due any later never comes.
+    drained(left)
+
+    assert not (tmp_path / "stored").exists()
+
+
+def test_a_helper_asked_with_its_git_has_a_pause_before_it_is_asked_again(
+    tmp_path: Path, left: LeftRunning, clock: Clock
+) -> None:
+    asked_at = commands.LOGIN_RENEWAL_TIME + 0.1
+    with mock.patch("os.killpg", wraps=os.killpg) as killpg:
+
+        def requests() -> int:
+            # This looks at what is left running, without waiting for the thread.
+            left.refuse_beyond_limit(["gh"])
+            return sum(call.args[1] == signal.SIGTERM for call in killpg.mock_calls)
+
+        git_timing_out_at(clock, asked_at, tmp_path, "ignores")
+
+        assert len(left) == 1
+        assert requests() == 1
+        clock.now = asked_at + commands._LEFT_ASK_AGAIN - 0.1
+        assert requests() == 1
+        clock.now = asked_at + commands._LEFT_ASK_AGAIN
+        assert requests() == 2
+
+
+def test_a_helper_is_asked_at_once_when_its_overdue_git_had_already_ended(
+    tmp_path: Path, left: LeftRunning, clock: Clock
+) -> None:
+    def interrupted(process: subprocess.Popen[bytes], **_: object) -> None:
+        # As the real one: a Git that ended is reaped before the interrupt goes on.
+        wait_for(tmp_path / "spent")
+        process.wait(PROMPT)
+        clock.now = commands.LOGIN_RENEWAL_TIME + 0.1
+        raise KeyboardInterrupt
+
+    script = "import subprocess, sys; subprocess.Popen([sys.executable, *sys.argv[1:]])"
+    args = [program(tmp_path, "git", script), *renewing(tmp_path)]
+    with (
+        mock.patch.object(REAL_POPEN, "communicate", interrupted),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        run_command(args, Path.cwd(), 60, may_renew_login=True)
+
+    drained(left)
+
+    assert not (tmp_path / "stored").exists()
+
+
 def test_a_helper_that_ended_but_is_never_reaped_is_not_still_running(
     tmp_path: Path, left: LeftRunning
 ) -> None:
@@ -350,7 +452,7 @@ while not (here / "ended").exists():
     )
     process.wait(PROMPT)
 
-    left.add(process, started=time.monotonic())
+    left.add(process, started=time.monotonic(), group_asked=False)
 
     try:
         # One helper has ended and the other has not, so the group still runs.
@@ -593,7 +695,7 @@ def test_a_left_command_is_reaped_before_it_could_be_signalled(
     os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT)
 
     with mock.patch("os.killpg", side_effect=ProcessLookupError) as killpg:
-        left.add(process, started=time.monotonic())
+        left.add(process, started=time.monotonic(), group_asked=False)
         drained(left)
 
     assert mock.call(process.pid, signal.SIGTERM) not in killpg.mock_calls
