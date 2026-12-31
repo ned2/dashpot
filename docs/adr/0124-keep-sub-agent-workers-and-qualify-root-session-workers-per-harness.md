@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md
+amended-by: 0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md
 ---
 
 # Keep sub-agent Workers, and qualify root-session Workers one harness at a time
@@ -71,6 +71,9 @@ harness re-opens when its trigger is met:
 [ADR 0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md)
 meets the first half of OpenCode's trigger. The second half stands: at 2.6.7 a
 restart still cancels a pending ask.
+
+[ADR 0256](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+replaces Claude Code's trigger: the pilot authorised below is not run.
 
 **[#444](https://github.com/ned2/dashpot/issues/444),
 [#477](https://github.com/ned2/dashpot/issues/477),
@@ -195,3 +198,14 @@ model leading an Arc this way, several Workers to a Lead, a permission posture
 that parks a `--bg` Lead, and a supervisor that ends or is updated while they
 work. The decision above stands. What this means for the pilot is the
 maintainer's to judge on [#533](https://github.com/ned2/dashpot/issues/533).
+
+## The Claude Code pilot is not run — 2027-01-01
+
+The maintainer decided on [#533](https://github.com/ned2/dashpot/issues/533) not
+to run the pilot, since a `claude --bg` Lead already gives sub-agent Workers what
+it was mainly for.
+[ADR 0256](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+records why, the limits of the measurement above, and what would reopen the
+question. Until something does, the pass criteria above and the list for an
+adopting ADR record only what was planned. The rest of the decision stands:
+Workers are Sub-agents on every harness, and the other triggers are unchanged.

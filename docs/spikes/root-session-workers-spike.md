@@ -77,12 +77,14 @@ the 2.1.287 trace's; the 2.1.289 trace's are within a few records.
   Repository-wide blocker (#273), cleared when the reviewer ends (#285).
   After `work stop`, a Worker still live blocks its Worktree by session and
   process (#335); after `claude stop`, by neither (#601).
-- **Environment.** A Worker does not get its dispatching shell's
-  environment. It gets the environment of the shell that first started the
-  configuration directory's supervisor, and so does every later Worker,
-  from either Lead. A variable named like a token passes like any other.
-  A stamp exported for one dispatch reached none of its own Worker's shells
-  and appeared in every other Worker's, from the first dispatch. An `env`
+- **Environment.** A Worker gets the environment of the shell that first
+  started the configuration directory's supervisor, whichever shell or Lead
+  dispatched it. A variable named like a token passes like any other. The
+  first dispatch's shell started the supervisor, so its stamp reached its own
+  Worker (#53) and every later one. The stamps that later dispatches exported
+  reached no Worker, their own included (#87, #88;
+  [harness reference](../agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289);
+  corrected 2027-01-01, [#634](https://github.com/ned2/dashpot/issues/634)). An `env`
   given with `--settings` reaches only its own Worker, in its shells and
   hooks, and survives a respawn.
 - **Dispatch.** From the bypass Lead, `cd <worktree> && claude --bg` works.

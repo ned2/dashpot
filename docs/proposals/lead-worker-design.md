@@ -1,6 +1,7 @@
 ---
-status: proposal
+status: superseded
 date: 2026-10-05
+superseded-by: ../adr/0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md, ../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md
 ---
 
 # Lead and Worker design
@@ -11,13 +12,17 @@ how the Sessions pane would show them.
 
 **Decided on 2026-10-05 by
 [ADR 0124](../adr/0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md).**
-Sub-agent Workers stay the mechanism on every harness. The root-session
-design below is the shape a Claude Code pilot takes, and Codex and OpenCode
-wait for their [re-open triggers](#the-decision-and-the-pilot). This
-revision records the recommendations of the
+Sub-agent Workers stay the mechanism on every harness, and ADR 0124 authorised a
+pilot of the root-session design below on Claude Code. **The pilot is not run:**
+[ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+decided so on 2027-01-01, because a `claude --bg` Lead with ordinary sub-agent
+Workers already gives what it was mainly for. So this document is kept as
+evidence, and nothing in it is planned. Each harness re-opens only on its
+[trigger](#the-decision-and-the-pilot). The 2026-10-05 revision records the
+recommendations of the
 [2026-10-05 review](../reviews/lead-worker-design-review-2026-10-05.md),
 all of which the maintainer accepted. Nothing here is adopted on a harness
-until an ADR written after its pilot passes says so.
+unless a later ADR says so.
 
 The evidence behind it:
 
@@ -47,9 +52,11 @@ avoids calling such a session a Worker until an adopting ADR rules on the
 - **Sub-agent Workers remain the shipped mechanism on every harness.**
   ADR 0124 amends ADR 0092 to record root-session Workers as considered and
   qualified one harness at a time.
-- **Claude Code is qualified first, through a pilot** whose pass criteria
-  ADR 0124 fixed in advance. A `--bg` Worker launched by a Lead, under the
-  postures of [contract item 7](#the-worker-contract):
+- **Claude Code was to be qualified first, through a pilot. It is not run**
+  ([ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)).
+  ADR 0124 had fixed its pass criteria in advance. A `--bg` Worker launched by a
+  Lead, under the postures of [contract item 7](#the-worker-contract), had to
+  meet all of these:
   - (a) takes a real Issue to an open PR with green CI and this
     Repository's review evidence, without a person;
   - (b) neither enters another Worktree nor parks at a commit;
@@ -58,13 +65,15 @@ avoids calling such a session a Worker until an adopting ADR rules on the
   - (e) is known complete by its Lead within a bounded delay;
   - (f) leaves a state Dashpot reads correctly when evicted while idle.
 
-  The pass is judged under the posture the maintainer chooses; the pilot
-  counts how often `auto` parks and repeats under `dontAsk` to inform that
-  choice. A pass leads to an adopting ADR that makes root-session Workers
-  an opt-in mode on Claude Code and settles the [Lead link](#the-lead-link), contract
+  The pass would have been judged under the posture the maintainer chose, and the
+  pilot would have counted how often `auto` parks and repeated under `dontAsk`
+  to inform that choice. A pass would have led to an adopting ADR that made
+  root-session Workers an opt-in mode on Claude Code and settled the
+  [Lead link](#the-lead-link), contract
   items 7 and 9, and the decisions [left to it](#for-the-adopting-adr).
 - **Each harness re-opens on its own trigger:**
-  - Claude Code: its pilot passes.
+  - Claude Code: a real Arc needs its Workers to go on after their Lead's
+    session is stopped or removed.
   - Codex: `codex queue` works from `workspace-write`, or `exec` accepts
     mail while it runs.
   - OpenCode: the plugin observes the turns a restarted service resumes, and
@@ -82,7 +91,8 @@ avoids calling such a session a Worker until an adopting ADR rules on the
 - **Lifetime.** A root-session Worker's life does not depend on its Lead's.
   A closed terminal, a `/exit` or an unloaded Codex daemon thread ends or
   strands a sub-agent Worker, and a root session survives all three. No
-  small fix to sub-agent Workers reaches this, and prior art agrees the case
+  small fix to sub-agent Workers reaches this, as it stood then: on Claude Code a
+  `--bg` Lead has since been measured to need no terminal ([N1](#experiments)). And prior art agrees the case
   rests on lifetime and observability, not on write safety, since vendors
   ship Sub-agents that write in their own Worktrees
   ([prior art](lead-worker-prior-art.md#summary)).
@@ -133,7 +143,7 @@ these:
      on a person, or `dontAsk` with an allow-list, where a denied action is
      reported in the hand-back rather than waited on. The choice between them
      is a security decision for the maintainer, recorded in the adopting
-     ADR; the pilot runs both and counts how often `auto` parks. The Lead
+     ADR; the pilot was to run both and count how often `auto` parks. The Lead
      and its Workers share one permission class, since a message across
      classes is held.
    - Codex: an escalated or full-access launch, and every resume restates
@@ -192,7 +202,7 @@ The contract keeps four states apart, since none implies another:
 | Worker wakes the Lead | `SendMessage` to the Lead: an idle Lead gets a new turn, and a busy one receives it inside its running turn, after the current tool call, with no `Stop` between (measured, #479) | `codex queue --thread <lead>`, from an unsandboxed shell only; a sandboxed Worker falls back to a status file or the Lead's reading of `-o` and `--json` (measured, #479) | `POST /api/session/<lead>/synthetic`, which wakes an idle Lead and steers a busy one (measured, #479) |
 | Lead reaches a Worker | `SendMessage`, which lands inside a busy Worker's running turn (measured, #479); `notify_when_idle` for a one-shot notice, which quotes the Worker's final text (measured, #479) | Mail queued to a running `exec` Worker is lost (measured, #479); once it has exited, `codex exec -C <worktree> <posture> resume <id> "<message>"`, restating the sandbox flags, which a bare resume drops | `POST /api/session/<worker>/prompt` |
 | Unattended asks | A posture that does not prompt, with the Lead and Workers sharing one permission class: bypass, or prompting (manual, `dontAsk` and auto); across classes a message is held, and a `-p` receiver drops it after five minutes (measured, #479). Auto, the default permission mode since 2.1.283, and `dontAsk` work with `--bg`; only bypass needs one interactive acceptance first; auto falls back to prompting after 3 blocks in a row or 20 in total (documented). A Worker blocked on an ask lists in `claude agents --json` as `blocked`, waiting for a permission prompt, while Dashpot reads its run as `running` (measured, #479). The brief must allow commits, since a `--bg` session is instructed to ask before committing in a Worktree it did not enter itself; the instruction is in the system prompt, not a permission gate, and `--settings '{"worktree":{"bgIsolation":"none"}}'` removes it (measured, #479) | No one to ask: full access; `--approve-for-me`, which sets `auto_review`, `on-request` and the `workspace-write` sandbox, and so cannot queue; or `-c approvals_reviewer=auto_review`, which forces no sandbox. An `auto_review` approval is a model's, not a person's consent. Every resume restates the posture | Set when the session is made (unmeasured), or listed and answered by the Lead through the permission API (measured, #479): `reject` cancels every pending ask in the session and ends the turn unless it carries a `message`, and `always` saves a Project-wide rule that also answers the Lead's asks |
-| Environment | The supervisor's whole environment, inherited from the shell that first started it, for every Worker of every Lead; a dispatch's own shell variables, credentials included, never reach its Worker. The Worker's identity variables are its own, so the Lead's identity does not reach it, and a `--settings` `env` reaches only its own Worker (measured, #479) | Inherited from the Lead's shell; Codex sets fresh ids for the Worker's own shells, so its `work start` makes a root claim, but its hooks see the Lead's (measured, #479) | The service's, not the Lead's: `GH_TOKEN` exported in the Lead's shell was absent (measured, #479); replaced wholesale with `PUT /api/session/<id>/environment`, and lost when the service restarts |
+| Environment | The supervisor's whole environment, inherited from the shell that first started it, for every Worker of every Lead. So the first dispatch's shell variables, credentials included, reach its own Worker, because its shell started the supervisor, and a later dispatch's do not reach theirs ([harness reference](../agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)). The Worker's identity variables are its own, so the Lead's identity does not reach it, and a `--settings` `env` reaches only its own Worker (measured, #479) | Inherited from the Lead's shell; Codex sets fresh ids for the Worker's own shells, so its `work start` makes a root claim, but its hooks see the Lead's (measured, #479) | The service's, not the Lead's: `GH_TOKEN` exported in the Lead's shell was absent (measured, #479); replaced wholesale with `PUT /api/session/<id>/environment`, and lost when the service restarts |
 | Stop | `claude stop <id>`, which publishes `SessionEnd` and frees the Worktree (measured, #479). After SIGTERM the supervisor resumes the same session in a new process about 10.5 seconds later, but the killed process's `SessionEnd` has ended its run, so the Worker must `work start` again (measured, #479) | Exit at the end of its turn, or SIGINT, which publishes `Interrupt` and `SessionEnd`; SIGTERM and SIGKILL publish nothing and orphan the run (measured, #479) | `work stop`, then a move back to the main Worktree, or deletion; the `dashpot-worker` agent's move denial holds on a root session (measured, #479), so a Worker on it would be deleted, which [open decision 6](#for-the-adopting-adr) weighs |
 | Contract items met at a cost | 7: an ask waits for a person to attach (several clients attached to one `--bg` session are unmeasured, [#370](https://github.com/ned2/dashpot/issues/370)), and Dashpot reads the asking Worker as `running` (measured, #479). 8: an idle Worker is retired after about 61 minutes with no hook, and its run continues when someone attaches; a SIGTERM respawn needs a new `work start` (measured, #479). 9: `--settings` `env` per Worker | 5 and 8: each follow-up is an `exec resume` with its posture restated, which binds a new run; mail to a running Worker is lost. 7: no one to ask, so the posture decides | 6: a finished Worker stays live until its finish step or deletion. 8: a service stop orphans every Worker's run; the restarted service resumes cut-off turns unseen by Dashpot, and a Worker binds a new run only after a fresh prompt. Pending asks are lost at a stop. 9: the session's environment, lost at a restart |
 
@@ -202,8 +212,8 @@ comparison of both mechanisms on each harness
 [against #479's criteria](lead-worker-design-analysis.md#against-479s-criteria).
 Claude Code works in the live run at 2.1.287 and 2.1.289
 ([experiment](../spikes/root-session-workers-spike.md#claude-code-21289)),
-so it is the pilot. Its two hazards are met by dispatching in a subshell
-with `--settings`, whose `env` carries the Worker's credentials and the
+so it was chosen for the pilot. Its two hazards are met by dispatching in a
+subshell with `--settings`, whose `env` carries the Worker's credentials and the
 optional `DASHPOT_LEAD` stamp and whose `worktree` sets `bgIsolation`, and
 by binding again after a SIGTERM respawn. Codex is a constrained batch mode
 whose running `exec` Worker cannot be redirected, and OpenCode's restart
@@ -232,8 +242,10 @@ link is a declaration. ADR 0124 sets its direction for the adopting ADR:
 - **A Worker-side `DASHPOT_LEAD` stamp** is optional corroboration. On
   Claude Code it is carried by `--settings` `env`, which reaches only its own
   Worker's shells and hooks and survives a respawn, while a stamp in the
-  launch shell's environment reaches every Worker of the supervisor but its
-  own (measured, #479). On Codex a stamp on the launch command reaches the
+  launch shell's environment reaches no Worker, unless that shell started the
+  supervisor: then it reaches the dispatch's own Worker and every later one
+  (measured, #479;
+  [harness reference](../agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)). On Codex a stamp on the launch command reaches the
   Worker's shells and hooks (measured, #479).
 
 The link only groups and explains rows: it carries no activity and no
@@ -283,7 +295,7 @@ Prior art agrees.
   or its session ending is the end of its Issue work. Its run becoming
   orphaned is not: the Lead treats an Orphaned Agent Run as needing
   attention, which a resume or a new `work start` continues. Neither end
-  says whether the work succeeded. A pilot Lead reads a Worker's run with
+  says whether the work succeeded. A Lead reads such a Worker's run with
   `work show` in the Worker's Worktree, which lists every run there, beside
   `claude agents --json`.
 - **The hand-back travels in a status file** in the Worktree's git
@@ -337,23 +349,23 @@ A Claude Code root-session Worker needs at most two things from Dashpot:
 the Lead-side link with its provenance record, as [above](#the-lead-link),
 and a Cleanup explanation that names "Worker of <Lead> on #N", with the
 occupancy rules unchanged. ADR 0124 keeps `work assign`'s Sub-agent meaning
-and leaves the link to the adopting ADR, so both are built for adoption; a
-pilot that needs them sooner says so in its own Issue.
+and leaves the link to the adopting ADR, so neither is built
+unless a harness adopts root-session Workers.
 
-`work workers` and `work wait` are deferred until a pilot shows the need and
+`work workers` and `work wait` are deferred until a need shows and
 their semantics are specified: the baseline a wait compares against, its
 timeout, what a vanished Worker reports, and what unreadable state reports.
 `work workers` would also need explicit session identities, which the
 published `AgentRun` excludes today. The pane's presentation is #444's
 ([below](#sessions-pane)).
 
-**The skill.** The pilot changes only the skill's Claude Code route: launch
-in a subshell with `--settings`, the posture, the `gh auth status` check, a
+**The skill.** The pilot would have changed only the skill's Claude Code route:
+launch in a subshell with `--settings`, the posture, the `gh auth status` check, a
 brief that runs `work start` and `work stop` and binds again after a
 respawn, the keyed status-file hand-back, and `claude stop` for a Worker its
 Lead launched. Wave sizing, which today a harness's Sub-agent cap bounds,
 also follows the per-person ceiling ([U5](#decided)). The
-Codex and OpenCode routes are unchanged until their triggers. The analysis
+Codex and OpenCode routes would stay unchanged until their triggers. The analysis
 [nets](lead-worker-design-analysis.md#against-479s-criteria) what a move
 removes against what it adds for each harness, which for Codex and OpenCode
 is a larger skill than today's.
@@ -427,19 +439,21 @@ reports them, and the revised
 [Claude Code](lead-worker-claude-code-evidence.md#the-479-experiment),
 [Codex](lead-worker-codex-evidence.md#the-479-experiment) and
 [OpenCode](lead-worker-opencode-evidence.md#the-479-experiment) notes carry
-their answers. What comes next, as ADR 0124 records it:
+their answers. What ADR 0124 left to follow, and where it stands since
+[ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md):
 
-- **N1, a `--bg` Lead with sub-agent Workers** on Claude Code, is tried
-  alongside the pilot. It may give Lead-independent lifetime with no Dashpot
-  change, keeping asks, notices and the environment in one session. A
-  backgrounded Lead whose turn has ended is not evicted while its Sub-agent
-  works
+- **N1, a `--bg` Lead with sub-agent Workers** on Claude Code, was measured on
+  its own, before the pilot, and is why the pilot is not run. It needs no
+  terminal and no Dashpot change. A backgrounded Lead whose turn has ended is not evicted while its
+  Sub-agent works, though stopping or removing the Lead stops its Sub-agents
   ([measured at 2.1.358](../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358)).
 - **N2, reviewers as placed, read-only root sessions** in the Worker's
-  Worktree, is deferred until after a pilot. It would remove the last
-  Repository-wide blocker under root-session Workers, and depends on
-  [#518](https://github.com/ned2/dashpot/issues/518), since a `claude -p`
-  exit publishes no `SessionEnd`.
+  Worktree, was deferred until after the pilot, and nothing is planned for it.
+  It would remove the last Repository-wide blocker under root-session Workers.
+  It depended on [#518](https://github.com/ned2/dashpot/issues/518), a
+  `claude -p` exit that published no `SessionEnd`. Since measured, 2.1.358
+  publishes one whenever the client
+  [exits on its own](../agent-harness-server-client-reference.md#how-a-headless-client-exits-at-21358).
 - **N3, Sub-agent placement through #474,** is pursued as an input to
   re-opening: `isolation: "worktree"` places hooks under
   `.claude/worktrees/`, and the undocumented plugin `agent.spawn` hook can
@@ -471,14 +485,15 @@ The review's Codex and OpenCode unknowns wait until those harnesses re-open.
    the [Sessions pane requirements](#sessions-pane). #517's display of a
    Claude Code session waiting on a Background Command ships, and so do the
    fixes [still needed](#effect-on-open-issues) below.
-3. **Run the Claude Code pilot** against criteria (a)–(f), under `auto` and
-   under `dontAsk` with an allow-list, with N1 alongside it.
-4. **Write an adopting ADR only on a pass.** It makes root-session Workers an
-   opt-in mode on Claude Code, amends ADR 0092 and ADR 0096, and updates the
-   domain language. Codex and OpenCode follow only when their triggers fire.
+3. **Run the Claude Code pilot** against criteria (a)–(f). Dropped: N1 was
+   measured first, and
+   [ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+   decided on 2027-01-01 not to run the pilot.
+4. **Write an adopting ADR only on a pass.** Not reached, so root-session Workers
+   are adopted on no harness.
 
-Until a pass, the rest of this design is the shape a harness would take,
-not planned work.
+The rest of this design is the shape a harness would take if its trigger is
+met, not planned work.
 
 ## Effect on open Issues
 
@@ -526,8 +541,10 @@ merged into 7, and 16 into 2.
 ### Decided
 
 - **1. Adopt, and where.** ADR 0124: sub-agent Workers stay on every
-  harness, and root-session Workers are qualified per harness, Claude Code
-  first through its pilot, each harness re-opening on its
+  harness, and root-session Workers are qualified per harness. Claude Code was
+  to be first, through a pilot that
+  [ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+  decided not to run. Each harness re-opens on its
   [trigger](#the-decision-and-the-pilot).
 - **2 and 16. Who declares the link.** The Lead, by `work assign`
   generalised to root sessions and validated against the Worker's own placed
@@ -547,7 +564,7 @@ merged into 7, and 16 into 2.
   #534: the [brief template](../../src/dashpot/skills/dashpot-execute-issues/references/brief-template.md) has each
   Worker open its hand-back, and every report before it, with that key, and
   the Lead [reads each hand-back against it](../../src/dashpot/skills/dashpot-execute-issues/SKILL.md#4-handle-each-hand-back).
-  The pilot's hand-back uses it ([communication](#communication)).
+  A root-session Worker's hand-back would use it ([communication](#communication)).
 - **U5. An accountable person per Arc,** a direction for the skill under
   either mechanism, adopted in the bundled skill by #534: the skill's Arc
   record (the Arc Ledger's [arc map](../../src/dashpot/skills/dashpot-execute-issues/references/arc-ledger.md#the-arc-map))
@@ -560,14 +577,12 @@ merged into 7, and 16 into 2.
 
 ### For the adopting ADR
 
-The pilot answers credentials and permission posture provisionally, through
-contract items 7 and 9 and the skill's launch route, since no pilot runs
-without them; the adopting ADR records the answers.
+No adopting ADR is planned. These stay open for one, should a harness re-open.
 
 - **Credentials.** How each Worker gets what it needs to push and open its
   PR ([contract item 9](#the-worker-contract)).
 - **5. Permission posture.** `auto` or `dontAsk` with an allow-list on
-  Claude Code, a security decision the pilot's counts inform
+  Claude Code, a security decision the pilot's counts were to inform
   ([contract item 7](#the-worker-contract)).
 - **19. The Lead-ended policy.** The direction is fixed: Workers continue,
   accountability is explicit, and Dashpot never cancels them silently. The
@@ -590,8 +605,8 @@ without them; the adopting ADR records the answers.
 
 To [#444](https://github.com/ned2/dashpot/issues/444) or later work:
 
-- **3.** Whether Dashpot ships `work workers` and `work wait`, until a pilot
-  shows the need and their semantics are specified
+- **3.** Whether Dashpot ships `work workers` and `work wait`, until a need
+  shows and their semantics are specified
   ([what Dashpot would build](#what-dashpot-would-build)).
 - **8.** Whether Lead groups are expanded by default or collapsible, and on
   which key; `Enter` has no Sessions-pane action today.

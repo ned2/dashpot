@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Architecture decision records
@@ -88,7 +88,7 @@ of date.
 | 0075 | [End an orphaned run at its replacement's SessionEnd](0075-end-an-orphaned-run-at-its-replacements-session-end.md) | amended | [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) |
 | 0077 | [Observe OpenCode through one publisher generation per plugin instance](0077-observe-opencode-through-one-publisher-generation-per-plugin-instance.md) | amended | [0080](0080-keep-a-retired-opencode-generations-backend-on-its-sessions.md), [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) |
 | 0078 | [Give an OpenCode command a claim only for its own bootstrap](0078-give-an-opencode-command-a-claim-only-for-its-own-bootstrap.md) | superseded | [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) |
-| 0079 | [Install OpenCode as one managed plugin, and keep it unsupported until acceptance](0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md) | amended | [0081](0081-support-opencode-1-18-30-on-linux.md), [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md), [0103](0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md), [0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md), [0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md) |
+| 0079 | [Install OpenCode as one managed plugin, and keep it unsupported until acceptance](0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md) | amended | [0081](0081-support-opencode-1-18-30-on-linux.md), [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md), [0093](0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md), [0103](0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md), [0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md), [0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md) |
 | 0080 | [Keep a retired OpenCode generation's backend on its sessions](0080-keep-a-retired-opencode-generations-backend-on-its-sessions.md) | amended | [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) |
 | 0081 | [Support OpenCode 1.18.30 on Linux](0081-support-opencode-1-18-30-on-linux.md) | superseded | [0090](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) |
 | 0085 | [Return a Claude Code session before entering another Issue Worktree](0085-return-a-claude-code-session-before-entering-another-issue-worktree.md) | accepted | — |
@@ -117,7 +117,7 @@ of date.
 | 0111 | [Integrate several harnesses, and every integrated one, in one command](0111-integrate-several-harnesses-and-every-integrated-one-in-one-command.md) | amended | [0197](0197-record-the-hook-events-integrate-registers.md), [0220](0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md) |
 | 0112 | [Let a person remove a Worktree despite the sub-agents a preview lists](0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md) | amended | [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
 | 0113 | [Name a background command by its process, and show it on a waiting Claude Code session](0113-name-a-background-command-by-its-process-and-show-it-on-a-waiting-claude-code-session.md) | amended | [0227](0227-say-in-activity-that-a-waiting-session-waits-on-its-background-command.md) |
-| 0124 | [Keep sub-agent Workers, and qualify root-session Workers one harness at a time](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md) | amended | [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md), [0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md) |
+| 0124 | [Keep sub-agent Workers, and qualify root-session Workers one harness at a time](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md) | amended | [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md), [0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md), [0256](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md) |
 | 0125 | [Block removing a Worktree that holds another Worktree](0125-block-removing-a-worktree-that-holds-another-worktree.md) | accepted | — |
 | 0129 | [Disclose what a Cleanup gates on, and share one removability verdict](0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md) | accepted | — |
 | 0130 | [Write integrate's configuration where each harness reads it, and finish `--remove` past a failed step](0130-write-integrates-configuration-where-each-harness-reads-it.md) | amended | [0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md) |
@@ -188,3 +188,4 @@ of date.
 | 0252 | [List each assigned Worker under its Lead in the Sessions pane](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md) | accepted | — |
 | 0253 | [Refuse a Claude Code sub-agent's Issue work commands in a hook](0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md) | accepted | — |
 | 0254 | [Bind one Issue when one Pull Request closes several](0254-bind-one-issue-when-one-pull-request-closes-several.md) | accepted | — |
+| 0256 | [Do not run the Claude Code pilot of root-session Workers](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md) | accepted | — |

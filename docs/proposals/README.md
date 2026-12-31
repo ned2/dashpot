@@ -19,7 +19,7 @@ wins.
 | [Claude Code evidence for Lead and Worker mechanisms](lead-worker-claude-code-evidence.md) | research | 2026-10-05 |
 | [Codex evidence for Lead and Worker mechanisms](lead-worker-codex-evidence.md) | research | 2026-10-05 |
 | [Lead and Worker design analysis](lead-worker-design-analysis.md) | research | 2026-10-05 |
-| [Lead and Worker design](lead-worker-design.md) | proposal | 2026-10-05 |
+| [Lead and Worker design](lead-worker-design.md) | superseded | 2026-10-05 |
 | [OpenCode evidence for Lead and Worker mechanisms](lead-worker-opencode-evidence.md) | research | 2026-10-05 |
 | [Prior art for Lead and Worker coordination](lead-worker-prior-art.md) | research | 2026-10-05 |
 | [Agent runtime lifecycle design](agent-runtime-lifecycle-design.md) | proposal | 2026-10-03 |

@@ -25,6 +25,8 @@ statuses, and the [minimum viable decision](#minimum-viable-decision) as
 written.
 [ADR 0124](../adr/0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md)
 records the decision, and the design note now describes the pilot's shape.
+_Noted 2027-01-01: the pilot was not run
+([ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md))._
 
 ## Verdict
 
@@ -142,8 +144,14 @@ The [experiment](../spikes/root-session-workers-spike.md) has the receipts.
     are held, and a `-p` Lead drops a held message after 300 s.
   - **Environment.** Every Worker gets the environment of the shell that
     first started the configuration directory's supervisor, from any Lead.
-    A per-dispatch stamp never reaches its own Worker and leaks into the
-    others; an `env` given with `--settings` reaches only its Worker.
+    The first dispatch's stamp reaches its own Worker, because its shell
+    started the supervisor, and leaks into every later one; a later
+    dispatch's stamp does not reach its Worker
+    ([harness reference](../agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)).
+    An `env` given with `--settings` reaches only its Worker.
+    _Corrected 2027-01-01
+    ([#634](https://github.com/ned2/dashpot/issues/634)): this said that a
+    per-dispatch stamp never reaches its own Worker._
     Which credentials a Worker holds therefore depends on which shell, in
     which checkout, started the supervisor (inference for the user's real
     supervisor).

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-02
-amended-by: 0081-support-opencode-1-18-30-on-linux.md, 0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md, 0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md, 0250-install-opencodes-integration-where-opencode-config-dir-points.md
+amended-by: 0081-support-opencode-1-18-30-on-linux.md, 0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md, 0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md, 0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md, 0250-install-opencodes-integration-where-opencode-config-dir-points.md
 ---
 
 # Install OpenCode as one managed plugin, and keep it unsupported until acceptance
@@ -76,6 +76,13 @@ that run.
   nothing, and its commands cannot opt in.
 - The second half of #163 measures the local TUI and accepts a release.
   Until then, no document claims OpenCode support.
+- Amended by [ADR 0093](0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md)
+  ([#434](https://github.com/ned2/dashpot/issues/434)): `integrate opencode`
+  also installs and removes the `dashpot-worker` agent. The skill rule above now
+  covers more than the Issue work skill too: since
+  [#418](https://github.com/ned2/dashpot/issues/418) it holds for every
+  skill in the
+  [bundled-skill registry](../../src/dashpot/sessions/integrate/registry.py).
 - Amended by [ADR 0103](0103-record-the-files-of-a-managed-skill-copy-in-a-manifest.md)
   ([#436](https://github.com/ned2/dashpot/issues/436)): each managed skill
   copy keeps a manifest of the files Dashpot wrote into it, so an update

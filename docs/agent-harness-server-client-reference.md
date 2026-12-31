@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Agent harness server and client reference
@@ -378,6 +378,60 @@ sub-agent kept working.
 | Compaction, by command or automatic | `PreCompact`, a `SubagentStop` for the summarizer with no `SubagentStart`, `SessionStart` `compact` on the same session and process, `PostCompact`; no `SessionEnd`, and no `Stop` for a manual `/compact` | `PreCompact`, `PostCompact`; `SessionStart` `compact` on the same session and process at the next turn, or mid-turn for automatic compaction; no `SessionEnd` | Runs as, or inside, an execution of the root; compaction events of its own, and no `session.created` |
 | Clear or new conversation | `/clear`: `SessionEnd` `clear`, then `SessionStart` `clear` with a new id in the same process; the sub-agent reports under the new id | `/clear`: `SessionStart` `clear` on a new thread, `/new`: `SessionStart` `startup`; the old thread gets no `SessionEnd` then, and its sub-agent stops on it | Not measured |
 | Switch conversation | `/resume <id>`: `SessionEnd` `resume`, then `SessionStart` `resume` naming the other session; `/branch`: `SessionEnd` `resume`, then `SessionStart` `fork`; the sub-agent follows to the new session | A second client resuming a loaded thread publishes no `SessionStart` | A client or TUI attaching to the root publishes no `session.created` |
+
+### Sub-agent mechanics
+
+How a session starts background sub-agents, hears from them and continues them.
+The session that starts one is its parent here. Each harness's experiment
+measured it with a loopback model in place of a real one:
+[Claude Code 2.1.287](spikes/claude-code-worker-mechanics-spike.md),
+rerun on [2.1.358](spikes/claude-code-worker-mechanics-spike.md#on-21358),
+[Codex 0.160.0](spikes/codex-worker-mechanics-spike.md) on the managed daemon, and
+[OpenCode 2.0.22](spikes/opencode-v2-worker-mechanics-spike.md) on the shared
+service. What a cell says is measured unless it is marked documented, which
+means read from the harness's source or tool schema, as the experiments mark it.
+
+| Harness | Launch and limit | Messages while it runs | Completion | Resume | Location | Interruption |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | `Agent` with `run_in_background: true` returns at once with an id; the background is the default (documented). A launch past `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS` fails; the default's value was not measured ([launch](spikes/claude-code-worker-mechanics-spike.md#1-launch)) | `SendMessage`, either way. To `main`, it starts a turn in an idle parent. A busy receiver gets it at its next tool round ([report](spikes/claude-code-worker-mechanics-spike.md#2-mid-flight-report)) | A `<task-notification>` with the final message wakes an idle parent, and reaches a busy one at its next tool round ([completion](spikes/claude-code-worker-mechanics-spike.md#3-completion)) | `SendMessage` to the finished sub-agent's id, with its transcript kept ([resume](spikes/claude-code-worker-mechanics-spike.md#4-resume)) | Every command starts in the parent's directory; `EnterWorktree` is refused ([location](spikes/claude-code-worker-mechanics-spike.md#6-location)) | `Esc` leaves it running. A headless interrupt or the parent's `TaskStop` stops it with no `SubagentStop` ([interruption](spikes/claude-code-worker-mechanics-spike.md#7-interruption-and-session-end-or-delete)) |
+| Codex | `spawn_agent` returns at once. By default v2 holds 3 sub-agents open at once and v1 6 (v1's documented); `agents.max_threads` sets the number ([launch](spikes/codex-worker-mechanics-spike.md#1-launch)) | v2: `send_message` to `/root` only queues. An idle parent is not woken, and a busy one sees it at its next model request. v1: a sub-agent has no tool for it ([report](spikes/codex-worker-mechanics-spike.md#2-mid-flight-report)) | Starts no parent turn, so the parent stays in its turn and calls `wait_agent` ([completion](spikes/codex-worker-mechanics-spike.md#3-completion)) | v2: `followup_task`; v1: `send_input`. Each starts a turn with the earlier context ([resume](spikes/codex-worker-mechanics-spike.md#4-resume)) | Every command starts in the parent's directory; no spawn argument sets another (documented) ([location](spikes/codex-worker-mechanics-spike.md#6-location)) | Interrupting the parent's turn leaves it running. `interrupt_agent` lets its running command finish, with no `SubagentStop` ([interruption](spikes/codex-worker-mechanics-spike.md#7-interruption)) |
+| OpenCode | `subagent` with `background: true` returns at once. Its source sets no limit on how many run (documented); a parent and three sub-agents ran at once. By default a sub-agent could start none of its own ([launch](spikes/opencode-v2-worker-mechanics-spike.md#1-launch-and-concurrency)) | From its shell, `opencode run --session <parent>` starts a turn in an idle parent. A busy one gets it at its next step, and the call blocks until that turn ends. A prompt to a running sub-agent steers it ([report](spikes/opencode-v2-worker-mechanics-spike.md#2-mid-flight-report), [steering](spikes/opencode-v2-worker-mechanics-spike.md#4-resume)) | A synthetic message with the final text wakes an idle parent, and reaches a busy one at its next step ([completion](spikes/opencode-v2-worker-mechanics-spike.md#3-completion)) | `subagent` with the child's `sessionID`, in the same child session with its history ([resume](spikes/opencode-v2-worker-mechanics-spike.md#4-resume)) | Its shell starts in the parent's directory. Its `session_move` tool can move itself, or the parent, unless a permission rule denies it ([location](spikes/opencode-v2-worker-mechanics-spike.md#6-location)) | Interrupting the parent's turn leaves it running; deleting the parent deletes it ([interruption](spikes/opencode-v2-worker-mechanics-spike.md#7-interruption)) |
+
+**Codex has two sets of sub-agent tools,** and a thread gets one when it starts
+([how it is chosen](spikes/codex-worker-mechanics-spike.md#choosing-the-tool-set),
+documented). `features.multi_agent_v2` selects v2; otherwise the model's catalog
+entry decides, and a model whose entry names no version gets v1.
+
+| | v2, namespace `collaboration` | v1, namespace `multi_agent_v1` |
+| --- | --- | --- |
+| Tools | `spawn_agent`, `send_message`, `followup_task`, `wait_agent`, `interrupt_agent`, `list_agents` | `spawn_agent`, `send_input`, `wait_agent`, `resume_agent`, `close_agent` |
+| `wait_agent` | Takes `timeout_ms`: 30 s by default, 10 s at least and an hour at most (documented). Returns on any message or completion, and does not name the sub-agent | Takes `targets` and `timeout_ms`, and returns each finished sub-agent's final text |
+
+`agents.max_threads` is another name for
+`agents.max_concurrent_threads_per_session` (documented). A finished sub-agent
+counts until Codex unloads it. From 0.162.0 unread mail no longer prevents that,
+and `followup_task` reloads one
+([measured](spikes/codex-worker-mail-eviction-spike.md#answers)).
+
+A v2 spawn that names no `fork_turns` forks the parent's full history into the
+sub-agent
+([documented](#fresh-worker-dynamic-tools-and-delegation-metadata-at-01660)).
+
+**Measured on later releases:**
+
+- **Claude Code 2.1.358** offers interactive and `--bg` sessions
+  [no `run_in_background`](#sub-agent-placement-and-parentage-at-21358). It
+  sends the parent the same `completed` notice for a sub-agent that
+  [waits on its own background work](#sub-agents-waiting-on-their-own-background-work-at-21358)
+  as for one that has finished.
+- **OpenCode 2.6.7** runs every sub-agent in the background, lets a sub-agent
+  start its own, and sends the parent a `<background-result>` when one goes idle
+  ([boundaries at 2.6.7](#the-shared-service-through-dashpot-at-2022)).
+
+The experiments also measured how a sub-agent loads skills
+([Claude Code](spikes/claude-code-worker-mechanics-spike.md#8-skill-loading-and-disable-model-invocation),
+[Codex](spikes/codex-worker-mechanics-spike.md#8-skill-loading),
+[OpenCode](spikes/opencode-v2-worker-mechanics-spike.md#8-skill-loading)).
 
 ## Codex CLI and App Server
 

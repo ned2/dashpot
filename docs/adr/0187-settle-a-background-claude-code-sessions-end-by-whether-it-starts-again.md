@@ -109,7 +109,9 @@ before.
 - [ADR 0124](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md)
   names this lost Issue Binding among the hazards of a Claude Code
   root-session Worker. It no longer stands in the way of that pilot
-  ([#533](https://github.com/ned2/dashpot/issues/533)).
+  ([#533](https://github.com/ned2/dashpot/issues/533)). The maintainer has since
+  decided not to run it, for another reason
+  ([ADR 0256](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md), 2027-01-01).
 - Another Claude Code release needs the measurement again before it is
   supported, through the acceptance runner's session-ends run.
 - Amends ADR 0015, ADR 0053, ADR 0075, ADR 0086 and ADR 0124, and
