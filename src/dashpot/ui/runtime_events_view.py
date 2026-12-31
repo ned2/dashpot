@@ -46,6 +46,7 @@ from ..core.event_log_index import IndexedFile
 from ..core.runtime_events import (
     AgentSessionChanged,
     CommandAttributes,
+    CommandOutcome,
     DiagnosticChanged,
     EventKind,
     EventLogWriteFailed,
@@ -116,6 +117,10 @@ STACK_BELOW_WIDTH = 90
 # control of each row takes a row of its own.
 WRAP_FILTERS_BELOW_WIDTH = 71
 FOLLOWING = "following"
+# How the outcome column marks a failure. It swaps the row's own two colours
+# rather than naming one: Textual turns a colour into a grey of its brightness
+# under ``NO_COLOR``, and red into one too dark to read.
+FAILURE_STYLE = "bold reverse"
 PAUSED = "paused · {runtime.follow-newest} follows"
 # Taking a row out of the table costs as much as adding a hundred, so past
 # this many it is emptied and filled again.
@@ -238,20 +243,23 @@ def event_instant_text(stamp: str) -> str:
 
 
 def event_outcome(event: RuntimeEvent) -> Text:
-    """How the event's work ended: a span's status, exit code or key outcome, or a hook run's result.
+    """How the event's work ended: a span's status, exit code or key outcome, or a recorded result.
 
-    A hook run reads as a span does, so one word marks a failure of either
-    without its colour.
+    A hook run's or management command's result reads as a span's status
+    does, so one word marks a failure of any without its style. A refusal is
+    named as one and not marked, since it is no failure.
     """
     body = event.body
     if isinstance(body, EventLogWriteFailed):
-        return Text("dropped", style="bold red")
-    if not isinstance(body, SpanEnded | HookOutcome):
+        return Text("dropped", style=FAILURE_STYLE)
+    if not isinstance(body, SpanEnded | HookOutcome | CommandOutcome):
         return Text("")
     if is_failure(event):
-        return Text(_words("ERROR", body.error_type), style="bold red")
-    if isinstance(body, HookOutcome):
-        return Text("OK" if body.result == "succeeded" else body.result)
+        return Text(_words("ERROR", body.error_type), style=FAILURE_STYLE)
+    if isinstance(body, HookOutcome | CommandOutcome):
+        if body.result == "refused":
+            return Text(_words("refused", body.error_type))
+        return Text("OK")
     attributes = body.attributes
     if isinstance(attributes, CommandAttributes) and attributes.exit_code:
         return Text(f"exit {attributes.exit_code}")

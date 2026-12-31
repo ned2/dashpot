@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
+import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.color import Color
+from rich.style import Style
 from textual import events
 from textual.command import CommandList, CommandPalette
+from textual.geometry import Region
 from textual.pilot import Pilot
 from textual.screen import ModalScreen
 from textual.scrollbar import ScrollTo, ScrollUp
@@ -35,11 +39,13 @@ from dashpot.core.event_log import EventLog
 from dashpot.core.runtime_events import (
     AgentSessionChanged,
     CommandAttributes,
+    CommandOutcome,
     DiagnosticChanged,
     EventLogWriteFailed,
     HookOutcome,
     LevelChanged,
     ObservationAttributes,
+    OutcomeResult,
     ProcessEnd,
     ProcessIdentity,
     QueryAttributes,
@@ -880,18 +886,123 @@ def test_a_hook_runs_outcome_reads_as_a_spans_does() -> None:
     failed_span = span(
         span_name="refresh", status="ERROR", error_type="HookRecordError"
     )
-    # The word marks it where the colour cannot be seen.
+    # The word marks it where the style cannot be seen.
     assert str(event_outcome(failed)) == "ERROR HookRecordError"
     marked = event_outcome(event(failed_span))
     # Rich compares two texts without their styles.
     assert event_outcome(failed) == marked
-    assert event_outcome(failed).style == marked.style == "bold red"
+    assert event_outcome(failed).style == marked.style == "bold reverse"
     # No hook run refuses today, but a log may say one did.
     refused = event_outcome(event(HookOutcome(result="refused")))
     assert (str(refused), refused.style) == ("refused", "")
 
 
-def test_errors_only_keeps_failed_spans_and_hook_runs_and_dropped_writes() -> None:
+def command_ended(
+    result: OutcomeResult, error_type: str | None = None, **values: Any
+) -> RuntimeEvent:
+    return event(
+        CommandOutcome(
+            command="worktree remove",
+            result=result,
+            error_type=error_type,
+            duration_seconds=0.5,
+            **values,
+        )
+    )
+
+
+def test_a_management_commands_outcome_is_its_result_and_class_of_error() -> None:
+    def shown(ended: RuntimeEvent) -> tuple[str, object]:
+        outcome = event_outcome(ended)
+        return str(outcome), outcome.style
+
+    assert shown(command_ended("succeeded")) == ("OK", "")
+    assert shown(command_ended("refused", "GitError")) == ("refused GitError", "")
+    # A plan's refusals are counted, and name no class.
+    assert shown(command_ended("refused", refusal_count=2)) == ("refused", "")
+    assert shown(command_ended("failed", "OSError")) == (
+        "ERROR OSError",
+        "bold reverse",
+    )
+    # A command left incomplete raised nothing to name.
+    assert shown(command_ended("failed")) == ("ERROR", "bold reverse")
+
+
+def drawn_outcomes(app: DashpotApp) -> list[tuple[str, Style]]:
+    """Each row's outcome as the terminal gets it, once ``NO_COLOR`` has been applied."""
+    table = event_table(app)
+    strips = table.render_lines(Region(0, 0, *table.size))
+    words = ("OK", "ERROR", "dropped")
+    return [
+        (segment.text.strip(), segment.style)
+        for strip in strips
+        for segment in strip
+        if segment.text.strip() in words and segment.style is not None
+    ]
+
+
+def contrast(style: Style) -> float:
+    """The WCAG contrast ratio of a style's two colours, whichever is on top."""
+
+    def luminance(color: Color | None) -> float:
+        assert color is not None and color.triplet is not None
+        red, green, blue = (
+            part / 12.92 if part <= 0.04045 else math.pow((part + 0.055) / 1.055, 2.4)
+            for part in color.triplet.normalized
+        )
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    darker, lighter = sorted((luminance(style.color), luminance(style.bgcolor)))
+    return (lighter + 0.05) / (darker + 0.05)
+
+
+@pytest.mark.parametrize("theme", ["textual-dark", "textual-light"])
+@pytest.mark.parametrize("no_color", [False, True])
+@pytest.mark.asyncio
+async def test_a_failure_is_drawn_as_readable_as_any_outcome_with_or_without_colour(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, theme: str, no_color: bool
+) -> None:
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "1")
+    else:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+    log = stats_log(tmp_path, Clock())
+    # Rows alternate between two backgrounds, so each has an ``OK`` of its own.
+    for body in (
+        HookOutcome(result="succeeded"),
+        HookOutcome(result="failed"),
+        EventLogWriteFailed(error_type="EIO"),
+        HookOutcome(result="succeeded"),
+    ):
+        log.record(body)
+    app = runtime_app(log)
+
+    async with app.run_test(size=(160, 40)) as pilot:
+        await open_runtime(app, pilot)
+        assert app.no_color == no_color
+        app.theme = theme
+        table = event_table(app)
+        table.focus()
+        table.move_cursor(row=0)
+        await settle_screen(app, pilot, "the Events tab in its theme")
+        drawn = drawn_outcomes(app)[:4]
+        assert [word for word, _style in drawn] == ["OK", "ERROR", "dropped", "OK"]
+        ok_dropped, error, dropped, ok_error = (style for _word, style in drawn)
+        assert contrast(error) >= contrast(ok_error) > 7
+        assert contrast(dropped) >= contrast(ok_dropped) > 7
+        assert error.reverse and dropped.reverse
+        assert not ok_error.reverse and not ok_dropped.reverse
+
+        on_cursor: list[float] = []
+        for row in range(1, 5):
+            table.move_cursor(row=row)
+            await settle_screen(app, pilot, "the cursor's row")
+            on_cursor.append(contrast(drawn_outcomes(app)[row - 1][1]))
+        ok, *failures, _ok = on_cursor
+        assert min(failures) >= ok
+
+
+def test_errors_only_keeps_what_failed_and_no_command_that_refused() -> None:
     errors = EventFilter(errors_only=True)
     failed = span(span_name="refresh", status="ERROR", error_type="Timeout")
     ok = span(span_name="refresh", status="OK")
@@ -901,5 +1012,9 @@ def test_errors_only_keeps_failed_spans_and_hook_runs_and_dropped_writes() -> No
     assert not kept(event(ok))
     assert kept(event(HookOutcome(result="failed", error_type="HookRecordError")))
     assert not kept(event(HookOutcome(result="succeeded")))
+    assert kept(command_ended("failed", "OSError"))
+    assert not kept(command_ended("succeeded"))
+    # A refusal is not counted as a failure.
+    assert not kept(command_ended("refused", "GitError"))
     recorded = SettledFilter(EventFilter(show="recorded"), "off")
     assert not recorded.accepts(event(ok, level="full"))

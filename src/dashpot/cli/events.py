@@ -141,7 +141,8 @@ def events_read(
             show_default=False,
             help=(
                 "only failures, as Errors only keeps on the Events tab: failed "
-                "spans, failed hook runs and events that could not be written"
+                "spans, hook runs and management commands, and events that "
+                "could not be written; a command that refused is not a failure"
             ),
         ),
     ] = False,

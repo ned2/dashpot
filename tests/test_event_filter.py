@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from datetime import timedelta
+from pathlib import Path
+from typing import get_args
 
 import pytest
 
@@ -11,12 +14,20 @@ from dashpot.core.event_filter import (
     LAST_REFRESH_REQUESTS,
     WINDOW_REQUESTS,
     EventFilter,
+    SettledFilter,
+    is_failure,
     program_commands,
     settle_filter,
 )
 from dashpot.core.event_log import EventLog
-from dashpot.core.runtime_events import RuntimeEvent
+from dashpot.core.runtime_events import (
+    EVENT_BODIES,
+    OutcomeResult,
+    RuntimeEvent,
+    read_runtime_event,
+)
 from dashpot.core.runtime_stats import command_program
+from test_event_log_files import varied_events
 from test_runtime_stats import (
     MIDDAY,
     Clock,
@@ -95,3 +106,34 @@ def test_only_a_failed_refresh_is_kept_as_one(failed: bool) -> None:
     started.end()
 
     assert len(kept(FAILED_REFRESHES, log)) == failed
+
+
+def test_no_line_is_ruled_out_whose_event_is_a_failure(tmp_path: Path) -> None:
+    result = "dashpot.outcome.result"
+    # Every event there is, spans that failed and that did not among them, and
+    # each that records a result with every result it can record.
+    varied_events(tmp_path)
+    lines = [
+        line if ending is None else {**line, result: ending}
+        for path in tmp_path.glob("*.jsonl")
+        for line in map(json.loads, path.read_text().splitlines())
+        for ending in (get_args(OutcomeResult) if result in line else (None,))
+    ]
+    may_accept = SettledFilter(EventFilter(errors_only=True)).may_accept
+    failed: set[tuple[str, object]] = set()
+    for fields in lines:
+        read = read_runtime_event(json.dumps(fields))
+        assert read is not None
+        # It rules out no failure, and every event that is none.
+        assert may_accept(fields) == is_failure(read), fields
+        if is_failure(read):
+            failed.add((read.body.name, fields.get(result)))
+
+    # An event added later joins through ``varied_events``.
+    assert {fields["event.name"] for fields in lines} == EVENT_BODIES.keys()
+    assert failed == {
+        ("span", None),
+        ("event_log.write_failed", None),
+        ("hook.outcome", "failed"),
+        ("command.outcome", "failed"),
+    }
