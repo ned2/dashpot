@@ -222,6 +222,7 @@ def test_without_a_run_base_a_source_main_removed_still_counts(
     assert out.endswith(
         "  not changed by this PR; with no recorded base, main's part is unknown: "
         "src/dashpot/settled.py (now removed)\n"
+        "Hashed names not checked:\n"
         "  not found in the checkout: elsewhere.mjs\n"
     )
 
@@ -269,7 +270,114 @@ def test_a_source_gone_from_the_checkout_is_named_with_its_origin(
 
     out = capsys.readouterr().out
     assert "  changed by this PR: src/dashpot/settled.py (now removed)\n" in out
-    assert out.endswith("  not found in the checkout: helper.mjs\n")
+    assert out.endswith(
+        "  changed by main since the run's base: src/dashpot/theirs.py\n"
+        "Hashed names not checked:\n"
+        "  not found in the checkout: helper.mjs\n"
+    )
+
+
+@pytest.mark.parametrize("present", [False, True], ids=["absent", "present"])
+@pytest.mark.parametrize("based", [False, True], ids=["no-run-base", "run-base"])
+def test_names_outside_the_repository_are_listed_and_never_read(
+    checkout, monkeypatch, capsys, present, based
+):
+    # Above the repository from every directory a name can be relative to.
+    relative = "../../../../outside.mjs"
+    absolute = str(checkout.root.parent / "outside.mjs")
+    if present:
+        write(checkout.root.parent, "outside.mjs", "// changed since the run\n")
+    first = environment(**({"head": checkout.run_head} if based else {}))
+    first["experimentSHA256"] = {
+        relative: sha("// as the run read it\n"),
+        absolute: sha("// as the run read it\n"),
+    }
+    record_trace(checkout.root, first)
+    fake_node(monkeypatch, strict=uncaught("drift"))
+    read = []
+    digest = trace_drift.digest
+    monkeypatch.setattr(
+        trace_drift, "digest", lambda path: read.append(path) or digest(path)
+    )
+
+    assert check() == 1
+
+    captured = capsys.readouterr()
+    assert captured.err == ""
+    drifted, unchecked = captured.out.split("Hashed names not checked:\n")
+    assert "  changed by this PR: src/dashpot/ours.py\n" in drifted
+    assert "outside" not in drifted
+    assert unchecked == (
+        f"  outside the repository: {relative}\n  outside the repository: {absolute}\n"
+    )
+    assert read
+    assert all(path.is_relative_to(checkout.root) for path in read)
+
+
+def test_a_name_outside_the_repository_does_not_decide_the_verdict(
+    checkout, monkeypatch, capsys
+):
+    write(checkout.root, VERIFIER, PLAIN_VERIFIER)
+    write(checkout.root.parent, "outside.mjs", "// changed since the run\n")
+    outside = str(checkout.root.parent / "outside.mjs")
+    first = environment()
+    first["sourceSHA256"] = {
+        "run.mjs": sha("// runner\n"),
+        outside: sha("// as the run read it\n"),
+    }
+    record_trace(checkout.root, first)
+    fake_node(monkeypatch)
+
+    assert check() == 0
+
+    assert capsys.readouterr().out.endswith(
+        "every source found matches the run's.\n"
+        "Hashed names not checked:\n"
+        f"  outside the repository: {outside}\n"
+    )
+
+
+def test_a_plain_failure_with_names_not_checked_does_not_rule_out_drift(
+    checkout, monkeypatch, capsys
+):
+    first = environment(dashpot={"head": checkout.run_head})
+    first["sourceSHA256"] = {
+        "run.mjs": sha("// runner\n"),
+        "elsewhere.mjs": sha("// another experiment's helper\n"),
+    }
+    record_trace(checkout.root, first)
+    fake_node(monkeypatch, strict=uncaught("a claim"), lenient=uncaught("a claim"))
+
+    assert check() == 1
+
+    out = capsys.readouterr().out
+    assert out.endswith(
+        "No hashed source this wrapper checked differs from the run's; "
+        "it cannot speak for the names not checked.\n"
+        "Hashed names not checked:\n"
+        "  not found in the checkout: elsewhere.mjs\n"
+    )
+    assert "not drift" not in out
+
+
+def test_a_sibling_experiments_helper_is_compared_by_its_repository_path(
+    checkout, monkeypatch, capsys
+):
+    helper = "scripts/experiments/claude-1/helper.mjs"
+    write(checkout.root, helper, "// changed by the PR\n")
+    commit(checkout.root, "Change the sibling's helper")
+    first = environment(dashpot={"head": checkout.run_head})
+    first["sourceSHA256"] = {
+        "../claude-1/helper.mjs": sha("// as the run read it\n"),
+    }
+    record_trace(checkout.root, first)
+    fake_node(monkeypatch, strict=uncaught("drift"))
+
+    assert check() == 1
+
+    assert capsys.readouterr().out.endswith(
+        f"Drifted sources:\n  changed by this PR: {helper}\n"
+    )
 
 
 def test_a_strict_failure_with_no_drift_is_not_reported_as_drift(
@@ -347,7 +455,7 @@ def test_a_verifier_without_strict_passes_when_every_found_source_matches(
     assert capsys.readouterr().out == (
         "ok - claim\n"
         "The verifier takes no --strict; every source found matches the run's.\n"
-        "Hashed names not found in the checkout, so not checked:\n"
+        "Hashed names not checked:\n"
         "  not found in the checkout: elsewhere.mjs\n"
     )
 

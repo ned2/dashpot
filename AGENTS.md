@@ -487,8 +487,9 @@ In this Repository:
   sessions, so never delete either wholesale. Read process arguments with
   `ps -ww`.
 - A measurement runs once the code it measures has settled, and is re-run
-  when a review fix changes a source its trace hashes. Before merging a PR
-  that commits a trace, check its hashes against the PR head with
+  when a review fix changes a source its trace hashes. Check the hashes of
+  each trace a PR commits against the PR head before requesting review, again
+  after every later fix or rebase, and before merging, with
   `uv run python scripts/trace_drift.py <verify.mjs> <trace> [verifier
   argument ...]`. It runs the verifier with `--strict`; where the verifier
   takes no such flag, it runs it plainly and compares the trace's hashes

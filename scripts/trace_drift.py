@@ -36,35 +36,41 @@ COMMIT = re.compile(r"[0-9a-f]{40}")
 UNCAUGHT = re.compile(r"^(?:\w*Error)(?: \[[A-Z_]+\])?: (.+)$")
 STACK_FRAME = re.compile(r"^\s+at ")
 
-Origin = Literal["this PR", "main", "neither", "unknown", "missing"]
+Origin = Literal["this PR", "main", "neither", "unknown", "missing", "outside"]
 ORIGIN_LABELS: dict[Origin, str] = {
     "this PR": "changed by this PR",
     "main": "changed by main since the run's base",
     "neither": "changed by neither this PR nor main since the run's base",
     "unknown": "not changed by this PR; with no recorded base, main's part is unknown",
     "missing": "not found in the checkout",
+    "outside": "outside the repository",
 }
+# A name of these origins was never compared with the run's hash, so it is
+# listed apart from the drifted sources and does not decide the verdict.
+NOT_CHECKED: frozenset[Origin] = frozenset({"missing", "outside"})
+UNCHECKED_HEADING = "Hashed names not checked:"
 
 
 @dataclass(frozen=True, slots=True)
 class Hashed:
-    """A source the trace hashed that the checkout no longer matches."""
+    """A hashed name the checkout does not match, or does not hold."""
 
     name: str
     # The repository paths the hashed name can mean: the one found, or every
-    # candidate when none exists.
+    # candidate when none exists. Empty when the name lies outside the
+    # repository.
     paths: tuple[str, ...]
     found: bool
 
 
 @dataclass(frozen=True, slots=True)
 class Drift:
-    """A hashed source whose current content differs from the run's."""
+    """A hashed name, with why it differs from the run or was not checked."""
 
     name: str
     origin: Origin
-    # False when the source is gone from the checkout: moved, removed, or
-    # named relative to a directory this wrapper does not know.
+    # False when the source is not in the checkout: moved, removed, outside the
+    # repository, or named relative to a directory this wrapper does not know.
     found: bool
 
 
@@ -183,7 +189,9 @@ def candidates(root: Path, verifier: Path, name: str) -> tuple[str, ...]:
 
     Runners name Dashpot's sources from the checkout root, their own helpers
     from the experiment's directory, a sibling experiment's helpers from
-    ``scripts/experiments``, and a publisher's sources from the package.
+    ``scripts/experiments``, and a publisher's sources from the package. Each
+    path is normalised, so it compares with the paths Git names. One that
+    leaves the repository is dropped, so a name wholly outside it has none.
     """
     experiment = verifier.resolve().parent.relative_to(root.resolve())
     bases = [
@@ -192,7 +200,14 @@ def candidates(root: Path, verifier: Path, name: str) -> tuple[str, ...]:
         PurePosixPath("scripts", "experiments"),
         PurePosixPath("src", "dashpot"),
     ]
-    return tuple(dict.fromkeys((base / name).as_posix() for base in bases))
+    paths = [Path(os.path.normpath(root / base / name)) for base in bases]
+    return tuple(
+        dict.fromkeys(
+            path.relative_to(root).as_posix()
+            for path in paths
+            if path.is_relative_to(root)
+        )
+    )
 
 
 def digest(path: Path) -> str:
@@ -211,7 +226,7 @@ def digest(path: Path) -> str:
 
 
 def drifted(root: Path, verifier: Path, environment: dict[str, object]) -> list[Hashed]:
-    """Each hashed source that differs from the run, with the paths it can mean."""
+    """Each hashed name the checkout does not match, with the paths it can mean."""
     by_name: dict[str, Hashed] = {}
     for name, recorded in hashed_sources(environment):
         paths = candidates(root, verifier, name)
@@ -264,6 +279,9 @@ def classify(
     from_main = changed_names(root, since, pr_base)
     drift: list[Drift] = []
     for item in drifted(root, verifier, environment):
+        if not item.paths:
+            drift.append(Drift(item.name, "outside", found=False))
+            continue
         origin: Origin = (
             "this PR"
             if touches(own, item.paths)
@@ -334,13 +352,14 @@ def report(
         return 0
     base, since, drift = classify(root, verifier, environment_record(trace), main)
     # A name found nowhere was hashed relative to a directory this wrapper
-    # cannot know, such as another experiment's runner: it is listed, but it
-    # does not decide the verdict.
-    checked = [item for item in drift if item.origin != "missing"]
+    # cannot know, such as another experiment's runner, or lies outside the
+    # repository.
+    checked = [item for item in drift if item.origin not in NOT_CHECKED]
+    unchecked = [item for item in drift if item.origin in NOT_CHECKED]
     if not strict and result.returncode == 0 and not checked:
         sys.stdout.write(result.stdout)
         print("The verifier takes no --strict; every source found matches the run's.")
-        print_drift(drift, "Hashed names not found in the checkout, so not checked:")
+        print_drift(unchecked, UNCHECKED_HEADING)
         return 0
     # Whether the failure is a verifier failure rather than a strict-only one.
     failed_plainly = not strict
@@ -370,21 +389,28 @@ def report(
             "The trace records no run base this checkout has, so the run's base "
             f"is taken as the merge-base of HEAD and {main}: {base.commit}."
         )
-    if failed_plainly and not checked:
+    if failed_plainly and unchecked and not checked:
+        print(
+            "No hashed source this wrapper checked differs from the run's; "
+            "it cannot speak for the names not checked."
+        )
+    elif failed_plainly and not checked:
         print("No hashed source differs from the run's, so the failure is not drift.")
-    print_drift(drift, "Drifted sources:")
+    print_drift(checked, "Drifted sources:")
+    print_drift(unchecked, UNCHECKED_HEADING)
     return 1
 
 
 def print_drift(drift: Sequence[Drift], heading: str) -> None:
-    """List drifted sources under a heading, grouped by origin, if there are any."""
+    """List hashed names under a heading, grouped by origin, if there are any."""
     if not drift:
         return
     print(heading)
     for origin, label in ORIGIN_LABELS.items():
         for item in drift:
             if item.origin == origin:
-                note = "" if item.found or origin == "missing" else " (now removed)"
+                gone = not item.found and origin not in NOT_CHECKED
+                note = " (now removed)" if gone else ""
                 print(f"  {label}: {item.name}{note}")
 
 
