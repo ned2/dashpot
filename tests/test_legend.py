@@ -409,7 +409,7 @@ def test_section_text_renders_symbols_in_their_colour() -> None:
     )
 
     severity = legend.LEGEND[-1]
-    themed = legend.section_text(severity, dark=True, theme={"error": "#ff0000"})
+    themed = legend.section_text(severity, dark=True, theme={"text": "#ff0000"})
     assert str(themed.spans[0].style) == "#ff0000"
 
 

@@ -10,12 +10,15 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import math
 import os
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, Protocol
 
 from pydantic import BaseModel
+from rich.color import Color
+from rich.style import Style
 
 from dashpot.core.harness_names import ACCEPTED_RELEASES, Harness
 from dashpot.core.issue_profile import IssueProfile, conform_issue
@@ -123,6 +126,21 @@ def required[T](value: T | None) -> T:
     """Fail the test rather than dereference an absent value."""
     assert value is not None
     return value
+
+
+def contrast(style: Style) -> float:
+    """The WCAG contrast ratio of a style's two colours, whichever is on top."""
+
+    def luminance(color: Color | None) -> float:
+        assert color is not None and color.triplet is not None
+        red, green, blue = (
+            part / 12.92 if part <= 0.04045 else math.pow((part + 0.055) / 1.055, 2.4)
+            for part in color.triplet.normalized
+        )
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    darker, lighter = sorted((luminance(style.color), luminance(style.bgcolor)))
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 def snapshot_of(project: ProjectObservation | None) -> ProjectSnapshot:

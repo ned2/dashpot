@@ -301,6 +301,13 @@ Textual only ever widens a column
 ([issue #6247](https://github.com/Textualize/textual/issues/6247)) and a
 stale width from rows no longer shown would otherwise eat the surplus.
 
+`DataTable` measures new cells while idle. When it draws a frame first, it
+can keep showing lines cut to the old widths
+([Textualize/textual#6740](https://github.com/Textualize/textual/issues/6740),
+open as of Textual 8.2.8). [`focus_table.py`](../src/dashpot/ui/focus_table.py)
+therefore remembers the widths it last drew, and redraws after a measurement
+only when they differ. Remove that once a Textual release fixes it.
+
 Do not use the prototype's current `work:<project-index>:<item-index>` keys. They
 identify presentation positions, so a refresh which inserts or reorders work can
 silently move the user's selection to another Issue.
@@ -404,6 +411,18 @@ This is the shape Textual's own `ToastRack` uses (`layer:`, `dock: bottom`,
 
 Durable detail stays in the flow: `#diagnostics` sits below the body, because up
 to five rows of it overlaying the panes would hide more than it told.
+
+Put a severity's colour behind text, not in it. In the two default themes
+`$error` text is drawn at 3.1 (dark) and 3.8 (light) to 1 on `$surface`, and
+`$warning` text at 8.5 and 1.4, where WCAG asks for 4.5. `NO_COLOR` makes each
+colour a grey of the same brightness, which takes `$error` to 2.4 on the dark
+theme. `$text` on `$error-muted` or `$warning-muted` is at least 7.8 in both
+themes, with or without `NO_COLOR`, and above 5 in every other theme the palette
+offers except the ANSI ones. Those have no muted colours, only the terminal's
+own solid ones, so there the text keeps the severity's colour. `$text` on `$error`
+itself is drawn at 4.47, so the alert line uses `color: auto` there (5.4).
+[`test_readout_contrast.py`](../tests/test_readout_contrast.py) measures what is
+drawn.
 
 `App.notify()` supports information, warning, and error severities and is
 thread-safe, although posting a result message keeps this app's updates in one

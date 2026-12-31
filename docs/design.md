@@ -244,8 +244,8 @@ starts, is shown as information. The alert is
 derived from current observations and clears itself on recovery; toasts are
 reserved for manual-refresh, Remote Fetch, and Cleanup outcomes (an automatic
 tick's failure or recovery changes the alert and Diagnostics only), and Diagnostics keeps
-the durable detail: the box takes no space while it is empty and is coloured
-by the most severe line it holds. Headless JSON runs a coordinated barrier
+the durable detail: the box takes no space while it is empty, and its
+background takes the colour of the most severe line it holds. Headless JSON runs a coordinated barrier
 over every key and serializes the store's `checkpoint()`, so it remains one
 complete snapshot. Collection happens off the UI thread, and the table is
 reconciled by stable row keys.

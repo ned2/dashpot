@@ -27,11 +27,12 @@ from .glyphs import Glyph
 AlertSeverity = Literal["error", "warning", "info"]
 
 SEVERITY_RANK: dict[AlertSeverity, int] = {"error": 0, "warning": 1, "info": 2}
-# The alert line and the Diagnostics box share one severity vocabulary; the
-# colour comes from the stylesheet of whichever box shows the line.
+# The alert line and the Diagnostics box share one severity vocabulary. The
+# stylesheet of whichever box shows the line puts an error's or a warning's
+# colour behind it, so the symbol has the text's own.
 SEVERITY_GLYPH: dict[AlertSeverity, Glyph] = {
-    "error": Glyph("✖", "error", theme_color="error"),
-    "warning": Glyph("⚠", "warning", theme_color="warning"),
+    "error": Glyph("✖", "error", theme_color="text"),
+    "warning": Glyph("⚠", "warning", theme_color="text"),
     "info": Glyph(
         "↻", "an observation, reported without alarm", theme_color="text-muted"
     ),

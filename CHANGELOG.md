@@ -255,6 +255,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   one. **Errors only** and `dashpot events --errors-only` now keep a command that
   failed, but not one that refused. Failures there are marked in reverse video
   instead of red, so they are readable with `NO_COLOR` set.
+- Read the dashboard's Diagnostics in both default themes, with or without
+  `NO_COLOR`. An error or a warning now colours the box behind its text instead
+  of the text, which was faint in red and nearly invisible in the light theme's
+  yellow.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, harness, Issue, Project, kind of
   event, failure, time or level, with or without what ran outside every

@@ -90,9 +90,9 @@ async def settled_header_offsets(
     reaches that paint a few frames after the table reports it. The offsets
     are therefore read the way a hover reads them rather than summed from
     the columns' widths: Textual can paint a redeclared table's header
-    before it measures the cells, and that header keeps its labels' widths
-    while the columns report their measured ones, until the table next
-    redraws it, as the first hover does. Read them again before each hover.
+    before it measures the cells, and the columns report their measured
+    widths a frame before the table redraws it. Read them again before each
+    hover.
     """
     cells = await settled(pilot, lambda: painted_headers(pilot.app, table), what)
     # Every column is painted once, in order, before any is hovered.
@@ -349,8 +349,8 @@ async def test_a_header_painted_before_its_cells_are_measured_explains_its_colum
     """The help is the column's under the mouse, wherever the header is painted.
 
     Textual paints a redeclared table's header at its labels' widths when it
-    paints before measuring the new row, and keeps that header, while the
-    columns report their measured widths, until it next redraws the table.
+    paints before measuring the new row. The table then redraws it at the
+    measured widths.
     """
     columns = [("A", "the first"), ("B", "the second"), ("C", "the third")]
     app = TableApp(columns)
