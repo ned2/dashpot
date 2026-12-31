@@ -153,7 +153,9 @@ person across their Arcs. Dashpot needs no person field for this.
 - **A `--bg` Lead with sub-agent Workers** on Claude Code, which may give
   Lead-independent lifetime with no Dashpot change. Not decided: it is tried
   alongside the pilot, to learn whether a backgrounded Lead whose turn has
-  ended is evicted while its Sub-agents run.
+  ended is evicted while its Sub-agents run. The
+  [note below](#a-background-lead-is-not-evicted-while-its-sub-agents-work--2026-12-31)
+  has the answer.
 
 ## Consequences
 
@@ -170,3 +172,26 @@ person across their Arcs. Dashpot needs no person field for this.
   its Workers stay background Sub-agents on every harness, with root-session
   Workers qualified one harness at a time, and each Arc names an accountable
   person against whom the Worker ceiling is counted.
+
+## A background Lead is not evicted while its Sub-agents work — 2026-12-31
+
+[#937](https://github.com/ned2/dashpot/issues/937) measured the `--bg` Lead of
+the considered options on Claude Code 2.1.358, with a loopback model
+([measurement](../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358)).
+A Lead with no client attached, whose turn had ended, kept its process for the
+75 minutes its one Sub-agent worked, while an idle session beside it was retired
+after 61. The Sub-agent's end woke the Lead. When the Lead's process was killed,
+its supervisor started the session again and the same Sub-agent went on, without
+the result of the command it had been running. Dashpot kept the Lead's Agent Run
+and the Worker Assignment. The run was orphaned for the 11 s until the session
+was back.
+
+So on Claude Code a `--bg` Lead needs no terminal for its sub-agent Workers to
+go on, and Dashpot needs no change for it. Their life still depends on the
+Lead's session: `claude stop` or `claude rm` on the Lead stops them, as
+[#419](../spikes/claude-code-worker-mechanics-spike.md) measured on 2.1.287 and
+again on 2.1.358. Each case here ran once, with permission prompts bypassed. Not measured are a real
+model leading an Arc this way, several Workers to a Lead, a permission posture
+that parks a `--bg` Lead, and a supervisor that ends or is updated while they
+work. The decision above stands. What this means for the pilot is the
+maintainer's to judge on [#533](https://github.com/ned2/dashpot/issues/533).

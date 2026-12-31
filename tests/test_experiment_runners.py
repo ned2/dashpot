@@ -14,7 +14,9 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -174,6 +176,55 @@ def test_python_experiment_imports_resolve(experiment: Path) -> None:
 @pytest.mark.parametrize("runner", RUNNERS, ids=_label)
 def test_runner_sources_exist(runner: Path) -> None:
     assert missing_sources(runner.read_text(), runner.parent) == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+@pytest.mark.parametrize(
+    "directory", [None, "", "/tmp", "/var/tmp/", "/dev/shm", "/run"]
+)
+def test_the_claude_code_acceptance_runner_refuses_a_tmpdir_it_cannot_scrub(
+    directory: str | None,
+) -> None:
+    # The runner removes its TMPDIR's path from the trace. A shared directory's
+    # name, or one too short, would match all through the trace instead (#721).
+    environment = {
+        name: value for name, value in os.environ.items() if name != "TMPDIR"
+    }
+    if directory is not None:
+        environment["TMPDIR"] = directory
+    shared = Path(directory or "/tmp")
+    fixtures = set(shared.glob("dashpot-claude-162-*"))
+
+    result = subprocess.run(
+        ["node", str(EXPERIMENTS / "claude-162" / "run.mjs")],
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode != 0
+    assert "Set TMPDIR to a private directory" in result.stderr
+    # It says so before it creates its fixture, whose path it prints.
+    assert result.stdout == ""
+    assert set(shared.glob("dashpot-claude-162-*")) == fixtures
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs Node.js")
+def test_the_claude_code_acceptance_runner_accepts_a_private_tmpdir(
+    tmp_path: Path,
+) -> None:
+    result = subprocess.run(
+        ["node", str(EXPERIMENTS / "claude-162" / "run.mjs")],
+        env={**os.environ, "TMPDIR": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    # Past the guard, it stops for want of the binary it was not given.
+    assert "Pass the absolute path to the Claude Code binary" in result.stderr
+    assert "Set TMPDIR" not in result.stderr
 
 
 def test_every_subscription_read_is_run() -> None:

@@ -801,8 +801,10 @@ Each supported harness release is pinned by an acceptance run: a runner that dri
   [verifier](scripts/experiments/claude-162/verify.mjs),
   [trace](docs/spikes/measurements/issue-162-claude-2.1.358-trace.jsonl) and
   [idle-eviction trace](docs/spikes/measurements/issue-162-claude-2.1.358-idle-trace.jsonl),
-  and a [session-ends trace](docs/spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz)
-  of how a `--bg` session ends
+  a [session-ends trace](docs/spikes/measurements/issue-530-claude-2.1.358-trace.jsonl.gz)
+  of how a `--bg` session ends, and a
+  [background-Lead trace](docs/spikes/measurements/issue-937-claude-2.1.358-trace.jsonl.gz)
+  of one whose sub-agents outlast its turn
   ([supported modes](docs/agent-sessions.md#claude-code-hosting-modes)).
 - **OpenCode 2.7.0**: [runner](scripts/experiments/opencode-163/run.mjs) and
   [verifier](scripts/experiments/opencode-163/verify.mjs),
@@ -838,9 +840,9 @@ expects the last verified release, except `codex-678`'s verifier, which expects
 | OpenCode | [`opencode-423`](scripts/experiments/opencode-423/run.mjs) | `<opencode> <release>` | `<trace> <release>` | 2 minutes |
 
 Do both Codex runs: `codex-678` found both breaks in Codex 0.180.0, which
-`codex-161` passed on. Claude Code's idle-eviction run takes an hour more, and
-its session-ends run about 11 minutes; both can wait until the release is to
-become the last verified one.
+`codex-161` passed on. Claude Code's idle-eviction run takes an hour more, its
+session-ends run about 11 minutes and its background-Lead run about 80; all
+three can wait until the release is to become the last verified one.
 
 Name each executable by its absolute path, in the directory its own installer
 gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`

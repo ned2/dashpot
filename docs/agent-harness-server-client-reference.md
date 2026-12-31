@@ -264,6 +264,10 @@ and keeping both sides' entries resolves it
   (2026-12-31): which Bash calls run a hook with an `if`, how Dashpot's refuses
   a sub-agent's `dashpot work` commands and no other's, what the model is shown,
   and what a hook that fails lets through.
+- The [#937 run](#background-leads-and-their-sub-agents-at-21358) on `2.1.358`
+  (2026-12-31), through Dashpot's real publisher: whether a `--bg` session whose
+  turn has ended keeps its process for 75 minutes while a sub-agent works, and
+  what becomes of a sub-agent when that process is killed.
 
 ### OpenCode evidence
 
@@ -1739,7 +1743,8 @@ account was not used
 
 Each background session has its own Claude Code process. Attached terminals
 can leave without stopping it. An unattached idle worker may stop after about
-an hour and later resume its retained conversation. Supervisor replacement with
+an hour and later resume its retained conversation. One with a sub-agent at work
+[is not idle](#background-leads-and-their-sub-agents-at-21358). Supervisor replacement with
 `claude daemon stop --any --keep-workers` preserves workers; omitting
 `--keep-workers` stops them. `CLAUDE_CONFIG_DIR` selects separate supervisor state.
 [Supervisor contract](https://code.claude.com/docs/en/agent-view#the-supervisor-process)
@@ -2311,8 +2316,9 @@ below against the retained
 modules it exercised. The runner refuses to start inside a Claude Code
 session, so launch it from a plain shell or with `setsid -f`; it creates its
 own `claude` launcher symlink from the executable it is given. `TMPDIR` must
-name a private directory, not `/tmp` itself, because the runner scrubs that
-directory's path from the trace:
+name a private directory, because the runner scrubs that directory's path from
+the trace. It refuses to start without one, with a shared one such as `/tmp`,
+or with one whose path is under five characters:
 
 ```bash
 TMPDIR=<private dir> node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
@@ -2556,6 +2562,78 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-53
   worker that published a `SessionEnd` ended 30 s after it, and a client's
   ended at once
   ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
+
+### Background Leads and their sub-agents at 2.1.358
+
+[Issue #937](https://github.com/ned2/dashpot/issues/937) asked whether a
+`claude --bg` session keeps working for its sub-agents once its own turn is
+over. The [Claude Code acceptance runner](../scripts/experiments/claude-162/run.mjs),
+started with `SPIKE_BACKGROUND_LEAD_MINUTES=75` on Linux on 2026-12-31, ran
+sessions that each did what a Lead of the execute-issues skill does: bind an
+Issue, start a background sub-agent, assign it to another Issue and end the
+turn. Hooks and commands went through Dashpot's real publisher, under an
+isolated configuration, a loopback Messages API and
+`--dangerously-skip-permissions`. Each session had one sub-agent, and each case
+ran once. The verifier checks this section against the
+[trace](spikes/measurements/issue-937-claude-2.1.358-trace.jsonl.gz), whose
+SHA-256 is, uncompressed,
+`4ab87590768a0adec7bc0dd3d6334d0ab70e72c585bc00d5ff564f69eaca140f`:
+
+```bash
+TMPDIR=<private dir> SPIKE_BACKGROUND_LEAD_MINUTES=75 setsid -f node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
+node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-937-claude-2.1.358-trace.jsonl.gz
+```
+
+A sub-agent that works keeps its session's process, and so does a command a
+sub-agent left running. No client was attached to any session while it was
+measured, and the laptop did not sleep.
+
+- **An idle session went after an hour.** A bound session with nothing to do
+  was retired 61 minutes after its `Stop`, under the same supervisor and at the
+  same time as the sessions below went on. The supervisor's log says
+  `bg retire <job>: idle-prompt, idle 61m`.
+- **A sub-agent that ran 75 commands of a minute each,** one after another,
+  worked for over 75 minutes after its session's turn ended. The session kept
+  its process throughout. The sub-agent's end woke it: a `UserPromptSubmit`
+  and a turn of its own followed within 5 s, with a notice that the task was
+  `completed`.
+- **A sub-agent whose one command ran 75 minutes** did not wait for it in the
+  foreground. Claude Code moved the command to the background after 180 s,
+  though the runner gives each call a `timeout` of ten minutes. The sub-agent then
+  stopped, which woke its session with a notice that the task was `completed`
+  while its command still ran, as
+  [measured before](#sub-agents-waiting-on-their-own-background-work-at-21358).
+  With no turn of either running, the session kept its process for over 70
+  minutes more. The command's end started the same sub-agent again, and that
+  one's end woke the session a second time.
+- **What Dashpot showed.** Every poll, 30 s apart, showed both sessions' runs,
+  never orphaned. The first sub-agent was listed as working and its session as
+  running until it stopped. The second session read waiting once the
+  command was in the background, and its sub-agent was not listed
+  ([ADR 0188](adr/0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)).
+- **When the session's process ends.** Two more sessions had their process sent
+  SIGKILL and SIGTERM while a sub-agent ran a command. Their supervisor started
+  each again in a new process about 11 s later. That process started the
+  same sub-agent again, under the same `agent_id` and with no prompt, and the
+  sub-agent went on to finish its work, which woke the session.
+- **It does not get the result of the command it was running.** It gets an error
+  that says the call was interrupted and its outcome is unknown, or, after
+  SIGTERM, that the command was killed. After SIGTERM the command was gone. After SIGKILL
+  it ran on to its end, beside the next one the sub-agent started.
+- **What Dashpot showed of that.** Until the session was back, its run was
+  orphaned and the sub-agent was not listed. From then on the run went on under
+  the new process, still bound, and the sub-agent was listed with its Worker
+  Assignment.
+
+**Not measured:** a real model, which must decide for itself what to do about
+an interrupted command; a machine that sleeps or runs short of memory, which
+the [supervisor contract](https://code.claude.com/docs/en/agent-view#the-supervisor-process)
+says can also stop a session; a process that ends while its sub-agent waits on
+a background command; a supervisor that ends or is updated while sub-agents
+work; a permission prompt; a client that attaches and leaves while a sub-agent
+works; and more than one sub-agent to a session. Stopping a `--bg` session
+with `claude stop` or `claude rm` stops its sub-agents, as
+[measured at 2.1.287 and 2.1.358](spikes/claude-code-worker-mechanics-spike.md#7-interruption-and-session-end-or-delete).
 
 ### How a headless client exits at 2.1.358
 
