@@ -576,6 +576,8 @@ def _leave_running(
     command ended before a helper it started.
     """
     overdue = time.monotonic() - started >= LOGIN_RENEWAL_TIME
+    # Nothing is sent for a command already reaped, though a helper may live on.
+    group_asked = overdue and process.returncode is None
     if overdue or PurePath(program).name != "gh":
         _signal(process, signal.SIGTERM, group=overdue)
         await_exit_unreaped(process, STOP_GRACE)
@@ -584,7 +586,7 @@ def _leave_running(
             stream.close()
     runs_on = process.poll() is None
     if runs_on or _group_runs(process):
-        left_running.add(process, started=started)
+        left_running.add(process, started=started, group_asked=group_asked)
     return runs_on
 
 
@@ -655,13 +657,23 @@ class LeftRunning:
                 code="command-not-started",
             )
 
-    def add(self, process: subprocess.Popen[bytes], *, started: float) -> None:
-        """Look after ``process`` until it ends."""
-        now = time.monotonic()
-        due = started + LOGIN_RENEWAL_TIME
+    def add(
+        self, process: subprocess.Popen[bytes], *, started: float, group_asked: bool
+    ) -> None:
+        """Look after ``process`` until it ends.
+
+        ``group_asked`` says its whole group was already asked to stop, which
+        then has the usual pause before it is asked again. The caller says so,
+        since the clock cannot: the time may have passed after the caller chose
+        not to ask. A group not yet asked is asked as soon as it is overdue.
+        """
+        ask_at = (
+            time.monotonic() + _LEFT_ASK_AGAIN
+            if group_asked
+            else started + LOGIN_RENEWAL_TIME
+        )
         with self._lock:
-            # One asked already has the usual pause before it is asked again.
-            self._ask_at[process] = due if now < due else now + _LEFT_ASK_AGAIN
+            self._ask_at[process] = ask_at
             if self._watching:
                 return
             self._watching = True
