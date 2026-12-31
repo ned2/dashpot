@@ -622,7 +622,8 @@ the Events tab: failed spans, hook runs and management commands, and events that
 could not be written. A management command that refused is not counted as a
 failure. A refusal is any command Dashpot ended with its own message, including
 one GitHub or Git caused, so to find why a command did nothing, read
-`--kind command.outcome` as well. `--repository-only` leaves out the
+`--kind command.outcome` as well. The exception is an `integrate` that failed
+part-way through installing or removing a harness, which is a failure. `--repository-only` leaves out the
 machine-local fallback, which holds what ran outside every configured checkout,
 wherever on this machine; outside a Repository there is then nothing to read. An
 event must pass every filter given.
@@ -1051,7 +1052,9 @@ and [2.1.358](agent-harness-server-client-reference.md#credentials-at-21358).
   | Start the daemon, and any launch that runs in its own client, from a terminal under `umask 077` | Only you can read the files | The token is still on disk, files the agent creates are private too, and a later `daemon restart` from a terminal with another umask undoes it |
   | Set `shell_snapshot = false` under `[features]` in Codex's `config.toml` | New threads write no file | Every command runs your login files, and loses what only `.bashrc` exports if `.profile` does not source it. Files already there stay until you delete them |
 
-  No file mode stops the agent's own sandboxed commands from reading a
+  `dashpot integrate codex --status`
+  [warns of a file that exposes a token](#codexs-shell-snapshots). No file mode
+  stops the agent's own sandboxed commands from reading a
   snapshot. Excluding the variable in Codex's configuration, which by default
   keeps names containing `KEY`, `SECRET` or `TOKEN`, also takes it from `gh`.
 - **Codex's daemon and Claude Code's supervisor keep the token they started
@@ -1819,6 +1822,51 @@ Repository. These are not counted:
 
 While `event_level` is `off`, `--status` says nothing of failed runs, older ones
 included.
+
+### Codex's shell snapshots
+
+Codex saves the environment each thread starts with to a file in
+`$CODEX_HOME/shell_snapshots`, tokens included
+([what that risks](#risks-in-each-harness)). `dashpot integrate codex --status`
+warns, on one line for each, when files there that hold a credential:
+
+- **can be read by other users of the machine**: the file lets everyone read
+  it, and every directory above it lets everyone through. `chmod 700` the
+  `shell_snapshots` directory, with the command the line gives;
+- **could not have been written by any running Codex process seen here**: the
+  file is older than every one of yours, as when a Codex process was killed.
+  Codex removes such a file only when another thread writes a snapshot, and
+  only once its own thread's conversation is missing or three days unchanged.
+  To clear them yourself, close every Codex session, run `codex app-server
+  daemon stop`, and delete the files that are still in the directory.
+
+```text
+2 Codex shell snapshots in /home/example/.codex/shell_snapshots hold GH_TOKEN (mode 0644, 0664), and other users of this machine can read them: run 'chmod 700 /home/example/.codex/shell_snapshots'; see "Risks in each harness": https://github.com/ned2/dashpot/blob/main/docs/installation.md#risks-in-each-harness
+```
+
+A credential is a variable that has a value and whose name contains `KEY`,
+`SECRET` or `TOKEN`. The line gives names and file modes, never a value, and the
+Event Log gets neither. Dashpot changes nothing, opens only a file that one of
+the two conditions may apply to, and does not change the exit status. If a token
+was exposed, replace it.
+
+No warning is not proof that nothing is exposed. The check does not see:
+
+- a credential under another name, such as `DATABASE_URL`;
+- access given to a group, or by an access control list, so a file that a
+  shared group can read gets no warning;
+- a variable whose value is empty, which it passes over as holding nothing;
+- a Codex that is not integrated, when `dashpot integrate --status` names no
+  harness: it gets one line, and its snapshots are not checked;
+- a file left behind that is newer than your oldest running Codex process, as
+  after its thread was resumed on the same daemon.
+
+The second warning can be wrong if a Codex in a container shares the directory:
+its processes may not be seen, so check before you delete. **Could not tell**
+says what was not checked, and why: a directory or file that cannot be read, a
+file in a form Dashpot does not know, more than 1000 files, 4 MiB in one file or
+64 MiB in all, or processes that cannot be listed, as inside a sandbox
+([ADR 0261](adr/0261-warn-when-a-codex-shell-snapshot-exposes-a-credential.md)).
 
 ### Approve Codex's hooks
 

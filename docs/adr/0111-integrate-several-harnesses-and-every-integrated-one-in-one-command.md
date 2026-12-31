@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0197-record-the-hook-events-integrate-registers.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md
+amended-by: 0197-record-the-hook-events-integrate-registers.md, 0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md, 0264-record-a-partly-done-integration-as-failed.md
 ---
 
 # Integrate several harnesses, and every integrated one, in one command
@@ -147,3 +147,8 @@ harness, several, or `--installed` is refused.
   not amended; neither is
   [ADR 0079](0079-install-opencode-as-one-managed-plugin-and-keep-it-unsupported-until-acceptance.md),
   whose warning still names the harness that owns a differing copy.
+- Amended by [ADR 0264](0264-record-a-partly-done-integration-as-failed.md)
+  ([#997](https://github.com/ned2/dashpot/issues/997)): the Event Log records
+  a command that left any harness incomplete as `failed`, even when it refused
+  another. It is `refused` only when harnesses were refused and none was left
+  incomplete.

@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+from datetime import UTC, datetime
 from typing import Any
 from unittest import mock
 
@@ -9,12 +10,16 @@ import pytest
 
 from dashpot.sessions.liveness import LivenessObservation, LivenessProbe
 from dashpot.sessions.processes import (
+    OwnProcess,
+    OwnProcesses,
+    OwnProcessesUnobservable,
     ProcessAbsent,
     ProcessIdentity,
     ProcessPresent,
     ProcessUnobservable,
     host_process_identities,
     host_process_lookup,
+    own_processes,
     pid_namespace,
 )
 
@@ -249,3 +254,92 @@ def test_batch_start_time_matches_single_probe_and_ps_on_the_running_platform() 
     )
     assert batch.identity.parent_pid == single.identity.parent_pid == os.getppid()
     assert batch.identity.command == single.identity.command
+
+
+def own_rows(*rows: str) -> str:
+    """``ps -A`` output: this command's own row, then ``rows``."""
+    own = f" {os.geteuid()} {os.getpid()} Tue Aug 25 01:00:00 2026 python3"
+    return "\n".join([own, *rows, ""])
+
+
+def listed(run: mock.Mock) -> OwnProcesses | OwnProcessesUnobservable:
+    """What ``own_processes`` makes of ``run``, in place of ``subprocess.run``."""
+    with (
+        mock.patch(
+            "dashpot.sessions.processes.process_namespace_is_isolated",
+            return_value=False,
+        ),
+        mock.patch("dashpot.sessions.processes.subprocess.run", run),
+    ):
+        return own_processes()
+
+
+def test_own_processes_are_listed_by_name_and_start_without_arguments() -> None:
+    user = os.geteuid()
+    output = own_rows(
+        f"{user} 77 Tue Aug  4 02:00:00 2026 /Applications/Spaced App/codex",
+        # Another user's row is not read, whatever it holds.
+        f"{user + 1} 78 unreadable",
+    )
+
+    run = mock.Mock(return_value=mock.Mock(returncode=0, stdout=output))
+
+    observed = listed(run)
+
+    assert isinstance(observed, OwnProcesses)
+    assert observed.processes[1:] == (
+        OwnProcess(
+            77, "/Applications/Spaced App/codex", datetime(2026, 8, 4, 2, tzinfo=UTC)
+        ),
+    )
+    [args] = run.call_args.args
+    assert "args=" not in args
+    assert run.call_args.kwargs["env"]["LC_ALL"] == "C"
+    assert run.call_args.kwargs["env"]["TZ"] == "UTC"
+
+
+@pytest.mark.parametrize(
+    ("result", "reason"),
+    [
+        ({"side_effect": FileNotFoundError("ps")}, "ps-unavailable"),
+        ({"side_effect": subprocess.TimeoutExpired("ps", 2)}, "ps-timeout"),
+        ({"return_value": mock.Mock(returncode=1, stdout="")}, "ps-failed"),
+        ({"return_value": mock.Mock(returncode=0, stdout="")}, "ps-unparseable"),
+        (
+            {
+                "return_value": mock.Mock(
+                    returncode=0, stdout=own_rows(f"{os.geteuid()} 77 yesterday codex")
+                )
+            },
+            "ps-unparseable",
+        ),
+    ],
+    ids=["absent", "slow", "failed", "empty", "malformed"],
+)
+def test_a_list_that_may_lack_a_process_is_unobservable(
+    result: dict[str, Any], reason: str
+) -> None:
+    assert listed(mock.Mock(**result)) == OwnProcessesUnobservable(reason)
+
+
+def test_own_processes_are_not_listed_where_others_are_hidden() -> None:
+    with (
+        mock.patch(
+            "dashpot.sessions.processes.process_namespace_is_isolated",
+            return_value=True,
+        ),
+        mock.patch("dashpot.sessions.processes.subprocess.run") as run,
+    ):
+        assert own_processes() == OwnProcessesUnobservable("isolated-namespace")
+    run.assert_not_called()
+
+
+def test_the_hosts_own_ps_lists_this_process() -> None:
+    before = datetime.now(UTC)
+    with mock.patch(
+        "dashpot.sessions.processes.process_namespace_is_isolated", return_value=False
+    ):
+        observed = own_processes()
+    assert isinstance(observed, OwnProcesses)
+    [own] = [one for one in observed.processes if one.pid == os.getpid()]
+    assert own.started_at <= before

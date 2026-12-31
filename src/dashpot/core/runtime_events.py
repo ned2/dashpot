@@ -257,7 +257,9 @@ DiagnosticCode = Annotated[str, _identifier(r"^[a-z][a-z0-9]*(-[a-z0-9]+)*$", 12
 
 # How a hook or management command came out. ``refused`` is a refusal
 # Dashpot stated to a person (a ``DashpotError``, or a plan's refusals);
-# ``failed`` is anything else that stopped the work.
+# ``failed`` is anything else that stopped the work, and an integration that
+# failed at some of its steps once begun, though it ends with a
+# ``DashpotError`` too (ADR 0264).
 OutcomeResult = Literal["succeeded", "refused", "failed"]
 # What a hook did to its session's Agent Run in the Work Store. ``deferred``
 # handed the run's end to a settler that waits on its Host Process (ADR 0086) or

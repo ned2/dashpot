@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0250-install-opencodes-integration-where-opencode-config-dir-points.md
+amended-by: 0250-install-opencodes-integration-where-opencode-config-dir-points.md, 0264-record-a-partly-done-integration-as-failed.md
 ---
 
 # Write integrate's configuration where each harness reads it, and finish `--remove` past a failed step
@@ -147,3 +147,7 @@ of a command across harnesses
 - Amended by [ADR 0250](0250-install-opencodes-integration-where-opencode-config-dir-points.md)
   ([#912](https://github.com/ned2/dashpot/issues/912)): OpenCode's directory is
   `$OPENCODE_CONFIG_DIR` when that is set, and a relative path there is refused.
+- Amended by [ADR 0264](0264-record-a-partly-done-integration-as-failed.md)
+  ([#997](https://github.com/ned2/dashpot/issues/997)): the Event Log records
+  an incomplete removal as `failed`, no longer as `refused`. Its error type and
+  its exit status are unchanged.

@@ -23,6 +23,7 @@ from .agent_copies import (
     remove_agent,
 )
 from .claude_code_mod import CLAUDE_CODE_HOOKS
+from .codex_snapshots import shell_snapshot_status
 from .diagnostics import (
     FailedHookRun,
     claimed_identity_status,
@@ -215,7 +216,8 @@ def integration_status(
     so a report across harnesses states them once rather than per harness.
     ``failed_runs`` are every harness's failed hook runs, which such a report
     reads once; ``None`` reads them here. They are reported even where what
-    is installed cannot be read, since the Event Log says them on its own.
+    is installed cannot be read, since the Event Log says them on its own, and
+    so is a credential that Codex's shell snapshots expose (ADR 0261).
     """
     spec = integration(harness)
     failed = failed_hook_run_status(
@@ -227,6 +229,13 @@ def integration_status(
     except IntegrationError as exc:
         return [str(exc), *failed]
     home = configuration.path
+    exposed = (
+        []
+        if spec.shell_snapshots is None
+        else shell_snapshot_status(
+            home / spec.shell_snapshots, environment.own_processes
+        )
+    )
     messages: list[str] = []
     if configuration.variable is not None:
         messages.append(f"{spec.display} configuration directory: {configuration}")
@@ -241,7 +250,7 @@ def integration_status(
                 hooks.approval_lines(spec, home, environment, changed=False)
             )
         except IntegrationError as exc:
-            return [*messages, str(exc), *failed]
+            return [*messages, str(exc), *failed, *exposed]
     destinations = _skill_copies(spec, home, environment)
     messages.extend(
         skill_status(skill, target, harness=spec.harness)
@@ -255,6 +264,7 @@ def integration_status(
         hooks.notes(spec, home, destinations, environment, status=True, current=current)
     )
     messages.extend(failed)
+    messages.extend(exposed)
     if records:
         messages.extend(record_store_status(state_dir, current, environment.lookup))
     messages.extend(

@@ -250,11 +250,18 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   class of error and the command that lists them. **Errors only** on the Events
   tab now keeps failed hook runs too, and the outcome column shows each hook
   run's result, marking a failed one `ERROR` as it does a failed span.
+- Learn when Codex leaves a token where it can be read. `dashpot integrate codex
+  --status` warns when a shell snapshot, the file Codex saves each thread's
+  environment to, holds a variable named like a credential and other users of the
+  machine can read it, or no running Codex process could have written it. It
+  names the variables and the file modes, never a value, and says what to do.
 - See how each management command ended in the outcome column of the Events tab:
   `OK`, `refused` or `ERROR`, the last two with the class of error where there is
   one. **Errors only** and `dashpot events --errors-only` now keep a command that
   failed, but not one that refused. Failures there are marked in reverse video
-  instead of red, so they are readable with `NO_COLOR` set.
+  instead of red, so they are readable with `NO_COLOR` set. An `integrate` that
+  failed part-way through a harness counts as failed, whether you named one
+  harness or several.
 - Read the dashboard's Diagnostics in both default themes, with or without
   `NO_COLOR`. An error or a warning now colours the box behind its text instead
   of the text, which was faint in red and nearly invisible in the light theme's

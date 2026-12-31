@@ -26,7 +26,12 @@ from dashpot.core.git import GitError
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.github.github import GitHubRequestError
 from dashpot.repository.cleanup import TargetResult
-from dashpot.sessions.integrate import HarnessReport
+from dashpot.sessions.integrate import (
+    HarnessReport,
+    IncompleteIntegrationError,
+    IncompleteRemovalError,
+    IntegrationError,
+)
 from factories import write_config_marker, write_project_config
 from helpers import written_events, written_text
 from test_cli import PLAN, cleanup_preview, cleanup_report, cleanup_target
@@ -356,6 +361,89 @@ def test_an_integration_across_harnesses_left_incomplete_is_a_failure(
     }
 
 
+def test_an_incomplete_harness_is_a_failure_beside_one_refused(events: Path) -> None:
+    reports = [
+        HarnessReport("claude-code", "incomplete", note="incomplete", error="full"),
+        HarnessReport("codex", "refused", note="refused", error="no publisher"),
+    ]
+    with mock.patch.object(cli_integrate, "install_integrations", return_value=reports):
+        assert run(events, "integrate", "claude-code", "codex") == 2
+
+    assert body(outcome(events)) == {
+        "event.name": "command.outcome",
+        "dashpot.subcommand": "integrate",
+        "dashpot.outcome.result": "failed",
+        "dashpot.outcome.action": "installed",
+        "dashpot.outcome.refusal_count": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    ("flags", "patched", "error", "action"),
+    [
+        ((), "install_integration", IncompleteIntegrationError, "installed"),
+        (("--remove",), "remove_integration", IncompleteRemovalError, "removed"),
+    ],
+    ids=["installation", "removal"],
+)
+def test_one_harness_left_incomplete_is_a_failure_as_among_several(
+    events: Path,
+    flags: tuple[str, ...],
+    patched: str,
+    error: type[IncompleteIntegrationError],
+    action: str,
+) -> None:
+    incomplete = error("codex", ["disk full at /home/someone"], ["wrote the hooks"])
+    with mock.patch.object(cli_integrate, patched, side_effect=incomplete):
+        assert run(events, "integrate", "codex", *flags) == 2
+
+    assert body(outcome(events)) == {
+        "event.name": "command.outcome",
+        "dashpot.subcommand": "integrate",
+        "dashpot.outcome.result": "failed",
+        "dashpot.outcome.action": action,
+        "dashpot.target.harness": "codex",
+        "error.type": error.__name__,
+    }
+    assert "/home/someone" not in written_text(events)
+
+
+def test_a_removal_whose_only_step_to_do_failed_is_a_failure(
+    events: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing was refused beforehand, though nothing was removed either.
+    codex = tmp_path / "codex"
+    codex.mkdir()
+    (codex / "hooks.json").write_text("{")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("CODEX_HOME", str(codex))
+
+    assert run(events, "integrate", "codex", "--remove") == 2
+
+    recorded = body(outcome(events))
+    assert recorded["dashpot.outcome.result"] == "failed"
+    assert recorded["error.type"] == "IncompleteRemovalError"
+    assert (codex / "hooks.json").read_text() == "{"
+
+
+@pytest.mark.parametrize("flags", [(), ("--remove",)], ids=["installation", "removal"])
+def test_one_harness_refused_before_anything_is_written_stays_refused(
+    events: Path, flags: tuple[str, ...]
+) -> None:
+    patched = "remove_integration" if flags else "install_integration"
+    refusal = IntegrationError("no configuration directory")
+    with mock.patch.object(cli_integrate, patched, side_effect=refusal):
+        assert run(events, "integrate", "codex", *flags) == 2
+
+    assert body(outcome(events)) == {
+        "event.name": "command.outcome",
+        "dashpot.subcommand": "integrate",
+        "dashpot.outcome.result": "refused",
+        "dashpot.target.harness": "codex",
+        "error.type": "IntegrationError",
+    }
+
+
 def test_an_integration_that_changed_no_harness_records_no_action(
     events: Path,
 ) -> None:
@@ -484,7 +572,12 @@ def test_without_an_event_log_the_note_is_filled_and_nothing_recorded() -> None:
     assert note.result() == "succeeded"
     note.refusals = 2
     assert note.result() == "refused"
-    note.refusals, note.incomplete = 0, True
+    # A Cleanup that refused left its targets in place too.
+    note.incomplete = True
+    assert note.result() == "refused"
+    note.refusals = 0
+    assert note.result() == "failed"
+    note.refusals, note.incomplete, note.partly_done = 2, False, True
     assert note.result() == "failed"
 
 
