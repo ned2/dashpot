@@ -1196,10 +1196,11 @@ bundles in the harness's user skill directory, and updates, checks and removes
 them with the hooks. Among them, the model-invoked `dashpot-issue-work` skill
 resolves and declares Issue work, dispatches Worktree handoffs, and holds the
 Issue Binding through the repository's delivery workflow. The
-user-invoked `dashpot-execute-issues` skill lands an arc of Issues, an
+user-invoked `dashpot-execute-issues` skill lands an arc of GitHub Issues, an
 epic's sub-issues or a list, through background workers that each take one
 Issue to a PR in its own Issue Worktree, under Claude Code, Codex or
-OpenCode; its working record stays in a local Arc Ledger under
+OpenCode. It needs GitHub as the Project's Issue Source and stops in a Local
+Markdown Project. The skill's working record stays in a local Arc Ledger under
 `.dashpot/state/skills/dashpot-execute-issues/`, and reviewed outcomes go to
 GitHub
 ([ADR 0147](docs/adr/0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md)).
