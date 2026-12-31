@@ -24,9 +24,9 @@ from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, computed_field
+from pydantic import computed_field
 
 from .diagnostics import Diagnostic
 from .event_log import (
@@ -46,6 +46,7 @@ from .runtime_events import (
     RecordedLevel,
     RuntimeEvent,
     SpanEnded,
+    on_disk_name,
     runtime_event_fields,
     runtime_event_from_fields,
 )
@@ -57,28 +58,27 @@ from .state_paths import (
 from .timestamps import observed_instant
 from .worktree_paths import repository_worktrees
 
-
-def _on_disk(model: type[BaseModel], field: str) -> str:
-    """The name ``field`` of ``model`` has in an Event Log line."""
-    alias = model.model_fields[field].alias
-    return field if alias is None else str(alias)
+if TYPE_CHECKING:
+    # The caller that gives a selection a filter loads it, so ``dashpot work``,
+    # which gives none, does not (ADR 0190).
+    from .event_filter import SettledFilter
 
 
 # The size past which a dashboard warns about its own Event Log directory.
 LARGE_EVENT_LOG_BYTES = 200_000_000
 EVENT_LOG_LARGE = "event-log-large"
 # The fields a Runtime Event names what it worked for by, on disk.
-SESSION_FIELD = _on_disk(ProcessIdentity, "session_id")
-HARNESS_FIELD = _on_disk(ProcessIdentity, "harness")
-ISSUE_FIELD = _on_disk(ProcessIdentity, "issue_id")
-PROJECT_FIELD = _on_disk(ProcessIdentity, "project_id")
+SESSION_FIELD = on_disk_name(ProcessIdentity, "session_id")
+HARNESS_FIELD = on_disk_name(ProcessIdentity, "harness")
+ISSUE_FIELD = on_disk_name(ProcessIdentity, "issue_id")
+PROJECT_FIELD = on_disk_name(ProcessIdentity, "project_id")
 # The raw fields a selection reads before a line is validated.
-_RUN_FIELD = _on_disk(ProcessIdentity, "run_id")
-_TIME_FIELD = _on_disk(RuntimeEvent, "time")
-_LEVEL_FIELD = _on_disk(RuntimeEvent, "level")
-_NAME_FIELD = _on_disk(EventBody, "name")
-_EXIT_CODE_FIELD = _on_disk(ProcessEnd, "exit_code")
-_STATUS_FIELD = _on_disk(SpanEnded, "status")
+_RUN_FIELD = on_disk_name(ProcessIdentity, "run_id")
+_TIME_FIELD = on_disk_name(RuntimeEvent, "time")
+_LEVEL_FIELD = on_disk_name(RuntimeEvent, "level")
+_NAME_FIELD = on_disk_name(EventBody, "name")
+_EXIT_CODE_FIELD = on_disk_name(ProcessEnd, "exit_code")
+_STATUS_FIELD = on_disk_name(SpanEnded, "status")
 # How long before the UTC day of the file it is written to an event may be
 # stamped and still be read in order. A span is stamped when it started and
 # written to the file of the day it ended, so the reader holds back the
@@ -93,12 +93,12 @@ PROCESS_BOOKKEEPING = frozenset(
 # The fields a described event opens with, so each is not repeated after.
 _HEADLINE_FIELDS = frozenset(
     {
-        _on_disk(RuntimeEvent, "schema_version"),
-        _on_disk(RuntimeEvent, "time"),
-        _on_disk(RuntimeEvent, "level"),
-        _on_disk(EventBody, "name"),
-        _on_disk(ProcessIdentity, "run_id"),
-        _on_disk(ProcessIdentity, "kind"),
+        on_disk_name(RuntimeEvent, "schema_version"),
+        on_disk_name(RuntimeEvent, "time"),
+        on_disk_name(RuntimeEvent, "level"),
+        on_disk_name(EventBody, "name"),
+        on_disk_name(ProcessIdentity, "run_id"),
+        on_disk_name(ProcessIdentity, "kind"),
     }
 )
 
@@ -137,34 +137,40 @@ def event_log_files(directory: Path) -> list[EventLogFile]:
     return files
 
 
-def event_log_directories(worktrees: Iterable[Path]) -> tuple[Path, ...]:
+def event_log_directories(
+    worktrees: Iterable[Path], *, fallback: bool = True
+) -> tuple[Path, ...]:
     """The Event Log directory of each Worktree, then the machine-local fallback.
 
     With no home directory to hold the fallback, or an ``XDG_STATE_HOME``
-    that cannot be resolved, there is none.
+    that cannot be resolved, there is none; ``fallback`` may also leave it out.
     """
     directories = [
         project_state_directory(worktree) / EVENTS_DIRECTORY for worktree in worktrees
     ]
-    # ``RuntimeError``: no home directory to hold the fallback.
-    with suppress(RuntimeError, GivenPathError):
-        directories.append(machine_state_directory() / EVENTS_DIRECTORY)
+    if fallback:
+        # ``RuntimeError``: no home directory to hold the fallback.
+        with suppress(RuntimeError, GivenPathError):
+            directories.append(machine_state_directory() / EVENTS_DIRECTORY)
     return tuple(dict.fromkeys(directories))
 
 
 def repository_event_log_directories(
-    current: Path, *, timeout: float = 5
+    current: Path, *, timeout: float = 5, fallback: bool = True
 ) -> tuple[Path, ...]:
     """Every Event Log directory of the Repository enclosing ``current``, and the fallback.
 
     The Repository's Worktrees come in the order ``git worktree list``
     reports them. Outside every Git Repository only the fallback is read.
-    Independent clones are other Repositories and are not reached.
+    Independent clones are other Repositories and are not reached. Without
+    ``fallback`` the Repository's own are all there are.
     """
     checkout = enclosing_checkout(current.resolve())
     if checkout is None:
-        return event_log_directories(())
-    return event_log_directories(repository_worktrees(checkout, timeout=timeout))
+        return event_log_directories((), fallback=fallback)
+    return event_log_directories(
+        repository_worktrees(checkout, timeout=timeout), fallback=fallback
+    )
 
 
 def event_fields(event: RuntimeEvent) -> dict[str, Any]:
@@ -229,7 +235,9 @@ class EventSelection:
     keeps the events that belong to it; ``full``, or none, keeps every
     event. ``exclude_run`` leaves out one process's own events, as a reader
     leaves out itself. ``outcomes_only`` keeps only what
-    :func:`is_session_outcome` counts as an outcome.
+    :func:`is_session_outcome` counts as an outcome. ``matching`` is the
+    Events tab's own filter, for what a person picks there: a kind of event,
+    or only failures.
     """
 
     session: str | None = None
@@ -240,6 +248,7 @@ class EventSelection:
     level: RecordedLevel | None = None
     exclude_run: str | None = None
     outcomes_only: bool = False
+    matching: SettledFilter | None = None
 
     @property
     def first_day(self) -> date | None:
@@ -284,6 +293,8 @@ class EventSelection:
             return False
         if self.outcomes_only and not _may_be_outcome(fields):
             return False
+        if self.matching is not None and not self.matching.may_accept(fields):
+            return False
         attributes = fields.get("attributes")
         # A validated span's attributes keep only the fields its kind knows,
         # so either place may be the one :meth:`admits` reads.
@@ -306,6 +317,8 @@ class EventSelection:
         if self.since is not None and event_instant(event) < self.since:
             return False
         if self.outcomes_only and not is_session_outcome(event):
+            return False
+        if self.matching is not None and not self.matching.accepts(event):
             return False
         wanted = self._identity_filters()
         if not wanted:

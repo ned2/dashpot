@@ -36,6 +36,7 @@ from ..core.event_filter import (
     EventPeriod,
     EventShow,
     event_kind,
+    is_failure,
     settle_file_filter,
     settle_filter,
 )
@@ -46,9 +47,10 @@ from ..core.runtime_events import (
     AgentSessionChanged,
     CommandAttributes,
     DiagnosticChanged,
+    EventKind,
     EventLogWriteFailed,
-    EventName,
     GitHubRequestAttributes,
+    HookOutcome,
     LevelChanged,
     ObservationAttributes,
     ProcessEnd,
@@ -58,7 +60,6 @@ from ..core.runtime_events import (
     RefreshAttributes,
     RuntimeEvent,
     SpanEnded,
-    SpanName,
     SubagentsAcknowledged,
     UnattendedPauseChanged,
 )
@@ -88,12 +89,8 @@ SHOW_OPTIONS: tuple[tuple[str, EventShow], ...] = (
     ("Standard only", "standard"),
 )
 # A fixed list rather than the kinds in the buffer, so the options do not
-# shift while the list is open. A span is its own kind by its span name.
-EVENT_KINDS: tuple[str, ...] = tuple(
-    sorted(
-        {str(kind) for kind in (*get_args(SpanName), *get_args(EventName))} - {"span"}
-    )
-)
+# shift while the list is open.
+EVENT_KINDS: tuple[str, ...] = tuple(sorted(str(kind) for kind in get_args(EventKind)))
 KIND_OPTIONS: tuple[tuple[str, str], ...] = (
     ("All kinds", ALL_KINDS),
     *((kind, kind) for kind in EVENT_KINDS),
@@ -241,14 +238,20 @@ def event_instant_text(stamp: str) -> str:
 
 
 def event_outcome(event: RuntimeEvent) -> Text:
-    """How the event's work ended: a span's status, exit code or key outcome."""
+    """How the event's work ended: a span's status, exit code or key outcome, or a hook run's result.
+
+    A hook run reads as a span does, so one word marks a failure of either
+    without its colour.
+    """
     body = event.body
     if isinstance(body, EventLogWriteFailed):
         return Text("dropped", style="bold red")
-    if not isinstance(body, SpanEnded):
+    if not isinstance(body, SpanEnded | HookOutcome):
         return Text("")
-    if body.status == "ERROR":
+    if is_failure(event):
         return Text(_words("ERROR", body.error_type), style="bold red")
+    if isinstance(body, HookOutcome):
+        return Text("OK" if body.result == "succeeded" else body.result)
     attributes = body.attributes
     if isinstance(attributes, CommandAttributes) and attributes.exit_code:
         return Text(f"exit {attributes.exit_code}")

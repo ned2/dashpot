@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ...core.event_filter import EventFilter, settle_file_filter
 from ...core.event_log import (
     EVENTS_DIRECTORY,
     SHARED_FILE_PREFIX,
@@ -65,6 +66,9 @@ from .registry import HarnessIntegration
 
 # How far back ``--status`` looks for failed hook runs.
 FAILED_HOOK_RUN_DAYS = 7
+# What it counts. The command it names asks ``dashpot events`` for the same,
+# and for no run of the machine-local fallback, which is not counted either.
+FAILED_HOOK_RUNS = EventFilter(kind="hook.outcome", errors_only=True)
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +101,8 @@ def failed_hook_runs(current: Path | None) -> tuple[FailedHookRun, ...]:
     except GitError:
         return ()
     selection = EventSelection(
-        since=datetime.now(UTC) - timedelta(days=FAILED_HOOK_RUN_DAYS)
+        since=datetime.now(UTC) - timedelta(days=FAILED_HOOK_RUN_DAYS),
+        matching=settle_file_filter(FAILED_HOOK_RUNS, level=log.level),
     )
     directories = [
         project_state_directory(worktree) / EVENTS_DIRECTORY for worktree in worktrees
@@ -115,12 +120,12 @@ def failed_hook_runs(current: Path | None) -> tuple[FailedHookRun, ...]:
 def _failed_runs(
     lines: Iterable[bytes], selection: EventSelection
 ) -> Iterator[FailedHookRun]:
-    """The failed hook runs among one file's lines, those that cannot be read left out."""
+    """The runs ``selection`` keeps of one file's lines, those that cannot be read left out."""
     for _number, _line, event in read_event_lines(_possible_failures(lines), selection):
         if event is None:
             continue
         body = event.body
-        if isinstance(body, HookOutcome) and body.result == "failed":
+        if isinstance(body, HookOutcome):
             yield FailedHookRun(
                 event.process.harness, event.time, body.hook_event, body.error_type
             )
@@ -147,16 +152,13 @@ def failed_hook_run_status(
     if not runs:
         return []
     latest = runs[-1]
-    # ``dashpot events`` filters by neither harness nor outcome, and reads the
-    # machine-local fallback too, whose hook runs name no Worktree.
-    pattern = f"hook:{harness}.* dashpot.worktree.path=.*outcome.result=failed"
     return [
         f"{counted(len(runs), f'{HARNESS_DISPLAY[harness]} hook run')} failed in "
         f"this Repository in the last {FAILED_HOOK_RUN_DAYS} days, the latest at "
         f"{latest.time} ({latest.hook_event or 'unknown event'}, "
         f"{latest.error_type or 'unknown error'}); to list them, run: "
-        f"dashpot events --since {FAILED_HOOK_RUN_DAYS}d "
-        f"--level standard | grep '{pattern}'"
+        f"dashpot events --harness {harness} --kind {FAILED_HOOK_RUNS.kind} "
+        f"--errors-only --repository-only --since {FAILED_HOOK_RUN_DAYS}d"
     ]
 
 

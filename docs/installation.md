@@ -568,6 +568,7 @@ per line, oldest first:
 dashpot events --since 12h
 dashpot events --session <agent-session-id> --level standard
 dashpot events --issue <issue-identity> --json
+dashpot events --harness codex --kind hook.outcome --errors-only
 ```
 
 It merges the Event Log of every Worktree of the Repository, as
@@ -586,6 +587,16 @@ wherever an event carries it. `--since` takes a UTC day (`2026-09-27`), an
 instant (`2026-09-27T14:00:00Z`) or an age (`30m`, `12h`, `7d`); `--level
 standard` keeps only the events the default level records. The command
 leaves out its own events.
+
+`--harness` takes `codex`, `claude-code` or `opencode`, and keeps that harness's
+events. `--kind` takes a kind of event as the dashboard's Events tab names it:
+the event's name, such as `hook.outcome`, or for a span the span's own name, such
+as `github.request`. A harness or kind Dashpot does not know is refused, and the
+refusal names those it knows. `--errors-only` keeps what **Errors only** keeps on
+the Events tab: failed spans, failed hook runs and events that could not be
+written. `--repository-only` leaves out the machine-local fallback, which holds
+what ran outside every configured checkout, wherever on this machine; outside a
+Repository there is then nothing to read. An event must pass every filter given.
 
 A dashboard records every event of its run in the checkout it was started
 in, including its observations of the Workspace's other Projects, so read a
@@ -608,7 +619,8 @@ Event Log's own `.jsonl` files: a file that has been renamed or compressed,
 by `logrotate` or anything else, is invisible to it.
 
 On the dashboard's Events tab, **Errors only** keeps failed spans, failed hook
-runs and events that could not be written.
+runs and events that could not be written. The **outcome** column marks a failed
+span or hook run `ERROR`, with its error's code or class.
 
 `dashpot work show` ends with the current Agent Session's recent outcomes
 from the same Event Log — at most 20 from the last 7 days, failures
@@ -1478,7 +1490,7 @@ When any of a harness's hook runs in this Repository failed in the last seven
 days, `dashpot integrate <harness> --status` says so in one line, such as:
 
 ```text
-3 Codex hook runs failed in this Repository in the last 7 days, the latest at 2026-12-30T09:14:02.518340Z (Stop, HookRecordError); to list them, run: dashpot events --since 7d --level standard | grep 'hook:codex.* dashpot.worktree.path=.*outcome.result=failed'
+3 Codex hook runs failed in this Repository in the last 7 days, the latest at 2026-12-30T09:14:02.518340Z (Stop, HookRecordError); to list them, run: dashpot events --harness codex --kind hook.outcome --errors-only --repository-only --since 7d
 ```
 
 It gives how many failed, then the latest one's time in UTC, its hook event and

@@ -118,6 +118,7 @@ LIGHT_PATHS = (
             *without("dashpot.cli.work"),
             *DASHBOARD,
             *OBSERVING,
+            "dashpot.core.event_filter",
             "dashpot.core.model",
             "dashpot.issues",
             "dashpot.repository",
