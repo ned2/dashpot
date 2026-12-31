@@ -1,66 +1,63 @@
 ---
 status: research
-date: 2026-12-30
+date: 2027-01-01
 ---
 
 # A navigable terminal map of code structure
 
 The experiment for [Issue #910](https://github.com/ned2/dashpot/issues/910)
-asks whether small pictures made on demand (what calls what, which file
-imports which, and a jump from the picture to an editor) help a person
-understand a codebase, and how to build them. It follows the
+asks whether pictures made on demand (what calls what, which file imports
+which, and a jump from the picture to an editor) help a person understand a
+codebase, and how to build them. It follows the
 [survey of existing tools](../research/code-structure-explorers-research.md),
-none of which did all of this. A prototype, `dashpot map`, was built and
-measured on two Python projects, Dashpot and
-[snek](https://github.com/ned2/snek). The prototype is not merged; this
-document is what is kept.
+none of which did all of this. A prototype, `dashpot map`, was built and tried on
+Dashpot, a second Python project, and two TypeScript projects. The other
+projects are not named here, and the prototype is not merged: this document is
+what is kept.
 
-**It can be built, and it is quick, readable and mostly right. Whether it
-helps is not shown.** Agents standing in for the operator answered six of ten
-questions with it, which meets that half of the bar set beforehand, but read
-most answers in the function list and the code pane rather than in the
-picture. None would use it in place of grep and an editor, though two would
-use it beside an editor to see who calls a function and what it leans on. The commonest gap was data: the map
-shows what a function calls, while the answer was often a constant, a
-configuration field or an attribute.
+**It is worth building.** The operator, having used the prototype, called it
+"absolutely useful already" and means to build it into Dashpot for several
+languages. The links are complete enough in Python and in TypeScript, the
+pictures are readable, and most of the code is shared between the languages.
 
 | Question | Bar set beforehand | Result |
 | --- | --- | --- |
-| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Six of ten, by agents.** The operator has begun trying it and has not decided |
-| Are the links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272.** Reads of constants and properties were not scored. A wider check found ty missing many callers in snek's tests |
-| Is it readable? | At 120×40, every group of non-test files visible, names uncut | **Met** for all but 39 of 2,587 functions, which are wider than 120 columns and scroll |
-| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in the final run: at most 0.76 s and 0.37 s |
+| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Met.** Agents answered six of ten; the operator would, for Python |
+| Are Python's links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272**, though a wider check found more missing in tests |
+| Are TypeScript's? | The same | **Met: 221 of 232 uses**, 5 more shown as possible, and 39 of 41 of what the functions use |
+| Is a function's map readable? | At 120×40, every group of non-test files visible, names uncut | **Met** for all but 39 of 2,587 functions, which are wider and scroll |
+| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in Python: at most 0.76 s and 0.37 s. Not timed in this way for TypeScript |
 | Does the editor round trip work? | Emacs opens at the line, the map refocuses from Emacs, each keeps its place | **Met** in a private tmux server and a private Emacs |
+| Can languages share one foundation? | Nothing outside a language's own modules names it, and Python's links stay as they were | **Met** for two. Rust, on paper, needs three more changes |
 
-## Recommendation
+Two things are still open:
 
-**Rework it, and only if the operator, having tried it, would reach for it
-again; otherwise drop it.** Do not land it as it is. The plan's rule kept
-Rework for links or pictures that fall short; here those passed and the first
-question is half open, which the rule did not foresee. Agents already read code
-quickly by text, so they are weak evidence about a picture's value to a
-person, in either direction. The operator's own trial on five of the questions
-is the evidence still missing.
+- whether the operator would reach for the map again on TypeScript
+- whether the import map helps a person find their way in a codebase that is new
+  to them, which is one of its two main uses
 
-A rework would start with these, in order:
+## Two uses
 
-1. Show the uses of a name that ty cannot explain as possible callers, apart
-   from the confirmed ones ([below](#why-ty-loses-callers)). An unmarked "no
-   callers" that is wrong does more harm than a missing constant.
-2. Put constants, fields and attributes on the map, with what reads them, and
-   let one be opened by its line. All four partly answered questions needed
-   this.
-3. Give the code more of the screen, since most of the reading happened there.
+The operator expects to use it many times a day, in two ways that start from
+different places:
 
-The imports view and the chain between two files should be dropped or left
-for last: the agents that had them found little or no use for them.
+- **Exploring**, above all a codebase that is new. It starts from the whole: the
+  import map.
+- **Understanding a change.** It starts from the functions a Branch has changed.
+  The prototype does not have this.
 
-## The prototype
+Agents and the operator disagreed about imports. The agents that answered
+questions with the early file-imports view found little use for it, and an
+earlier version of this document said to drop it. The operator wanted a map of
+every import, to explore with. Answering a question and learning a codebase are
+different tasks, and the trials only tested the first.
+
+## The function map
 
 `dashpot map FILE:LINE` opens a Textual app in its own tmux pane, on the
-function around a line. Callers are on the left and callees on the right, the
-selection's code is below, and the arrows, `Enter` and `Backspace` move
-through the links. This is `run_cleanup`, as printed at 120×40:
+function around a line. Callers are on the left and what it uses is on the
+right, the selection's code is below or beside, and the arrows, `Enter` and
+`Backspace` move through the links. This is `run_cleanup`:
 
 ```text
 CALLERS                  FOCUS                  CALLEES
@@ -68,86 +65,132 @@ CALLERS                  FOCUS                  CALLEES
                                              ┌─ cleanup_protection
                                              │  composition.py:176
                                              │
+                                             ├─ cleanup_git
+                                             │  repository/cleanup/perform.py:161
+                                             │
                                              ├─ FinishedCheck.asking_github
                                              │  repository/cleanup/finished.py:70
                                              │
-                                             ├┄ NO_ACKNOWLEDGEMENT
-                                             │  repository/cleanup/override.py:60 (mentioned)
+                                             ├─ inspect_cleanup
+            _cleanup ─── run_cleanup ────────┤  repository/cleanup/preview.py:60
+cli/worktrees.py:222     composition.py:135  │
+                                             ├─ CleanupConfirmation
+                                             │  repository/cleanup/perform.py:96
                                              │
                                              ├─ listed_in
                                              │  repository/cleanup/override.py:133
-            _cleanup ─── run_cleanup ────────┤
-cli/worktrees.py:222     composition.py:135  ├─ CleanupConfirmation
-                                             │  repository/cleanup/perform.py:96
-                                             │
-                                             ├─ cleanup_git
-                                             │  repository/cleanup/perform.py:161
                                              │
                                              ├─ perform_cleanup
                                              │  repository/cleanup/perform.py:189
                                              │
-                                             └─ inspect_cleanup
-                                                repository/cleanup/preview.py:60
+                                             └┄ ▸ 4 values used
                                                 + 1 call not resolved
 ```
 
-A function with many neighbours folds them by file, and tests always fold.
-`shell_command` has callers in nine files:
-
-```text
-CALLERS                                      FOCUS               CALLEES
-
-                            in_directory ─┐
-                        core/shell.py:27  │
-                                          │
-          ▸ sessions/session_exits.py  2 ─┤
-                                          │
-                         assess_worktree ─┤
-     repository/cleanup/assessment.py:98  │
-                                          │
-    ▸ repository/cleanup/obstacles.py  9 ─┤
-                                          │
-      ▸ repository/cleanup/perform.py  4 ─┤
-                                          ├─ shell_command       + 2 outside the checkout
-      ▸ repository/cleanup/preview.py  4 ─┤  core/shell.py:9
-                                          │
-                       sub_agent_blocker ─┤
-    repository/cleanup/sub_agents.py:151  │
-                                          │
-     ▸ repository/worktrees/create.py  4 ─┤
-                                          │
-                          check_worktree ─┤
-repository/worktrees/removability.py:121  │
-                                          │
-                               ▸ 2 tests ─┘
-```
+What it uses is in the order the code uses it, values are folded apart from
+calls, and tests always fold. A dashed line is a mention rather than a call.
 
 How it gets its links:
 
 - **A language server answers who uses what:** call hierarchy, references and
-  definition, from the project's own ty, or else basedpyright. Call hierarchy
-  alone reports no caller for a function only passed as a value, so every
-  reference is read too. One that is not a call is drawn dashed, as a mention.
-- **Python's `ast` says what each place is:** a call, an import or a passed
-  name, and which function it is in. The plan was to take enclosing functions
-  from the server's document symbols, but basedpyright gives none for a file
-  that is not open. Another language would need its own parser.
-- **`ruff analyze graph` supplies imports**, for the whole checkout in under
-  0.1 s. It has to be told the import roots: by default it silently left out
-  11 of Dashpot's 2,877 imports, all of scripts in directories with no
-  `__init__.py`. The roots are guessed, which was checked on these two projects
-  only; the prototype's independent reviewer made up a layout where the guess invents an import.
+  definitions. Call hierarchy alone reports no caller for a function only passed
+  as a value, so every reference is read too.
+- **A parser says what each place is:** a call, an import, a read or a passed
+  name, and which function it is in. Python uses its own `ast`; TypeScript uses
+  tree-sitter.
+- **Imports are read without a server:** by `ruff analyze graph` for Python, and
+  from the syntax and the project's settings for TypeScript. `ruff` has to be
+  told the import roots, or it leaves some imports out without saying so.
 
-## Does it help?
+### Say what is not known
+
+A server leaves things out without a word, and a map that says "no callers" when
+there are some does more harm than one that shows less. Three things came of it:
+
+- **Possible uses.** Every other use of the function's name is found in the text,
+  and the server is asked what each one is. One it cannot explain is shown as
+  possible, apart from the confirmed ones.
+- **What could not be read is said:** calls that could not be resolved, and files
+  that do not parse.
+- **What the language runs by itself is said,** such as a method a framework or
+  the language calls with no call in the code.
+
+## The import map
+
+`dashpot map` with no place draws every import of a checkout. A box is a
+directory, or a file of a directory that was opened, and is above all it imports.
+This is Dashpot on the prototype's branch, with `composition.py` selected:
+
+```text
+imports point down, loops aside · side by side, neither imports the other · ◆ nothing here imports
+it
+
+    scripts/                                       src/dashpot/
+
+                                                      __main__.py ◆
+
+                                                      entry.py
+
+     ← smoke_install.py ◆                           ← cli/ 13
+              └─────────────────────────────────────────┴──┐
+       experiments/ 347 ◆                             composition.py      serialization.py
+                                                           └─────────────────────────────────┐
+                                                      ui/ 51                                 │
+                                                            ┌────────────────────────────────┤
+                                                    → observation/ 12      preflight.py      │
+                                                                        ┌────────────────────┤
+                                                      hook.py    → repository/ 25            │
+                                                         ┌───────────────────────────────────┤
+                                                    → queries/ 6      sessions/ 48           │
+                                                                                             │
+                                                      event_logs.py      issues/ 13          │
+                                                         ┌───────────────────────────────────┤
+                                                    → project/ 6                             │
+                                                                                             │
+       benchmark_tests.py ◆                           __init__.py      codeflow/ 20          │
+                                                         ┌───────────────────────────────────┤
+       review_coverage.py ◆                         → github/ 5                              │
+                                                        ┌────────────────────────────────────┘
+       ci_lane.py                                   → core/ 31
+
+these import nothing else here
+
+no imports to or from the rest
+       check_distributions.py                         plugins/ 3      preflight_probe.py
+       check_local_paths.py
+       check_quality.py      check_release.py
+       maintain_docs.py      measure_startup.py
+       trace_drift.py
+```
+
+The first version was rejected by the operator, and what changed says most about
+what makes such a map readable:
+
+| Tried | What happened |
+| --- | --- |
+| Boxes in layers, with links marked only by an arrow on each name | Read like a word list |
+| Lines from the selected box alone, not from every box | "The lines are very helpful, much more so than the panel" |
+| Boxes side by side because their import chains were as long | The operator asked why unrelated modules shared a line. Nothing answered it |
+| A column for each parent directory | Now across says where a module lives, and down says what it builds on |
+| A side panel listing every linked file as text | Felt like a list. It now has the map's colours and order, with a heading and a count for each box |
+
+The last two have not been tried by the operator yet.
+
+- **Loops are the weak spot.** Files that import each other cannot be put in
+  order, so they are framed together. In one TypeScript project 13 of the main
+  boxes are in one loop, and the map says little about how they relate.
+- **It needs no language server,** so it opens on any checkout whose imports can
+  be read.
+- **Not in it:** a search, the path between two files, the import's own line, and
+  colours for a light terminal.
+
+## Agents' trials
 
 Two independent agents wrote candidate questions and answer keys from the
-source, and the ten used were fixed before any trial: Dashpot's first seven and
-snek's first three. Four other agents then answered them using the map, file names and
-documentation, without grep or reading source directly. The implementing agent
-graded their answers against the keys, and the reviewer graded them again.
-"Yes" needs both the key's required points and the agent's own verdict that it
-had answered the question with the prototype, which includes its function list
-and code pane.
+source, and the ten used were fixed before any trial. Four other agents then
+answered them using the function map of the time, file names and documentation,
+without grep or reading source directly. The implementing agent graded their
+answers against the keys, and an independent reviewer graded them again.
 
 | Question | Answered? | What did the work, or was missing |
 | --- | --- | --- |
@@ -158,73 +201,46 @@ and code pane.
 | What stays on screen when GitHub refuses, and when is it retried? | Partly | The first backoff is a constant |
 | Can a broken hook block or slow the agent? | Partly | Timeouts, exit status and caught exceptions are constants |
 | What if `work start` finds existing Issue work? | Yes | The function list and one long function's code |
-| What must a new game option touch? | Partly | Every place was found, but mostly not by links; the lists to edit are constants |
-| What decides the snake's speed? | Yes | Callers and callees, with a head start from the README |
-| What does a terminal resize do to a game? | Yes | Mostly the function list and code, with links for one stretch |
+| Second project: what must a new option touch? | Partly | Every place was found, but mostly not by links; the lists to edit are constants |
+| Second project: what sets the main loop's speed? | Yes | Callers and callees, with a head start from the README |
+| Second project: what does a terminal resize do? | Yes | Mostly the function list and code, with links for one stretch |
 
-The two gradings differ on one answer. The new game option's meets every
-required point of its key, which alone would make seven; it is graded partly
-because the agent judged it so: it could not tell whether its list was
-complete.
+The two gradings differ on one answer, the new option's, which met every point of
+its key but whose agent could not tell whether its list was complete.
 
-The six are generous in other ways. In two of them, the agents credited the
-function list and code pane more than the links, so counting only what the
-picture itself answered gives four. In two others,
-documentation read beforehand gave away part of the answer, and the agent
-asked about `work start` already knew some of its rules from `AGENTS.md`. Two
-agents in the first round used terminals of 400 and 600 rows. Both projects also
-flatter the tool, with near-complete annotations, descriptive names and, in
-Dashpot, full docstrings.
+The six are generous. In two, the agents credited the function list and code pane
+more than the links, so counting only what the picture itself answered gives
+four. In two others, documentation read beforehand gave away part of the answer.
+None of the agents would use the map in place of grep and an editor, though two
+would use it beside one. Agents read code quickly by text, so they are weak
+evidence about a picture's value to a person. The operator's own use is what
+settled it.
 
-What the agents found it good for was "who relies on this?". One added the
-shape of a function made of well-named steps.
+All four partly answered questions turned on a constant, which the map did not
+show. It has since gained constants, fields and properties, with what reads and
+sets them. The trials were not run again.
 
-## Where the links fall short
+## How complete the links are
 
-**The hand trace.** An agent traced ten functions of each project by reading
-and grep, without seeing the tool. Both servers found 271 of the 272 links;
-the one missed is a call inside a test's nested function. ty reported one more
-caller in a test that the trace does not have.
+### Python
 
-**The wider check.** The independent reviewer compared the map with every use of a name,
-for 150 functions of each project whose names are defined only once. Some
-"missed" uses are unrelated names, so these are upper bounds. It found no
-genuine miss outside tests, though a later sample did
-([below](#why-ty-loses-callers)).
+An agent traced ten functions of each project by reading and grep, without seeing
+the tool. With either ty or basedpyright, the map had 271 of the 272 links. The
+one missed is a call inside a test's nested function.
+
+The independent reviewer then compared the map with every use of a name, for 150
+functions of each project whose names are defined only once. Some "missed" uses
+are unrelated names, so these are upper bounds:
 
 | Project, server | Uses | Missed | Of those, in tests |
 | --- | --- | --- | --- |
 | Dashpot, ty | 720 | 43 | 37 |
 | Dashpot, basedpyright | 720 | 41 | 35 |
-| snek, ty | 640 | 83 | 80 |
-| snek, basedpyright | 640 | 24 | 21 |
+| Second project, ty | 640 | 83 | 80 |
+| Second project, basedpyright | 640 | 24 | 21 |
 
-- **ty loses callers it cannot type**, and returns no reference and no error.
-  [Why](#why-ty-loses-callers) is below. `GameScreen.restart_game` in snek shows
-  one caller with ty and four with basedpyright; the other three are tests. A
-  trial agent met the same fault in another method, found it by comparing the
-  servers, and called it the most serious one.
-- **Constants and fields a function reads are not listed**, only names passed
-  whole as an argument or a default. Property reads are linked from the
-  property's side only. The map does not say so, which hindered every trial.
-- **Run-time calls are not seen:** a framework's `on_mount`, a function called
-  through a field, an implementation called through a protocol. A method's map
-  names the base method it overrides, but a base's map does not name overrides.
-- **Calls through a value are counted, not followed:** a parameter, a field or a
-  local name that holds a function. That was 169 of 11,036 named calls under
-  `src` in Dashpot, and 16 of 935 in snek. A call of another call's result, or
-  of an item in a table, is not counted either.
-- **A map left open shows an edit only in part.** It says when the selection's
-  file has changed, but not when another file gains a new caller, until the
-  focus is read again.
-- **Smaller faults left in:** ty counts an overloaded function once per
-  definition, renamed imports lose mentions, and an outer function claims the
-  calls of the ones nested in it.
-
-### Why ty loses callers
-
-This was worked out after the trials. The 83 uses that ty missed in snek, by the
-type it gave what the method is called on:
+**ty loses callers it cannot type.** Of those 83, by the type ty gave what the
+method is called on:
 
 | Uses | What ty made of it |
 | --- | --- |
@@ -233,145 +249,208 @@ type it gave what the method is called on:
 | 9 | `Unknown`, from a parameter without an annotation |
 | 6 | Not misses: another thing of the same name |
 
-Textual types `App.screen` as `Screen[object]`, and snek's screens are
-`Screen[None]`. `Screen` is invariant in that parameter, so after
-`assert isinstance(app.screen, GameScreen)` ty concludes that the code below can
-never run, and finds no references in it. basedpyright narrows to the subclass
-instead. ty 1.4.0 and 1.5.0 do the same, with `strict-generic-narrowing` on or
-off. Type checking the tests would not show it, since ty reports nothing in code
-it takes to be unreachable. It is not only in tests: ty also misses Dashpot's two
-calls of `DashboardScreen.cycle_list_focus` in `src/dashpot/ui/app.py`, which
-follow such a check.
+Textual types `App.screen` as `Screen[object]`, and the project's screens are
+`Screen[None]`. `Screen` is invariant in that parameter, so after an `isinstance`
+check for one of its own screens ty concludes that the code below can never run,
+and finds no references in it. basedpyright narrows to the subclass instead. ty
+1.4.0 and 1.5.0 do the same, with `strict-generic-narrowing` on or off. It is not
+only in tests: ty also misses Dashpot's two calls of
+`DashboardScreen.cycle_list_focus` in `src/dashpot/ui/app.py`.
 
-Using basedpyright throughout is a poor trade. For 40 functions of Dashpot, its
-median time to read the links was 0.20 s against ty's 0.02 s, 10 took over
-0.5 s, and opening the map took over 4 s, which is past the bar of 3 s.
+Using basedpyright throughout is a poor trade. For 40 functions of Dashpot its
+median time to read the links was 0.20 s against ty's 0.02 s, and opening the map
+took over 4 s, past the bar of 3 s. Possible uses close the gap instead. For 150
+random functions of each project:
 
-A better way was first tried in a script: find every other use of
-the function's name, and ask ty what each refers to. Where ty names something
-else, the use is unrelated. Where ty has no answer, it is a possible caller. For
-150 random functions of each project:
-
-| | Dashpot | snek |
+| | Dashpot | Second project |
 | --- | --- | --- |
 | Uses only basedpyright found | 7 | 51 |
-| Of those, flagged as possible | 7 | 51 |
-| All uses flagged | 55 | 72 |
+| Of those, shown as possible | 7 | 51 |
+| All uses shown as possible | 55 | 72 |
 | Of those, unrelated when read | 47 | 5 |
-| Functions with any flagged | 8 | 15 |
 | Added time, 90th percentile (worst) | 0.06 s (1.07 s) | 0.003 s (0.06 s) |
 
-In Dashpot most flagged uses are another class's method of the same name, in
-tests whose fixtures have no annotations. So a possible caller there is a prompt
-to look, not a likely caller.
+So in Dashpot a possible use is a prompt to look, not a likely caller. Uses that
+neither server resolves were not checked against anything else, and a call that
+never spells the name is still missed.
 
-This shows only that nothing basedpyright found was lost. Uses neither server
-resolves were not checked against anything else, and a call that never spells the
-name is still missed. The times leave out indexing the names once. The prototype
-has since gained this, in
-[`f4a09291`](https://github.com/ned2/dashpot/commit/f4a09291), as one folded group
-apart from the confirmed callers.
+**Code without annotations.** Every annotation except those on class fields was
+removed from a copy of each project, and the calls compared with the original's.
+This was before possible uses were shown. Dashpot's figures are from a sample of
+290 functions with ty and 145 with basedpyright.
 
-### Code without annotations
-
-Every annotation except those on class fields was removed from a copy of each
-project, and the map's calls compared with those of the original. Dashpot's
-figures are from a sample of 290 functions with ty and 145 with basedpyright.
-
-| Calls still found | snek, ty | snek, basedpyright | Dashpot, ty | Dashpot, basedpyright |
+| Calls still found | Second project, ty | Second project, basedpyright | Dashpot, ty | Dashpot, basedpyright |
 | --- | --- | --- | --- | --- |
 | Callers, not in tests | 85% | 96% | 90% | 90% |
 | Callers in tests | 88% | 98% | 81% | 100% |
 | Callees | 85% | 96% | 89% | 94% |
 
-So the approach degrades rather than fails. Every lost call was to a method,
-whose receiver the server could no longer type. The danger is a picture that
-looks complete: with ty, 12 snek functions that had callers then showed none.
-The map now counts a function's own calls that the server could not resolve,
-but cannot count callers it was never told of. The check for
-[possible callers](#why-ty-loses-callers) was not tried on this code.
+So the approach degrades rather than fails. Every lost call was to a method whose
+receiver the server could no longer type. The danger is a picture that looks
+complete: with ty, 12 functions of the second project that had callers then showed
+none. Possible uses were made for this, but were not tried on this code.
+
+### TypeScript
+
+Two agents each traced 20 functions by hand, half in each project. The first set
+was used to find faults. The second was traced fresh, before the map was
+scored on it:
+
+| Second set | Found |
+| --- | --- |
+| Uses of the functions | 221 of 232, and 5 more as possible |
+| What the functions use | 39 of 41 |
+| Uses of members declared only in a type | 25 of 25 |
+| The methods a method overrides | 4 of 4 |
+| The methods that override it | 7 of 10 |
+
+The other 6 of the 232 are lines the map leaves out because the same user also calls
+the function, so no user was missing. It also showed 5 uses the trace does not
+have. Before the independent review's fixes, the first count was 219, with 7
+possible.
+
+This is with the server in TypeScript 7.1.2, `tsc --lsp`. On the first set,
+`typescript-language-server` 6.1.0 with TypeScript 6.0.3 scored the same, so a project
+that has not moved to TypeScript 7 can be mapped too. What it took:
+
+- **A server answers only from the projects it was shown, and does not say so.**
+  Asked with no other file opened, it gave 61 of 110 uses on the first set,
+  against 99 with them. Opening one test and one other file for each settings file
+  that has the name in it scored the same as opening every such file.
+- **Neither has type hierarchy,** so overrides are worked out from the syntax,
+  references and implementations.
+- **References mix methods that override each other,** so each use is checked by
+  its definition. One that may be a library's is only possible.
+- **`{ name }` is a second identity,** whose uses have to be followed.
+
+### Known gaps
+
+- Run-time calls: a function called through a field or a parameter is counted as
+  not resolved, not followed.
+- In TypeScript, a name that a file imports and then exports under another name
+  can show **no callers** when it is used from another project, with nothing to say
+  so. This breaks the rule above and has to be fixed in a real build.
+- Also in TypeScript, an object typed by an interface may not be said to implement
+  it, and some forms of a package's `exports` are not read.
+- A map left open does not show a new caller in another file until it is read
+  again.
 
 ## Readability and speed
 
 Every function under `src` and `tools` was drawn at 120×40: 2,320 in Dashpot and 267 in
-snek. None failed, none was taller than 40 rows, and no entry or name was cut.
-39 of Dashpot's were wider than 120 columns, at most 155.
+the second project. None failed, none was taller than 40 rows, and no name was
+cut. 39 of Dashpot's were wider than 120 columns, at most 155.
 
-Ten functions of each project were timed in a real tmux pane, from starting
-the command to the picture, and from `Enter` to the next picture:
+Ten functions of each were timed in a real tmux pane, from starting the command to
+the picture, and from `Enter` to the next picture:
 
 | | First picture, median (worst) | Refocus, median (worst) |
 | --- | --- | --- |
 | Dashpot | 0.57 s (0.76 s) | 0.16 s (0.37 s) |
-| snek | 0.54 s (0.58 s) | 0.04 s (0.05 s) |
+| Second project | 0.54 s (0.58 s) | 0.04 s (0.05 s) |
 
-One of Dashpot's ten refocuses gave no time and is left out. That function,
-`shell_command`, has only groups and calls outside the checkout nearest the
-focus, so the script had probably selected nothing it could refocus on.
-Earlier runs, while other work used the machine, reached 1.48 s and 0.51 s.
+One of Dashpot's ten refocuses gave no time and is left out. Earlier runs, while
+other work used the machine, reached 1.48 s and 0.51 s. The drawing check and
+these times are of the prototype as first tested. Much was added later, and
+neither was done again.
+
+Reading every import took 1.2 s and 4.2 s for the two TypeScript projects. In the
+slower one, working out one move on the import map took 34 ms on its first screen
+and 212 ms with every directory open, which is 825 boxes.
+
+## One foundation for several languages
+
+The shared part draws, moves, asks the server and decides what a link is. A
+language supplies which files are its own and which are tests, how a file's syntax reads as plain facts
+about places in the text, its servers and their settings, and its imports. One
+module lists the languages.
+
+Drawing this line needed a second language. TypeScript forced changes that looked
+like Python details only afterwards:
+
+| The shared part had assumed | TypeScript has |
+| --- | --- |
+| A line says which function code is in | Several functions on one line |
+| A name's own part is after its last dot | Names with a dot of their own, and functions in objects that are in no class |
+| An import is whole lines | Imports that share a line with code |
+| A server that is installed will do, and knows the checkout | Older versions that are no server, and servers that must be shown files |
+| References are the function's own | Uses of every method that overrides it |
+| A file parses or it does not | A parser that carries on after an error |
+
+Python's links stayed the same, byte for byte, on both Python projects with ty, and
+on the second with basedpyright too.
+
+### Rust, on paper
+
+This was read from rust-analyzer's source at `fbe78172`, of 2026-12-29, and
+`tree-sitter-rust` 0.24.2 was run on a few lines. No Rust map was built and the server was not run.
+
+| The shared part must | Because |
+| --- | --- |
+| Wait until a server says it is ready | Until its files are loaded, rust-analyzer answers with nothing and no error, which would be shown as "no callers". It announces when it is ready, if asked to |
+| Let the language say what a method belongs to | Rust's methods are in `impl` blocks apart from their type, sometimes in another file |
+| Allow tests inside a file that is no test | Rust's unit tests usually sit in the file they test |
+
+Overrides, uses the server cannot explain, and kinds with their own names seem to
+fit as they are. A Rust module would have to find calls inside macros by itself,
+since the parser sees `assert_eq!(f(), 1)` as loose words. Files of a crate may
+import each other freely, so large loops are likely.
+
+## A server can act on its own
+
+A map only reads, but what it starts may not:
+
+- **Both TypeScript servers ran `npm install`** for the types of what a project
+  imports. That used the network, wrote a cache in the home directory, and sent
+  names of the project's dependencies to the registry. The settings that turn it
+  off work, which was checked by tracing the processes.
+- **rust-analyzer runs a project's build scripts and macros** by default. Those
+  can be turned off, but its own documentation says that a project's settings
+  can still name any program for it to run.
+
+So every server added needs this check. For exploring code that is not yet
+trusted, starting a server should be the person's choice.
 
 ## The editor
 
 - **From the map,** `e` runs a template such as `emacsclient -n +{line} {file}`
-  without a shell. Both that and a tmux helper opened the right line. Without a
-  template, `$VISUAL` or `$EDITOR` opens in a new tmux window.
+  without a shell. Without one, `$VISUAL` or `$EDITOR` opens in a new tmux window.
 - **From the editor,** `dashpot map --goto FILE:LINE` refocuses the open map
-  over a private Unix socket. From Emacs it took 0.34 s, and `Backspace`
-  returned to the earlier place. It uses the saved file's lines, so unsaved
-  edits put it off.
+  over a private Unix socket. From Emacs it took 0.34 s, and `Backspace` returned
+  to the earlier place. It uses the saved file's lines, so unsaved edits put it
+  off.
 - The language server ended with the map however the map ended, including by
   `SIGKILL`.
 
+## Recommendation
+
+**Build it, starting afresh from `main` in reviewed pieces, not by landing the
+prototype.** What it should be is for a proposal and its ADRs to settle, above all
+that Dashpot would explain code as well as watch work. This experiment supports
+these for it:
+
+1. Keep the two maps in one place, the import map as the way in and a function's
+   map below it, and reach the changed functions of a Worktree from its row.
+2. Build on several languages from the start, with the three changes Rust needs.
+3. Never let an empty answer pass for "none".
+4. Start a language server only when a function is first opened.
+
 ## Method, review and limits
 
-- **Agents replaced the operator** in writing the questions and in the trials,
-  at the operator's request.
-- **One trial was disturbed.** An agent typed into another's private tmux
-  server through a shared script. The disturbed agent checked its three main
-  functions again in fresh maps, but not every view from that time.
-- **The last two trials had fixes the first two did not:** a code pane that scrolls
-  and shows long functions whole, a filter that clears, and the imports view.
-  The independent review's fixes came after every trial had started.
-- **An independent agent reviewed the prototype.** It found false "none found"
-  wording, missing imports, stale pictures after an edit and an invented caller
-  for decorator factories, which were fixed. The hand trace, sweep and timings
-  above were run again afterwards, and the reviewer repeated snek's runs without
-  annotations with the same result. The wider check and Dashpot's runs without
-  annotations were not repeated.
-- **The prototype tested here has a fault found later:** on a map larger than its
-  pane, an arrow key can scroll the map instead of moving the selection. No trial
-  report mentions it. The branch's later commit
-  [`70d69101`](https://github.com/ned2/dashpot/commit/70d69101) fixes it. The two
-  commits after the tested one also put the code beside the map in a terminal of
-  140 columns or more, and scroll the map across to show the selection's whole
-  column, not only its name. The operator asked for both after trying the
-  prototype, and nothing above was measured again with them.
-- **The full coverage run was waived** by the operator for the prototype's
-  branch, since its code is thrown away. Focused tests and every commit hook ran.
-- Two Python projects on one Linux machine, by one author, are not a sample of
-  codebases. basedpyright 1.40.2 and tmux 3.8a were used, and each project's
-  own ty: 1.5.0 in Dashpot and 1.4.0 in snek.
-
-## Reproduce
-
-The prototype is on the branch
-[`910-spike-a-navigable-terminal-map-of-code-structure`](https://github.com/ned2/dashpot/tree/199cba0e9077851ecbbf0cd176cec7c803997170)
-at `199cba0e`. In a checkout of that commit:
-
-```bash
-uv sync --locked --group dev
-uv run dashpot map src/dashpot/composition.py:135            # the map
-uv run dashpot map src/dashpot/composition.py:135 --draw     # the picture alone
-uv run pytest -q -n 8 tests/test_codeflow.py
-```
-
-The hand traces, questions, answer keys, trial reports, results and scripts
-are in
-[`scripts/experiments/map-910/`](https://github.com/ned2/dashpot/tree/199cba0e9077851ecbbf0cd176cec7c803997170/scripts/experiments/map-910)
-of the same commit, and those behind
-[why ty loses callers](#why-ty-loses-callers) are at the later commit
-[`41f5fe05`](https://github.com/ned2/dashpot/tree/41f5fe05af9f6698b2e09f57b08659091bd1853e/scripts/experiments/map-910).
-Its README says which script belongs to which question and
-what to change before running one. They were measured on Dashpot at `a6efc770`,
-except the wider check, at `57068c0a`, and on snek at `e02280c`. Keep the
-branch: it is never merged, and it is the only copy of the evidence.
+- **Agents stood in for the operator** in writing the questions and in the trials,
+  at the operator's request. One trial was disturbed by another agent typing into
+  its terminal, and two had fixes the first two did not.
+- **Independent agents reviewed the prototype** at each stage, and their findings
+  were fixed or are listed above. For the import map, a checker followed the
+  drawn lines on about 35,000 made-up maps and found no fault in the last version.
+- **The full coverage run was waived** by the operator for the prototype, since
+  its code is thrown away. Focused tests and every commit hook ran.
+- **One person's view** is the evidence that it helps. Four projects on one Linux
+  machine are not a sample of codebases. Both Python projects have near-complete
+  annotations and descriptive names, which flatters the tool.
+- **It cannot be reproduced from this Repository.** The prototype, the hand traces,
+  the questions and their keys, and the scripts are not published here, so the
+  numbers above rest on this account. The operator keeps them until the feature is
+  built.
+- Versions: basedpyright 1.40.2, tmux 3.8a, and each Python project's own ty, 1.5.0 in
+  Dashpot and 1.4.0 in the other.

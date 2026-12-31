@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2027-01-01
 ---
 
 # Spikes
@@ -20,7 +20,7 @@ stays as it was written.
 
 | Document | Status | Date |
 | --- | --- | --- |
-| [A navigable terminal map of code structure](code-structure-map-spike.md) | research | 2026-12-30 |
+| [A navigable terminal map of code structure](code-structure-map-spike.md) | research | 2027-01-01 |
 | [Claude Code credential reach experiment](claude-code-credential-reach-spike.md) | research | 2026-12-29 |
 | [OpenCode and Codex keyring credential reach experiments](opencode-and-keyring-credential-reach-spike.md) | research | 2026-12-29 |
 | [Claude Code late hooks experiment](claude-code-late-hooks-spike.md) | research | 2026-12-28 |
