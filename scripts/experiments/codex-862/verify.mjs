@@ -62,7 +62,7 @@ check("the run is whole, had no failure and left no process of its own", () => {
 check("the token is not in the trace, as text or as a request encodes it", () => {
   const token = "not-a-real-value-".padEnd(environment.tokenLength, "x");
   for (const form of [token.slice(0, 17), ...[token, `fixture:${token}`, `x-access-token:${token}`].map((text) => Buffer.from(text).toString("base64").slice(0, 40))]) assert(!raw.includes(form));
-  assert.deepEqual(one("token.scan").filesWithToken, [], "nor in any file the fixture left, a terminal's log and Codex's home included");
+  assert.deepEqual([one("token.scan").filesWithToken, one("token.scan").unread], [[], []], "nor in any file the fixture left, a terminal's log and Codex's home included");
 });
 check("`git`, `gh` and the credential helper refuse every environment but the fixture's, before any keyring or real `gh`", () => {
   const guard = one("guard");
@@ -121,7 +121,9 @@ if (!dryRun) check("each command was a Worker's own, in the sandbox and on the h
     const launched = one("case", (record) => record.case === name);
     const grants = `[sandbox_workspace_write]\nwritable_roots = ["$ROOT/repository.worktrees","$ROOT/repository/.git"]\nnetwork_access = ${ON.includes(name)}\n`;
     assert.equal(launched.config.includes(grants), name.startsWith("daemon"), `${name}: the configuration file holds the daemon's grants alone`);
-    assert.equal(launched.options.length > 0, !name.startsWith("daemon"));
+    assert.equal(launched.config.includes("sandbox"), name.startsWith("daemon"));
+    assert.deepEqual(launched.options, name.startsWith("daemon") ? [] : ["--sandbox", "workspace-write", "-c", 'sandbox_workspace_write.writable_roots=["$ROOT/repository.worktrees","$ROOT/repository/.git"]',
+      "-c", `sandbox_workspace_write.network_access=${ON.includes(name)}`]);
     for (const line of ["hooks = false", 'cli_auth_credentials_store = "file"', 'approval_policy = "never"']) assert(launched.config.split("\n").includes(line), line);
     const network = ON.includes(name);
     const probe = step(name, "probe");

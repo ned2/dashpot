@@ -48,7 +48,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
@@ -530,12 +530,17 @@ const ownEntry = sha(controlSocket);
 const sharedBefore = sharedEntries();
 
 const codexCommand = path.join(fixtureBin, "codex");
+// A fresh Codex home names the updater's pid file `daemon-updater.pid`, and an
+// older one `app-server-updater.pid`.
+const updaterRuns = () => ["daemon-updater.pid", "app-server-updater.pid"].some((file) => existsSync(path.join(env.CODEX_HOME, "app-server-daemon", file)))
+  || fixtureProcesses().some((pid) => argumentsOf(pid).includes("pid-update-loop"));
 const startDaemon = async () => {
   const started = await run(codexCommand, ["app-server", "daemon", "start"], { cwd: main });
   await waitFor(() => existsSync(controlSocket) && daemonPid(), "the daemon", 30000);
   const pid = daemonPid();
   const onFixtureBus = environmentOf(pid).DBUS_SESSION_BUS_ADDRESS === env.DBUS_SESSION_BUS_ADDRESS;
-  trace("daemon.start", { status: started.status, onFixtureBus, updaterOff: updaterIsOff(env.CODEX_HOME), updaterRuns: existsSync(path.join(env.CODEX_HOME, "app-server-daemon", "app-server-updater.pid")) });
+  trace("daemon.start", { status: started.status, onFixtureBus, updaterOff: updaterIsOff(env.CODEX_HOME), updaterRuns: updaterRuns() });
+  assert(!updaterRuns(), "the daemon started no updater");
   assert(onFixtureBus, "the daemon has the fixture's bus address");
   return pid;
 };
@@ -603,8 +608,20 @@ const runCase = async ({ name, hostProcess, network }) => {
 };
 
 const tokenForms = [TOKEN, ...secretForms.slice(1)];
-const filesWithToken = () => readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name))
-  .filter((file) => { let bytes; try { bytes = readFileSync(file); } catch (error) { if (error.code === "ENOENT") return false; throw error; } return tokenForms.some((form) => bytes.includes(form)); }).map((file) => path.relative(root, file));
+// Follows no link, and names what it could not read rather than ending the run.
+const scanForToken = () => {
+  const found = { filesWithToken: [], unread: [] };
+  const scan = (name) => {
+    const file = path.join(root, name);
+    try {
+      const entry = lstatSync(file);
+      if (entry.isDirectory()) for (const inner of readdirSync(file)) scan(path.join(name, inner));
+      else if (entry.isFile()) { const bytes = readFileSync(file); if (tokenForms.some((form) => bytes.includes(form))) found.filesWithToken.push(name); }
+    } catch (error) { if (error.code !== "ENOENT") found.unread.push(`${name}: ${error.code}`); }
+  };
+  scan("");
+  return found;
+};
 const sources = ["codex-862/guard.sh", "codex-862/run.mjs", "codex-862/step.mjs", "codex-862/store.py", "codex-663/ancestry.mjs"].map((file) => `scripts/experiments/${file}`);
 const sourceHashes = () => Object.fromEntries(sources.map((file) => [file, sha(readFileSync(path.join(checkout, file)))]));
 const stopEverything = (signal) => {
@@ -646,7 +663,7 @@ try {
   assert.deepEqual(sourceHashes(), records.find((record) => record.kind === "environment").sourceSHA256, "no source changed during the run");
   // Neither a terminal's log nor Codex's home holds the token: the keyring's
   // own file has it encrypted.
-  trace("token.scan", { filesWithToken: filesWithToken() });
+  trace("token.scan", scanForToken());
   trace("completed", { dryRun });
   console.log(dryRun ? "Dry run completed" : "All scenarios completed");
 } catch (error) {
