@@ -13,6 +13,7 @@ from unittest import mock
 import pytest
 
 import dashpot
+from conftest import freeze_heap
 from dashpot import entry
 from dashpot.cli.root import app, main
 from dashpot.core.pydantic import DashpotModel, PublishedModel, build_deferred_models
@@ -26,9 +27,15 @@ from dashpot.ui import launch
 @pytest.fixture
 def collector_restored() -> Iterator[None]:
     collecting = gc.isenabled()
+    # The suite freezes its own heap, which would answer for the freeze a test
+    # checks and is frozen again after it.
+    frozen = gc.get_freeze_count() > 0
+    gc.unfreeze()
     yield
     gc.unfreeze()
     (gc.enable if collecting else gc.disable)()
+    if frozen:
+        freeze_heap()
 
 
 @pytest.mark.parametrize("name", dashpot.__all__)

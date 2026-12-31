@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-31
 ---
 
 # CI and test performance
@@ -73,6 +73,84 @@ the pytest configuration and worker-selection hook as well as application code.
 Worker crashes fail without automatic restarts. Keep one coverage run and one
 writer per Worktree, as required by the [local review gate](../README.md#local-review-gate).
 Worker coverage does not implicitly add application-spawned subprocess coverage.
+
+## Settings that save time
+
+Four settings change how the tests run, never which run or what they check.
+When a test fails only in a full run, turn them off one at a time:
+
+| Setting | What it does | To turn it off |
+| --- | --- | --- |
+| `--dist=worksteal` | A worker that runs out of tests takes some from another | Pass `--dist=load`, or run serially with `-n 0` |
+| Rarer garbage collection | Leaves what loading the tests built out of garbage collection, and collects after 10,000 new objects rather than Python's 2,000 | Pass `--python-gc` |
+| CSS parsed once | Each worker parses a stylesheet once, then gives each Textual app its own copy of the rules | Pass `--parse-css-per-app` |
+| No Git maintenance | Git never packs a test repository after a command | Remove `[maintenance]` and `[gc]` from `suite_git_config` in `tests/conftest.py` |
+
+```bash
+uv run pytest -q -n 0 --python-gc --parse-css-per-app tests/test_app.py
+```
+
+What to know when a test fails:
+
+- **An unclosed resource or an unawaited coroutine** may be reported against a
+  later test than the one that left it, since garbage collection finds it, and
+  often against the worker's last test, as each worker collects once more when
+  that ends. Read the file or coroutine the warning names, see which tests that
+  worker ran before with `-v`, and run each suspect alone with `-n 0`: the last
+  collection then blames the right one. Under xdist, what only pytest finds
+  after that last collection still does not fail the run, such as a cycle that
+  a fixture gave the worker's last test; it does with `-n 0`.
+- **Tests that share a worker** differ from run to run. A test that fails
+  because of what another left behind is the one to fix, not the order.
+- **CSS** is keyed by its text, where it came from, its precedence and the
+  theme's variables, which is everything Textual's parser is given. An app gets
+  a copy, so a change it makes reaches no other app. Invalid CSS is parsed every
+  time. `tests/test_parsed_css.py` checks each of these, and fails if a Textual
+  upgrade stops using the replaced function. The `dashpot` command that
+  `tests/test_real_terminal.py` starts is its own process and parses for itself.
+
+### What they save
+
+Together they take about 22% off a full run at `-n 8`: 175 seconds on average
+against 224. One run before and one after were taken in turn, three times, then
+two more after, once an unrecorded run in each checkout had warmed its caches.
+The machine was a laptop with 16 logical CPUs (AMD Ryzen 7 7730U, 15 GiB RAM,
+Linux, Python 3.15.2), also in ordinary use. "Before" is `6401266f`.
+
+| | Before | After |
+| --- | --- | --- |
+| Time (seconds) | 217, 228, 227 | 177, 172, 176, 178, 172 |
+| Load average as the run began | 7.7, 5.6, 5.7 | 3.9, 3.1, 3.5, 6.5, 5.3 |
+| CPU time of all eight workers (seconds) | 810, 802, 797 | 707, 705, 708, 715, 700 |
+| First worker to finish, before the last (seconds) | 71, 70, 71 | 2, 3, 2, 1, 3 |
+| Peak memory of a worker | 200–243 MB | 231–338 MB |
+| Peak memory of all eight, added up | 1.8 GB | 2.1–2.2 GB |
+
+Every run passed: the same tests, and sixteen new ones after. Most of the time
+saved is work stealing's. Before, a worker sat idle for about 45 seconds on
+average while the last one finished, and after for 1 or 2. The garbage
+collection and CSS settings took 12% off the CPU time, which leaves out the
+processes that tests start.
+
+The garbage collection and CSS settings were measured alone on 30 tests of the
+dashboard, run serially three times each:
+
+| | CPU time (seconds): median, range | Peak memory |
+| --- | --- | --- |
+| Neither | 21.7, 21.3–21.9 | 124–125 MB |
+| CSS parsed once | 19.6, 19.6–20.1 | 126 MB |
+| Garbage collected after 50,000 | 19.9, 19.3–25.9 | 159–160 MB |
+| Both, at 10,000 | 17.2, 17.1–17.5 | 159–162 MB |
+| Both, at 25,000 | 17.3, 17.2–17.4 | 171–174 MB |
+| Both, at 50,000 | 18.6, 17.7–23.4 | 158–160 MB |
+| Both, at 100,000 | 17.8, 17.4–25.9 | 163–164 MB |
+| Both, at 200,000 | 18.6, 18.4–21.2 | 171–172 MB |
+
+No threshold above 10,000 saved more time reliably. An earlier set of the same
+runs favoured 50,000 by about 5%, and this one favours 10,000, which also
+reports sooner what a test left open. Neither Git maintenance nor a threshold of
+10,000 without the CSS setting has a figure here: the first was not measured
+alone, and the runs of the second varied too much to use.
 
 ## Repeatable measurements
 
@@ -240,8 +318,12 @@ interactions, and condition-based readiness checks. Textual's `Pilot.pause()`
 waits for message processing and idle state; removing it indiscriminately would
 weaken synchronization. Tooltip tests already shorten the production tooltip
 delay to 10 ms. Lowering timeout ceilings would not accelerate successful
-condition-based waits. Replacing stylesheet processing or sharing mutable
-applications across tests is not justified by this profile.
+condition-based waits. Sharing mutable applications across tests is not
+justified by this profile. Nor, it seemed, was replacing stylesheet processing;
+for [#976](https://github.com/ned2/dashpot/issues/976) that was measured again,
+and the suite now
+[parses each stylesheet once](#settings-that-save-time) per worker. Applying the
+rules to widgets is still Textual's own work in every app.
 
 The dashboard harness disables optional animations through Textual's public
 `animation_level` setting. These tests assert settled state and layout, rather

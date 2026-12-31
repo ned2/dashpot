@@ -663,6 +663,9 @@ which respects CPU affinity where the platform reports it. Override with `-n N`,
 for serial execution. CI explicitly uses two workers. Higher counts require
 measurement: sixteen failed locally despite eight passing repeatedly; see
 [CI and test performance](docs/ci-performance.md).
+When a test fails only in a full run,
+[turn off the settings that save time](docs/ci-performance.md#settings-that-save-time)
+one at a time.
 
 The dashboard aside, a command starts often enough for its start-up time to
 matter: [ADR 0190](docs/adr/0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md)
@@ -679,9 +682,9 @@ uv run python scripts/measure_startup.py --install before=DIR --install after=DI
 
 Every Git command a test starts reads the suite's own global configuration
 (`GIT_CONFIG_GLOBAL`, with `GIT_CONFIG_NOSYSTEM`): a committer identity, no
-signing, `main` as the initial branch, and no hooks. Your own Git settings
-never reach a test repository, so a test that commits needs no per-call
-`-c` overrides.
+signing, `main` as the initial branch, no hooks, and no automatic maintenance.
+Your own Git settings never reach a test repository, so a test that commits
+needs no per-call `-c` overrides.
 
 ### Quality gates
 

@@ -141,7 +141,9 @@ def collect(root: Path, base: str, workers: int | None = None) -> Evidence:
         f"--cov-report=json:{REPORT_DIRECTORY}/coverage.json",
     ]
     if workers is not None:
-        command.extend(["-n", str(workers), "--dist=load", "--max-worker-restart=0"])
+        command.extend(
+            ["-n", str(workers), "--dist=worksteal", "--max-worker-restart=0"]
+        )
     environment = {**os.environ, "COVERAGE_FILE": str(directory / ".coverage")}
     subprocess.run(command, cwd=root, env=environment, check=True)
     if source_entries(root) != before:

@@ -147,7 +147,7 @@ jobs:
       # tests and report generation must still pass.
       - name: Run tests
         if: env.BENCHMARK != 'true' && (matrix.os != 'ubuntu-latest' || matrix.python-version != '3.14')
-        run: uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=load --max-worker-restart=0
+        run: uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=worksteal --max-worker-restart=0
 
       - name: Run tests with a coverage report
         if: env.BENCHMARK != 'true' && matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
@@ -156,7 +156,7 @@ jobs:
           # pytest captures startup stderr on passing tests; preserve core evidence.
           COVERAGE_DEBUG_FILE: coverage-debug.log
         run: |
-          uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=load --max-worker-restart=0 --cov --cov-report=term-missing
+          uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=worksteal --max-worker-restart=0 --cov --cov-report=term-missing
           grep -E 'coverage_version:|core:' coverage-debug.log
           uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
 
@@ -312,7 +312,7 @@ jobs:
           dpkg-query --show --showformat='${Package} ${Version}\n' git
       - name: Test against Debian Git 2.39
         if: ${{ !inputs.benchmark }}
-        run: uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=load --max-worker-restart=0
+        run: uv run pytest -q --durations=30 -n "$TEST_WORKERS" --dist=worksteal --max-worker-restart=0
 
       - name: Benchmark serial and parallel tests against Debian Git
         if: inputs.benchmark
