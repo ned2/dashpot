@@ -62,7 +62,7 @@ SECOND_CLIENT = ProcessIdentity(
 FORGET = f"dashpot work forget-subagents {CODEX_SESSION} --harness codex"
 MAY_NEVER = (
     "Dashpot lists a sub-agent until Codex reports that it stopped, which one that "
-    "was stopped or interrupted may never do"
+    "was stopped, was interrupted or failed may never do"
 )
 DAEMON_RUNS_ONE = (
     "Codex's managed daemon, which runs a sub-agent that session lists, goes on running"
@@ -292,9 +292,9 @@ def test_a_lead_whose_client_is_gone_is_given_a_command_that_reaches_its_record(
     assert said == (
         "The session's own process is gone, but another process may still run what "
         "it lists: Dashpot lists a sub-agent there until Codex reports that it "
-        "stopped, which one that was stopped or interrupted may never do, or until "
-        f"that process exits. {DAEMON_RUNS_ONE}. A person who has checked that none "
-        f"is still working can run {FORGET} --agent {DAEMON_CHILD}"
+        "stopped, which one that was stopped, was interrupted or failed may never do, "
+        f"or until that process exits. {DAEMON_RUNS_ONE}. A person who has checked "
+        f"that none is still working can run {FORGET} --agent {DAEMON_CHILD}"
     )
     assert shown(a, after) == said
     assert blocker.command == f"cd {b} && {FORGET} --agent {DAEMON_CHILD}"
@@ -389,8 +389,8 @@ def test_a_child_of_another_live_process_outlasts_the_session(tmp_path: Path) ->
     # it runs the child, so nothing calls the session ended (#894).
     may_still_run = (
         f"{MAY_STILL_RUN} or the process that runs it exits, which one that was "
-        "stopped, was interrupted or ended with its session may never do, so if none "
-        f"is still working, run {FORGET}"
+        "stopped, was interrupted, failed or ended with its session may never do, so "
+        f"if none is still working, run {FORGET}"
     )
     assert way_out(ended) == shown(a, left) == may_still_run
     assert ended.detail.startswith(
@@ -427,8 +427,8 @@ def test_a_gone_session_is_given_one_way_out_by_the_blocker_and_work_show(
     assert way_out(blocker) == (
         "The session's own process is gone, but another process may still run what "
         "it lists: Dashpot lists a sub-agent there until Codex reports that it "
-        "stopped, which one that was stopped or interrupted may never do, or until "
-        "that process exits"
+        "stopped, which one that was stopped, was interrupted or failed may never do, "
+        "or until that process exits"
     )
     assert blocker.command is None
     assert brief(blocker, b) == (
@@ -450,6 +450,11 @@ def test_an_opencode_session_is_given_a_command_that_needs_no_end(
 
     assert blocker.agents == (CHILD,)
     command = f"dashpot work forget-subagents {ROOT} --harness opencode --agent {CHILD}"
+    # OpenCode publishes the end of an execution that failed, so none is named.
+    assert way_out(blocker).startswith(
+        "Dashpot lists a sub-agent until OpenCode reports that it stopped, which one "
+        "that was stopped or interrupted may never do. "
+    )
     assert way_out(blocker).endswith(
         "because another process, which may outlive it, may still run a sub-agent "
         "that session lists. A person who has checked that none is still working "
@@ -885,8 +890,9 @@ def test_no_exit_is_promised_for_a_child_whose_process_is_unreadable(
     publish(a, "SessionEnd", host=CLIENT)
     ended = way_out(blocker_at(b, worktrees, running()))
     assert ended == (
-        f"{MAY_STILL_RUN}, which one that was stopped, was interrupted or ended with "
-        f"its session may never do. {UNREADABLE}. If none is still working, run {FORGET}"
+        f"{MAY_STILL_RUN}, which one that was stopped, was interrupted, failed or "
+        f"ended with its session may never do. {UNREADABLE}. If none is still "
+        f"working, run {FORGET}"
     )
     run_named_command(b, live)
     assert not blocked(b, worktrees, running())
@@ -971,7 +977,8 @@ def test_each_kind_of_process_is_named_where_one_session_lists_them_all(
     ended = blocker_at(b, worktrees, EVERY)
     assert (
         "stopped or the process that runs it exits, which one that was stopped, was "
-        f"interrupted or ended with its session may never do. {UNREADABLE}. If none"
+        f"interrupted, failed or ended with its session may never do. {UNREADABLE}. "
+        "If none"
     ) in way_out(ended)
 
 

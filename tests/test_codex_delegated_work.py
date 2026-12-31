@@ -269,8 +269,8 @@ def test_a_childs_own_end_neither_ends_nor_stops_its_parent(
 # known to be the managed daemon's reads otherwise (#716).
 CODEX_WAY_OUT = (
     "Dashpot lists a sub-agent until Codex reports that it stopped, which one "
-    "that was stopped or interrupted may never do, so if none is still "
-    "working, end that session's client (a daemon-hosted thread ends about "
+    "that was stopped, was interrupted or failed may never do, so if none is "
+    "still working, end that session's client (a daemon-hosted thread ends about "
     "60 s after its last client leaves)"
 )
 
@@ -321,6 +321,29 @@ def test_an_interrupted_child_looks_like_a_working_one_until_the_session_ends(
     assert (recorded(a)["state"], recorded(a)["liveSubagents"]) == ("ended", [CHILD])
     forget_session_subagents(a, CODEX_SESSION)
     assert stored(a) is None
+
+
+def test_a_child_that_failed_stays_listed_as_one_that_may_never_report(
+    tmp_path: Path,
+) -> None:
+    # Read from Codex's source at 0.180.0, not measured (#394): a turn an API
+    # error ends runs no stop hook. Its failed request's hook does not say
+    # whether Codex will retry, so it is no evidence that the child ended.
+    a, b = two_worktrees(tmp_path)
+    bound_session(a)
+    publish(a, "SubagentStart", CHILD)
+    publish(a, "UserPromptSubmit", CHILD)
+    publish(a, "PostModelRequest", CHILD, thread_id=CHILD, status="failed")
+    publish(a, "Stop")
+
+    assert recorded(a)["liveSubagents"] == [CHILD]
+    assert run_of(a).state == "running"
+    assert show_issue_work(a, lookup=codex_lookup)[1:] == [
+        f"  codex pid 4242 has 1 sub-agent listed as working ({CHILD}). {CODEX_WAY_OUT}"
+    ]
+    (blocker,) = assess_worktree_occupancy(b, [a, b], codex_lookup)
+    assert blocker.kind == "sub-agent"
+    assert CODEX_WAY_OUT in blocker.detail
 
 
 def test_a_compaction_mid_turn_keeps_the_working_child(tmp_path: Path) -> None:

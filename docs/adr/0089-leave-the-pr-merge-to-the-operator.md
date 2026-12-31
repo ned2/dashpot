@@ -43,7 +43,8 @@ checks `main` itself afterwards (ADR 0045). The agent's independent review
 is a repository process gate, not a GitHub approving review
 ([ADR 0037](0037-review-locally-and-verify-pr-head-before-integration.md)).
 With auto-merge, a green run alone would carry the PR onto `main` with no
-person having looked at it. The squash commit carries the PR title and body,
+person having looked at it. The squash commit carries the messages of the
+branch's commits, titled by a single commit's subject or else the PR title,
 so the operator also reviews what `main` will say about the change. And the
 operator, who sees every open PR, chooses the order in which they land.
 

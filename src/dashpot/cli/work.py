@@ -136,9 +136,9 @@ def forget_subagents(
     blocking Worktree Cleanup, until each reports that it stopped or the
     session's process exits. Run this once none of them is still working.
 
-    A sub-agent that was stopped or interrupted may never report it, and a
-    live session goes on listing it. Name each such one with --agent; the
-    session's other sub-agents stay listed.
+    A sub-agent that was stopped or interrupted, or a Codex one that failed,
+    may never report it, and a live session goes on listing it. Name each such
+    one with --agent; the session's other sub-agents stay listed.
     """
     with command_outcome("work forget-subagents") as outcome:
         current = current_directory()

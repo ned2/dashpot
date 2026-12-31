@@ -906,6 +906,21 @@ def test_a_child_session_is_a_sub_agent_of_its_root(
     assert (settled["liveSubagents"], settled["state"]) == ([], "waiting")
 
 
+@pytest.mark.parametrize("ending", ["failed", "interrupted"])
+def test_a_childs_execution_ending_any_way_stops_it_on_its_root(
+    project: Path, server: Server, ending: str
+) -> None:
+    server.turn(project)
+    server.turn(project, CHILD, root=ROOT)
+
+    ended = server.event(f"execution.{ending}", project, CHILD, root=ROOT)
+
+    assert ended.written == ("SubagentStop",)
+    settled = record(project)
+    assert settled is not None
+    assert settled["liveSubagents"] == []
+
+
 def test_a_deleted_child_stops_on_its_root(project: Path, server: Server) -> None:
     server.turn(project)
     server.turn(project, CHILD, root=ROOT)

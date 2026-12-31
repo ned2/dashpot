@@ -2595,6 +2595,12 @@ def test_subcommand_help_pages_describe_their_arguments() -> None:
     assert "--session" in stop
     assert "orphaned Agent Run" in stop
 
+    forget = " ".join(help_text(["work", "forget-subagents", "--help"]).split())
+    assert (
+        "A sub-agent that was stopped or interrupted, or a Codex one that failed, "
+        "may never report it"
+    ) in forget
+
     init = help_text(["init", "--help"])
     assert "--markdown" in init
     assert "--timeout" in init

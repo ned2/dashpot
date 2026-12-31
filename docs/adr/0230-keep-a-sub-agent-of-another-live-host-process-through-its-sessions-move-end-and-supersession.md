@@ -158,3 +158,29 @@ read by the rules here.
   - **Two limits remain.** A first process that ran no Sub-agent leaves nothing
     in that record, and the session reads as ended. A second process that is
     gone without a `SessionEnd` leaves the session reading as gone.
+- Stated on 2026-12-31 for [#943](https://github.com/ned2/dashpot/issues/943):
+  **in two rare states the steps Dashpot names take more than one round to
+  clear a listing.** The Worktrees stay blocked throughout, so nothing is
+  unprotected. Neither state has been seen in a real session: they were found
+  among generated ones and rebuilt by hand, and the maintainer chose to
+  document them rather than fix them
+  ([#907](https://github.com/ned2/dashpot/issues/907)).
+  - **A superseded record counts again.** An older record of an ended session,
+    itself not ended, is left beside the ended one, which takes a race or a
+    failed removal. The text names `dashpot work forget-subagents`. That
+    removes the ended record, the older one is current again, and the blocker
+    still lists its Sub-agent, now of a session that reads live or of unknown
+    liveness. Where the older record names the session's own client, ending
+    that client then clears the listing. Where it names the managed Codex
+    daemon or no process, ending the session is not sure to, and the command
+    with `--agent` for each Sub-agent does. That form also clears it at once if
+    used first. After it, the older record still holds an `agent-session`
+    blocker at its Worktree until the process it names is gone or an event of
+    the session replaces it.
+  - **The session's own record names no Host Process**, as where Dashpot could
+    not observe it. The text says to end the session, and may name no command,
+    but the end can leave the Sub-agent listed: in the ended record, where the
+    managed Codex daemon publishes the end, or in an older record that the end
+    does not take with it. Where the text then names the command, that clears
+    the listing. Where it still says to end the session, the command with
+    `--agent` does.

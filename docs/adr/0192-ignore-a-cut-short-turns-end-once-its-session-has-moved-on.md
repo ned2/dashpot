@@ -102,6 +102,18 @@ end, so its prompt would otherwise stay for good.
   that followed, and nothing clears it there until it is resumed and stops, or
   its Host Process exits. This was so before this decision, blocks a Cleanup
   rather than lifting one, and was not produced.
+- **Stated on 2026-12-31 for
+  [#943](https://github.com/ned2/dashpot/issues/943): a `SubagentStop` stored
+  that late leaves the sub-agent listed too, and a person can clear it,**
+  neither of which the consequence above says. The end, of either kind, names
+  the session `/clear` ended and is stored just after the `SessionStart` of the
+  one that followed. A person sees the new session running and its `sub-agent`
+  blocker holding off Cleanup across the Repository. It clears when the Host
+  Process exits, or at once with `dashpot work forget-subagents <session>
+  --agent <id>`, given the new session. Hook events published in that order
+  reproduce it; it has not been seen in a real session, and the maintainer
+  chose to document it rather than fix it
+  ([#792](https://github.com/ned2/dashpot/issues/792)).
 - **Two Host Processes on one session** share its record, so a late end of one
   that arrives after the other's prompt still reads `waiting`. The record names
   the process of its latest event, so where the other process compacts during
