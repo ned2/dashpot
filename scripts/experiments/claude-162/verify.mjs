@@ -5,6 +5,7 @@
 //
 // Usage: node verify.mjs <trace.jsonl> [<idle trace.jsonl>] [expected version]
 //        node verify.mjs <session-ends trace.jsonl.gz> [expected version]
+//        node verify.mjs <background-Lead trace.jsonl.gz> [expected version]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -362,10 +363,226 @@ const verifySessionEnds = (records) => {
   });
 };
 
+// The background-Lead run (#937): what becomes of a worker, its sub-agent and
+// what Dashpot shows of both when the worker's own turn has ended, and when its
+// process ends.
+const verifyBackgroundLead = (records) => {
+  verifyEnvironment(records, "background Lead");
+  const { hooks } = evidence(records);
+  const minute = 60000;
+  const commands = (label, phase) => records.filter((record) => record.kind === "command" && record.phase === phase && (label instanceof RegExp ? label.test(record.label) : record.label === label));
+  const requests = (label) => records.filter((record) => record.kind === "model.request" && record.label === label);
+  const own = (session) => hooks.filter((record) => record.payload.session_id === session);
+  const pidOf = (record) => Number(record.env.CLAUDE_PID);
+  const worker = (name) => records.find((record) => record.kind === "worker" && record.name === name);
+  const steps = (label, phase) => commands(new RegExp(`^${label}-\\d+$`), phase);
+  const listing = ({ runs: [run, ...rest] }) => {
+    assert.deepEqual(rest, []);
+    return { state: run.state, orphaned: run.orphaned, pid: Number(run.processOrSession.match(/^claude-code pid (\d+)$/)?.[1]), workers: run.workers.map(({ workerId, issueId, state, listed }) => [workerId, issueId, state, listed]) };
+  };
+  const leadIssues = { killed: 1, terminated: 2, many: 3, one: 4 };
+  // A Lead's one Worker: the sub-agent it started, assigned its own Issue.
+  const workersOf = (name, session, state, listed) => [[own(session).find((record) => record.event === "SubagentStart").payload.agent_id, `I_fixture_${leadIssues[name] + 5}`, state, listed]];
+  const working = (name, session) => workersOf(name, session, "running", true);
+  const notWorking = (name, session) => workersOf(name, session, null, false);
+
+  check("background Lead: one supervisor served the whole run", () => {
+    assert.equal(records.find((record) => record.kind === "supervisor.log").lines.filter((line) => line.includes("control socket bound at")).length, 1);
+  });
+
+  // The process that runs the session and its sub-agent ends.
+  const ends = ["killed", "terminated"].map((name) => ({ name, ...records.find((record) => record.kind === "lead.signalled" && record.name === name),
+    before: records.find((record) => record.kind === "lead.before" && record.name === name), child: `lead-${name}-child` }));
+  const returned = (end) => end.hooks.find((hook) => hook.event === "SessionStart");
+  const agentOf = (end) => own(end.session).find((record) => record.event === "SubagentStart").payload.agent_id;
+  check("process ends: its supervisor starts the session again in a new process 5 to 20 s after SIGKILL or SIGTERM", () => {
+    assert.deepEqual(ends.map((end) => end.signal), ["SIGKILL", "SIGTERM"]);
+    for (const end of ends) {
+      assert.equal(returned(end).detail, "resume", end.name);
+      assert.notEqual(returned(end).pid, end.pid, end.name);
+      const waited = returned(end).at - end.actedAt;
+      assert(waited > 5000 && waited < 20000, `${end.name}: ${waited}`);
+    }
+    assert.equal(ends[0].hooks[0].event, "SessionStart");
+    assert.deepEqual([ends[1].hooks[0].event, ends[1].hooks[0].detail], ["SessionEnd", "other"]);
+  });
+  check("process ends: the new process starts the same sub-agent again at once, with no prompt, and it finishes its work", () => {
+    for (const end of ends) {
+      const again = end.hooks.find((hook) => hook.event === "SubagentStart");
+      assert.deepEqual([again.agentId, again.pid], [agentOf(end), returned(end).pid], end.name);
+      assert(again.at - returned(end).at < 2000, end.name);
+      assert(!end.hooks.some((hook) => hook.event === "UserPromptSubmit" && hook.at < again.at), end.name);
+      assert.deepEqual(steps(end.child, "start").map((record) => record.label), Array.from({ length: 9 }, (_, index) => `${end.child}-${index + 1}`), end.name);
+      assert(steps(end.child, "start").slice(2).every((record) => Number(record.env.CLAUDE_PID) === returned(end).pid), end.name);
+      assert.equal(steps(end.child, "end").at(-1).label, `${end.child}-9`, end.name);
+    }
+  });
+  check("process ends: the sub-agent is told that its command was interrupted with its outcome unknown (SIGKILL), or was killed (SIGTERM)", () => {
+    const told = [/Tool call interrupted: the session ended before this call's result was recorded, so its outcome is unknown/, /This command was cut off: it was killed while Claude Code was shutting down/];
+    for (const [index, end] of ends.entries()) {
+      assert.equal(end.before.command, `${end.child}-2`, end.name);
+      const { failures } = requests(end.child).find((record) => record.step === 2);
+      assert.equal(failures.length, 1, end.name);
+      assert.match(failures[0], told[index], end.name);
+    }
+  });
+  check("process ends: SIGTERM ends that command, while after SIGKILL it runs on to its end beside the sub-agent's next one", () => {
+    const [killed, terminated] = ends;
+    const finish = commands(`${killed.child}-2`, "end")[0];
+    assert(finish.receiptTime > commands(`${killed.child}-3`, "start")[0].receiptTime);
+    assert.deepEqual(commands(`${terminated.child}-2`, "end"), []);
+    assert.equal(terminated.timeline.find((poll) => poll.ms > 3000).commandAlive, false);
+  });
+  check("process ends: Dashpot shows the run orphaned and the Worker not working until the session is back, then both as before", () => {
+    for (const end of ends) {
+      assert.deepEqual(listing(end.before), { state: "running", orphaned: false, pid: end.pid, workers: working(end.name, end.session) }, end.name);
+      const back = returned(end).at - end.actedAt;
+      const stop = end.hooks.find((hook) => hook.event === "SubagentStop").at - end.actedAt;
+      // A listing takes a moment to read, so those next to a change are left out.
+      const between = (from, to) => end.timeline.filter((poll) => poll.ms > from + 2000 && poll.ms < to - 2000).map(listing);
+      const gone = between(0, back);
+      const resumed = between(back, stop);
+      assert(gone.length > 0 && resumed.length > 20, `${end.name}: ${gone.length}, ${resumed.length}`);
+      for (const seen of gone) assert.deepEqual(seen, { state: "unknown", orphaned: true, pid: end.pid, workers: notWorking(end.name, end.session) }, end.name);
+      for (const seen of resumed) assert.deepEqual(seen, { state: "running", orphaned: false, pid: returned(end).pid, workers: working(end.name, end.session) }, end.name);
+    }
+  });
+  // The run a woken Lead's `work show` names is the one its `work start` made.
+  const showsRun = (name, label, pid, issue) => {
+    const show = commands(label, "end").at(-1).dashpot;
+    assert.equal(show.status, 0, name);
+    const since = (text) => text.match(new RegExp(`claude-code pid ${pid}: issue-${issue} \\(I_fixture_${issue}\\) since (\\S+)`))?.[1];
+    const started = commands(`lead-${name}-start`, "end")[0].receiptTime - Date.parse(since(show.stdout));
+    assert(started >= 0 && started < 5000, `${name}: ${started}, ${show.stdout}`);
+  };
+  check("process ends: the sub-agent's end wakes the session, which still holds its Issue work", () => {
+    for (const [index, end] of ends.entries()) {
+      const stop = end.hooks.findIndex((hook) => hook.event === "SubagentStop");
+      assert.deepEqual(end.hooks.slice(stop + 1).map((hook) => [hook.event, hook.pid]), [["UserPromptSubmit", returned(end).pid], ["Stop", returned(end).pid]], end.name);
+      assert.deepEqual(requests(`lead-${end.name}-woken`)[0].notices, ["completed"], end.name);
+      showsRun(end.name, `lead-${end.name}-show-woken`, returned(end).pid, index + 1);
+    }
+  });
+
+  // The session's own turn ends while its sub-agent has work.
+  const scenario = records.find((record) => record.kind === "scenario" && record.name === "lead-outlives-turn");
+  const outcome = records.find((record) => record.kind === "lead.outcome").sessions;
+  const polls = records.filter((record) => record.kind === "lead.poll");
+  const pollsOf = (name) => polls.map((poll) => ({ at: poll.receiptTime, ...poll.sessions[name] }));
+  const eventsOf = (name, event) => outcome[name].hooks.filter((hook) => hook.event === event);
+  const minutesSince = (from, to) => (to - from) / minute;
+  check("own turn over: the machine did not sleep during the run", () => {
+    const clocks = records.filter((record) => record.monotonicMs !== undefined);
+    const apart = (record) => record.uptimeMs - record.monotonicMs;
+    const wall = (record) => record.receiptTime - record.monotonicMs;
+    for (const record of clocks) {
+      assert(Math.abs(apart(record) - apart(clocks[0])) < 1000, `slept ${apart(record) - apart(clocks[0])} ms`);
+      assert(Math.abs(wall(record) - wall(clocks[0])) < 5000, `the clock moved ${wall(record) - wall(clocks[0])} ms`);
+    }
+    assert(polls.every((poll, index) => index === 0 || poll.receiptTime - polls[index - 1].receiptTime < 45000));
+  });
+  check("process ends: no client was attached until each case had been followed to its end", () => {
+    for (const end of ends) {
+      const attached = records.filter((record) => record.kind === "attach" && record.label === `lead-${end.name}-after`);
+      assert(attached.length > 0 && attached.every((record) => record.receipt > end.receipt), end.name);
+    }
+  });
+  check("own turn over: no client was attached to any of the three sessions", () => {
+    assert.deepEqual(records.filter((record) => ["attach", "terminal"].includes(record.kind) && record.receipt > scenario.receipt && record.receipt < polls.at(-1).receipt), []);
+    for (const name of ["fixture-lead-many", "fixture-lead-one", "fixture-w4"]) {
+      for (const record of own(worker(name).sessionId)) assert.equal(record.env.CLAUDE_CODE_SESSION_ATTENDED, "0", name);
+    }
+  });
+  const idleGone = pollsOf("idle").find((poll) => !poll.alive);
+  check("own turn over: the same supervisor retired an idle session about an hour after its last turn, with no hook", () => {
+    assert.deepEqual(outcome.idle.hooks.map((hook) => hook.event), ["SessionStart", "UserPromptSubmit", "Stop"]);
+    const waited = minutesSince(eventsOf("idle", "Stop")[0].at, idleGone.at);
+    assert(waited > 55 && waited < 70, `retired after ${waited} minutes`);
+    assert.deepEqual([listing(idleGone).orphaned, listing(idleGone).state], [true, "unknown"]);
+    const retired = records.find((record) => record.kind === "supervisor.log").lines.filter((line) => line.includes(" bg retire "));
+    assert.equal(retired.length, 1);
+    assert.match(retired[0], new RegExp(` bg retire ${worker("fixture-w4").id}: idle-prompt, idle 6[012]m$`));
+  });
+  const childWork = (name) => {
+    const started = steps(`lead-${name}-child`, "start");
+    const ended = steps(`lead-${name}-child`, "end");
+    assert.deepEqual(ended.map((record) => record.label), started.map((record) => record.label));
+    return { started, ended, minutes: minutesSince(started[0].receiptTime, ended.at(-1).receiptTime) };
+  };
+  check("many short commands: the sub-agent worked in the foreground for 75 minutes after the session's own turn ended", () => {
+    const { started, ended, minutes } = childWork("many");
+    assert.equal(started.length, 75);
+    assert(minutes >= 75, String(minutes));
+    started.slice(1).forEach((record, index) => assert(record.receiptTime - ended[index].receiptTime < 5000, record.label));
+    assert(requests("lead-many-child").every((record) => record.movedAfter === undefined));
+    assert(minutesSince(eventsOf("many", "Stop")[0].at, ended.at(-1).receiptTime) >= 75);
+    assert.deepEqual([eventsOf("many", "SubagentStart").length, eventsOf("many", "SubagentStop").length], [1, 1]);
+  });
+  check("many short commands: the session kept its process throughout, past the time the idle one was retired", () => {
+    assert(pollsOf("many").every((poll) => poll.alive));
+    assert(outcome.many.hooks.every((hook) => hook.pid === outcome.many.pid));
+    assert(minutesSince(idleGone.at, eventsOf("many", "SubagentStop")[0].at) > 10);
+  });
+  const wokenBy = (name, stop) => {
+    const after = outcome[name].hooks.slice(outcome[name].hooks.indexOf(stop) + 1);
+    assert.deepEqual(after.slice(0, 2).map((hook) => hook.event), ["UserPromptSubmit", "Stop"], name);
+    assert(after[0].at - stop.at < 5000, name);
+  };
+  check("many short commands: the sub-agent's end woke the session, which still held its Issue work", () => {
+    wokenBy("many", eventsOf("many", "SubagentStop")[0]);
+    assert.deepEqual(requests("lead-many-woken")[0].notices, ["completed"]);
+    showsRun("many", "lead-many-show-woken", outcome.many.pid, 3);
+  });
+  check("many short commands: Dashpot kept the run and listed the Worker as working at every poll until the sub-agent stopped", () => {
+    const stop = eventsOf("many", "SubagentStop")[0].at;
+    const during = pollsOf("many").filter((poll) => poll.at < stop);
+    assert(during.length > 100, String(during.length));
+    for (const poll of during) assert.deepEqual(listing(poll), { state: "running", orphaned: false, pid: outcome.many.pid, workers: working("many", worker("fixture-lead-many").sessionId) });
+    assert.deepEqual(listing(pollsOf("many").at(-1)), { state: "waiting", orphaned: false, pid: outcome.many.pid, workers: notWorking("many", worker("fixture-lead-many").sessionId) });
+    for (const poll of pollsOf("many")) assert.equal(listing(poll).orphaned, false);
+  });
+  check("one long command: Claude Code moved it to the background after 180 s, and the sub-agent stopped and woke the session", () => {
+    const { started, minutes } = childWork("one");
+    assert.equal(started.length, 1);
+    assert(minutes > 74.9, String(minutes));
+    assert(requests("lead-one-child").some((record) => /^18[0-2]s$/.test(record.movedAfter)));
+    const [first] = eventsOf("one", "SubagentStop");
+    const waited = first.at - started[0].receiptTime;
+    assert(waited > 179000 && waited < 190000, String(waited));
+    wokenBy("one", first);
+    assert.deepEqual(requests("lead-one-woken")[0].notices, ["completed"]);
+  });
+  check("one long command: with no turn running the session kept its process for over 70 minutes, past the hour, while the command ran", () => {
+    assert(pollsOf("one").every((poll) => poll.alive));
+    assert(outcome.one.hooks.every((hook) => hook.pid === outcome.one.pid));
+    assert(minutesSince(eventsOf("one", "Stop")[1].at, eventsOf("one", "SubagentStart")[1].at) > 70);
+  });
+  check("one long command: its end started the same sub-agent again, whose end woke the session again", () => {
+    const [first, again] = eventsOf("one", "SubagentStart");
+    const end = steps("lead-one-child", "end")[0].receiptTime;
+    assert.equal(again.agentId, first.agentId);
+    assert(again.at - end > 0 && again.at - end < 5000, String(again.at - end));
+    const stops = eventsOf("one", "SubagentStop");
+    assert.equal(stops.length, 2);
+    wokenBy("one", stops[1]);
+    showsRun("one", "lead-one-show-woken", outcome.one.pid, 4);
+  });
+  check("one long command: Dashpot kept the run throughout, waiting and with the Worker not working while the command ran in the background", () => {
+    const [stop, back] = [eventsOf("one", "Stop")[1].at, eventsOf("one", "SubagentStart")[1].at];
+    // A poll takes a moment to read, so one that may have begun before the stop is left out.
+    const meanwhile = pollsOf("one").filter((poll) => poll.at > stop + 10000 && poll.at < back);
+    assert(meanwhile.length > 100, String(meanwhile.length));
+    for (const poll of meanwhile) assert.deepEqual(listing(poll), { state: "waiting", orphaned: false, pid: outcome.one.pid, workers: notWorking("one", worker("fixture-lead-one").sessionId) });
+    for (const poll of pollsOf("one")) assert.equal(listing(poll).orphaned, false);
+  });
+};
+
 const [trace, idleTrace] = process.argv.slice(2).filter((argument) => !isRelease(argument));
-assert(trace, "Pass the acceptance trace, and optionally the idle-eviction trace, or the session-ends trace");
+assert(trace, "Pass the acceptance trace, and optionally the idle-eviction trace, or the session-ends or background-Lead trace");
 const loaded = load(trace);
-if (loaded.find((record) => record.kind === "environment").sessionEnds) verifySessionEnds(loaded);
+const { sessionEnds, backgroundLeadMinutes } = loaded.find((record) => record.kind === "environment");
+if (sessionEnds) verifySessionEnds(loaded);
+else if (backgroundLeadMinutes) verifyBackgroundLead(loaded);
 else verifyAcceptance(loaded);
 if (idleTrace) verifyIdle(load(idleTrace));
 for (const claim of checks) console.log(`ok - ${claim}`);

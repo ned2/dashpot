@@ -1155,7 +1155,10 @@ In the dashboard, a Claude Code session's state means:
   is listed `failed` until `claude respawn`. A worker left idle with no
   client attached is retired by its supervisor about an hour after its last
   turn, also without a hook, and is listed `done` until `claude attach`
-  respawns it. A terminal session resumes with
+  respawns it. One whose sub-agent, or a command a sub-agent left running, still
+  works is not idle and is kept. If the process is killed while a sub-agent
+  works, its replacement starts that sub-agent again
+  ([measured at 2.1.358](agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358)). A terminal session resumes with
   `claude --resume <id>`; the Sessions pane's `y` copies
   `cd <worktree> && claude --resume <id>`.
 - **Unknown.** Dashpot cannot observe the Host Process, so liveness is

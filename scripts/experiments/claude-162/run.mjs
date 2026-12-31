@@ -9,12 +9,17 @@
 // metadata only; the runner asserts only what it needs to keep going, and
 // the independent verifier checks the trace against the recorded claims.
 //
-// Usage: node run.mjs <absolute claude binary> [expected version]
+// Usage: TMPDIR=<private dir> node run.mjs <absolute claude binary> [expected version]
 // SPIKE_IDLE_MINUTES=<n> runs the idle-eviction scenario instead, waiting up
 // to n minutes for the supervisor to retire an idle bound worker.
 // SPIKE_SESSION_ENDS=1 runs the session-ends scenario instead (#530): what
 // each way a session can end publishes, and whether and when the supervisor
 // brings a worker's session back.
+// SPIKE_BACKGROUND_LEAD_MINUTES=<n> runs the background-Lead scenario instead
+// (#937): two bound workers whose turn ends while their sub-agent has n minutes
+// of work left, one by many short commands and one by a single long command,
+// beside an idle worker, after two more whose process is signalled while their
+// sub-agent works.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, execFile, execFileSync } from "node:child_process";
@@ -28,7 +33,15 @@ import { ancestry, describe } from "./ancestry.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const checkout = path.resolve(here, "..", "..", "..");
-const root = mkdtempSync(path.join(os.tmpdir(), "dashpot-claude-162-"));
+// The trace scrubs the fixture's parent directory, and its truncated forms down
+// to `shortestCut` characters, by name. A shared temporary directory's short
+// path would garble it, and one below that length leaves the scrub a pattern
+// that matches everywhere (#721).
+const shortestCut = 5;
+const ownTmpdir = process.env.TMPDIR ? path.resolve(process.env.TMPDIR) : null;
+assert(ownTmpdir && !["/tmp", "/var/tmp", "/dev/shm"].includes(ownTmpdir) && ownTmpdir.length >= shortestCut,
+  `Set TMPDIR to a private directory whose path has at least ${shortestCut} characters, not to a system temporary directory itself`);
+const root = mkdtempSync(path.join(ownTmpdir, "dashpot-claude-162-"));
 console.log(`Isolated fixture: ${root}`);
 // The Repository's main Worktree, a sibling linked Worktree where Dashpot
 // creates Issue Worktrees, and a linked Worktree nested inside the main one,
@@ -48,7 +61,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Code names a project directory after it (#701).
 const tmpParent = path.dirname(root);
 const dashedParent = tmpParent.replace(/[^A-Za-z0-9]/g, "-");
-const cutParent = new RegExp(`(?:${[tmpParent, dashedParent].flatMap((parent) => Array.from({ length: parent.length - 4 }, (_, index) => parent.slice(0, parent.length - index)))
+const cutParent = new RegExp(`(?:${[tmpParent, dashedParent].flatMap((parent) => Array.from({ length: parent.length - shortestCut + 1 }, (_, index) => parent.slice(0, parent.length - index)))
   .map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|")})(?=")`, "g");
 const retained = (text) => text.replaceAll(root, "$ROOT").replaceAll(tmpParent, "$TMPDIR").replace(cutParent, "$TMPDIR")
   .replaceAll(dashedParent, "$TMPDIR")
@@ -64,6 +77,7 @@ assert(binary && path.isAbsolute(binary), "Pass the absolute path to the Claude 
 const expectedVersion = process.argv[3] ?? "2.1.358";
 const idleMinutes = Number(process.env.SPIKE_IDLE_MINUTES ?? 0);
 const sessionEnds = process.env.SPIKE_SESSION_ENDS === "1";
+const backgroundLeadMinutes = Number(process.env.SPIKE_BACKGROUND_LEAD_MINUTES ?? 0);
 const dashpot = path.join(checkout, ".venv", "bin", "dashpot");
 const publisher = path.join(checkout, ".venv", "bin", "dashpot-claude-code-hook");
 const python = path.join(checkout, ".venv", "bin", "python");
@@ -109,7 +123,7 @@ assert.equal(version, `${expectedVersion} (Claude Code)`, `unexpected Claude Cod
 
 // A Dashpot Project with a markdown Issue Source, one Issue per scenario that
 // binds work, so no scenario's run is another's.
-const issues = Array.from({ length: sessionEnds ? 21 : 7 }, (_, index) => `issue-${index + 1}`);
+const issues = Array.from({ length: sessionEnds ? 21 : backgroundLeadMinutes ? 9 : 7 }, (_, index) => `issue-${index + 1}`);
 mkdirSync(path.join(fixture, ".dashpot"), { recursive: true });
 mkdirSync(path.join(fixture, "issues"), { recursive: true });
 writeFileSync(path.join(fixture, ".dashpot", "config.json"), JSON.stringify({ projectId: "project:fixture", displayLabel: "Fixture", repositoryId: "repository:fixture", issueSource: { kind: "markdown", path: "issues" } }));
@@ -202,6 +216,34 @@ endsNames.forEach((name, index) => {
   sequences[`${name}-bind`] = [work(`${name}-start`, "start", `issue-${index + 1}`), ...(name === "moved" ? [enter({ path: sibling })] : []), work(`${name}-show`, "show")];
   sequences[`${name}-after`] = [work(`${name}-show-after`, "show")];
 });
+// The background-Lead sequences. A Lead binds an Issue, starts a background
+// sub-agent and assigns it to another, as the execute-issues skill does, and
+// ends its turn. No sub-agent asks for a background command. `many` runs one
+// short command after another. `one` runs a single long command, which Claude
+// Code moves to the background by itself, so the sub-agent ends its turn and
+// waits for it. A sub-agent's last message carries the label of the Lead's next
+// turn, so that a Lead its end wakes says so by the command it then runs.
+const commandsOf = (count, seconds) => Array.from({ length: count }, () => seconds * 1000);
+const leads = {
+  killed: { issue: 1, holds: commandsOf(9, 20) },
+  terminated: { issue: 2, holds: commandsOf(9, 20) },
+  many: { issue: 3, holds: commandsOf(backgroundLeadMinutes, 60) },
+  one: { issue: 4, holds: commandsOf(1, backgroundLeadMinutes * 60) },
+};
+const finalTexts = {};
+for (const [name, { issue, holds }] of Object.entries(leads)) {
+  sequences[`lead-${name}`] = [work(`lead-${name}-start`, "start", `issue-${issue}`), delegate(`lead-${name}-child`, { run_in_background: true }),
+    // `work assign` refuses a sub-agent whose start is not published yet.
+    report(`lead-${name}-launched`, 3000),
+    ({ agentId }) => work(`lead-${name}-assign`, "assign", `issue-${issue + 5}`, "--worker", agentId, "--worktree", sibling)];
+  sequences[`lead-${name}-child`] = holds.map((hold, index) => {
+    const step = report(`lead-${name}-child-${index + 1}`, hold);
+    return { ...step, input: { ...step.input, timeout: 600000 } };
+  });
+  finalTexts[`lead-${name}-child`] = `SPIKE:lead-${name}-woken`;
+  sequences[`lead-${name}-woken`] = [work(`lead-${name}-show-woken`, "show")];
+  sequences[`lead-${name}-after`] = [work(`lead-${name}-show-after`, "show")];
+}
 const modelRequests = new Map();
 const model = await listen(async (req, res) => {
   const url = new URL(req.url, "http://fixture");
@@ -216,6 +258,7 @@ const model = await listen(async (req, res) => {
   let label = null;
   let latestUser = -1;
   messages.forEach((message, index) => {
+    if (message.role !== "user") return;
     const parts = typeof message.content === "string" ? [{ type: "text", text: message.content }] : message.content ?? [];
     for (const part of parts) {
       const match = part.type === "text" && part.text?.match(/SPIKE:([a-z0-9-]+)/);
@@ -235,13 +278,20 @@ const model = await listen(async (req, res) => {
       return { tool: use.name, isError: result?.is_error ?? null, text: text.slice(0, 400) };
     });
   const sequence = (label && sequences[label]) || [];
-  const step = sequence[results.length];
+  // What the harness told the model of a background task's end.
+  const notices = messages.slice(Math.max(latestUser, 0)).flatMap((message) => typeof message.content === "string" ? [message.content] : (message.content ?? []).map((part) => part.text ?? ""))
+    .flatMap((text) => [...text.matchAll(/<task-notification>[\s\S]*?<status>([^<]*)<\/status>/g)].map((match) => match[1]));
+  let step = sequence[results.length];
+  if (typeof step === "function") step = step({ agentId: JSON.stringify(results.map((part) => part.content)).match(/agentId: ([A-Za-z0-9_-]+)/)?.[1] });
   const count = (modelRequests.get(label ?? "none") ?? 0) + 1;
   modelRequests.set(label ?? "none", count);
   const load = step && !tools.includes(step.tool) && tools.includes("ToolSearch")
     && !searches.some((use) => use.input?.query === `select:${step.tool}`) ? `select:${step.tool}` : null;
   trace("model.request", { label, step: results.length, tool: step?.tool ?? null, available: step ? tools.includes(step.tool) : null, count,
-    toolSearch: load ?? undefined, worktreeOutcomes: worktreeOutcomes.length ? worktreeOutcomes : undefined });
+    toolSearch: load ?? undefined, worktreeOutcomes: worktreeOutcomes.length ? worktreeOutcomes : undefined, notices: notices.length ? notices : undefined,
+    // Only what a failed call's result opens with.
+    failures: results.some((part) => part.is_error) ? results.filter((part) => part.is_error).map((part) => JSON.stringify(part.content ?? "").slice(0, 200)) : undefined,
+    movedAfter: JSON.stringify(results.map((part) => part.content)).match(/Command was moved to the background \(ID: [^)]*\) after running for (\d+s)/)?.[1] });
   if (!payload.stream) {
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ id: `msg_${records.length}`, type: "message", role: "assistant", model: payload.model ?? "fixture", content: [{ type: "text", text: "Fixture complete." }],
@@ -263,7 +313,7 @@ const model = await listen(async (req, res) => {
     sse("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 20 } });
   } else {
     sse("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-    sse("content_block_delta", { index: 0, delta: { type: "text_delta", text: "Fixture complete." } });
+    sse("content_block_delta", { index: 0, delta: { type: "text_delta", text: finalTexts[label] ?? "Fixture complete." } });
     sse("content_block_stop", { index: 0 });
     sse("message_delta", { delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 4 } });
   }
@@ -456,9 +506,13 @@ const settlerWindow = 32000;
 // the runner's own servers.
 const issueRuns = (issueId) => new Promise((resolve) => {
   execFile(dashpot, ["--json"], { cwd: fixture, env, encoding: "utf8", timeout: 60000, maxBuffer: 1 << 26 }, (error, stdout) => {
-    if (error) { resolve({ error: String(error).slice(0, 300) }); return; }
-    resolve({ runs: (JSON.parse(stdout).agentRuns ?? []).filter((run) => run.issueId === issueId)
-      .map(({ processOrSession, state, observationTarget, orphaned }) => ({ processOrSession, state, observationTarget, orphaned })) });
+    // A throw in this callback would end the runner before its cleanup.
+    try {
+      if (error) throw error;
+      resolve({ runs: (JSON.parse(stdout).agentRuns ?? []).filter((run) => run.issueId === issueId)
+        .map(({ processOrSession, state, observationTarget, orphaned, workers }) => ({ processOrSession, state, observationTarget, orphaned,
+          workers: workers.map(({ workerId, issueId: assigned, state: working, listed }) => ({ workerId, issueId: assigned, state: working, listed })) })) });
+    } catch (failure) { resolve({ error: String(failure).slice(0, 300) }); }
   });
 });
 // What the Event Logs say each `SessionEnd` of a session did to its run: the
@@ -498,15 +552,15 @@ try {
   trace("environment", { version, platform: os.platform(), release: os.release(), arch: os.arch(), node: process.version,
     binary, executable: execFileSync("readlink", ["-f", binary], { encoding: "utf8" }).trim(), subscriptions: integration,
     flags: Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("CLAUDE") || key.startsWith("DISABLE") || key === "ANTHROPIC_BASE_URL")),
-    fixture, sibling, nested, disposable, idleMinutes, sessionEnds,
+    fixture, sibling, nested, disposable, idleMinutes, sessionEnds, backgroundLeadMinutes,
     dashpotHead: execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
     sourceSHA256: Object.fromEntries([...["run.mjs", "hook.mjs", "command.mjs", "ancestry.mjs", "verify.mjs"].map((file) => [file, path.join(here, file)]),
       ...["harnesses.py", "hook_publish.py", "deferred_end.py", "work_reconciliation.py", "hook_records.py", "work.py"].map((file) => [`src/dashpot/sessions/${file}`, path.join(checkout, "src", "dashpot", "sessions", file)]),
       ["src/dashpot/hook.py", path.join(checkout, "src", "dashpot", "hook.py")]]
       .map(([name, file]) => [name, createHash("sha256").update(readFileSync(file)).digest("hex")])) });
 
-  // The acceptance scenarios, unless the run is the idle-eviction one.
-  if (idleMinutes === 0 && !sessionEnds) {
+  // The acceptance scenarios, unless the run is one of the others.
+  if (idleMinutes === 0 && !sessionEnds && backgroundLeadMinutes === 0) {
     // Scenario 1: a headless client moved by the worktree tools. Unbound, it
     // carries nothing; bound, EnterWorktree and ExitWorktree(keep) carry its
     // run; a background sub-agent outlives the parent's turn; closing the
@@ -796,6 +850,112 @@ try {
       await agentsJSON("w4-attached", true);
       observe("w4-attached");
     }
+  }
+
+  // The background-Lead run (#937).
+  if (backgroundLeadMinutes > 0) {
+    // The time since boot counts a suspended machine and the monotonic clock
+    // does not, so the two part by as long as the laptop slept.
+    const clocks = () => ({ uptimeMs: Math.round(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]) * 1000), monotonicMs: Number(process.hrtime.bigint() / 1000000n) });
+    const processOf = (pid) => { try { const { startTime, comm } = describe(pid); return { pid, startTime, comm }; } catch { return null; } };
+    const jobState = (job) => {
+      try {
+        const { state, tempo, inFlight, updatedAt } = JSON.parse(readFileSync(path.join(env.CLAUDE_CONFIG_DIR, "jobs", job.id, "state.json"), "utf8"));
+        return { state, tempo, inFlight, updatedAt };
+      } catch { return null; }
+    };
+    // A Lead is ready once it has assigned its sub-agent; without that the long
+    // run would show nothing of a Worker.
+    const lead = async (name) => {
+      const job = await worker(`fixture-lead-${name}`, `lead-${name}`, fixture);
+      const assigned = commands().find((record) => record.label === `lead-${name}-assign` && record.phase === "end");
+      assert.equal(assigned?.dashpot?.status, 0, `${name}: ${assigned?.dashpot?.stderr}`);
+      return job;
+    };
+    const childCommands = (name) => commands().filter((record) => record.label.startsWith(`lead-${name}-child-`));
+    const sessionHooks = (job, since = 0) => hooks().slice(since).filter((record) => record.payload.session_id === job.sessionId)
+      .map((record) => ({ event: record.event, detail: record.payload.reason ?? record.payload.source ?? null, agentId: record.payload.agent_id ?? null, pid: Number(record.env.CLAUDE_PID), at: record.receiptTime }));
+    trace("clocks", { label: "start", ...clocks() });
+
+    // The process that runs the session, and so its sub-agent, is signalled
+    // while the sub-agent's command runs. Its supervisor lives.
+    trace("scenario", { name: "lead-process-ends" });
+    const signalled = async (name, signal) => {
+      const job = await lead(name);
+      await waitFor(() => childCommands(name).filter((record) => record.phase === "start").length > 1, `${name} sub-agent works`, 60000);
+      await delay(3000);
+      const command = childCommands(name).at(-1);
+      assert.equal(command.phase, "start", `${name}: a sub-agent's command is running`);
+      const issueId = `I_fixture_${leads[name].issue}`;
+      const shell = processOf(command.pid);
+      trace("lead.before", { name, session: job.sessionId, command: command.label, shell, ...await issueRuns(issueId) });
+      const since = hooks().length;
+      const at = Date.now();
+      signalWorker(`lead-${name}`, job, signal);
+      const timeline = [];
+      while (Date.now() - at < 270000) {
+        const ms = Date.now() - at;
+        const now = processOf(command.pid);
+        timeline.push({ ms, commandAlive: now !== null && now.startTime === shell.startTime, ...await issueRuns(issueId) });
+        await delay(ms < 30000 ? 1000 : 5000);
+      }
+      trace("lead.signalled", { name, session: job.sessionId, signal, pid: job.pid, actedAt: at, hooks: sessionHooks(job, since), timeline });
+      await attachTurn(job, `lead-${name}-after`);
+      trace("lead.after", { name, session: job.sessionId, ...await issueRuns(issueId) });
+      await claude(["stop", job.id], { timeout: 30000 });
+    };
+    // Both are over before a failure of either reaches the cleanup.
+    const failed = (await Promise.allSettled([signalled("killed", "SIGKILL"), signalled("terminated", "SIGTERM")])).find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+
+    // Two Leads whose turn has ended while their sub-agent has work, and beside
+    // them a bound worker with nothing to do, which shows when this supervisor
+    // retires an idle one. No client is attached to any of them, and
+    // `claude agents` is not run until the end.
+    trace("scenario", { name: "lead-outlives-turn", minutes: backgroundLeadMinutes });
+    const watched = {
+      many: await lead("many"),
+      one: await lead("one"),
+      idle: await worker("fixture-w4", "worker-idle", fixture),
+    };
+    const processes = Object.fromEntries(Object.entries(watched).map(([name, job]) => [name, processOf(job.pid)]));
+    trace("lead.watched", { processes, sessions: Object.fromEntries(Object.entries(watched).map(([name, job]) => [name, job.sessionId])) });
+    observe("leads-settled");
+    // Over once the sub-agent's last command has ended, the sub-agent has
+    // stopped after it, and the Lead has ended a later turn.
+    const finished = (name) => {
+      const end = childCommands(name).filter((record) => record.phase === "end")[leads[name].holds.length - 1];
+      const own = hooks().filter((record) => record.payload.session_id === watched[name].sessionId && record.receipt > end?.receipt);
+      const stop = own.findIndex((record) => record.event === "SubagentStop");
+      return stop >= 0 && own.slice(stop).some((record) => record.event === "Stop");
+    };
+    const deadline = Date.now() + (backgroundLeadMinutes + 15) * 60000;
+    let sessions;
+    for (let last = false; !last;) {
+      last = Date.now() > deadline || (finished("many") && finished("one"));
+      sessions = {};
+      for (const [name, job] of Object.entries(watched)) {
+        const now = processOf(job.pid);
+        const command = name === "idle" ? undefined : childCommands(name).findLast((record) => record.phase === "start");
+        sessions[name] = { alive: now !== null && now.startTime === processes[name].startTime, job: jobState(job),
+          command: command?.label,
+          ...await issueRuns(`I_fixture_${name === "idle" ? 5 : leads[name].issue}`) };
+      }
+      trace("lead.poll", { ...clocks(), sessions });
+      if (!last) await delay(30000);
+    }
+    await delay(3000);
+    trace("lead.outcome", { sessions: Object.fromEntries(Object.entries(watched).map(([name, job]) => [name, { pid: job.pid, hooks: sessionHooks(job) }])) });
+    trace("supervisor.log", { lines: readFileSync(path.join(env.CLAUDE_CONFIG_DIR, "daemon.log"), "utf8").split("\n").filter((line) => line.includes(" [bg] ")) });
+    observe("leads-finished");
+    await agentsJSON("leads-finished", true);
+    // A Lead that was retired is attached again, as a person would.
+    for (const name of ["many", "one"]) {
+      if (sessions[name].alive) continue;
+      await attachTurn(watched[name], `lead-${name}-after`);
+      trace("lead.after", { name, session: watched[name].sessionId, ...await issueRuns(`I_fixture_${leads[name].issue}`) });
+    }
+    trace("clocks", { label: "end", ...clocks() });
   }
   console.log(`All scenarios completed: ${root}`);
 } finally {

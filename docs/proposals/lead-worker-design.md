@@ -431,9 +431,10 @@ their answers. What comes next, as ADR 0124 records it:
 
 - **N1, a `--bg` Lead with sub-agent Workers** on Claude Code, is tried
   alongside the pilot. It may give Lead-independent lifetime with no Dashpot
-  change, keeping asks, notices and the environment in one session. Unknown:
-  whether a backgrounded Lead whose turn has ended is evicted while its
-  Sub-agents run.
+  change, keeping asks, notices and the environment in one session. A
+  backgrounded Lead whose turn has ended is not evicted while its Sub-agent
+  works
+  ([measured at 2.1.358](../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358)).
 - **N2, reviewers as placed, read-only root sessions** in the Worker's
   Worktree, is deferred until after a pilot. It would remove the last
   Repository-wide blocker under root-session Workers, and depends on
@@ -452,7 +453,7 @@ The review's remaining unknowns, with their cheapest tests:
 | Whether a real model in a `--bg` Worker follows the injected "use `EnterWorktree`" and "ask before committing" instructions, with and without `bgIsolation: "none"` and a brief that authorises commits. A fixture model cannot show this. | One real-model `--bg` Worker on a throwaway Issue in a disposable repository. |
 | How often `auto` parks during a normal Issue. | The same run, counting `waitingFor: permission prompt`, then repeated under `dontAsk`. |
 | SIGKILL and a crash of a `--bg` Worker, as opposed to the SIGTERM measured. | A rerun of the respawn scenario with SIGKILL. |
-| Idle eviction of a Worker waiting on CI, and of a `--bg` Lead whose Sub-agents still run (N1). | A `--bg` session holding a background `sleep`, observed past an hour, with a variant running a background Sub-agent. |
+| Idle eviction of a Worker waiting on CI. | A `--bg` session holding a background `sleep`, observed past an hour. |
 | The reviewer-window estimate. | Recompute it from Dashpot's own `SubagentStart` and `SubagentStop` records for one recorded Arc. |
 
 The review's Codex and OpenCode unknowns wait until those harnesses re-open.
