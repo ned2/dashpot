@@ -1741,19 +1741,22 @@ that depends on which Codex process runs its commands (2027-01-01, Linux, `gh`
   reach.** `connect` to the bus fails with `EPERM`, `gh auth status` says "The
   token in default is invalid", and Git says "Failed to connect". The remote
   received no request.
-- **Git got the token from `gh`**, through the credential helper that `gh auth
-  setup-git` writes to the user's Git configuration. `hosts.yml` named the
-  account and held no token.
+- **Git got the token from `gh`**, through a credential helper in the user's
+  Git configuration, of the form `gh auth setup-git` writes. `hosts.yml` named
+  the account and held no token.
 
 The login was synthetic, in a private GNOME Keyring on a private session bus,
 and every `git` and `gh` refused to start with any other bus address. GitHub
 and the remote were one loopback HTTPS server. It had a host name without a
 port, behind a loopback proxy that let nothing else through, because `gh`
-sends no token to a host with a port. So Git's words for the failed connection
-name that proxy, and would differ for github.com. The own-client cases started
+2.108.0 looks up a request's token by the host's name without its port, and so
+does not find a login stored under `host:port` (source, and seen in a dry run).
+So Git's words for the failed connection name that proxy, and would differ for
+github.com. The own-client cases started
 a new session with the sandbox options of the execute-issues skill's resume
 command; they did not resume one. Not measured: GitHub itself, macOS, another
-keyring, a locked keyring, and `gh` renewing a login.
+keyring, a locked keyring, `gh` renewing a login, and a Lead launched with a
+named permissions profile.
 
 ```bash
 node scripts/experiments/codex-862/verify.mjs docs/spikes/measurements/issue-862-codex-trace.jsonl
