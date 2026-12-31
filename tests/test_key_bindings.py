@@ -111,10 +111,8 @@ SHIPPED_KEYS = {
     "runtime.show-events": "enter",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
-# a Cleanup's choices as in any list.
+# a removal dialog's tick boxes and buttons.
 FIXED_BINDINGS = {
-    ("CleanupChoice", "down"),
-    ("CleanupChoice", "up"),
     ("CleanupReportScreen", "enter"),
     ("CleanupReportScreen", "escape"),
     ("CleanupScreen", "escape"),
@@ -123,6 +121,11 @@ FIXED_BINDINGS = {
     ("IssueColumnEditor", "escape"),
     ("IssueScreen", "escape"),
     ("LegendScreen", "escape"),
+    *(
+        (owner, key)
+        for owner in ("RemovalBody", "RemovalDialog")
+        for key in ("down", "left", "right", "up")
+    ),
     ("RuntimeScreen", "escape"),
 }
 

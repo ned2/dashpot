@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Textual implementation notes for Dashpot
@@ -436,17 +436,15 @@ needs a selection and a confirmation:
   (`marked_widgets.py`) blank the mark when off, and the stylesheet gives
   every button state one colour, so presence of the `X` is the state. Use them
   for every boolean toggle.
-- Make the dialog itself the `VerticalScroll` (`height: auto; max-height:
-  100%; width: 96; max-width: 100%`, `can_focus=False`) and dock a footer
-  holding the acknowledgement, the reason line, and the buttons at its
-  bottom, so they stay on screen in a small terminal while the preview
-  scrolls behind them. Two things do not work: a capped scroll body inside an
-  auto-height dialog (`height: auto; max-height: 35vh`) makes the dialog
-  reserve the body's uncapped content height and leaves that much blank
-  space under the buttons; and a focusable widget left in the scrolling part
-  sorts after the buttons in the `Tab` order, which Textual computes from
-  screen position, whenever it starts out scrolled under the docked footer.
-  Everything focusable except the list therefore lives in the footer.
+- Make the dialog a `Vertical` (`height: auto; max-height: 100%; width: 96;
+  max-width: 100%`) that holds the scrolling body (`height: auto; max-height:
+  1fr`) and, beneath it, a footer with the reason line and the buttons, so those
+  stay on screen in a small terminal while the preview scrolls. Two things do
+  not work: a body capped in viewport units (`max-height: 35vh`) makes the
+  dialog reserve the body's uncapped content height and leaves that much blank
+  space under the buttons; and a footer docked over the scrolling part puts a
+  focusable widget that starts out scrolled under it after the buttons in the
+  `Tab` order, which Textual computes from screen position.
 - Gate the destructive `Button` with `disabled` only while the preview is
   busy — a Remote Fetch, the post-fetch observation, and the re-inspection
   of the same Cleanup request — or while that re-inspection has failed
@@ -459,6 +457,37 @@ needs a selection and a confirmation:
   show it beneath the targets, switch the variant to `error` only once a press
   would delete, and answer a premature press with a toast and focus on what is
   missing; deselect what must never stay selected in the same handler.
+- Both removal dialogs, the preview and the list of Finished Worktrees, are a
+  `RemovalDialog`, which moves the focus for the arrow keys. `Down` from the
+  last `CleanupChoice` goes to the first button, which cancels; of the arrows,
+  only `Right` from there reaches the one that confirms, so a stray `Enter`
+  after moving down removes nothing. Give every tick box of such a dialog the `CleanupChoice`
+  class, the sub-agents acknowledgement included, or the arrows skip it. A
+  `VerticalScroll` binds all four arrow keys itself, and a key pressed inside it
+  reaches its bindings before the screen's, so the body is a `RemovalBody` that
+  hands them to the dialog. Move the focus there with `Screen.set_focus`:
+  `Widget.focus` only queues the move, so the next key of a quick `Down`, `Enter`
+  would act on the widget being left.
+- A screen's own bindings could answer while it has no widgets: before it is
+  composed, and while `recompose` rebuilds it, as the preview does after a Remote
+  Fetch. No key was seen to land there in an app started as `App.run` starts it,
+  but as a guard an action bound to the screen looks its widgets up with `query`,
+  not `query_one`, and does nothing without them.
+- Textual draws every live notification again on each screen that opens, bottom
+  right, which is where these dialogs have their buttons, and a click there
+  closes the toast instead. The stylesheet docks the `ToastRack` of the removal
+  dialogs and their reports at the top and holds it to half the height: a
+  dialog is centred, so its buttons are always in the lower half. A screen beneath
+  keeps its own copy of each toast, which would then show in a second place, so a
+  `PeerScreen` hides its toasts while it is suspended. `SUSPENDED_SCREEN_CLASS`
+  would do that from the stylesheet alone, but restyles the whole screen at every
+  peer switch.
+- Withdraw one toast by keeping its `Notification`, posted in a `Notify` as
+  `App.notify` does, and setting its `timeout` to zero: Textual drops an expired
+  notification when it next draws them, as it does on a screen that opens.
+  `App.clear_notifications` would drop the warnings and errors too, and the
+  method that forgets a single notification is private. `CleanupFlow` keeps the
+  successes this way and withdraws them as a removal dialog opens.
 - Return directly to the dashboard after every successful Cleanup and list its
   target outcomes as concise lines in a toast. Push the detailed report screen
   only for a refused or unknown outcome, where its reason and recovery context

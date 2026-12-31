@@ -364,7 +364,8 @@ These keys are fixed, so no setting can leave you without a way out:
 - `Ctrl+Q` always quits, `Ctrl+P` opens the command palette, which lists Quit
   and the Legend, and `Ctrl+C` copies.
 - The arrow keys and the other keys that move within a list, a scrolling view
-  or a Cleanup's choices, apart from the two Runtime Stats rows above.
+  or a removal dialog's tick boxes and buttons, apart from the two Runtime
+  Stats rows above.
 - The keys of a filter, a button, a checkbox or a menu while it has the focus.
   A letter you give to an action still types into a filter. An action whose
   built-in key is a character waits until you leave the filter, whatever key

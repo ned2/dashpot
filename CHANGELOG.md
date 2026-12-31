@@ -153,6 +153,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   is skipped with its reason and the others go on. `Escape` stops after the
   Worktree in progress, and quitting then prints the result in the terminal. A
   person has this in the dashboard only; there is no command for it.
+- Reach the tick boxes and buttons of the `x` and `X` removal dialogs with the
+  arrow keys.
+  `Down` from the last tick box goes to Cancel, never to the button that
+  confirms, `Left` and `Right` move between the two, and the box that vouches
+  for sub-agents is no longer skipped. A message no longer covers the buttons:
+  the last removal's goes when the next dialog opens, and any other shows at
+  the top of the screen while a dialog is open.
 - Observe Codex and Claude Code through opt-in hooks, and OpenCode v2
   through an opt-in plugin. OpenCode v1 is refused. Declare Issue work through a
   Project-local Work Store and the bundled Issue-work skill.

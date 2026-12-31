@@ -926,8 +926,7 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
         # sub-agents frees it to be chosen, never chosen for the person.
         assert screen.selected() == (f"worktree:{target_path}",)
 
-        # The warning toast still covers the button, so press it directly.
-        confirm_button(app).press()
+        await pilot.click("#cleanup-confirm")
         await wait_until(lambda: app.cleanups.cleaning == {})
     assert not target_path.exists()
     assert factories.git(root, "branch", "--list", "feat")
@@ -1507,7 +1506,7 @@ async def test_content_integration_and_changed_preview_keep_consequences_explici
         # A preview reopened because the state changed never re-arms the
         # default Branch choice: the person selects and confirms again.
         assert screen.selected() == (TREE.identity,)
-        await pilot.press("space", "down")
+        await pilot.press("space", "down", "up")
         # Focus moves at once; the preview scrolls the Branch into view once
         # it is laid out.
         branch = screen.targets()[1]

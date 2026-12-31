@@ -34,6 +34,8 @@ from ..repository.cleanup import (
 from .cleanup_view import (
     CALLOUT_IGNORED_NAMES,
     CleanupChoice,
+    RemovalBody,
+    RemovalDialog,
     SubagentBlockerView,
     TargetDetails,
     TargetFact,
@@ -133,7 +135,7 @@ class FinishedWorktreeView(Vertical):
         self.query_one(CleanupChoice).value = value
 
 
-class FinishedWorktreesScreen(ModalScreen[tuple[FinishedWorktree, ...] | None]):
+class FinishedWorktreesScreen(RemovalDialog[tuple[FinishedWorktree, ...] | None]):
     """List a Project's Finished Worktrees, each selected, to confirm once.
 
     Confirming answers with exactly the Worktrees left selected. The body
@@ -156,7 +158,7 @@ class FinishedWorktreesScreen(ModalScreen[tuple[FinishedWorktree, ...] | None]):
         with Vertical(id="finished-dialog", classes="finished-dialog"):
             # The titles scroll with the body, which leaves it the whole height
             # above the footer in a short terminal.
-            with VerticalScroll(id="finished-body", classes="finished-body"):
+            with RemovalBody(id="finished-body", classes="finished-body"):
                 yield Static("Remove finished Worktrees", classes="finished-title")
                 yield Static(self.label, markup=False, classes="finished-subject")
                 yield from self.compose_notes()

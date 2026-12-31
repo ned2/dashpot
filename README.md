@@ -216,6 +216,7 @@ the Footer and the Legend always show the keys in effect, and
 | `g` on Issues & Pull Requests | Restart the focused query pane from its first page |
 | `c` with Issues focused | Open the column editor: toggle the other Issue columns and reorder them with `Ctrl+Up` / `Ctrl+Down`; `Escape` cancels |
 | Arrow keys | Move or scroll the focused list; `Down` at the last row and `Up` at the first row cycle within the active peer; the newly focused pane's cursor is where it was last left |
+| Arrow keys in a removal dialog (`x` or `X`) | `Up` and `Down` move between the tick boxes, then `Down` from the last one goes to **Cancel** and `Up` from a button goes back; `Left` and `Right` move between the buttons. With no tick box to move to, `Up` and `Down` scroll the text and `Left` or `Right` goes to **Cancel** |
 | `Enter` | On an Issue, read it full-screen (`Escape` returns); opens a Worktree only from the Worktrees pane, shows a session's tmux pane only from the Sessions pane, and is unbound on Pull Requests |
 | `?` | Open the Legend: every column's description with its Glyphs, pane by pane, and the keys; `Escape` closes, `End` and `Home` scroll. Resting the mouse on any column header shows the same description as a tooltip |
 | `e` on a Peer Screen | Open the full-screen Runtime screen on its Events tab: this dashboard's last hour of Runtime Events at every level, newest last, with every field of the selected event beside the table (below it under 90 columns). Source switches to the Event Log files of one Project's Repository, for today and yesterday, 7 days or all, where the newest 2,000 matching events are shown; changed files are read again as the dashboard refreshes, and `r` reads them all again. Show, Kind, Program, Period and Errors-only filters last until the dashboard exits, as the Source does, and `c` clears them; the table follows new events until you move back through it, and `End` follows again. The command palette (`Ctrl+P`) offers it as Runtime Events ([design](docs/observability-design.md#reading)) |
@@ -305,6 +306,12 @@ observation and re-inspection of the same subject. Unchanged optional targets
 keep your choice; changed or new targets are unchecked, even one a first
 preview would have selected. A missing primary never becomes another Branch
 implicitly.
+
+A message on the dashboard says what a successful Cleanup removed. It goes when
+the next removal dialog opens, by `x` or `X`; a warning or an error does not.
+While a removal dialog is open, messages show at the top of the screen, clear of
+its buttons.
+
 Fetch completion after cancellation only updates observation. Confirmed Cleanup
 and Remote Fetch remain mutually exclusive for a Project; every deletion still
 re-inspects and requires the ordinary explicit confirmation.

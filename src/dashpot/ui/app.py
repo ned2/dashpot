@@ -429,10 +429,11 @@ class DashboardScreen(PeerScreen):
     ) -> None:
         self.update_related_rows()
 
+    # These run beside the ``PeerScreen`` handlers, so neither calls ``super()``.
+    @override
     def on_screen_suspend(self, _: events.ScreenSuspend) -> None:
         self.update_related_rows(clear=True)
 
-    # Runs beside the ``PeerScreen`` handler, so it does not call ``super()``.
     @override
     def on_screen_resume(self, event: events.ScreenResume) -> None:
         self.call_after_refresh(self.update_related_rows)
