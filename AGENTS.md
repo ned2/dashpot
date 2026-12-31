@@ -90,8 +90,12 @@ must leave `work start` / `stop` alone: running them from a sub-agent would
 switch or end the whole session's Issue work, and a sub-agent's `work start`
 in a Worktree other than the session's is refused as running where the
 session is not
-([ADR 0009](docs/adr/0009-hold-one-agent-run-per-session-across-worktrees.md)),
-while `stop` is not refused, so the rule still matters. The `start` / `stop`
+([ADR 0009](docs/adr/0009-hold-one-agent-run-per-session-across-worktrees.md)).
+Dashpot refuses a Codex or OpenCode sub-agent's `stop` too, and its hook a
+Claude Code one's, but that hook is best effort: it reads only the common ways
+to write the command, and lets it run where it fails or is not installed
+([ADR 0253](docs/adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md)).
+So the rule still matters. The `start` / `stop`
 calls belong to the main session only, as do `work assign` / `work unassign`,
 with which a Lead attributes each sub-agent Worker to its own Issue
 ([ADR 0096](docs/adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).

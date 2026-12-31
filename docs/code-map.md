@@ -50,7 +50,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
-| Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook runs: reads one hook event from standard input and publishes it. |
+| Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook that reports an event runs: reads one hook event from standard input and publishes it. |
 | Composition | [`composition.py`](../src/dashpot/composition.py) | Builds the collector and Query Sources for an entry point, and composes Cleanup's preview, selection and execution into a report. |
 | Headless output | [`serialization.py`](../src/dashpot/serialization.py) | The published JSON contract: one document shape per command. |
 
@@ -158,6 +158,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/hook_records.py`](../src/dashpot/sessions/hook_records.py) | The hook record and its store: what each event writes, under the store's lock. |
 | | [`sessions/record_places.py`](../src/dashpot/sessions/record_places.py) | Where hook records are kept, and what a session's record is named. |
 | Turn Report | [`sessions/turn_reports.py`](../src/dashpot/sessions/turn_reports.py) | What a harness says of a turn no prompt announced, and whether it changes the session's record. |
+| Sub-agent, Issue work | [`sessions/work_refusal.py`](../src/dashpot/sessions/work_refusal.py) | Refuses a Claude Code Sub-agent's `dashpot work` commands that change Issue work, before they run. |
 | Sub-agent | [`sessions/subagent_parents.py`](../src/dashpot/sessions/subagent_parents.py) | Follows each Sub-agent's parents, and groups a session's Sub-agents under its assigned Workers. |
 | | [`sessions/claude_subagent_metadata.py`](../src/dashpot/sessions/claude_subagent_metadata.py) | Reads what started a Claude Code Sub-agent from the metadata file Claude Code keeps of it. |
 | | [`sessions/hook_scan.py`](../src/dashpot/sessions/hook_scan.py) | Classifies and scans hook records into each session's Session History. |

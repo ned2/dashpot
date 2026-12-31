@@ -1538,7 +1538,11 @@ def test_each_harness_removal_only_touches_its_own_file(tmp_path: Path) -> None:
 
     assert not (codex / "hooks.json").exists()
     document = json.loads((claude / "settings.json").read_text())
-    assert set(document["hooks"]) == {*integration("claude-code").events, "PostToolUse"}
+    assert set(document["hooks"]) == {
+        *integration("claude-code").events,
+        "PostToolUse",
+        "PreToolUse",
+    }
 
 
 def test_unsupported_harness_is_an_error(tmp_path: Path) -> None:
@@ -1762,6 +1766,73 @@ def test_an_install_that_predates_exit_worktree_is_flagged_and_upgraded(
         "EnterWorktree",
         "ExitWorktree",
     ]
+
+
+# --- Claude Code: a Sub-agent's work commands refused before they run (ADR 0253)
+
+
+def test_claude_code_asks_about_dashpot_work_commands_alone(tmp_path: Path) -> None:
+    """``if`` keeps the hook off every other Bash call."""
+    home = claude_home(tmp_path)
+    command = claude_publisher(tmp_path)
+
+    install_integration("claude-code", home, command_path=command)
+
+    document = json.loads((home / "settings.json").read_text())
+    handler = {
+        "type": "command",
+        "command": str(command),
+        "timeout": 10,
+        "if": "Bash(*dashpot work *)",
+    }
+    assert document["hooks"]["PreToolUse"] == [{"matcher": "Bash", "hooks": [handler]}]
+    conditional = [each for each in hook_handlers(document) if "if" in each]
+    assert conditional == [handler]
+    status = integration_status("claude-code", home, state_dir=tmp_path / "no-state")
+    assert any("PreToolUse(Bash)" in message for message in status)
+
+
+@pytest.mark.parametrize("condition", [None, "Bash(dashpot *)"])
+def test_another_condition_on_the_hook_is_an_update(
+    tmp_path: Path, condition: str | None
+) -> None:
+    home = claude_home(tmp_path)
+    command = claude_publisher(tmp_path)
+    settings = home / "settings.json"
+    install_integration("claude-code", home, command_path=command)
+    current = settings.read_text()
+    document = json.loads(current)
+    [group] = document["hooks"]["PreToolUse"]
+    del group["hooks"][0]["if"]
+    if condition is not None:
+        group["hooks"][0]["if"] = condition
+    settings.write_text(json.dumps(document))
+    update = f"hook update available in {settings}"
+
+    status = integration_status("claude-code", home, state_dir=tmp_path / "no-state")
+    assert any(message.startswith(update) for message in status)
+    install_integration("claude-code", home, command_path=command)
+
+    assert json.loads(settings.read_text()) == json.loads(current)
+    status = integration_status("claude-code", home, state_dir=tmp_path / "no-state")
+    assert not any(message.startswith(update) for message in status)
+
+
+def test_a_persons_own_tool_call_hooks_stay_beside_dashpots(tmp_path: Path) -> None:
+    home = claude_home(tmp_path)
+    settings = home / "settings.json"
+    theirs = {**OTHER, "if": "Bash(git push *)"}
+    groups = [{"matcher": "Bash", "hooks": [theirs]}, {"hooks": [ANOTHER]}]
+    before = {"hooks": {"PreToolUse": groups}}
+    settings.write_text(json.dumps(before))
+
+    install_integration("claude-code", home, command_path=claude_publisher(tmp_path))
+
+    installed = json.loads(settings.read_text())["hooks"]["PreToolUse"]
+    assert installed[:2] == groups
+    assert len(installed) == 3
+    remove_integration("claude-code", home)
+    assert json.loads(settings.read_text()) == before
 
 
 def test_codex_subscribes_only_the_follow_up_tools_post_tool_use(
@@ -2312,6 +2383,7 @@ def unsubscribe(hooks_file: Path, event: str) -> None:
             {"matched_events": (("PostToolUse", "EnterWorktree"),)},
             "PostToolUse(ExitWorktree)",
         ),
+        ("claude-code", {"refusals": ()}, "PreToolUse(Bash)"),
         ("codex", {"matched_events": ()}, f"PostToolUse({CODEX_FOLLOW_UP_MATCHER})"),
         (
             "codex",
@@ -2982,8 +3054,7 @@ def test_install_and_remove_write_through_a_linked_hooks_file(
     text = managed.read_text(encoding="utf-8")
     assert '"statusLine": "café → ✓"' in text
     assert set(json.loads(text)["hooks"]) == {
-        *spec.events,
-        *(event for event, _matcher in spec.matched_events),
+        subscription.event for subscription in spec.subscriptions
     }
     assert stat.S_IMODE(managed.stat().st_mode) == 0o644
     assert list(dotfiles.iterdir()) == [managed]

@@ -123,6 +123,22 @@ HookInstallerKind = Literal["hooks file", "hooks file and mod", "plugin"]
 
 
 @dataclass(frozen=True, slots=True)
+class HookSubscription:
+    """One handler Dashpot registers: the event, and what narrows it."""
+
+    event: str
+    # The tools whose calls run the handler; ``None`` for the whole event.
+    matcher: str | None = None
+    # The handler's ``if``: the permission rule a call must match as well.
+    condition: str | None = None
+
+    @property
+    def label(self) -> str:
+        """How reports and Dashpot's record spell the subscription."""
+        return hook_label(self.event, self.matcher)
+
+
+@dataclass(frozen=True, slots=True)
 class HarnessIntegration:
     """One supported harness's opt-in lifecycle hook installation."""
 
@@ -142,6 +158,9 @@ class HarnessIntegration:
     # Events subscribed for one tool alone, as ``(event, matcher)``: the
     # publisher runs once per matching tool call rather than per event.
     matched_events: tuple[tuple[str, str], ...] = ()
+    # Subscriptions that answer a tool call before it runs rather than publish
+    # what happened, so they never reach a store (ADR 0253).
+    refusals: tuple[HookSubscription, ...] = ()
     installer: HookInstallerKind = "hooks file"
     # Whether the configuration directory is under ``$XDG_CONFIG_HOME``
     # rather than the home directory, as OpenCode's is (ADR 0079).
@@ -170,12 +189,18 @@ class HarnessIntegration:
     approves_hooks: bool = False
 
     @property
+    def subscriptions(self) -> tuple[HookSubscription, ...]:
+        """Every handler the integration registers in its hooks file."""
+        return (
+            *(HookSubscription(event) for event in self.events),
+            *(HookSubscription(*matched) for matched in self.matched_events),
+            *self.refusals,
+        )
+
+    @property
     def hook_labels(self) -> tuple[str, ...]:
         """Every subscription, matched ones spelled ``Event(matcher)``."""
-        return (
-            *self.events,
-            *(hook_label(event, matcher) for event, matcher in self.matched_events),
-        )
+        return tuple(subscription.label for subscription in self.subscriptions)
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,6 +364,12 @@ _CLAUDE_CODE = HarnessIntegration(
         ("PostToolUse", "EnterWorktree"),
         ("PostToolUse", "ExitWorktree"),
     ),
+    # A Sub-agent's shell cannot be told from its session's, so its ``work``
+    # commands are refused before they run. ``if`` keeps the hook off other
+    # Bash calls. Measured on 2.1.358, this pattern matches every way tried of
+    # writing such a command. Claude Code also runs the hook for some calls it
+    # does not match, such as one with ``$(date)`` (ADR 0253).
+    refusals=(HookSubscription("PreToolUse", "Bash", "Bash(*dashpot work *)"),),
     home_variable="CLAUDE_CONFIG_DIR",
     hook_timeout=CLAUDE_CODE_HOOK_TIMEOUT,
     skills_in_configuration=True,

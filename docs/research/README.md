@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Research
@@ -16,8 +16,8 @@ of the code.
 
 | Document | Status | Date |
 | --- | --- | --- |
+| [Harness support for leading an Arc of Issues](harness-arc-orchestration-research.md) | research | 2026-12-31 |
 | [Tools for exploring code structure from the terminal](code-structure-explorers-research.md) | research | 2026-12-30 |
-| [Harness support for leading an Arc of Issues](harness-arc-orchestration-research.md) | research | 2026-12-27 |
 | [OpenCode v2 and Dashpot's OpenCode integration](opencode-v2-research.md) | research | 2026-10-02 |
 | [Machine-local settings migration to config.toml](toml-settings-migration-research.md) | superseded | 2026-09-12 |
 | [GitHub Pull Request search and state colours](github-pull-request-search-research.md) | research | 2026-09-06 |

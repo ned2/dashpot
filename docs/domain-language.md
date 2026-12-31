@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Domain language
@@ -679,7 +679,10 @@ of its resumption
 A child-scoped event is written to the store of its parent's freshest record,
 with that record's location; it never binds, ends, places or moves the
 parent, and a Sub-agent's own claim never authorizes Issue work
-([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)). A fork is a separate Agent Session, not a Sub-agent.
+([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)).
+A Claude Code Sub-agent has no claim of its own, only its session's, so a hook
+refuses its commands that would change Issue work, as far as it can read them
+([ADR 0253](adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md)). A fork is a separate Agent Session, not a Sub-agent.
 A Sub-agent can outlive its parent: a session that ends while it lists live
 Sub-agents keeps them in an ended record until each one's stop, until their
 Host Process is gone, or until a person runs `dashpot work forget-subagents`

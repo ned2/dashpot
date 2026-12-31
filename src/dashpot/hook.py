@@ -342,9 +342,11 @@ def main(
     return _run("codex", "Codex", stream=stream, event_log=event_log)
 
 
-def claude_code_main(*, event_log: EventLogDestination | None = None) -> int:
-    """Publish one Claude Code hook event from standard input."""
-    return _run("claude-code", "Claude Code", event_log=event_log)
+def claude_code_main(
+    stream: TextIO | None = None, *, event_log: EventLogDestination | None = None
+) -> int:
+    """Publish one Claude Code hook event from ``stream``, or else from standard input."""
+    return _run("claude-code", "Claude Code", stream=stream, event_log=event_log)
 
 
 def opencode_main(*, event_log: EventLogDestination | None = None) -> int:

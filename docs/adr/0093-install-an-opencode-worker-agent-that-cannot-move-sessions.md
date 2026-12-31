@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md, 0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md, 0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md
+amended-by: 0186-let-an-opencode-worker-launch-only-its-own-agent.md, 0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md, 0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md, 0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md
 ---
 
 # Install an OpenCode worker agent that cannot move sessions
@@ -168,3 +168,8 @@ misled.
   [ADR 0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md):
   the agent also denies `opencode_api`, the requests a script can make to
   OpenCode's own API since 2.7.0.
+- Amended by
+  [ADR 0253](0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md):
+  "there is nothing to deny" holds for session moves alone. Claude Code still
+  installs no agent file, but a hook that refuses any sub-agent's `dashpot work`
+  commands that change Issue work.

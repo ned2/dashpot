@@ -1,6 +1,6 @@
 ---
 status: research
-date: 2026-12-27
+date: 2026-12-31
 ---
 
 # Harness support for leading an Arc of Issues
@@ -116,7 +116,9 @@ the later releases and the installed version observed on 9 October.
    - Both are now measured with Dashpot, in the
      [goal experiment](../spikes/goal-driven-lead-spike.md).
 5. **Worker rules could be enforced by agent definition on every harness.**
-   Only OpenCode does so today, and only for session moves.
+   Only OpenCode does so, and only for session moves. Since
+   [ADR 0253](../adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md)
+   a hook refuses a Claude Code Worker's `work` commands instead.
 6. **A Claude Code Lead isolated in a linked Worktree, and every Worker it
    launches, cannot run commands in the main checkout.** This is documented,
    and observed in this note's own session. It breaks the close-out's reflog
@@ -958,13 +960,22 @@ prose.
   `developer_instructions` and set `sandbox_mode`
   ([subagents docs][codex-subagents]).
 
-Dashpot already refuses a Worker's `work start` elsewhere, but not its
-`work stop` ([AGENTS.md](../../AGENTS.md#issue-work-lifecycle)).
+When this was written, Dashpot refused a Claude Code Worker's `work start`
+elsewhere, but not its `work stop`. The maintainer decided on
+[#646](https://github.com/ned2/dashpot/issues/646) against a Worker definition
+for Claude Code or Codex. A hook that `dashpot integrate claude-code` installs
+refuses any Claude Code sub-agent's `work` commands that change Issue work,
+whatever agent it was launched as
+([ADR 0253](../adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md),
+[measured](../agent-harness-server-client-reference.md#refusing-a-sub-agents-command-at-21358)).
+`dashpot work` itself refuses a Codex sub-agent's, all but
+`forget-subagents`. `gh pr merge` and `dashpot worktree`
+stay prose on both.
 
 [ADR 0093](../adr/0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md#decision)
-says Claude Code and Codex need no agent file, because "there is nothing to
-deny". That holds for session moves, but not for the rest of ground rule 2.
-New; documented only.
+said Claude Code and Codex need no agent file, because "there is nothing to
+deny". That holds for session moves, but not for the rest of ground rule 2, as
+its amendment by ADR 0253 now says.
 
 ### Goals that keep a Lead going
 
@@ -1186,6 +1197,8 @@ Changes:
   `integrate` installs Worker agent definitions for Claude Code and Codex
   that enforce the brief's ground rules, measure that they bind, and amend
   ADR 0093's "Only OpenCode". Measure first, then change, in the same Issue.
+  Decided on 2026-12-30: no definition for either, and a hook for Claude Code
+  instead ([#944](https://github.com/ned2/dashpot/issues/944)).
 - [#647](https://github.com/ned2/dashpot/issues/647): Add a baseline gate at
   `{BASE}` before a Worker's first edit to the brief, and to the Arc map a
   per-Issue model choice made only on the user's direction.

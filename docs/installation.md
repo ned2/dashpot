@@ -1392,6 +1392,13 @@ verified before it, ignores that one subscription, but opens a warning about
 it at every interactive start and runs no hook until it is answered
 ([diagnosis](#diagnose-an-installation)).
 
+One installed before Dashpot subscribed `PreToolUse` works as it did, but
+refuses no
+[sub-agent's `work` command](agent-sessions.md#a-claude-code-sub-agents-work-commands).
+`dashpot integrate claude-code` adds the hook, as does `dashpot integrate
+--installed` where the installation
+[records its hooks](#integrate-several-harnesses).
+
 Claude Code stops a hook that runs longer than its `timeout`, shows `timed out
 after 3s` in the session and can lose the event. Dashpot gives its Claude Code
 hooks 10 seconds; an integration installed when it gave them 3 can lose events
@@ -1553,7 +1560,7 @@ the hooks it moved, which Codex may skip until you approve them again in
   for the harness, or for OpenCode its server plugin, `plugins/dashpot.js`,
   is installed.
   `--installed` refreshes such a harness even when a skill, agent, plugin, mod,
-  hook name or hook timeout is behind, and installs a skill, agent, mod or
+  hook name, timeout or `if` is behind, and installs a skill, agent, mod or
   hook event a new release adds.
 - **Partial**, with some hooks missing, or a managed skill, agent, OpenCode
   terminal plugin or Claude Code mod left without any hook, is left unchanged

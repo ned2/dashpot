@@ -54,10 +54,23 @@ def codex_hook() -> int:
 
 
 def claude_code_hook() -> int:
-    """Run the Claude Code hook publisher."""
+    """Run the Claude Code hook publisher, or answer the tool call the event asks about.
+
+    Claude Code waits for that answer before it runs the command, so it is
+    given before the publisher loads (ADR 0253).
+    """
+    with loading():
+        from .sessions.work_refusal import pending_tool_call, refusal
+    given = sys.stdin.buffer.read()
+    call = pending_tool_call(given)
+    if call is not None:
+        answer = refusal(call)
+        if answer is not None:
+            print(answer)
+        return 0
     with loading():
         from .hook import claude_code_main
-    return claude_code_main()
+    return claude_code_main(io.TextIOWrapper(io.BytesIO(given), encoding="utf-8"))
 
 
 def opencode_hook() -> int:

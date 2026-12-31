@@ -237,7 +237,8 @@ def test_an_installed_command_exits_with_the_status_of_what_it_runs(
         return 7
 
     monkeypatch.setattr(runs, run)
-    # The Codex hook reads its input before it loads the publisher (ADR 0226).
+    # Two of the hooks read their input before the publisher loads (ADR 0226,
+    # ADR 0253).
     monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO(b"{}")))
 
     assert command() == 7

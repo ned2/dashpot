@@ -460,7 +460,9 @@ def _claude_code_claim(environ: Mapping[str, str]) -> SessionIdentityClaim | Non
     # Claude Code documents both in its environment variable reference, but
     # every process the shell starts inherits them, so the PID must agree
     # with the hook record, and the claim is only ever accepted when a Claude
-    # Code hook record confirms it.
+    # Code hook record confirms it. A Sub-agent's shell exports the same two,
+    # so its claim is its session's; the ``work`` commands it must not run are
+    # refused by a hook, which is told whose call it is (ADR 0253).
     session_id = _identity(environ.get("CLAUDE_CODE_SESSION_ID"))
     if session_id is None:
         return None
