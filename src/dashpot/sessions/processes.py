@@ -418,6 +418,80 @@ def _ps_column_output(
     return result.stdout
 
 
+@dataclass(frozen=True, slots=True)
+class OwnProcess:
+    """One process of this command's user, by its program's name and start."""
+
+    pid: int
+    command: str
+    started_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class OwnProcesses:
+    """Every process of this command's user that its PID namespace shows."""
+
+    processes: tuple[OwnProcess, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class OwnProcessesUnobservable:
+    """The user's processes could not all be listed, for a ``ProcessUnobservable`` reason."""
+
+    reason: str
+
+
+OwnProcessList = Callable[[], OwnProcesses | OwnProcessesUnobservable]
+
+
+def own_processes() -> OwnProcesses | OwnProcessesUnobservable:
+    """List this user's processes with one ``ps``, never reading their arguments.
+
+    A list that may lack a process is reported as unobservable: one made
+    inside a sandbox or container, whose namespace hides the processes outside
+    it, one with a row that cannot be read, and one without this command.
+    """
+    if process_namespace_is_isolated():
+        return OwnProcessesUnobservable("isolated-namespace")
+    args = ["ps", "-ww", "-A"]
+    for column in ("uid", "pid", "lstart", "comm"):
+        args.extend(("-o", f"{column}="))
+    with recording_command(args) as record:
+        try:
+            result = subprocess.run(
+                args,
+                text=True,
+                errors="replace",
+                capture_output=True,
+                timeout=2,
+                check=False,
+                # ``process_started_at`` reads the C locale's form, in UTC.
+                env={**os.environ, "LC_ALL": "C", "TZ": "UTC"},
+            )
+        except OSError as exc:
+            record.could_not_run(exc)
+            return OwnProcessesUnobservable("ps-unavailable")
+        except subprocess.TimeoutExpired as exc:
+            record.could_not_run(exc)
+            return OwnProcessesUnobservable("ps-timeout")
+        record.exited(result.returncode)
+    if result.returncode != 0:
+        return OwnProcessesUnobservable("ps-failed")
+    user = str(os.geteuid())
+    found: list[OwnProcess] = []
+    for line in result.stdout.splitlines():
+        fields = line.split(maxsplit=7)
+        if not fields or fields[0] != user:
+            continue
+        started_at = process_started_at(" ".join(fields[2:7]))
+        if len(fields) < 8 or not fields[1].isdigit() or started_at is None:
+            return OwnProcessesUnobservable("ps-unparseable")
+        found.append(OwnProcess(int(fields[1]), fields[7], started_at))
+    if os.getpid() not in {process.pid for process in found}:
+        return OwnProcessesUnobservable("ps-unparseable")
+    return OwnProcesses(tuple(found))
+
+
 def process_terminal(pid: int) -> ProcessTerminal | ProcessUnobservable | None:
     """Observe the controlling terminal of one process of this PID namespace.
 

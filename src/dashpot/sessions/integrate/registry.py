@@ -187,6 +187,10 @@ class HarnessIntegration:
     # Whether the harness skips a hook until the person approves its exact
     # definition, and can be asked which it skips, as Codex (ADR 0175).
     approves_hooks: bool = False
+    # Where, inside its configuration directory, the harness saves the
+    # environment each thread starts with, credentials included, as Codex
+    # does; ``None`` for a harness not known to (ADR 0261).
+    shell_snapshots: str | None = None
 
     @property
     def subscriptions(self) -> tuple[HookSubscription, ...]:
@@ -331,6 +335,7 @@ _CODEX = HarnessIntegration(
     hook_title=CODEX_HOOK_TITLE,
     hook_timeout=CODEX_HOOK_TIMEOUT,
     approves_hooks=True,
+    shell_snapshots="shell_snapshots",
 )
 
 _CLAUDE_CODE = HarnessIntegration(

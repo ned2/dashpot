@@ -102,7 +102,7 @@ def integrate(
         _report_harnesses(reports)
         totals = integration_totals(reports)
         outcome.refusals = totals.refusals
-        outcome.incomplete = totals.incomplete
+        outcome.partly_done = totals.incomplete
         if totals.installed:
             outcome.action = "installed"
         return USAGE_EXIT_CODE if totals.failed else 0
@@ -124,7 +124,10 @@ def _integrate_one(
         )
     except IncompleteIntegrationError as incomplete:
         # What was written or removed is reported before the failures it
-        # carried on past, which end the command as any refusal does.
+        # carried on past, which end the command as any refusal does. It is
+        # recorded as a failure, as it is across harnesses (ADR 0264).
+        outcome.action = "removed" if remove else "installed"
+        outcome.partly_done = True
         print_lines(incomplete.messages)
         raise
     outcome.action = "removed" if remove else "installed"

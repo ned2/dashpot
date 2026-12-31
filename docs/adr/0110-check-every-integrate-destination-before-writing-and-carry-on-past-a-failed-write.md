@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0130-write-integrates-configuration-where-each-harness-reads-it.md
+amended-by: 0130-write-integrates-configuration-where-each-harness-reads-it.md, 0264-record-a-partly-done-integration-as-failed.md
 ---
 
 # Check every integrate destination before writing, and carry on past a failed write
@@ -123,3 +123,7 @@ to leave another harness at an older release.
   behind.
 - [#480](https://github.com/ned2/dashpot/issues/480) applies the per-harness
   rule above when it integrates several harnesses in one command.
+- Amended by [ADR 0264](0264-record-a-partly-done-integration-as-failed.md)
+  ([#997](https://github.com/ned2/dashpot/issues/997)): the Event Log records
+  an incomplete installation as `failed`, no longer as `refused`. Its error type
+  and its exit status are unchanged.

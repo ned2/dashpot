@@ -6,7 +6,8 @@ did; the seam it calls may fill the note too, as ``work start`` names the
 Agent Session and the Issue once it has confirmed them. When the block ends
 — done, refused or failed — the note names the process's subject and the
 outcome is recorded with the command's duration. A refusal is recorded by
-its ``DashpotError`` code or class, never its message.
+its ``DashpotError`` code or class, never its message; one raised by a command
+that failed at some of its work once begun is recorded as a failure.
 """
 
 from __future__ import annotations
@@ -43,6 +44,11 @@ class OutcomeNote:
     refusals: int = 0
     # Whether the command's work was left undone without a refusal.
     incomplete: bool = False
+    # Whether the command failed at some of its work once it had begun, and
+    # carried on with the rest. It makes the outcome a failure whatever else
+    # the command refused, and even when it ends by raising a
+    # ``DashpotError`` (ADR 0264).
+    partly_done: bool = False
     target_path: Path | None = None
     target_branch: str | None = None
     target_harness: Harness | None = None
@@ -73,6 +79,8 @@ class OutcomeNote:
 
     def result(self) -> OutcomeResult:
         """How the command came out when it raised nothing."""
+        if self.partly_done:
+            return "failed"
         if self.refusals:
             return "refused"
         return "failed" if self.incomplete else "succeeded"
@@ -110,7 +118,8 @@ def record_command_outcome(
     try:
         yield note
     except DashpotError as exc:
-        result, error = "refused", outcome_error(exc)
+        result = "failed" if note.partly_done else "refused"
+        error = outcome_error(exc)
         raise
     except BaseException as exc:
         result, error = "failed", outcome_error(exc)
