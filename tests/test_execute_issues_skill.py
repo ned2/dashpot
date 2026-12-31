@@ -909,6 +909,23 @@ def test_a_finished_workers_assignment_is_ended_and_a_waiting_ones_kept() -> Non
     assert "a warning and blocks nothing" in gap
 
 
+def test_a_worker_with_several_issues_is_assigned_to_the_primary_one() -> None:
+    # A worker has one assignment, and reads its brief rather than this skill,
+    # so the lead assigns one Issue and briefs the others (ADR 0254).
+    dispatch = section(shipped("SKILL.md"), "3. Dispatch a wave")
+    (several,) = [
+        one
+        for one in dispatch.split("- **")
+        if one.startswith("A worker with several Issues for one PR**")
+    ]
+    assert "is assigned only to the primary one" in several
+    assert "a second `work assign` replaces the first" in several
+    assert "Name them in its Issue-specific block as Issues to read" in several
+    assert "have its PR close them all and say which were rolled in" in several
+    template = " ".join(shipped("references/brief-template.md").split())
+    assert "A PR that closes several Issues has one such line for each." in template
+
+
 def test_a_codex_lead_follows_up_each_worker_by_its_thread_id() -> None:
     # Dashpot lists a followed-up worker only from a follow-up naming its
     # thread ID (ADR 0161), which reached unloaded and restored workers too.

@@ -1794,6 +1794,25 @@ kills ([#419](https://github.com/ned2/dashpot/issues/419)). So the line names th
 harness's way to end the session if none is still working, as the
 [`sub-agent` blocker](#sub-agents-and-worktree-cleanup) does.
 
+### One Pull Request, several Issues
+
+A session that rolls several Issues into one Pull Request binds one of them,
+the primary Issue, and keeps that Issue Binding until the work is finished
+([ADR 0254](adr/0254-bind-one-issue-when-one-pull-request-closes-several.md)).
+The Pull Request names every Issue it closes, gives each GitHub Issue its own
+closing line (`Closes #124`), and says in its body which were rolled in.
+
+A rolled-in Issue shows no Agent Run of its own in Dashpot, and that is
+expected: the Issues pane and its Issue view show no activity from this work.
+In a GitHub Project its Issue view does list the Pull Request, as a Linked Pull
+Request, once that is open. Running `dashpot work start` on a rolled-in Issue
+does not add it: it switches the session's run to that Issue.
+
+The same holds for a Worker whose Lead gives it several Issues for one Pull
+Request. The Lead assigns it to the primary Issue alone
+([Worker Assignments](#worker-assignments)), and the others never read
+`running` for it.
+
 ### Worker Assignments
 
 A Lead running the bundled `dashpot-execute-issues` skill holds one Agent Run
@@ -1828,7 +1847,9 @@ Worker that already finished cannot be assigned. The identity is:
 
 The assignment is held on the Lead's run and changes nothing else about it:
 not its Issue Binding, run identity, Observation Location, relocation state or
-`startedAt`. A relocation or an Orphaned Agent Run's continuation carries it.
+`startedAt`. A Worker has one at a time: assigning it to another Issue or
+Worktree replaces the one it had, and the command says `reassigned`.
+A relocation or an Orphaned Agent Run's continuation carries it.
 `work stop`, any `work start` (one on the run's own Issue restarts the run),
 and the run's end at `SessionEnd` end it, and `stop` and `start` name the
 assignments they ended. `work show` lists each assignment under its run, and
