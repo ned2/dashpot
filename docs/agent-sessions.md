@@ -1731,7 +1731,10 @@ goes at its own stop, whichever process publishes it, or when a person runs
 The same holds for each Sub-agent that has no entry of its own in a record whose
 `sessionProcess` is malformed, though not in one whose `sessionProcess` is
 `null` or absent, which names no process
-([ADR 0234](adr/0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)). A
+([ADR 0234](adr/0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md)).
+It holds for every Sub-agent of a record whose `subagentProcesses` is there but
+is not an object, `null` included, since which of them it tagged is lost
+([ADR 0262](adr/0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md)). A
 malformed `subagentParents` entry leaves that one Sub-agent's parent unknown,
 and is read again at the session's next hook event. A record without a harness is a Codex one, as before. A Work Store record
 naming such a PID is reported unreadable, as any malformed Work Store record
