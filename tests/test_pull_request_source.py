@@ -19,7 +19,7 @@ import pytest
 from textual.widgets import Static
 
 from app_harness import (
-    await_runtime_screen,
+    await_screen,
     first_load_landed,
     issue_metadata_text,
     open_issue_view,
@@ -35,6 +35,7 @@ from dashpot.composition import (
 )
 from dashpot.ui.app import DashpotApp
 from dashpot.ui.runtime_stats_view import StatsSection
+from dashpot.ui.runtime_view import RuntimeScreen
 from factories import git, init_repository, local_issue_document, write_project_config
 from helpers import required, wait_until
 from test_github_pull_requests import pull_request_node
@@ -327,7 +328,7 @@ async def test_without_the_key_runtime_stats_waits_for_no_rate_limit(
     async with app.run_test(size=(100, 40)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("s")
-        screen = await await_runtime_screen(app)
+        screen = await await_screen(app, RuntimeScreen)
 
         section = screen.query_one("#stats-allowance", StatsSection)
         assert [row.text.plain for row in section.rows] == [

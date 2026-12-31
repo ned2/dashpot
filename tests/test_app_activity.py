@@ -13,12 +13,13 @@ from textual.widgets._toast import Toast
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_keys,
     footer_showing,
     observation_landed,
+    settle_screen,
     show_query_peer,
     toasts,
     workspace_snapshot,
@@ -555,7 +556,8 @@ async def test_column_editor_normalizes_old_choices_and_keeps_activity_fixed():
         app.query_screen.issue_table().focus()
         await pilot.pause()
         await pilot.press("c")
-        editor = current(app, IssueColumnEditor)
+        editor = await await_screen(app, IssueColumnEditor)
+        await settle_screen(app, pilot, "the column editor")
         assert "agent_state" not in editor.column_order
         assert editor.column_order[:2] == ["title", "number"]
         editor.query_one(MarkedSelectionList).deselect_all()

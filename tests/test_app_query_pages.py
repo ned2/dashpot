@@ -19,7 +19,7 @@ from app_harness import (
     SnapshotQuerySource,
     SnapshotScheduler,
     await_issue_page,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     issue,
@@ -292,9 +292,7 @@ async def test_the_legend_lists_the_shipped_screen_and_worktree_keys(tmp_path):
     async with app.run_test(size=(150, 55)) as pilot:
         await wait_until(lambda: app.query_screen.issue_table().row_count == 1)
         await pilot.press("question_mark")
-        await pilot.pause()
-
-        legend = current(app, LegendScreen)
+        legend = await await_screen(app, LegendScreen)
         rendered = legend_keys_text(app)
         listed = {
             (binding.key, binding.description)

@@ -19,9 +19,7 @@ from textual.widgets import Input, Static
 import dashpot.ui
 from app_harness import (
     SequenceCollector,
-    await_cleanup_preview,
-    await_runtime_screen,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -48,6 +46,7 @@ from dashpot.ui.key_settings import (
 )
 from dashpot.ui.legend import LEGEND, LegendScreen
 from dashpot.ui.runtime_stats_view import RuntimeStatsPane, StatsSection, next_level
+from dashpot.ui.runtime_view import RuntimeScreen
 from helpers import required, wait_until
 from test_dashboard_cleanup import (
     BEFORE,
@@ -481,16 +480,16 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
         await pilot.press("question_mark")
         assert current_screen(app) is app.dashboard
         await pilot.press(keys["app.legend"])
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        legend = await await_screen(app, LegendScreen)
         descriptions = dict(
             line.split(maxsplit=1) for line in legend_keys_text(app).splitlines()
         )
         assert descriptions[keys["dashboard.cleanup"]] == "Delete Branch/Worktree"
         assert descriptions[keys["issues.columns"]] == "Columns"
         assert descriptions["f7"] == "Previous Peer Screen"
-        headings = [str(one.render()) for one in app.screen.query(".legend-heading")]
+        headings = [str(one.render()) for one in legend.query(".legend-heading")]
         sections = " ".join(
-            str(one.render()) for one in app.screen.query(".legend-section")
+            str(one.render()) for one in legend.query(".legend-section")
         )
         assert (
             "WORKTREES · "
@@ -579,7 +578,7 @@ async def test_a_cleanup_preview_names_and_obeys_the_fetch_key_in_effect() -> No
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         advice = [str(one.render()) for one in screen.query(".cleanup-blocker")]
         assert any("press F6 to fetch and check again" in one for one in advice)
         await pilot.press("f")
@@ -611,7 +610,7 @@ async def test_the_legend_shows_the_character_a_key_types() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("euro_sign")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await await_screen(app, LegendScreen)
         shown = legend_keys_text(app)
         assert re.search(r"^\s*€ +Legend", shown, re.M)
         assert re.search(r"^\s*space +Quit", shown, re.M)
@@ -656,7 +655,7 @@ async def test_the_runtime_screen_names_and_obeys_the_keys_in_effect(
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press(keys["app.runtime-events"])
-        screen = await await_runtime_screen(app)
+        screen = await await_screen(app, RuntimeScreen)
         await settle_screen(app, pilot, "the Runtime screen")
         header = screen.query_one("#runtime-header", Static)
         change = keys["runtime.change-level"]
@@ -748,7 +747,7 @@ async def test_a_dialog_keeps_the_app_and_dashboard_keys_out() -> None:
         await pilot.press("x")
         assert cleaner.requests == []
         await pilot.press("v")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await pilot.press("w", "z", "v")
         assert current_screen(app) is screen
         await pilot.press("escape")
@@ -765,7 +764,7 @@ async def test_a_held_cleanup_key_never_confirms(key: str) -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press(*[key] * 10)
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         chosen = screen.selected()
         await pilot.press(*[key] * 10)
         assert isinstance(current_screen(app), CleanupScreen)
@@ -783,11 +782,8 @@ async def test_a_held_finished_worktrees_key_never_confirms(key: str) -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", MAIN_KEY)
         await pilot.press(*[key] * 10)
-        await wait_until(
-            lambda: isinstance(current_screen(app), FinishedWorktreesScreen)
-        )
+        screen = await await_screen(app, FinishedWorktreesScreen)
         await settle_screen(app, pilot, "the finished Worktrees")
-        screen = current(app, FinishedWorktreesScreen)
         await pilot.press(*[key] * 10)
         assert current_screen(app) is screen
         assert len(screen.selected()) == 2

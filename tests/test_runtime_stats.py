@@ -15,7 +15,7 @@ from textual.widgets import Static
 from app_harness import (
     SequenceCollector,
     SnapshotQuerySource,
-    await_runtime_screen,
+    await_screen,
     dashboard_app,
     first_load_landed,
     issue,
@@ -242,7 +242,7 @@ def stats_app(
 async def open_stats(app: DashpotApp, pilot: Pilot[None]) -> RuntimeScreen:
     await wait_until(lambda: first_load_landed(app))
     await pilot.press("s")
-    screen = await await_runtime_screen(app)
+    screen = await await_screen(app, RuntimeScreen)
     assert screen.tab == "stats"
     return screen
 

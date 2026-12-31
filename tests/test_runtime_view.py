@@ -18,8 +18,7 @@ from textual.widgets import Select, Static
 from app_harness import (
     PROJECT_ID,
     SequenceCollector,
-    await_runtime_screen,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -90,7 +89,7 @@ async def open_runtime(
 ) -> RuntimeScreen:
     await wait_until(lambda: first_load_landed(app))
     await pilot.press(key_name)
-    return await await_runtime_screen(app)
+    return await await_screen(app, RuntimeScreen)
 
 
 def event_table(app: DashpotApp) -> EventTable:
@@ -198,7 +197,7 @@ async def test_the_runtime_screen_opens_from_either_peer_screen_and_over_no_popu
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
         await pilot.press("e")
-        await await_runtime_screen(app)
+        await await_screen(app, RuntimeScreen)
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
@@ -245,9 +244,8 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
         await pilot.press("ctrl+p")
-        await wait_until(lambda: isinstance(current_screen(app), CommandPalette))
+        palette = await await_screen(app, CommandPalette)
         await pilot.press(*"runtimestats")
-        palette = current(app, CommandPalette)
         matches = palette.query_one(CommandList)
 
         def highlighted() -> str:
@@ -258,7 +256,7 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
 
         await wait_until(lambda: "Runtime Stats" in highlighted())
         await pilot.press("enter")
-        screen = await await_runtime_screen(app)
+        screen = await await_screen(app, RuntimeScreen)
         assert screen.tab == "stats"
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
@@ -765,7 +763,7 @@ async def test_the_legend_lists_the_runtime_keys(tmp_path: Path) -> None:
     async with app.run_test(size=(120, 60)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await await_screen(app, LegendScreen)
         keys = squeezed(legend_keys_text(app))
         assert "e Runtime Events" in keys
         assert "s Runtime Stats" in keys

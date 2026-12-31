@@ -8,7 +8,7 @@ from textual.widgets import Button, Checkbox, Footer, Static
 
 from app_harness import (
     SequenceCollector,
-    await_cleanup_preview,
+    await_screen,
     dashboard_app,
     first_load_landed,
     settle_screen,
@@ -48,7 +48,7 @@ async def open_preview(app, pilot, kind) -> CleanupScreen:
         WORKTREE_KEY if kind == "worktree" else BRANCH_KEY,
     )
     await pilot.press("x")
-    return await await_cleanup_preview(app)
+    return await await_screen(app, CleanupScreen)
 
 
 @pytest.mark.asyncio
@@ -725,7 +725,7 @@ async def test_paged_dashboard_fetch_waits_for_its_target_observation(tmp_path):
             table.focus()
             table.move_cursor(row=selected)
             await pilot.press("x")
-            screen = await await_cleanup_preview(app)
+            screen = await await_screen(app, CleanupScreen)
             await pilot.press("f")
             await wait_until(collector.entered.is_set)
             assert screen.busy and len(cleaner.requests) == 1

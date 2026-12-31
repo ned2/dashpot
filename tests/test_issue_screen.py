@@ -17,7 +17,7 @@ from textual.widgets import DataTable, Input, Markdown, Static
 from app_harness import (
     NOW,
     SequenceCollector,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -183,21 +183,21 @@ async def test_issue_view_color_follows_the_opened_issue() -> None:
         await pilot.pause()
 
         app.query_screen.open_issue(row_key("issue", open_issue.id))
-        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
+        screen = await await_screen(app, IssueScreen)
         await pilot.pause()
-        view = app.screen.query_one("#issue-view")
+        view = screen.query_one("#issue-view")
         assert view.has_class("-issue-open")
-        assert border_color(app.screen.query_one("#issue-view-body")) == "#238636"
+        assert border_color(screen.query_one("#issue-view-body")) == "#238636"
 
         await pilot.press("escape")
         await wait_until(lambda: not isinstance(current_screen(app), IssueScreen))
         app.query_screen.open_issue(row_key("issue", completed_issue.id))
-        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
+        screen = await await_screen(app, IssueScreen)
         await pilot.pause()
-        view = app.screen.query_one("#issue-view")
+        view = screen.query_one("#issue-view")
         assert view.has_class("-issue-completed")
         assert not view.has_class("-issue-open")
-        assert border_color(app.screen.query_one("#issue-view-body")) == "#8957e5"
+        assert border_color(screen.query_one("#issue-view-body")) == "#8957e5"
 
 
 @pytest.mark.asyncio
@@ -224,7 +224,8 @@ async def test_column_editor_applies_visibility_and_order_without_losing_selecti
 
         table.focus()
         await pilot.press("c")
-        editor = current(app, IssueColumnEditor)
+        editor = await await_screen(app, IssueColumnEditor)
+        await settle_screen(app, pilot, "the column editor")
         selections = editor.query_one("#column-editor-list", MarkedSelectionList)
         selected_line = selections.render_line(editor.column_order.index("title"))
         unselected_line = selections.render_line(editor.column_order.index("project"))
@@ -368,11 +369,11 @@ async def test_issue_view_uses_one_current_store_projection() -> None:
             [observed_run], {selected_issue.id: [observed_run.id]}
         )
         app.query_screen.open_issue(selected_key)
-        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
+        screen = await await_screen(app, IssueScreen)
         await pilot.pause()
 
         assert "codex-session:current (running, issue/current)" in detail_plain(
-            app.screen, "#issue-view-metadata"
+            screen, "#issue-view-metadata"
         )
 
 
@@ -972,8 +973,7 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
         await footer_showing(app, {"question_mark"})
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
-        screen = app.screen
+        screen = await await_screen(app, LegendScreen)
         headings = [
             str(heading.render()) for heading in screen.query(".legend-heading")
         ]
@@ -1032,11 +1032,10 @@ async def test_the_legend_scrolls_through_every_column_description() -> None:
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
-        # The Legend is pushed before it is laid out, and its scroll extent
+        screen = await await_screen(app, LegendScreen)
+        # The Legend mounts before it is laid out, and its scroll extent
         # with it.
         await settle_screen(app, pilot, "the Legend")
-        screen = app.screen
         dialog = screen.query_one("#legend-dialog", VerticalScroll)
         sections = list(screen.query(".legend-section"))
         rendered = [str(section.render()) for section in sections]

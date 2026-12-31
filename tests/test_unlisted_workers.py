@@ -19,7 +19,7 @@ from textual.widgets import Button, Static
 
 from app_harness import (
     SequenceCollector,
-    await_cleanup_preview,
+    await_screen,
     dashboard_app,
     first_load_landed,
     settle_screen,
@@ -44,6 +44,7 @@ from dashpot.sessions.hook_records import session_directory
 from dashpot.sessions.session_matching import session_storage_key
 from dashpot.sessions.work_store import WorkStore
 from dashpot.sessions.worker_assignments import unassign_worker
+from dashpot.ui.cleanup_view import CleanupScreen
 from helpers import table_lookup, unobservable, wait_until
 from test_cleanup import PARENT_SESSION, publish_subagent, sub_agent_worktrees
 from test_dashboard_cleanup import (
@@ -380,7 +381,7 @@ async def test_the_dialog_warns_beside_the_worktree_in_plain_text(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         (shown,) = screen.query(".cleanup-warning").results(Static)
@@ -417,7 +418,7 @@ async def test_the_dialog_does_not_warn_of_a_worktree_another_blocker_holds(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         assert screen.query(".cleanup-blocker")
