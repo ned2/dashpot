@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, ClassVar, Literal, Self, cast, override
 
@@ -10,8 +10,10 @@ from rich.segment import Segment
 from rich.style import Style
 from rich.text import Text, TextType
 from textual import events
+from textual.geometry import Region
 from textual.message import Message
 from textual.reactive import reactive
+from textual.strip import Strip
 from textual.widgets import DataTable
 from textual.widgets.data_table import CellType, ColumnKey, RowKey
 
@@ -53,6 +55,8 @@ class FocusCursorTable(DataTable[CellType]):
     # Header tooltips by column key; created on first use rather than in
     # ``__init__``, whose long DataTable signature would have to be repeated.
     _header_tooltips: dict[ColumnKey, str] | None = None
+    # The width of each column in the frame drawn last, before any frame none.
+    _drawn_widths: tuple[int, ...] | None = None
 
     @dataclass(eq=False)
     class FocusChanged(Message):
@@ -112,6 +116,29 @@ class FocusCursorTable(DataTable[CellType]):
             self._header_tooltips = None
             self.tooltip = None
         return self
+
+    # Textual measures new cells while idle, and a frame drawn before that
+    # leaves lines in the table's caches at the old widths. ``DataTable`` can
+    # keep showing those lines, cut to the old widths, once the columns are wider
+    # (https://github.com/Textualize/textual/issues/6740). Remove these two
+    # overrides once a Textual release fixes that. Textual has no public hook
+    # that follows a measurement: ``on_idle`` here would run before
+    # ``DataTable`` measures, and a watcher of ``virtual_size`` misses widths
+    # that change while their total does not. So this one is private.
+    @override
+    def _update_dimensions(self, new_rows: Iterable[RowKey]) -> None:
+        super()._update_dimensions(new_rows)
+        if self._drawn_widths not in (None, self._column_widths()):
+            self._clear_caches()
+            self.refresh()
+
+    @override
+    def render_lines(self, crop: Region) -> list[Strip]:
+        self._drawn_widths = self._column_widths()
+        return super().render_lines(crop)
+
+    def _column_widths(self) -> tuple[int, ...]:
+        return tuple(column.get_render_width(self) for column in self.ordered_columns)
 
     # Textual runs ``DataTable._on_mouse_move`` and ``_on_leave`` by name on
     # their own class, so these handlers add to them rather than overriding

@@ -207,7 +207,7 @@ def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
     """Resolve each theme variable a Glyph names to its colour on ``$surface``.
 
     The stylesheet resolves ``auto 60%`` and alpha colours against the box
-    behind them; the Legend's rows sit on the same surface as Diagnostics.
+    behind them; the Legend's rows sit on that surface.
     """
     surface = Color.parse(variables["surface"])
     resolved: dict[str, str] = {}

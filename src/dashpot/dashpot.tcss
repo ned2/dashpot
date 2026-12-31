@@ -267,8 +267,9 @@ DetailRow.-list > .field-value {
     display: block;
 }
 
+/* `$text` is not quite opaque, and falls just short of 4.5 to 1 on `$error`. */
 #alert.-error {
-    color: $text;
+    color: auto;
     background: $error;
 }
 
@@ -297,17 +298,21 @@ DetailRow.-list > .field-value {
 }
 
 /* The box takes the colour of its most severe line, so a locked Worktree
-   and a failed refresh no longer read alike. */
+   and a failed refresh no longer read alike. The colour is behind the text,
+   not in it: `$error` and `$warning` text is too faint on `$surface`, and
+   `NO_COLOR` turns it into a grey that can be fainter still. */
 #diagnostics.-info {
     color: $text-muted;
 }
 
 #diagnostics.-warning {
-    color: $warning;
+    color: $text;
+    background: $warning-muted;
 }
 
 #diagnostics.-error {
-    color: $error;
+    color: $text;
+    background: $error-muted;
 }
 
 /* Give every visible key binding an equal share of the footer instead of

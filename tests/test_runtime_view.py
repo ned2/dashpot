@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import math
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
-from rich.color import Color
 from rich.style import Style
 from textual import events
 from textual.command import CommandList, CommandPalette
@@ -67,7 +65,7 @@ from dashpot.ui.runtime_events_view import (
     event_summary,
 )
 from dashpot.ui.runtime_view import RuntimeScreen
-from helpers import reread, settled, wait_until
+from helpers import contrast, reread, settled, wait_until
 from test_runtime_stats import (
     Clock,
     end_after,
@@ -939,21 +937,6 @@ def drawn_outcomes(app: DashpotApp) -> list[tuple[str, Style]]:
         for segment in strip
         if segment.text.strip() in words and segment.style is not None
     ]
-
-
-def contrast(style: Style) -> float:
-    """The WCAG contrast ratio of a style's two colours, whichever is on top."""
-
-    def luminance(color: Color | None) -> float:
-        assert color is not None and color.triplet is not None
-        red, green, blue = (
-            part / 12.92 if part <= 0.04045 else math.pow((part + 0.055) / 1.055, 2.4)
-            for part in color.triplet.normalized
-        )
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
-
-    darker, lighter = sorted((luminance(style.color), luminance(style.bgcolor)))
-    return (lighter + 0.05) / (darker + 0.05)
 
 
 @pytest.mark.parametrize("theme", ["textual-dark", "textual-light"])
