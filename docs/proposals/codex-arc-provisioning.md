@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2027-01-01
 ---
 
 # Codex Arc provisioning and preflight
@@ -392,8 +392,14 @@ as current.
        worked. With `accept-new` and an absent file outside the roots, the
        connection went ahead, but the new key was not recorded.
 - **Unknown**: a real GitHub remote, and so a token's permission to push
-  workflow changes. Also unknown: `gh` with a keyring store, automatic
-  review of an escalated push, and macOS.
+  workflow changes. Also unknown: a push with a login in the system keyring
+  ([#862](https://github.com/ned2/dashpot/issues/862)), automatic review of
+  an escalated push, and macOS.
+- **Measured** (0.180.0, `codex exec`,
+  [#659](../agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)):
+  `gh` uses a keyring login with network access on. With it off, `gh auth
+  status` calls the token invalid though the login is sound, and the skill now
+  says so.
 
 ### F10: The fixture parent is deliberately not writable
 
@@ -454,7 +460,7 @@ as current.
 | Git transport | F9 |
 | Fixture placement | F10 |
 | Settled policy | F5 |
-| Unresolved decisions | `worktree_root`, transport, fixture launch, `default_permissions` support (see [Maintainer choices](#maintainer-choices)) |
+| Unresolved decisions | `worktree_root`, transport, fixture launch (see [Maintainer choices](#maintainer-choices)) |
 
 ## Minimum capabilities by operation
 
@@ -512,6 +518,9 @@ writable directories, the selected push remote, SSH configuration where
 applicable, `git ls-remote`, and whether `gh auth status` finds the login
 working, without renewing it
 ([ADR 0221](../adr/0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md)).
+It also warns, by name and without failing, when the profile drops the
+operator's own `default_permissions` profile
+([ADR 0257](../adr/0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md)).
 A failed check, and one that could not tell, carries a remedy and exits
 non-zero. Raw command output and credential values are withheld.
 
@@ -584,7 +593,9 @@ network, and whose `[shell_environment_policy.set]` names the two caches.
 #678's [launch qualification](../spikes/codex-lead-launch-qualification-spike.md)
 measured it on codex-cli 0.166.0 on Linux, and
 [ADR 0149](../adr/0149-offer-a-profile-file-launch-for-a-codex-lead.md)
-has the skill offer it beside the resume command:
+has the skill offer it beside the resume command, and first where the
+operator's configuration sets a `default_permissions` profile of their own
+([ADR 0257](../adr/0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md)):
 
 - **Measured**: a new session, `codex -C <checkout> --profile <name>`,
   passes the four checks, and a Worker completes its cycle.
@@ -605,8 +616,9 @@ has the skill offer it beside the resume command:
   a second user layer above `config.toml`
   (`config/src/loader/mod.rs:292-294`), and `--profile <name>` is refused
   while `config.toml` still holds a legacy `profile = "<name>"` or
-  `[profiles.<name>]` (`:316-325`). A user permissions profile cannot
-  extend a built-in one (`config/src/permissions_toml.rs:78`). Writable
+  `[profiles.<name>]` (`:316-325`). A user permissions profile can extend
+  the built-in `:read-only` and `:workspace`, but not `:danger-full-access`
+  (`core/src/config/permissions.rs:234`; `:236` at 0.180.0). Writable
   roots keep `.git` read-only only when no explicit rule names it
   (`protocol/src/permissions.rs:860-871`).
 - **Unknown**: `approvals_reviewer = "auto_review"` set in the file in
@@ -682,11 +694,15 @@ escalated push.
 6. How a qualification Lead runs pinned experiment runners (F10,
    [#685](https://github.com/ned2/dashpot/issues/685)).
 7. Whether a `default_permissions` profile counts as a supported Lead
-   configuration. #678 measured the interaction: the resume command runs
-   without that profile, deny rules included, while a profile file that
-   extends it keeps them. The skill tells the operator so and offers the
-   extending profile; whether to require it is still the maintainer's
-   choice.
+   configuration. **Decided** (2026-11-03): extending it is supported and
+   preferred, but not required. #678 measured the interaction: the resume
+   command runs without that profile, deny rules included, while a profile
+   file that extends it keeps them. **Done**
+   ([#700](https://github.com/ned2/dashpot/issues/700)): the skill offers the
+   extending profile first and the resume command second, with that
+   disclosure, and the preflight warns when a launch profile drops the
+   operator's
+   ([ADR 0257](../adr/0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md)).
 
 ## Follow-ups and incomplete measurements
 
@@ -709,7 +725,9 @@ What remains:
   Lead and a fresh Worker, through `ned2/env#8`.
 - Measure each F9 remedy against a real GitHub remote:
   - the token's workflow permission;
-  - `gh` with a keyring store;
+  - a push with a login in the system keyring, though `gh` itself used one
+    with network access on
+    ([#862](https://github.com/ned2/dashpot/issues/862));
   - automatic review of an escalated push.
 
   [#684](https://github.com/ned2/dashpot/issues/684) measured all three

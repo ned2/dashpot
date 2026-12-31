@@ -386,9 +386,10 @@ Maintain them as workers come and go:
   needs its Worktree.
 - **A reviewer you launch as a separate worker** may be assigned to the
   Issue it reviews, the same way.
-- **After you bind again**, as after a fork or an unloaded Codex lead,
-  assign every live worker again. Any `work start` ends your assignments,
-  even one on the arc's own Issue.
+- **After you bind again**, as after a fork or an
+  [unloaded Codex lead](references/harnesses.md#codex), assign every live
+  worker again. Any `work start` ends your assignments, even one on the
+  arc's own Issue.
 
 ## 4. Handle each hand-back
 
@@ -705,19 +706,6 @@ you as a separate worker where it does not
 Each gap is named so its workaround can be dropped once the installed
 Dashpot fixes it.
 
-- **An unloaded Codex lead ends its workers' Issue work.** A daemon-hosted
-  Codex lead with no client attached is unloaded about 60 s later. Dashpot
-  then ends its Issue work while its workers keep running. Their
-  assignments end with it, so their Issues stop reading `running`. Keep a
-  client attached to the lead until every worker has finished. If the lead
-  is resumed at the same Worktree, its Issue work and assignments survive
-  only when its first turn starts within about 70 s of the old client's
-  exit: 60 s until the unload, and 10 s more. Opening the client is not
-  enough, since Codex reports the resume only with that turn. "Wait about a
-  minute, then resume" lands on that edge. Past it, the resumed session's
-  hook says once that the Issue work ended. Then, or whenever
-  `<dashpot> work show` shows no Issue there, bind the arc again with
-  `<dashpot> work start` and assign each running worker again.
 - **A Codex worker followed up by path is not shown as working.** Codex
   publishes no start for a worker's follow-up turn, only its stop. Dashpot
   lists the worker as working from a `followup_task` or `send_input` that

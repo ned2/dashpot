@@ -400,7 +400,8 @@ With HTTPS and with SSH, the worker's `git ls-remote`, first push and
 sandbox. These were not measured:
 
 - GitHub itself, so a token's permission to push workflow changes;
-- `gh` with a keyring store;
+- a push with a login in the system keyring, though `gh` itself used one
+  with network access on (measured with `codex exec` 0.180.0);
 - automatic review of an escalated push;
 - macOS.
 
@@ -409,12 +410,20 @@ no short timeout and never interrupt it, since it may be renewing the stored
 login. If `gh --version` shows 2.103, recommend an update: in a sandbox, that
 release can renew an expiring login without being able to store the new one,
 which loses it (source, not measured). If any check fails, stop before binding
-and give the user every failure in one message: one launch command that
-remedies the sandbox's failures, and beside it each choice that only the user
-can make, such as the transport. Do not report them one at a time. Ask the user
-to create the Worktree Root if it does not exist yet, exit this client, and
-resume your session with both directories writable, the network on, and the
-caches in the Worktree Root:
+and give the user every failure in one message: a launch that remedies the
+sandbox's failures, and beside it each choice that only the user can make, such
+as the transport. Do not report them one at a time.
+
+Two launches remedy the sandbox: the resume command here and the profile file
+below. If the user's Codex configuration sets `default_permissions` to a
+profile of their own, offer the profile file first, extending theirs, and the
+resume command second, saying that it drops their profile. Otherwise, or where
+it names a built-in, whose name starts with `:`, offer the resume command
+first.
+
+For either, ask the user to create the Worktree Root if it does not exist yet
+and exit this client. The resume command makes both directories writable,
+turns the network on, and puts the caches in the Worktree Root:
 
 ```bash
 codex resume <session-id> -C <checkout> --sandbox workspace-write -c 'sandbox_workspace_write.writable_roots=["<Worktree Root>","<Git directory>"]' -c sandbox_workspace_write.network_access=true -c 'shell_environment_policy.set.UV_CACHE_DIR="<Worktree Root>/.cache/uv"' -c 'shell_environment_policy.set.PRE_COMMIT_HOME="<Worktree Root>/.cache/pre-commit"'
@@ -468,8 +477,7 @@ sandbox, outside every named permissions profile. If the user's Codex
 configuration sets `default_permissions`, a profile of their own, the
 resumed session runs without it, its deny rules included: on Codex 0.166.0
 and 0.180.0 on Linux, a file their profile denied became readable, though
-the four checks passed and a worker completed its cycle (measured). Tell
-them so as you ask, and offer the profile launch below in its place.
+the four checks passed and a worker completed its cycle (measured).
 
 **Or launch with a profile file.** Codex reads
 `$CODEX_HOME/<name>.config.toml`, `~/.codex/<name>.config.toml` by
@@ -498,16 +506,15 @@ UV_CACHE_DIR = "<Worktree Root>/.cache/uv"
 PRE_COMMIT_HOME = "<Worktree Root>/.cache/pre-commit"
 ```
 
-When their configuration sets `default_permissions = "<their profile>"`,
-the file's profile replaces theirs, deny rules included, unless it
-extends it. So in place of the `filesystem` and `network` tables above,
-the file sets `extends = "<their profile>"` under
-`[permissions.arc-sandbox]` and lists only the two directories under
-`[permissions.arc-sandbox.filesystem]`; their deny rules stay, and so
-does their network setting (measured with a profile that turned the
-network on). A profile cannot extend Codex's built-in ones, such as
-`:workspace` (source, not measured). The cache settings and dropped options apply as for the
-resume command.
+When their configuration sets `default_permissions = "<their profile>"`, the
+file's profile replaces theirs, deny rules included, unless it extends it. So
+in place of the `filesystem` and `network` tables above, the file sets
+`extends = "<their profile>"` under `[permissions.arc-sandbox]` and lists only
+the two directories under `[permissions.arc-sandbox.filesystem]`; their deny
+rules stay, and so does their network setting (measured with a profile that
+turned the network on). Where theirs leaves the network off, keep the
+`network` table too (source, not measured). The cache settings and dropped
+options apply as for the resume command.
 
 The user then starts a new session, or resumes this one with the profile
 pinned:
@@ -547,7 +554,9 @@ command that takes too long. What `gh` cannot tell without renewing the login
 is reported as unknown, which does not pass and does not mean signed out: the
 user runs `gh auth status` in their own terminal, lets it finish, and checks
 again. It reports every failure and its remedy; `--json` gives the same
-results to a launcher. Dashpot writes no profile or launch flags.
+results to a launcher. It also warns, by profile name, when the file drops the
+user's own `default_permissions` profile, which fails no check. Dashpot writes
+no profile or launch flags.
 Filesystem probes create no files. Codex may refresh its helper binaries;
 operator-configured transport/authentication tools may run configuration
 commands and update their own state within the profile's existing grants.
@@ -582,6 +591,12 @@ Issue there with `Resource not accessible by personal access token`
 (seen with Codex 0.162.1, not measured). Treat your first write of each
 kind as its check, and report a refusal as a blocker naming the
 operation. Never switch to other credentials yourself.
+
+`gh auth status` can also call a sound login's token invalid. In a sandbox
+without network access, or in `read-only`, `gh` cannot reach a login in the
+system keyring, says "The token in default is invalid" and suggests logging in
+again (measured with `codex exec` 0.180.0 and GNOME Keyring). Check that
+network access is on before you ask the user to log in again.
 
 **Permission posture.** Measured on Codex 0.160.0 on Linux, except
 where marked. Your workers run under your approval policy as well as your
@@ -658,13 +673,20 @@ user sends a message or sets the goal active again: tell them so before the
 first dispatch. Goals were measured on Codex 0.166.0, except where marked; an
 interrupted goal turn was not.
 
-**Keep a client attached.** A daemon-hosted lead with no client attached is
-unloaded about 60 s later, while its workers go on working. Dashpot then
-ends your Issue work and your workers' assignments
-([Known Dashpot gaps](../SKILL.md#known-dashpot-gaps)). An active goal kept
-an unsubscribed lead loaded on a plain app-server (measured on Codex
-0.166.0). That was not measured on the daemon, so do not rely on it: ask the
-user to keep the client open until every worker has finished.
+**Keep a client attached.** Always ask the user to keep the client open until
+every worker has finished. A daemon-hosted lead with no client attached is
+unloaded about 60 s later, while its workers go on working. Dashpot then ends
+your Issue work and your workers' assignments, so their Issues stop reading
+`running`. Your Issue work and the assignments survive only when you are
+resumed at the same Worktree and your first turn starts within about 70 s of
+the old client's exit. Opening the client is not enough, since Codex reports
+the resume only with that turn, and "wait about a minute, then resume" lands
+on that edge. Past it, the resumed session's hook says once that the Issue
+work ended. Then, or whenever `<dashpot> work show` shows no Issue there, bind
+the arc again with `<dashpot> work start` and assign each running worker
+again. An active goal kept an unsubscribed lead loaded on a plain app-server
+(measured on Codex 0.166.0), which was not measured on the daemon, so do not
+rely on it.
 
 **Scratch directories.** Your workers write only where your sandbox lets
 them, so create each worker's scratch directory inside the Worktree Root

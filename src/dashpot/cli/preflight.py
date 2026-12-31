@@ -38,6 +38,8 @@ def codex_preflight(
 
     Filesystem probes create no files. Codex may refresh helper binaries,
     and operator-configured transport/authentication tools may update state.
+    A warning, such as a profile that drops the permissions profile your Codex
+    configuration selects, leaves the exit status alone.
     This predicts a fresh launch, not a resumed thread or a Worker's shell.
     """
     report = check_codex_profile(

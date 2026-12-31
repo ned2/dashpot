@@ -640,6 +640,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   preflight still exits 2. An inactive account no longer counts. The
   `dashpot-execute-issues` skill tells a Codex lead, as it told each worker,
   never to interrupt `gh auth status`.
+- Warn in `dashpot preflight codex` when a launch profile drops your own
+  permissions profile, and so its deny rules: when `default_permissions` in
+  your Codex configuration names one that the launch neither selects nor
+  extends. The warning names the profiles only and leaves the exit status
+  alone. The `dashpot-execute-issues` skill now offers a Codex user with such
+  a profile the launch that extends it first.
 - Never kill a `gh` that may be renewing your login. A GitHub request that timed
   out, quitting the dashboard, or a Remote Fetch that timed out could each stop
   `gh` in the middle and lose the login. Such a command is now left to finish,

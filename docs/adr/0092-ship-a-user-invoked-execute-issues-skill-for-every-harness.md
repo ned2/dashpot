@@ -155,6 +155,16 @@ closes:
 | A stopped Claude Code worker's wording | [#429](https://github.com/ned2/dashpot/issues/429) | read the interrupted-sub-agent wording as covering a stopped worker |
 | An unloaded Codex lead drops its workers' blocker | [#431](https://github.com/ned2/dashpot/issues/431) | keep a client attached to the lead |
 
+Note, 2027-01-01: this table is the list as first shipped, and its four Issues
+are closed. The skill's "Known Dashpot gaps" holds the current list. The
+unloaded Codex Lead is no longer one of them: keeping a client attached is a
+permanent rule, in the skill's Codex reference, since Dashpot keeps no Agent
+Run for a thread nobody hosts
+([ADR 0095](0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md))
+and a Lead's Worker Assignments end with its run
+([ADR 0096](0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md),
+[#492](https://github.com/ned2/dashpot/issues/492)).
+
 **Merge authority.** The lead merges only when the user grants merge
 authority for the arc and the target repository's instructions do not
 reserve merging for a person. Otherwise each worker's work ends with its

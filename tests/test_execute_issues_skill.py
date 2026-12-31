@@ -869,20 +869,28 @@ def test_each_known_dashpot_gap_is_named_for_removal() -> None:
     # One entry per Dashpot gap a lead works around; drop an entry here and
     # there when the installed Dashpot fixes its gap.
     assert re.findall(r"- \*\*(.+?)\*\*", gaps) == [
-        "An unloaded Codex lead ends its workers' Issue work.",
         "A Codex worker followed up by path is not shown as working.",
         "A Claude Code worker waiting on its own background work is not shown as "
         "working.",
     ]
 
 
-def test_the_unloaded_lead_gap_gives_its_deadline_and_recovery() -> None:
+def test_keeping_a_client_attached_is_a_rule_with_a_deadline_and_recovery() -> None:
+    # A permanent rule, not a gap (#492): Dashpot keeps no run for a thread
+    # nobody hosts (ADR 0095).
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    rule = codex.split("**Keep a client attached.**", 1)[1].split("**", 1)[0]
+    assert "keep the client open until every worker has finished" in rule
+    assert "so their Issues stop reading `running`" in rule
     # The settler keeps a run only for a resume it sees in its window (ADR 0164).
-    gap = section(shipped("SKILL.md"), "Known Dashpot gaps").split("- **")[1]
-    assert "only when its first turn starts within about 70 s" in gap
-    assert "Opening the client is not enough" in gap
+    assert (
+        "Your Issue work and the assignments survive only when you are resumed at "
+        "the same Worktree"
+    ) in rule
+    assert "your first turn starts within about 70 s" in rule
+    assert "Opening the client is not enough" in rule
     # Past the window its hook says so once (ADR 0176).
-    recovery = gap.split("hook says once that the Issue work ended", 1)[1]
+    recovery = rule.split("hook says once that the Issue work ended", 1)[1]
     assert "`<dashpot> work show` shows no Issue" in recovery
     assert "`<dashpot> work start`" in recovery
     assert "assign each running worker again" in recovery
@@ -903,7 +911,7 @@ def test_a_finished_workers_assignment_is_ended_and_a_waiting_ones_kept() -> Non
     )
     (resumed,) = [one for one in entries if one.startswith("A resumed worker**")]
     assert "Assign it again if you had unassigned it." in resumed
-    gap = " ".join(section(text, "Known Dashpot gaps").split("- **")[3].split())
+    gap = " ".join(section(text, "Known Dashpot gaps").split("- **")[2].split())
     assert "the Cleanup preview and `<dashpot> worktree check` warn" in gap
     assert "tell the person to check with you" in gap
     assert "a warning and blocks nothing" in gap
@@ -967,6 +975,40 @@ def test_a_codex_lead_knows_what_strands_a_worker_and_how_to_recover() -> None:
         "`<dashpot> work forget-subagents <session-id> --agent <worker-id>` while "
         "your session is live, or without `--agent` once it has ended"
     ) in recovery
+
+
+def test_a_user_with_a_permissions_profile_is_offered_the_extending_file_first() -> (
+    None
+):
+    # The maintainer's decision (#700, ADR 0257): preferred, not required.
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    order = codex.split("Two launches remedy the sandbox", 1)[1]
+    order = order.split("codex resume <session-id>", 1)[0]
+    assert (
+        "If the user's Codex configuration sets `default_permissions` to a profile "
+        "of their own, offer the profile file first, extending theirs, and the "
+        "resume command second, saying that it drops their profile."
+    ) in order
+    assert (
+        "Otherwise, or where it names a built-in, whose name starts with `:`, "
+        "offer the resume command first."
+    ) in order
+    assert "the resumed session runs without it, its deny rules included" in codex
+    # Offered first, so the file must give the network too (ADR 0149).
+    assert (
+        "Where theirs leaves the network off, keep the `network` table too"
+    ) in codex
+    # Codex 0.180.0 lets a profile extend `:read-only` and `:workspace`.
+    assert "cannot extend Codex's built-in ones" not in codex
+
+
+def test_a_blocked_keyring_is_not_read_as_a_bad_login() -> None:
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    assert "can also call a sound login's token invalid" in codex
+    assert "`gh` cannot reach a login in the system keyring" in codex
+    assert (
+        "Check that network access is on before you ask the user to log in again."
+    ) in codex
 
 
 def test_a_codex_worktree_tool_never_replaces_an_issue_worktree() -> None:
@@ -1274,6 +1316,7 @@ def test_each_harness_has_its_mechanics_and_fallbacks() -> None:
     assert "Never add `--sandbox` or `--approve-for-me` to either launch" in codex
     preflight = " ".join(codex.split())
     assert "`dashpot preflight codex --profile arc-sandbox`" in preflight
+    assert "It also warns, by profile name, when the file drops" in preflight
     assert "It cannot show a resumed thread's saved permissions" in preflight
     assert "The in-session checks above stay authoritative" in preflight
     assert "`sandbox_workspace_write` options grant only under it" in codex

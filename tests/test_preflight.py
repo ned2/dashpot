@@ -20,6 +20,13 @@ from dashpot.cli import preflight as cli_preflight
 from dashpot.core.commands import CommandError, CommandResult
 from dashpot.preflight_probe import probe
 from dashpot.project.settings import Settings
+from helpers import written_text
+
+
+@pytest.fixture(autouse=True)
+def no_codex_configuration(tmp_path_factory, monkeypatch) -> None:
+    """Keep the preflight from reading the Codex configuration of whoever runs it."""
+    monkeypatch.setenv("HOME", str(tmp_path_factory.mktemp("home")))
 
 
 def repository(tmp_path: Path) -> Path:
@@ -254,6 +261,258 @@ def test_cli_reports_all_checks_and_uses_nonzero_status_on_failure(
         assert "authentication" in output.out
         if not passed:
             assert "Provide approved authentication" in output.out
+
+
+# A user's configuration whose own permissions profile holds a deny rule.
+OWN = """default_permissions = "mine"
+model = "SECRET-MODEL"
+
+[permissions.mine.filesystem]
+"/SECRET-PATH" = "deny"
+"""
+
+
+def warnings_for(
+    tmp_path, monkeypatch, config: str | None, profile: str | None, *, selected="arc"
+) -> list[preflight.PreflightWarning]:
+    """What the preflight warns of, over two configuration files in a Codex home."""
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    codex_home = tmp_path / "codex-home"
+    codex_home.mkdir()
+    for name, text in (("config", config), ("arc.config", profile)):
+        if text is not None:
+            (codex_home / f"{name}.toml").write_text(text)
+    report = preflight.check_codex_profile(
+        repository(tmp_path),
+        selected,
+        runner=runner_for(observed(), []),
+        settings=Settings(),
+        environ={"CODEX_HOME": str(codex_home)},
+    )
+    assert report.passed
+    return list(report.warnings)
+
+
+@pytest.mark.parametrize(
+    "config,profile",
+    [
+        pytest.param(OWN, None, id="no-profile-file"),
+        pytest.param(None, None, id="no-files"),
+        pytest.param(OWN, "[shell_environment_policy.set]\n", id="inherits-the-users"),
+        pytest.param(
+            '[permissions.mine]\n[permissions.mine.filesystem]\n":root" = "read"\n',
+            'default_permissions = "arc"\n[permissions.arc]\n',
+            id="user-sets-no-default",
+        ),
+        pytest.param(OWN, 'default_permissions = "mine"\n', id="is-the-users"),
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc]\nextends = "mine"\n',
+            id="extends-the-users",
+        ),
+        pytest.param(
+            OWN + '[permissions.middle]\nextends = "mine"\n',
+            'default_permissions = "arc"\n[permissions.arc]\nextends = "outer"\n'
+            '[permissions.outer]\nextends = "middle"\n',
+            id="extends-it-through-both-files",
+        ),
+        pytest.param(
+            OWN + '[permissions.arc]\nextends = "mine"\n',
+            'default_permissions = "arc"\n[permissions.arc.network]\nenabled = true\n',
+            id="the-users-file-holds-the-extends",
+        ),
+        pytest.param(
+            'default_permissions = ":workspace"\n',
+            'default_permissions = "arc"\n[permissions.arc]\n',
+            id="users-default-is-built-in",
+        ),
+    ],
+)
+def test_a_launch_that_keeps_the_users_permissions_profile_has_no_warning(
+    tmp_path, monkeypatch, config, profile
+):
+    assert warnings_for(tmp_path, monkeypatch, config, profile) == []
+
+
+@pytest.mark.parametrize(
+    "config,profile,selected",
+    [
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc.filesystem]\n'
+            '"/SECRET-GRANT" = "write"\n',
+            "arc",
+            id="replaces-it",
+        ),
+        pytest.param(
+            OWN + '[permissions.arc]\nextends = "mine"\n[permissions.other]\n',
+            'default_permissions = "arc"\n[permissions.arc]\nextends = "other"\n',
+            "arc",
+            id="the-profile-files-extends-wins",
+        ),
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc]\nextends = ":workspace"\n',
+            "arc",
+            id="extends-only-a-built-in",
+        ),
+        pytest.param(
+            OWN,
+            'default_permissions = ":danger-full-access"\n',
+            ":danger-full-access",
+            id="is-a-built-in",
+        ),
+    ],
+)
+def test_a_launch_that_drops_the_users_permissions_profile_warns_by_name(
+    tmp_path, monkeypatch, config, profile, selected
+):
+    (warning,) = warnings_for(tmp_path, monkeypatch, config, profile)
+    assert warning.name == "permissions-profile"
+    assert f"{selected!r}, which does not extend 'mine'" in warning.detail
+    assert "extends 'mine'" in warning.remedy
+    assert "SECRET" not in warning.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    "config,profile",
+    [
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc]\nextends = "b"\n'
+            '[permissions.b]\nextends = "arc"\n',
+            id="cycle",
+        ),
+        pytest.param(OWN, 'default_permissions = "arc"\n', id="undefined-profile"),
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc]\nextends = "corporate"\n',
+            id="undefined-parent",
+        ),
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\n[permissions.arc]\n'
+            'extends = ":danger-full-access"\n',
+            id="extends-a-built-in-codex-does-not-let-it",
+        ),
+        pytest.param(OWN, 'default_permissions = ":nope"\n', id="unknown-built-in"),
+        pytest.param(OWN, "x = " + "[" * 100_000, id="nested-too-deep"),
+        pytest.param(OWN, "default_permissions = \n", id="not-toml"),
+        pytest.param(OWN, "default_permissions = 1\n", id="not-a-name"),
+        pytest.param(
+            OWN,
+            'default_permissions = "arc"\npermissions.arc = 1\n',
+            id="not-a-profile-table",
+        ),
+        pytest.param(
+            "SECRET", 'default_permissions = "arc"\n[permissions.arc]\n', id="user-file"
+        ),
+    ],
+)
+def test_no_warning_is_guessed_where_the_two_files_do_not_settle_it(
+    tmp_path, monkeypatch, config, profile
+):
+    assert warnings_for(tmp_path, monkeypatch, config, profile) == []
+
+
+def test_a_profile_name_codex_refuses_reads_no_file(tmp_path, monkeypatch):
+    (tmp_path / "outside.config.toml").write_text(
+        'default_permissions = "arc"\n[permissions.arc]\n'
+    )
+    assert warnings_for(tmp_path, monkeypatch, OWN, None, selected="../outside") == []
+
+
+def test_a_relative_codex_home_starts_at_the_checkout_codex_runs_in(
+    tmp_path, monkeypatch
+):
+    root = repository(tmp_path)
+    (root / "home").mkdir()
+    (root / "home" / "config.toml").write_text(OWN)
+    (root / "home" / "arc.config.toml").write_text(
+        'default_permissions = "arc"\n[permissions.arc]\n'
+    )
+    (root / "nested").mkdir()
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    report = preflight.check_codex_profile(
+        root / "nested",
+        "arc",
+        runner=runner_for(observed(), []),
+        settings=Settings(),
+        environ={"CODEX_HOME": "home"},
+    )
+    assert [warning.name for warning in report.warnings] == ["permissions-profile"]
+
+
+def test_an_unqualified_release_is_not_judged_by_the_qualified_ones_rules(
+    tmp_path, monkeypatch
+):
+    codex_home = tmp_path / "home"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text(OWN)
+    (codex_home / "arc.config.toml").write_text(
+        'default_permissions = "arc"\n[permissions.arc]\n'
+    )
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    report = preflight.check_codex_profile(
+        repository(tmp_path),
+        "arc",
+        runner=runner_for(observed(), [], version="0.181.0"),
+        settings=Settings(),
+        environ={"CODEX_HOME": str(codex_home)},
+    )
+    assert report.warnings == ()
+
+
+@pytest.mark.parametrize("json_output", [False, True])
+@pytest.mark.parametrize("passed", [False, True])
+def test_a_warning_is_reported_by_name_only_and_leaves_the_exit_status_alone(
+    tmp_path, monkeypatch, capsys, json_output, passed
+):
+    codex_home, state = tmp_path / "home", tmp_path / "state"
+    codex_home.mkdir()
+    (codex_home / "config.toml").write_text(OWN)
+    # A quoted key can hold an escape sequence, which must not reach a terminal.
+    (codex_home / "arc.config.toml").write_text(
+        'default_permissions = "arc\\u001b[2J"\n'
+        '[permissions."arc\\u001b[2J".filesystem]\n"/SECRET-GRANT" = "write"\n'
+    )
+    # The real runner starts this stand-in for Codex, so that the Event Log
+    # records its commands.
+    bin_directory = tmp_path / "bin"
+    bin_directory.mkdir()
+    response = json.dumps(observed(authentication=passed))
+    executable(
+        bin_directory / "codex",
+        "import sys\n"
+        f"print('codex-cli 0.180.0' if sys.argv[1] == '--version' else {response!r})",
+    )
+    (bin_directory / "codex").chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_directory), prepend=os.pathsep)
+    monkeypatch.setenv("CODEX_HOME", str(codex_home))
+    monkeypatch.setenv("DASHPOT_EVENT_LEVEL", "full")
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    monkeypatch.setattr(preflight.platform, "system", lambda: "Linux")
+    monkeypatch.chdir(repository(tmp_path))
+
+    args = ["preflight", "codex", "--profile", "arc"]
+    assert cli.main([*args, "--json"] if json_output else args) == (0 if passed else 2)
+
+    output = capsys.readouterr().out
+    shown = "'arc\\x1b[2J', which does not extend 'mine'"
+    if json_output:
+        (warning,) = json.loads(output)["warnings"]
+        assert warning["name"] == "permissions-profile"
+        assert shown in warning["detail"]
+        assert warning["remedy"]
+    else:
+        assert "warning: permissions-profile: " in output
+        assert shown in output
+    assert "\x1b" not in output
+    assert "SECRET" not in output
+    recorded = written_text(state / "dashpot" / "events")
+    assert "codex" in recorded
+    for value in ("SECRET", "mine", "permissions-profile", "does not extend"):
+        assert value not in recorded
 
 
 def executable(path, code) -> None:

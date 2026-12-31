@@ -1085,6 +1085,9 @@ inside the Agent Session remain authoritative
 A check that cannot tell is unknown: it does not pass, and says nothing
 against the capability
 ([ADR 0221](adr/0221-never-renew-a-gh-login-in-a-check-that-can-be-stopped.md)).
+A warning names a consequence of the profile for the operator to weigh, and
+fails nothing
+([ADR 0257](adr/0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md)).
 _Avoid_: treating a passing preflight as provisioning or permission to act;
 reading an unknown login as signed out
 

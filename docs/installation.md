@@ -474,6 +474,15 @@ call it. Raw command output and credential values are withheld. A failed
 or timed-out sandbox probe is a failed check; it is never treated as a
 passing profile.
 
+It also warns when the profile would run without your own permissions profile:
+`default_permissions` in `$CODEX_HOME/config.toml` names one, and the launch
+selects another that does not extend it, directly or through others. Your deny
+rules would then not apply. The warning, listed under `warnings` in JSON,
+names the profiles and nothing else from your configuration, and never changes
+the exit status. It compares those two files only, and says nothing where they
+do not settle the answer, or on a release or platform that is not qualified
+([ADR 0257](adr/0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md)).
+
 The qualification is **Codex 0.180.0 on Linux**; it began at 0.166.0. Another
 release or platform needs renewed qualification, even a newer release, which is
 otherwise expected to work with Dashpot. The result predicts a fresh
