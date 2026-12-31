@@ -29,7 +29,7 @@ most of the code is shared between the languages.
 | Is a function's map readable? | At 120×40, every group of non-test files visible, names uncut | **Met,** as first tested, for all but 39 of 2,587 functions, which are wider and scroll |
 | Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in Python, as first tested: at most 0.76 s and 0.37 s. Not timed in this way for TypeScript |
 | Does the editor round trip work? | Emacs opens at the line, the map refocuses from Emacs, each keeps its place | **Met** in a private tmux server and a private Emacs |
-| Can languages share one foundation? | Nothing outside a language's own modules names it, and Python's links stay as they were | **Met** for two, with one small change to what Python shows. Rust, on paper, needs three more changes |
+| Can languages share one foundation? | Nothing outside a language's own modules names it, and Python's links stay as they were | **Nearly.** Two languages share it and no confirmed Python link changed, but a rule added for TypeScript gave one Dashpot function two false possible uses. Rust, on paper, needs three more changes |
 
 Two things are still open:
 
@@ -391,10 +391,19 @@ like Python details only afterwards:
 | References are the function's own | Uses of every method that overrides it |
 | A file parses or it does not | A parser that carries on after an error |
 
-Python's links stayed the same, byte for byte, on both Python projects with ty, and
-on the second with basedpyright too. One thing did change, which neither project
-shows: a name imported from a package that is not installed now counts as a
-possible use of any function with that name.
+Python's confirmed links stayed the same on both Python projects, but its possible
+uses did not quite. Every link of every symbol was compared before and after:
+
+- **The second project:** identical, with ty and with basedpyright.
+- **Dashpot, with ty:** 1 of 5,744 symbols gained two possible uses, both false. ty
+  can answer for a module's name with an import line in its package, which a rule
+  added for TypeScript takes for an import that leads nowhere. So uses of the
+  module `adapter` were offered for an unrelated function `adapter`.
+
+By the same rule, a name imported from a package that is not installed now counts as
+a possible use of any function with that name. So what counts as an import that leads
+nowhere has to be the language's own to say, and a change to the shared part needs
+this comparison for every language.
 
 ### Rust, on paper
 
