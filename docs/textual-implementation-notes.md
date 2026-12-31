@@ -480,6 +480,16 @@ Use async pytest with `pytest-asyncio`. `App.run_test()` starts a headless app a
 returns a `Pilot`; `Pilot.press()` drives bindings and `Pilot.pause()` waits until
 pending messages have been processed. [Textual testing guide](https://textual.textualize.io/guide/testing/)
 
+`App.run_test()` does not start an app as a real start does. It has no terminal,
+and it leaves the event loop's task factory alone, while `App.run()` sets
+`asyncio.eager_task_factory`, under which a new task runs at once up to its first
+wait. Startup order differs with it: a crash on every real start once passed every
+`run_test()` test ([#964](https://github.com/ned2/dashpot/issues/964)). So the
+`eager_app_tasks` fixture in `tests/conftest.py` makes every `run_test()` in the
+suite use eager tasks, and a test needs no setting of its own.
+`tests/test_real_terminal.py` covers a real start: it drives the `dashpot` command
+in a pseudo-terminal.
+
 Minimum behavioral coverage:
 
 - cold load, populated, empty, stale, and unavailable snapshots;

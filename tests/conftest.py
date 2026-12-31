@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
+from textual.app import App
+from textual.pilot import Pilot
 
 from dashpot.sessions.working_directories import WorkingDirectories
 from factories import init_repository
@@ -154,6 +158,32 @@ def no_real_harness(harness_stubs: Path, monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setenv(
         "PATH", f"{harness_stubs}{os.pathsep}{os.environ.get('PATH', os.defpath)}"
     )
+
+
+@pytest.fixture(autouse=True)
+def eager_app_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every Textual app a test starts with eager tasks, as ``App.run`` does.
+
+    ``App.run_test`` alone leaves the event loop's own task factory, which
+    starts an app in an order the ``dashpot`` command never has: a crash on
+    every real start once passed the whole suite (#964).
+    """
+    run_test = App.run_test
+
+    @asynccontextmanager
+    async def run_test_eagerly(
+        app: App[Any], **options: Any
+    ) -> AsyncGenerator[Pilot[Any]]:
+        loop = asyncio.get_running_loop()
+        before = loop.get_task_factory()
+        loop.set_task_factory(asyncio.eager_task_factory)
+        try:
+            async with run_test(app, **options) as pilot:
+                yield pilot
+        finally:
+            loop.set_task_factory(before)
+
+    monkeypatch.setattr(App, "run_test", run_test_eagerly)
 
 
 @pytest.fixture

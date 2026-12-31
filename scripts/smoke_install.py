@@ -43,6 +43,8 @@ async def check_tui(root: Path) -> None:
     from dashpot.project.anchors import RepositoryAnchor, Workspace
     from dashpot.ui.app import DashpotApp
 
+    # As ``App.run`` does and ``run_test`` does not.
+    asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
     for size in ((60, 20), (120, 40)):
         collector = create_collector(
             ObservationOptions(

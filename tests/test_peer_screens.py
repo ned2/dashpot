@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 from collections import Counter
 from dataclasses import replace
 
@@ -442,9 +441,8 @@ async def test_switching_unchanged_peers_rebuilds_no_footer_and_restyles_no_scre
 
 @pytest.mark.asyncio
 async def test_footer_composed_before_the_app_has_a_screen_shows_its_keys() -> None:
-    # As ``App.run`` does and ``run_test`` does not: a Footer then composes
+    # The suite's eager tasks, which a real start has too, compose the Footer
     # while its screen is still being put on the stack.
-    asyncio.get_running_loop().set_task_factory(asyncio.eager_task_factory)
     app = one_issue_app()
 
     async with app.run_test(size=(120, 32)):

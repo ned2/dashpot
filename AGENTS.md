@@ -315,8 +315,11 @@ The conventions the tooling enforces or the code assumes:
   `SnapshotQuerySource` serves the snapshot the collector observes, and
   waits on `first_load_landed` before reading a pane; `settle_screen`
   there settles every region on a screen, and `footer_showing` waits on
-  the Footer, which recomposes rather than settles. Fakes stand in for
-  GitHub; nothing in the suite talks to the network.
+  the Footer, which recomposes rather than settles. A fixture in
+  `tests/conftest.py` makes every `run_test` start tasks eagerly, as the
+  `dashpot` command does, so a test sets no task factory itself
+  ([how `run_test` differs](docs/textual-implementation-notes.md#test-plan)).
+  Fakes stand in for GitHub; nothing in the suite talks to the network.
 - Every document under `docs/` declares `status` and `date` in frontmatter,
   every in-repo Markdown link resolves — path, heading anchor, and `#L`
   line fragment — and every ADR carries a four-digit number no other ADR
