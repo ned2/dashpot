@@ -35,7 +35,7 @@ from dashpot.core.runtime_events import (
     RuntimeEvent,
     SpanEnded,
 )
-from dashpot.preflight import CodexPreflight, PreflightCheck
+from dashpot.preflight import CodexPreflight, PreflightCheck, PreflightWarning
 from dashpot.queries.pages import PageObservation, QueryRequest
 from dashpot.repository.cleanup import CleanupBlocker
 from dashpot.repository.worktrees.create import WorktreePlan
@@ -70,6 +70,11 @@ def test_codex_preflight_document_keys_and_unknown_values() -> None:
                 name="qualification", status="failed", detail="Not qualified."
             )
         ],
+        warnings=[
+            PreflightWarning(
+                name="permissions-profile", detail="Dropped.", remedy="Extend it."
+            )
+        ],
     )
     document = codex_preflight_document(report)
     assert set(document) == {
@@ -79,6 +84,7 @@ def test_codex_preflight_document_keys_and_unknown_values() -> None:
         "gitDirectory",
         "remote",
         "checks",
+        "warnings",
         "limits",
         "passed",
     }
@@ -86,6 +92,9 @@ def test_codex_preflight_document_keys_and_unknown_values() -> None:
     assert document["passed"] is False
     assert set(document["checks"][0]) == {"name", "status", "detail", "remedy"}
     assert document["checks"][0]["remedy"] is None
+    assert document["warnings"] == [
+        {"name": "permissions-profile", "detail": "Dropped.", "remedy": "Extend it."}
+    ]
 
 
 SNAPSHOT_KEYS = {

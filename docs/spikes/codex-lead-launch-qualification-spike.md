@@ -202,8 +202,10 @@ extends = "base"
 
 `config.toml` defines the `base` profile, and the profile file loads as a
 second user layer on top of it (source,
-`config/src/loader/mod.rs:292-294`). A user profile cannot extend a
-built-in such as `:workspace` (source, `config/src/permissions_toml.rs:78`).
+`config/src/loader/mod.rs:292-294`). A user profile can extend the built-in
+`:read-only` and `:workspace`, but not `:danger-full-access` (source,
+`core/src/config/permissions.rs:234`; corrected 2027-01-01 from
+`rust-v0.166.0` and `rust-v0.180.0`: this said that it could extend none).
 
 The last resume took `dashpot-arc` because A's last turn had run under the
 legacy sandbox, with no named profile to restore. It does not contradict
@@ -295,8 +297,11 @@ These the proposal did not cite, and were read at `rust-v0.166.0` alone:
 - `--profile <name>` is refused while `config.toml` still holds a legacy
   `profile = "<name>"` or `[profiles.<name>]`
   (`config/src/loader/mod.rs:316-325`).
-- A user permissions profile cannot extend a built-in one
-  (`config/src/permissions_toml.rs:78`).
+- A user permissions profile can extend the built-in `:read-only` and
+  `:workspace` (`core/src/config/permissions.rs:234`), but not
+  `:danger-full-access`, which is refused
+  (`config/src/permissions_toml.rs:78`). Corrected 2027-01-01 from
+  `rust-v0.166.0` and `rust-v0.180.0`: this said that it could extend none.
 - A resume restores the thread's saved permissions profile unless it
   carries a permission override
   (`app-server/src/request_processors/thread_processor.rs:313-345`), and

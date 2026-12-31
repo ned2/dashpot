@@ -24,6 +24,7 @@ from .core.git import Git
 from .core.harness_names import ACCEPTED_RELEASES
 from .core.pydantic import LaxSequence, ObservationModel, PublishedModel
 from .core.worktree_paths import main_worktree, worktree_root
+from .preflight_permissions import DroppedPermissions, dropped_permissions
 from .project.settings import Settings, load_settings
 from .repository.worktrees.create import resolve_worktree_root
 
@@ -38,6 +39,10 @@ LIMITS = (
     "Git remote and gh authentication checks do not establish push, Issue/PR write, or merge permission.",
     "No check renews a login of the gh on PATH, since stopping gh during a renewal can lose the login. "
     "What gh cannot tell without renewing it is reported as unknown, which does not pass.",
+    "The permissions-profile warning compares default_permissions and extends in $CODEX_HOME/config.toml and the "
+    "profile file only. It does not read sandbox_mode, or a system, managed or project configuration, and it is "
+    "silent where those two files do not settle the answer, and on any release or platform but the qualified one, "
+    "so no warning does not prove that your rules are kept.",
 )
 
 
@@ -50,6 +55,14 @@ class PreflightCheck(ObservationModel):
     remedy: str | None = None
 
 
+class PreflightWarning(ObservationModel):
+    """A consequence of the launch profile to weigh, which fails no check."""
+
+    name: str
+    detail: str
+    remedy: str
+
+
 class CodexPreflight(ObservationModel):
     """The bounded capabilities observed under one operator-written launch profile."""
 
@@ -59,6 +72,7 @@ class CodexPreflight(ObservationModel):
     git_directory: str
     remote: str
     checks: LaxSequence[PreflightCheck]
+    warnings: LaxSequence[PreflightWarning] = ()
     limits: LaxSequence[str] = LIMITS
 
     @computed_field
@@ -131,6 +145,23 @@ def _check(name: str, passed: bool | None, detail: str) -> PreflightCheck:
     )
 
 
+def _dropped_warning(dropped: DroppedPermissions) -> PreflightWarning:
+    """Name the user's permissions profile that the launch drops, and how to keep it."""
+    # A quoted TOML key can hold control characters, which `!r` escapes.
+    return PreflightWarning(
+        name="permissions-profile",
+        detail=(
+            f"This launch selects the permissions profile {dropped.selected!r}, which does not extend "
+            f"{dropped.own!r}, the one your Codex configuration selects. "
+            f"The rules of {dropped.own!r}, any deny rules included, would not apply."
+        ),
+        remedy=(
+            f"To keep them, have the profile file select a permissions profile that extends {dropped.own!r}, "
+            "directly or through others."
+        ),
+    )
+
+
 def check_codex_profile(
     current: Path,
     profile: str,
@@ -143,19 +174,21 @@ def check_codex_profile(
     settings: Settings | None = None,
     environ: Mapping[str, str] | None = None,
 ) -> CodexPreflight:
-    """Check one profile without loading its contents or changing its permissions."""
+    """Check one profile, changing no permission and keeping only profile names from Codex's files."""
     adapter = git if git is not None else Git(current, timeout)
     checkout = worktree_root(current, adapter)
     records = adapter.worktree_records()
+    environment = os.environ if environ is None else environ
     root, _source = resolve_worktree_root(
         main_worktree(records),
         worktree_root_option,
-        os.environ if environ is None else environ,
+        environment,
         load_settings() if settings is None else settings,
     )
     common = adapter.text("rev-parse", "--path-format=absolute", "--git-common-dir")
     version = None
     checks: list[PreflightCheck] = []
+    dropped: DroppedPermissions | None = None
     try:
         result = runner(["codex", "--version"], checkout, timeout)
         match = (
@@ -180,6 +213,9 @@ def check_codex_profile(
         )
     )
     if qualified:
+        # Codex runs in the checkout, so a relative CODEX_HOME starts there.
+        codex_home = environment.get("CODEX_HOME") or Path.home() / ".codex"
+        dropped = dropped_permissions(checkout / codex_home, profile)
         args = [
             "codex",
             "sandbox",
@@ -272,11 +308,12 @@ def check_codex_profile(
         git_directory=common,
         remote=remote,
         checks=checks,
+        warnings=() if dropped is None else (_dropped_warning(dropped),),
     )
 
 
 def describe_preflight(report: CodexPreflight) -> list[str]:
-    """Render the capability results, remedies and qualification limits."""
+    """Render the capability results, warnings, remedies and qualification limits."""
     failed = any(check.status == "failed" for check in report.checks)
     outcome = "passed" if report.passed else "failed" if failed else "not confirmed"
     lines = [
@@ -288,4 +325,7 @@ def describe_preflight(report: CodexPreflight) -> list[str]:
         lines.append(f"{check.status}: {check.name}: {check.detail}")
         if check.remedy:
             lines.append(f"  Remedy: {check.remedy}")
+    for warning in report.warnings:
+        lines.append(f"warning: {warning.name}: {warning.detail}")
+        lines.append(f"  Remedy: {warning.remedy}")
     return [*lines, *report.limits]
