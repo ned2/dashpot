@@ -784,11 +784,15 @@ that run or with `dashpot work unassign`. The Issue counts the Worker's
 activity only while the Lead's hook records report the Worker, or a Sub-agent
 that descends from it, working
 ([ADR 0209](adr/0209-count-a-workers-own-sub-agents-as-its-issues-activity.md)),
-so an assignment alone shows nothing. A working Worker is **asking** while an
+so an assignment alone lights no Issue. In the Sessions pane it gives the
+Worker's row, under its Lead's, for as long as it lasts
+([ADR 0252](adr/0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md)).
+A working Worker is **asking** while an
 open Permission Ask names it or such a descendant. Only an OpenCode ask names
 who asks: Claude Code's show on the Lead alone, and Codex's are not observed
 ([ADR 0249](adr/0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)).
-The Worktree it names is a declaration, never evidence that the Worker is there
+The Worktree it names is a declaration, never evidence that the Worker is there,
+which the row marks with `⇢`
 ([ADR 0096](adr/0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md)).
 An offered removal of that Worktree warns of a Claude Code Worker that is not
 listed as working, and nothing is blocked by it
@@ -796,7 +800,8 @@ listed as working, and nothing is blocked by it
 It does keep that Worktree from being a Finished Worktree, whether or not the
 Worker is listed.
 _Avoid_: binding or Agent Run for an assignment; assignment for an Issue's
-assignees on its Issue Source; inferring an assignment from a Branch, a
+assignees on its Issue Source; session for a Worker's row; done for a Worker
+not listed; inferring an assignment from a Branch, a
 Worktree name or a hook `cwd`; reading an assignment as occupancy, drainage or
 completion
 
@@ -949,7 +954,8 @@ block, whose colours distinguish its states, and the `↑` that the Branches
 own surface
 ([ADR 0040](adr/0040-summarize-integration-across-a-branch-rows-refs.md)).
 The shared agent-activity column (`◈`) uses `▲` asking, `●` running, `◐`
-waiting, and `○` unknown. Sessions shows one Agent Session; Worktrees and
+waiting, and `○` unknown. Sessions shows one Agent Session, or on a Worker's
+row that Worker; Worktrees and
 Branches summarize located Agent Sessions; Issues summarizes explicitly bound Agent Runs and the
 Workers assigned to each Issue that their Lead's hooks report working, through
 their own Sub-agents too, never a Lead's own state on its Workers' Issues. The

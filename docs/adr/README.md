@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Architecture decision records
@@ -99,7 +99,7 @@ of date.
 | 0093 | [Install an OpenCode worker agent that cannot move sessions](0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md) | amended | [0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md), [0241](0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md), [0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md) |
 | 0094 | [Let a root OpenCode session move itself for Issue work](0094-let-a-root-opencode-session-move-itself-for-issue-work.md) | accepted | — |
 | 0095 | [Keep an ended session's sub-agents listed until they stop](0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md) | amended | [0097](0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md), [0101](0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md), [0107](0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md), [0132](0132-refuse-a-session-end-only-on-another-named-host-process.md), [0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md), [0205](0205-let-a-refused-session-end-change-nothing-and-an-accepted-one-speak-for-its-process-in-every-store.md), [0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md), [0225](0225-keep-a-sub-agent-whose-host-process-is-recorded-unreadably-listed-as-unknown.md), [0230](0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md) |
-| 0096 | [Attribute a Lead's Workers to their Issues by explicit assignment](0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md) | amended | [0137](0137-hold-only-what-was-published-last-in-the-observation-store.md), [0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md), [0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md), [0249](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md) |
+| 0096 | [Attribute a Lead's Workers to their Issues by explicit assignment](0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md) | amended | [0137](0137-hold-only-what-was-published-last-in-the-observation-store.md), [0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md), [0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md), [0249](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md), [0252](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md) |
 | 0097 | [Carry a live session's sub-agents through its own SessionStart](0097-carry-a-live-sessions-sub-agents-through-its-own-session-start.md) | amended | [0100](0100-keep-a-compacted-sessions-turn-state.md), [0101](0101-move-a-conversation-switchs-sub-agents-to-the-session-that-runs-them.md), [0107](0107-keep-a-sub-agent-listed-while-the-host-process-that-runs-it-lives.md), [0109](0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md), [0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md) |
 | 0098 | [Show Runtime Events and Stats as tabs of one temporary screen](0098-show-runtime-events-and-stats-as-tabs-of-one-temporary-screen.md) | amended | [0215](0215-open-a-stats-figures-events-through-the-filter-that-counted-them.md), [0216](0216-read-the-event-log-files-on-the-events-tab.md) |
 | 0099 | [Print Runtime Events as JSON Lines](0099-print-runtime-events-as-json-lines.md) | amended | [0146](0146-stream-the-event-log-by-utc-day-and-select-lines-before-validating-them.md) |
@@ -185,3 +185,4 @@ of date.
 | 0249 | [Show a Worker that its harness names as asking as asking](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md) | accepted | — |
 | 0250 | [Install OpenCode's integration where `OPENCODE_CONFIG_DIR` points](0250-install-opencodes-integration-where-opencode-config-dir-points.md) | accepted | — |
 | 0251 | [Publish the end of an OpenCode turn that no plugin instance received](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md) | accepted | — |
+| 0252 | [List each assigned Worker under its Lead in the Sessions pane](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md) | accepted | — |

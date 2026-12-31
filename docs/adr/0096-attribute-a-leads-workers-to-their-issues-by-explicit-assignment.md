@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md, 0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md
+amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md, 0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md, 0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md
 ---
 
 # Attribute a Lead's Workers to their Issues by explicit assignment
@@ -19,6 +19,10 @@ accepts such a Worker.
 Amended by [ADR 0249](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md):
 a working Worker reads `asking`, not `running`, while an open permission ask
 names it or a Sub-agent known to descend from it.
+
+Amended by [ADR 0252](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md):
+each assigned Worker has a row under its Lead's in the Sessions pane for as
+long as its assignment lasts, so an assignment alone now shows something there.
 
 Amended in place for [#593](https://github.com/ned2/dashpot/issues/593):
 this amendment retires, from headless `observe`, the check that left unbound

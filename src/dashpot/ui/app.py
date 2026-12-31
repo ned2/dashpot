@@ -701,11 +701,8 @@ class IssuesPullRequestsScreen(PeerScreen):
         for kind, bar in self.filter_bars.items():
             prompt = self.dashpot.queries.sources[kind].search_prompt(kind)
             bar.offer_search(prompt)
-        if self.dashpot.store.pages:
-            self.redraw(lists=True)
-        else:
-            self.issue_table_controller.update_loading()
-            self.update_status()
+        self.issue_table_controller.update_loading()
+        self.update_status()
         self.call_after_refresh(self.update_status)
 
     def on_theme_changed(self, _theme: Theme) -> None:
@@ -1289,8 +1286,6 @@ class DashpotApp(App[None]):
         dashboard.query_one(WorktreeTable).launch_available = (
             self.launcher_configuration.opener is not None
         )
-        # The first pages render whatever the store already holds, so a
-        # seeded store needs no rendering of its own before they are asked for.
         self.request_refresh("initial")
         if self.refresh_seconds > 0:
             self.refresh_timer = self.set_interval(
@@ -1793,18 +1788,22 @@ class DashpotApp(App[None]):
     def request_identities(
         self, *, changed_only: bool = False, refresh: Refresh | None = None
     ) -> None:
-        """Resolve the bound Issues, the selected one and its direct relationships.
+        """Resolve the bound Issues, those Workers are assigned to, and the selected one.
 
-        They include an Open Blocker that only the other Local Issue names.
+        The selected one brings its direct relationships, an Open Blocker that
+        only the other Local Issue names among them. All of them go in one
+        query, so a Worker adds an identity to it and no request of its own.
 
         With ``changed_only`` they are resolved only when they differ from the
         ones last requested; the same ones wait for the next query refresh.
-        Outside a refresh — a selection, a change of bound Issues — the
-        query's span is a root.
+        Outside a refresh — a selection, a change of bound or assigned Issues
+        — the query's span is a root.
         """
-        ids = [
-            run.issue_id for run in self.store.checkpoint().agent_runs if run.issue_id
-        ]
+        ids: list[str] = []
+        for run in self.store.checkpoint().agent_runs:
+            if run.issue_id:
+                ids.append(run.issue_id)
+            ids.extend(worker.issue_id for worker in run.workers)
         if self.selected_identity:
             ids.append(self.selected_identity)
             row = self.store.row_for(self.selected_identity)
@@ -1897,9 +1896,9 @@ class DashpotApp(App[None]):
         self.session_changes.observe(self.store.agent_runs())
         self.show_observation(landed)
         # Agent Runs are observed on the local period; resolving their Issues
-        # again follows their source's period unless which Issues are bound
-        # changed. While an Unattended Pause holds, Issues on GitHub wait for
-        # the resume, which resolves every bound Issue.
+        # again follows their source's period unless which Issues are bound,
+        # or assigned to a Worker, changed. While an Unattended Pause holds,
+        # Issues on GitHub wait for the resume, which resolves them all.
         held = self.unattended() and "identities" in self.queries.keys_asking(
             github=True
         )

@@ -198,6 +198,12 @@ class WorkspaceObservationStore:
             issues=state.issues,
             agent_runs=state.agent_runs,
             issue_runs=state.issue_runs,
+            linked_pull_requests={
+                (project_id, issue_id): activity.linked_pull_requests
+                for project_id, project in state.projects.items()
+                if project.snapshot is not None
+                for issue_id, activity in project.snapshot.issue_activity.items()
+            },
         )
         return result
 

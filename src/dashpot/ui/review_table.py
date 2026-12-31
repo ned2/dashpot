@@ -38,7 +38,7 @@ def row_worktree(record: FocusedSource) -> Path | None:
 
 
 class ReviewTable(FocusCursorTable[CellType]):
-    """A table whose rows each name a Worktree to review."""
+    """A table whose rows name Worktrees to review, a Worker's row aside."""
 
     # Whether a review requested from either table is still being opened.
     reviewing = reactive(False, bindings=True)
@@ -51,7 +51,8 @@ class ReviewTable(FocusCursorTable[CellType]):
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        # Every row offers the key: one with nothing to review answers why.
+        # Every row offers the key, a Worker's aside, which the Sessions table
+        # answers for: one with nothing to review answers why.
         if action == "review_changes":
             return True if self.row_count and not self.reviewing else None
         return True

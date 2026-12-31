@@ -430,7 +430,7 @@ async def test_every_sessions_header_shows_its_help_through_a_dropped_column() -
         )
 
         # The linked Worktree's session ends: TARGET is dropped, and the
-        # third header, now BRANCH, explains BRANCH rather than the column
+        # fifth header, now BRANCH, explains BRANCH rather than the column
         # that used to be there.
         await pilot.press("r")
         await wait_until(lambda: observation_landed(app, 2))
@@ -438,9 +438,9 @@ async def test_every_sessions_header_shows_its_help_through_a_dropped_column() -
         assert [column.key for column in pane.columns] == [
             column.key for column in SESSION_COLUMNS if column.key != "target"
         ]
-        await hover_header(pilot, tooltip, "#sessions", 2)
+        await hover_header(pilot, tooltip, "#sessions", 4)
         await wait_until(lambda: tooltip.display)
-        assert str(tooltip.content) == required(column_help(SESSION_COLUMNS[3]))
+        assert str(tooltip.content) == required(column_help(SESSION_COLUMNS[5]))
         await assert_every_header_shows_its_help(
             pilot, tooltip, "#sessions", table, pane.columns
         )

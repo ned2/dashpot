@@ -75,7 +75,7 @@ RELATED_ROWS_NOTE = (
     "from the focused cursor by lighting the related row's ◈ agent-activity "
     "cell and bolding its identifying cells (HARNESS and TARGET for Sessions, "
     "PATH for Worktrees, BRANCH for Branches). Sessions links its location and "
-    "Branch; "
+    "Branch, and a Worker's row, whose location is not observed, links nothing; "
     "Worktrees and Branches link checked-out topology and directly located "
     "Sessions. No recursive expansion: Project-scoped "
     "locations and accepted "

@@ -76,9 +76,10 @@ class PagedObservationStore(WorkspaceObservationStore):
     def accept_identities(self, outcomes: Sequence[ResolvedIssue]) -> None:
         """Hold the outcomes of the identities last requested, and only those.
 
-        The dashboard requests the bound Issues, the selected one and its
-        relationships; an outcome for an identity no longer among them is
-        forgotten, so it neither hides a row nor stays in the Diagnostics.
+        The dashboard requests the bound Issues, those Workers are assigned
+        to, the selected one and its relationships; an outcome for an identity
+        no longer among them is forgotten, so it neither hides a row nor stays
+        in the Diagnostics.
         """
         self.resolved = {outcome.issue_id: outcome for outcome in outcomes}
 
@@ -170,16 +171,23 @@ class PagedObservationStore(WorkspaceObservationStore):
 
     @override
     def query_sessions(self) -> ListResult[SessionListRow]:
-        issues = {
-            (result.context.project_id, result.issue_id): result.issue
+        """Query every active Agent Session, joining the Resolved Issues alone."""
+        resolved = {
+            (result.context.project_id, result.issue_id): result
             for result in self.resolved.values()
-            if result.issue
         }
         return query_indexed_session_list(
             projects=self._state.projects,
-            issues=issues,
+            issues={
+                key: result.issue for key, result in resolved.items() if result.issue
+            },
             agent_runs=self._state.agent_runs,
             issue_runs=self._state.issue_runs,
+            linked_pull_requests={
+                key: result.auxiliary.activity.linked_pull_requests
+                for key, result in resolved.items()
+                if result.auxiliary and result.auxiliary.activity
+            },
         )
 
     @override
