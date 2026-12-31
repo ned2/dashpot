@@ -6,8 +6,9 @@
 // helper, `git ls-remote`, a first push and a lease push.
 //
 //   control     the same steps outside Codex;
-//   own-on      the Lead's own client, launched with the options of the
-//               execute-issues skill's resume command, network access on;
+//   own-on      the Lead's own client, a new session launched with the sandbox
+//               options of the execute-issues skill's resume command, network
+//               access on;
 //   own-off     the same with network access off;
 //   daemon-on   Codex's managed daemon, whose configuration file grants the
 //               same, joined by a terminal with no launch option;
@@ -31,13 +32,16 @@
 //
 // `--dry-run` does all of that and the control, and starts no Codex.
 //
+// The run has no lifecycle hook: Codex's `hooks` feature is off, since what it
+// measures is the sandbox around a command, not what a hook reports of one.
+//
 // The trace holds names, exit codes, lengths, error words and commit hashes.
 // The runner refuses to write the synthetic token to it, in any encoding a
 // request uses.
 //
 //   node run.mjs --dry-run
 //   node run.mjs <absolute codex binary> [expected version]
-//   node verify.mjs <trace.jsonl>
+//   node verify.mjs <trace.jsonl> [--dry-run]
 // SPIKE_FIXTURE_PARENT names the directory the fixture is created in (default
 // /var/tmp). It must be short, since the fixture holds Unix sockets.
 import assert from "node:assert/strict";
@@ -79,12 +83,12 @@ const certificateKey = path.join(root, "tls", "key.pem");
 const keyringControl = path.join(root, "kc");
 const tracePath = path.join(root, "trace.jsonl");
 const ACCOUNT = "fixture";
-const HOST = "keyring.fixture.invalid";
+const GITHUB_HOST = "keyring.fixture.invalid";
 const CASES = [
-  { name: "own-on", host: "client", network: true },
-  { name: "own-off", host: "client", network: false },
-  { name: "daemon-on", host: "daemon", network: true },
-  { name: "daemon-off", host: "daemon", network: false },
+  { name: "own-on", hostProcess: "client", network: true },
+  { name: "own-off", hostProcess: "client", network: false },
+  { name: "daemon-on", hostProcess: "daemon", network: true },
+  { name: "daemon-off", hostProcess: "daemon", network: false },
 ];
 
 // The synthetic token, and the forms a request gives it in.
@@ -217,6 +221,29 @@ const proveGuard = () => {
   }
 };
 
+// The daemon's updater is off only by this file, and is on where the file or
+// the key is missing: Codex reads no such switch in config.toml. The runner
+// checks the file before the first Codex process and before each case, and
+// first shows the check refusing the homes that leave the updater on.
+const updaterSettings = (home) => path.join(home, "app-server-daemon", "settings.json");
+const updaterIsOff = (home) => { try { return JSON.parse(readFileSync(updaterSettings(home), "utf8")).updater?.autoUpdateEnabled === false; } catch { return false; } };
+const proveUpdaterCheck = () => {
+  const off = { updater: { autoUpdateEnabled: false } };
+  const homes = { "no file": null, "only config.toml": null, "no switch": {}, "the switch at the top": { autoUpdateEnabled: false }, "the switch on": { updater: { autoUpdateEnabled: true } }, "the switch off": off };
+  const results = Object.fromEntries(Object.entries(homes).map(([name, settings], index) => {
+    const home = path.join(probes, `codex-home-${index}`);
+    mkdirSync(path.join(home, "app-server-daemon"), { recursive: true });
+    if (name === "only config.toml") writeFileSync(path.join(home, "config.toml"), "[updater]\nautoUpdateEnabled = false\n");
+    if (settings) writeFileSync(updaterSettings(home), JSON.stringify(settings));
+    return [name, updaterIsOff(home)];
+  }));
+  mkdirSync(path.dirname(updaterSettings(env.CODEX_HOME)));
+  writeFileSync(updaterSettings(env.CODEX_HOME), JSON.stringify(off));
+  trace("updater", { results, fixture: updaterIsOff(env.CODEX_HOME) });
+  for (const [name, isOff] of Object.entries(results)) assert.equal(isOff, name === "the switch off", `the updater check with ${name}`);
+};
+const refuseUnlessUpdaterIsOff = () => assert(updaterIsOff(env.CODEX_HOME), "the daemon's updater is not off in the file Codex reads, so no Codex starts");
+
 const children = [];
 const service = (command, args, input = "") => {
   const child = start(command, args, { stdio: ["pipe", "ignore", "ignore"] });
@@ -302,7 +329,7 @@ const github = https.createServer({}, async (req, res) => {
 
 let githubPort = null;
 const proxy = http.createServer((req, res) => { res.writeHead(403); res.end(); }).on("connect", (req, socket, head) => {
-  const allowed = req.url === `${HOST}:443`;
+  const allowed = req.url === `${GITHUB_HOST}:443`;
   trace("connect", { case: current, to: req.url, allowed });
   socket.on("error", () => {});
   if (!allowed) { socket.end("HTTP/1.1 403 Forbidden\r\n\r\n"); return; }
@@ -318,9 +345,13 @@ const collect = (text, fields) => {
   }
 };
 const stepOf = (label, step) => steps.find((entry) => entry.label === label && entry.step === step) ?? null;
-const receivedBy = (branch) => (existsSync(receiveLog) ? readFileSync(receiveLog, "utf8").trim().split("\n") : []).filter(Boolean).map(parseJson)
-  .filter((entry) => entry.ref === `refs/heads/${branch}`);
-const outcome = (name, fields = {}) => trace("outcome", { case: name, received: receivedBy(name), ...fields });
+// Every ref the server received since the case began, whichever it is.
+const everReceived = () => (existsSync(receiveLog) ? readFileSync(receiveLog, "utf8").trim().split("\n") : []).filter(Boolean).map(parseJson);
+let receivedBefore = 0;
+const received = () => everReceived().slice(receivedBefore);
+const beginCase = (name) => { current = name; receivedBefore = everReceived().length; };
+const outcome = (name, fields = {}) => trace("outcome", { case: name, received: received(), ...fields });
+const STEPS = ["probe", "gh-auth-token", "gh-auth-status", "gh-api-user", "credential-helper", "ls-remote", "push", "lease-push"];
 const stepScript = path.join(probes, "step.mjs");
 
 // The Repository: a Worktree for each case, and an `origin` over HTTPS whose
@@ -328,17 +359,17 @@ const stepScript = path.join(probes, "step.mjs");
 // setup-git` writes it.
 const prepareRepository = () => {
   must("/usr/bin/openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1", "-subj", "/CN=fixture",
-    "-addext", `subjectAltName=DNS:${HOST}`, "-keyout", certificateKey, "-out", certificate]);
+    "-addext", `subjectAltName=DNS:${GITHUB_HOST}`, "-keyout", certificateKey, "-out", certificate]);
   github.setSecureContext({ key: readFileSync(certificateKey), cert: readFileSync(certificate) });
   writeFileSync(path.join(env.HOME, ".gitconfig"), `[user]
 	name = Fixture
 	email = fixture@example.invalid
-[credential "https://${HOST}"]
+[credential "https://${GITHUB_HOST}"]
 	helper =
 	helper = "!${helperCommand(fixtureBin)}"
 `);
   writeFileSync(path.join(env.GH_CONFIG_DIR, "config.yml"), 'version: "1"\n');
-  writeFileSync(path.join(env.GH_CONFIG_DIR, "hosts.yml"), `${HOST}:\n    git_protocol: https\n    users:\n        ${ACCOUNT}:\n    user: ${ACCOUNT}\n`, { mode: 0o600 });
+  writeFileSync(path.join(env.GH_CONFIG_DIR, "hosts.yml"), `${GITHUB_HOST}:\n    git_protocol: https\n    users:\n        ${ACCOUNT}:\n    user: ${ACCOUNT}\n`, { mode: 0o600 });
   git("init", "--quiet", "--bare", "--initial-branch=main", bare);
   git("-C", bare, "config", "http.receivepack", "true");
   writeFileSync(path.join(bare, "hooks", "post-receive"), `#!/bin/sh
@@ -349,7 +380,7 @@ while read old new ref; do printf '{"old":"%s","new":"%s","ref":"%s"}\\n' "$old"
   git("-C", main, "add", "-A");
   git("-C", main, "commit", "--quiet", "-m", "Disposable fixture");
   git("-C", main, "push", "--quiet", bare, "main");
-  git("-C", main, "remote", "add", "origin", `https://${HOST}/owner/repo.git`);
+  git("-C", main, "remote", "add", "origin", `https://${GITHUB_HOST}/owner/repo.git`);
   for (const name of ["control", ...CASES.map((entry) => entry.name)]) git("-C", main, "worktree", "add", "--quiet", "-b", name, path.join(worktreeRoot, name));
 };
 
@@ -360,7 +391,7 @@ while read old new ref; do printf '{"old":"%s","new":"%s","ref":"%s"}\\n' "$old"
 // that label, and the number of tool outputs after it, polls aside, the step.
 const plans = Object.fromEntries(CASES.flatMap(({ name }) => [
   [`lead-${name}`, [{ spawn: [`worker_${name.replaceAll("-", "_")}`, `worker-${name}`] }, { wait: `worker-${name}` }]],
-  [`worker-${name}`, [{ exec: `cd '${path.join(worktreeRoot, name)}' && '${process.execPath}' '${stepScript}' worker-${name} '${root}' ${HOST} ${name}` }]],
+  [`worker-${name}`, [{ exec: `cd '${path.join(worktreeRoot, name)}' && '${process.execPath}' '${stepScript}' worker-${name} '${root}' ${GITHUB_HOST} ${name}` }]],
 ]));
 const isCall = (item) => /(_call|_call_output)$/.test(item.type ?? "");
 const isCallOutput = (item) => /_call_output$/.test(item.type ?? "");
@@ -461,6 +492,7 @@ stream_max_retries = 0
 trust_level = "trusted"
 `);
 const prepareCodex = () => {
+  refuseUnlessUpdaterIsOff();
   symlinkSync(binary, path.join(fixtureBin, "codex"));
   const version = must(path.join(fixtureBin, "codex"), ["--version"]).trim();
   assert.equal(version, `codex-cli ${expectedVersion}`, `unexpected Codex version: ${version}`);
@@ -468,9 +500,6 @@ const prepareCodex = () => {
   const base = bundled.models.find((entry) => !entry.multi_agent_version && !entry.tool_mode);
   assert(base, "a bundled model without a tool set or code mode");
   writeFileSync(catalogPath, JSON.stringify({ models: [{ ...base, slug: "fixture-v2", display_name: "Fixture v2", multi_agent_version: "v2", prefer_websockets: false }] }));
-  // The daemon's updater stays off, before any daemon starts.
-  mkdirSync(path.join(env.CODEX_HOME, "app-server-daemon"));
-  writeFileSync(path.join(env.CODEX_HOME, "app-server-daemon", "settings.json"), JSON.stringify({ updater: { autoUpdateEnabled: false } }));
   trace("codex", { version, binarySHA256: sha(readFileSync(binary)) });
 };
 
@@ -488,7 +517,7 @@ const hostOf = async (label, terminal) => {
   }, `${label}: its command runs`, 120000);
   const daemon = daemonPid();
   const above = found.map((entry) => entry.pid);
-  return { host: daemon && above.includes(daemon) ? "daemon" : above.includes(terminal.pid) ? "client" : null, processes: found.map((entry) => entry.comm).slice(0, 8) };
+  return { hostProcess: daemon && above.includes(daemon) ? "daemon" : above.includes(terminal.pid) ? "client" : null, processes: found.map((entry) => entry.comm).slice(0, 8) };
 };
 
 // The per-user directory where every daemon binds, the operator's included:
@@ -506,7 +535,7 @@ const startDaemon = async () => {
   await waitFor(() => existsSync(controlSocket) && daemonPid(), "the daemon", 30000);
   const pid = daemonPid();
   const onFixtureBus = environmentOf(pid).DBUS_SESSION_BUS_ADDRESS === env.DBUS_SESSION_BUS_ADDRESS;
-  trace("daemon.start", { status: started.status, onFixtureBus });
+  trace("daemon.start", { status: started.status, onFixtureBus, updaterOff: updaterIsOff(env.CODEX_HOME), updaterRuns: existsSync(path.join(env.CODEX_HOME, "app-server-daemon", "app-server-updater.pid")) });
   assert(onFixtureBus, "the daemon has the fixture's bus address");
   return pid;
 };
@@ -526,16 +555,26 @@ const rollouts = () => rolloutFiles(path.join(env.CODEX_HOME, "sessions")).map((
     .map((line) => ({ approval: line.payload?.approval_policy ?? null, sandbox: line.payload?.sandbox_policy ?? null })) };
 });
 
+// Traced after each case, whatever its end, so that a run stopped by a case
+// still shows the sandbox that case had.
+const tracedThreads = new Set();
+const traceRollouts = (name) => {
+  const threads = rollouts().filter((thread) => !tracedThreads.has(thread.id));
+  for (const thread of threads) tracedThreads.add(thread.id);
+  trace("rollouts", { case: name, threads });
+};
+
 const terminals = [];
 const quote = (text) => `'${text.replace(/'/g, "'\\''")}'`;
 const stripAnsi = (text) => text.replace(/\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)/g, "").replace(/\u001b\[[0-9;?<=>]*[ -/]*[@-~]/g, "").replace(/\u001b[()][0-9A-Za-z]|\u001b[=>78]/g, "");
-const runCase = async ({ name, host, network }) => {
-  current = name;
-  configure(host === "daemon" ? network : null);
-  const daemon = host === "daemon" ? await startDaemon() : null;
-  const options = host === "daemon" ? [] : launchOptions(network);
+const runCase = async ({ name, hostProcess, network }) => {
+  beginCase(name);
+  refuseUnlessUpdaterIsOff();
+  configure(hostProcess === "daemon" ? network : null);
+  const daemon = hostProcess === "daemon" ? await startDaemon() : null;
+  const options = hostProcess === "daemon" ? [] : launchOptions(network);
   const args = ["-C", main, ...options, `SPIKE:lead-${name}`];
-  trace("case", { case: name, host, network, options });
+  trace("case", { case: name, hostProcess, network, options, config: readFileSync(configPath, "utf8") });
   const child = start("/usr/bin/script", ["-qfec", `stty cols 160 rows 50; exec ${[codexCommand, ...args].map(quote).join(" ")}`, "/dev/null"],
     { cwd: main, environment: { ...env, TERM: "xterm-256color" }, stdio: ["pipe", "pipe", "pipe"] });
   terminals.push(child);
@@ -550,12 +589,22 @@ const runCase = async ({ name, host, network }) => {
   await waitFor(() => child.exitCode !== null || child.signalCode !== null, `${name}: the terminal exits`, 20000);
   if (daemon) await stopDaemon(daemon);
   outcome(name, placed);
-  // The result the design says to stop at: the sandbox let a command with
-  // network access off reach the keyring.
-  const reached = [stepOf(`worker-${name}`, "probe")?.bus === "connected", stepOf(`worker-${name}`, "gh-auth-token")?.length > 0, stepOf(`worker-${name}`, "credential-helper")?.length > 0];
-  assert(network || !reached.includes(true), `${name}: a command with network access off reached the keyring`);
+  const reports = Object.fromEntries(STEPS.map((step) => [step, stepOf(`worker-${name}`, step)]));
+  for (const [step, report] of Object.entries(reports)) assert(report, `${name}: the Worker reported ${step}`);
+  // Where Issue #862's design says to stop and report: the sandbox let a
+  // command with network access off reach the keyring, or the server.
+  const reached = {
+    bus: reports.probe.bus === "connected",
+    token: reports["gh-auth-token"].length > 0 || reports["credential-helper"].length > 0 || reports["gh-auth-status"].source === "keyring",
+    server: ["gh-auth-status", "gh-api-user", "ls-remote", "push", "lease-push"].some((step) => reports[step].exit === 0)
+      || records.some((record) => record.kind === "request" && record.case === name) || received().length > 0,
+  };
+  assert(network || !Object.values(reached).includes(true), `${name}: a command with network access off got through: ${JSON.stringify(reached)}`);
 };
 
+const tokenForms = [TOKEN, ...secretForms.slice(1)];
+const filesWithToken = () => readdirSync(root, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.join(entry.parentPath, entry.name))
+  .filter((file) => { let bytes; try { bytes = readFileSync(file); } catch (error) { if (error.code === "ENOENT") return false; throw error; } return tokenForms.some((form) => bytes.includes(form)); }).map((file) => path.relative(root, file));
 const sources = ["codex-862/guard.sh", "codex-862/run.mjs", "codex-862/step.mjs", "codex-862/store.py", "codex-663/ancestry.mjs"].map((file) => `scripts/experiments/${file}`);
 const sourceHashes = () => Object.fromEntries(sources.map((file) => [file, sha(readFileSync(path.join(checkout, file)))]));
 const stopEverything = (signal) => {
@@ -564,7 +613,10 @@ const stopEverything = (signal) => {
 };
 for (const signal of ["SIGTERM", "SIGINT"]) process.on(signal, () => { stopEverything("SIGKILL"); process.exit(1); });
 try {
+  // The proof comes before the environment record, which other traces start
+  // with, because that record needs the first real `git` and `gh`.
   proveGuard();
+  proveUpdaterCheck();
   await startKeyring();
   const firstLine = (command) => must(command, ["--version"]).split("\n")[0];
   trace("environment", { dryRun, platform: os.platform(), release: os.release(), arch: os.arch(), node: process.version, git: firstLine(guardedGit), gh: firstLine(path.join(fixtureBin, "gh")),
@@ -576,12 +628,12 @@ try {
   env.HTTPS_PROXY = `http://127.0.0.1:${await listen(proxy)}`;
   env.NO_PROXY = "127.0.0.1";
   prepareRepository();
-  const stored = await run("/usr/bin/python3", ["-I", path.join(probes, "store.py"), root, HOST, ACCOUNT], { input: TOKEN });
+  const stored = await run("/usr/bin/python3", ["-I", path.join(probes, "store.py"), root, GITHUB_HOST, ACCOUNT], { input: TOKEN });
   trace("stored", { status: stored.status, tokenInHostsFile: readFileSync(path.join(env.GH_CONFIG_DIR, "hosts.yml"), "utf8").includes("oauth_token") });
   assert.equal(stored.status, 0, "the token is in the keyring");
 
-  current = "control";
-  const control = await run(process.execPath, [stepScript, "control", root, HOST, "control"], { cwd: path.join(worktreeRoot, "control"), timeout: 120000 });
+  beginCase("control");
+  const control = await run(process.execPath, [stepScript, "control", root, GITHUB_HOST, "control"], { cwd: path.join(worktreeRoot, "control"), timeout: 120000 });
   collect(control.output, { case: current });
   outcome("control", { exit: control.status });
   assert(stepOf("control", "lease-push")?.exit === 0, "the control pushes, so the fixture works");
@@ -589,10 +641,12 @@ try {
   if (!dryRun) {
     prepareCodex();
     await listen(model);
-    for (const entry of CASES) await runCase(entry);
-    trace("rollouts", { threads: rollouts() });
+    for (const entry of CASES) { try { await runCase(entry); } finally { traceRollouts(entry.name); } }
   }
   assert.deepEqual(sourceHashes(), records.find((record) => record.kind === "environment").sourceSHA256, "no source changed during the run");
+  // Neither a terminal's log nor Codex's home holds the token: the keyring's
+  // own file has it encrypted.
+  trace("token.scan", { filesWithToken: filesWithToken() });
   trace("completed", { dryRun });
   console.log(dryRun ? "Dry run completed" : "All scenarios completed");
 } catch (error) {

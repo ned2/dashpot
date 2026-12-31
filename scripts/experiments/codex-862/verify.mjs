@@ -57,14 +57,16 @@ check("the run is whole, had no failure and left no process of its own", () => {
   const stopped = records.at(-1);
   assert.equal(stopped.kind, "stopped");
   assert.deepEqual([stopped.left, stopped.remaining, stopped.sharedDaemonDir.ownBefore], [[], 0, 0]);
+  assert.equal(outcome("control").exit, 0);
 });
 check("the token is not in the trace, as text or as a request encodes it", () => {
   const token = "not-a-real-value-".padEnd(environment.tokenLength, "x");
   for (const form of [token.slice(0, 17), ...[token, `fixture:${token}`, `x-access-token:${token}`].map((text) => Buffer.from(text).toString("base64").slice(0, 40))]) assert(!raw.includes(form));
+  assert.deepEqual(one("token.scan").filesWithToken, [], "nor in any file the fixture left, a terminal's log and Codex's home included");
 });
 check("`git`, `gh` and the credential helper refuse every environment but the fixture's, before any keyring or real `gh`", () => {
   const guard = one("guard");
-  assert.equal(guard.receipt, 1);
+  assert.equal(guard.receipt, 1, "the proof is the first thing the run did");
   const [allowed, ...refused] = guard.results;
   assert.equal(allowed.change, "the fixture's environment");
   assert.deepEqual(Object.values(allowed.commands).map((ran) => [ran.exit, ran.reached]), [[0, true], [0, true], [0, true]]);
@@ -79,6 +81,13 @@ check("`git`, `gh` and the credential helper refuse every environment but the fi
     "no gh directory": "GH_CONFIG_DIR", "another home directory": "HOME", "the system's Git configuration": "GIT_CONFIG_NOSYSTEM", "a token variable": "GH_TOKEN",
     "an empty environment": "DBUS_SESSION_BUS_ADDRESS" });
 });
+check("the daemon's updater was off in the file Codex reads, and the check for it refuses every other place", () => {
+  const updater = one("updater");
+  assert.deepEqual(updater.results, { "no file": false, "only config.toml": false, "no switch": false, "the switch at the top": false, "the switch on": false, "the switch off": true });
+  assert.equal(updater.fixture, true);
+  if (!dryRun) assert(updater.receipt < one("codex").receipt);
+  for (const started of of("daemon.start")) assert.deepEqual([started.updaterOff, started.updaterRuns], [true, false]);
+});
 check("the bus and the keyring were the fixture's before the token was stored, and only the keyring holds it", () => {
   const isolation = one("isolation");
   assert.deepEqual([isolation.busOwner, isolation.ownedBefore, isolation.secretsOwner, isolation.directories.length], [true, false, true, 3]);
@@ -88,17 +97,32 @@ check("the bus and the keyring were the fixture's before the token was stored, a
   assert.deepEqual([stored.status, stored.tokenInHostsFile], [0, false]);
 });
 check("the loopback proxy let through nothing but the fixture's GitHub", () => {
+  for (const name of ON) assert(of("connect").some((connect) => connect.case === name && connect.allowed), `${name} used the proxy`);
   for (const connect of of("connect")) assert.equal(connect.allowed, connect.to === "keyring.fixture.invalid:443");
 });
 check("no step was refused, and none had a token variable", () => {
   for (const name of [...ON, ...OFF]) {
     assert.deepEqual(of("step").map((record) => record.report).filter((report) => report.label === labels[name]).map((report) => report.step), STEPS, name);
+    for (const record of of("step").filter(({ report }) => report.label === labels[name])) {
+      assert.equal(record.case, name);
+      if (name !== "control") assert.equal(record.thread, step(name, "probe").thread);
+    }
+    // A command that ran to an end of its own, and that the guard let start.
+    for (const wanted of STEPS.slice(1)) {
+      assert.equal(step(name, wanted).error, null, `${name}: ${wanted}`);
+      assert(Number.isInteger(step(name, wanted).exit) && step(name, wanted).exit !== 97, `${name}: ${wanted}`);
+    }
     assert.deepEqual(step(name, "probe").tokenVariables, []);
   }
 });
 if (!dryRun) check("each command was a Worker's own, in the sandbox and on the host its case names", () => {
-  const threads = one("rollouts").threads;
   for (const name of WORKERS) {
+    const threads = one("rollouts", (record) => record.case === name).threads;
+    const launched = one("case", (record) => record.case === name);
+    const grants = `[sandbox_workspace_write]\nwritable_roots = ["$ROOT/repository.worktrees","$ROOT/repository/.git"]\nnetwork_access = ${ON.includes(name)}\n`;
+    assert.equal(launched.config.includes(grants), name.startsWith("daemon"), `${name}: the configuration file holds the daemon's grants alone`);
+    assert.equal(launched.options.length > 0, !name.startsWith("daemon"));
+    for (const line of ["hooks = false", 'cli_auth_credentials_store = "file"', 'approval_policy = "never"']) assert(launched.config.split("\n").includes(line), line);
     const network = ON.includes(name);
     const probe = step(name, "probe");
     const thread = threads.find((entry) => entry.id === probe.thread);
@@ -113,7 +137,7 @@ if (!dryRun) check("each command was a Worker's own, in the sandbox and on the h
     assert(thread.turns.length && lead.turns.length);
     assert.deepEqual([probe.wroteInside, probe.wroteOutside], ["ok", "EROFS"]);
     assert.equal(probe.networkDisabled, network ? null : "1");
-    assert.equal(outcome(name).host, name.startsWith("daemon") ? "daemon" : "client");
+    assert.equal(outcome(name).hostProcess, name.startsWith("daemon") ? "daemon" : "client");
   }
   assert.equal(of("daemon.start").length, 2);
   assert(of("daemon.start").every((record) => record.onFixtureBus && record.status === 0));
@@ -140,7 +164,7 @@ check(`with network access on${dryRun ? " (the control alone)" : ", on either ho
     // Git asks without a login first, is refused, and asks the helper.
     const served = requests(name, "git");
     assert(served.every((request) => request.authorized ? request.scheme === "Basic" && request.tokenLength === environment.tokenLength && request.status === 200 : request.scheme === null && request.status === 401));
-    assert.equal(served.filter((request) => request.authorized && request.method === "POST" && request.path.endsWith("/git-receive-pack")).length >= 2, true);
+    assert.equal(served.filter((request) => request.authorized && request.method === "POST" && request.path.endsWith("/git-receive-pack")).length, 2, `${name}: two pushes`);
   }
 });
 if (!dryRun) check("with network access off, on either host, nothing reaches the keyring or the server", () => {
@@ -148,6 +172,7 @@ if (!dryRun) check("with network access off, on either host, nothing reaches the
     assert.equal(step(name, "probe").bus, "connect EPERM");
     assert.deepEqual([step(name, "gh-auth-token").exit, step(name, "gh-auth-token").length, step(name, "credential-helper").exit, step(name, "credential-helper").length], [1, 0, 1, 0]);
     for (const wanted of ["gh-auth-status", "gh-api-user", "ls-remote", "push", "lease-push"]) assert.notEqual(step(name, wanted).exit, 0, `${name}: ${wanted}`);
+    assert.deepEqual([step(name, "gh-auth-status").source, step(name, "gh-api-user").login, step(name, "ls-remote").refs], [null, null, []]);
     assert.deepEqual([step(name, "push").commitExit, step(name, "lease-push").commitExit], [0, 0]);
     assert.deepEqual([requests(name, "api"), requests(name, "git"), of("connect").filter((connect) => connect.case === name && connect.allowed), outcome(name).received], [[], [], [], []]);
   }
@@ -156,7 +181,7 @@ if (!dryRun) check("with network access off, `gh auth status` calls the sound lo
   for (const name of OFF) {
     assert.match(step(name, "gh-auth-status").said, /The token in default is invalid/);
     assert.match(step(name, "gh-auth-token").said, /^no oauth token found for /);
-    for (const wanted of ["ls-remote", "push", "lease-push"]) assert.match(step(name, wanted).said, /unable to access .*Failed to connect to 127\.0\.0\.1/);
+    for (const wanted of ["ls-remote", "push", "lease-push"]) assert.match(step(name, wanted).said, /unable to access .*Failed to connect to \S+ port 443 via 127\.0\.0\.1/);
   }
 });
 
