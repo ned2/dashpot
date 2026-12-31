@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Code map
@@ -172,7 +172,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Showing a session's tmux pane | [`sessions/session_panes.py`](../src/dashpot/sessions/session_panes.py) | On `Enter`, finds the pane of an Agent Session's Host Process, or of the OpenCode terminal that displays it, and switches the dashboard's tmux client there; it changes no session. |
 | Displayed-Session Record | [`sessions/displayed_sessions.py`](../src/dashpot/sessions/displayed_sessions.py) | Reads the fresh records OpenCode's terminal clients keep of the session each displays; it writes and removes none. |
 | Agent Run | [`sessions/agent_runs.py`](../src/dashpot/sessions/agent_runs.py) | Observes Agent Runs and Agent Sessions across the Work Stores and hook stores. |
-| Orphaned Agent Run | [`sessions/orphaned_runs.py`](../src/dashpot/sessions/orphaned_runs.py) | Tells an Orphaned Agent Run by the one rule observation, `work` and Cleanup share. |
+| Orphaned Agent Run | [`sessions/orphaned_runs.py`](../src/dashpot/sessions/orphaned_runs.py) | Tells an Orphaned Agent Run by the one rule observation, `work`, Cleanup and hooks share, and finds the one a Codex session is told of. |
 | Issue Binding | [`sessions/agent_bindings.py`](../src/dashpot/sessions/agent_bindings.py) | Validates observed Agent Runs' Issue Bindings against the Issues. |
 | Issue work | [`sessions/session_identity.py`](../src/dashpot/sessions/session_identity.py) | Identifies the Agent Session enclosing a `work` command. |
 | Person or agent | [`sessions/person.py`](../src/dashpot/sessions/person.py) | Says why a command may be an agent's rather than a person's, for what only a person may do. |

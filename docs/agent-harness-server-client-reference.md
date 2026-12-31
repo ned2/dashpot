@@ -170,6 +170,10 @@ and keeping both sides' entries resolves it
 - The `rust-v0.180.0` source, read on 2026-12-31 for
   [#927](https://github.com/ned2/dashpot/issues/927) and not measured: a
   [failed sub-agent](#a-failed-sub-agent-at-01800) publishes no `SubagentStop`.
+- The [#942 run](#the-first-turn-after-a-daemon-restart-at-01800) on `0.180.0`
+  (2027-01-01): the first turn of a thread the managed daemon's replacement
+  reloaded, with and without a client's resume, and a turn cut off by a short
+  `shutdownGraceSeconds` that Codex continued by itself.
 
 ### Claude Code evidence
 
@@ -1129,10 +1133,14 @@ it, timings within a tolerance. How Dashpot acts on it is [ADR
   one had loaded: its `thread/loaded/list` named all four, and neither the
   reload nor a controller's `thread/resume` of one ran a hook. That thread's
   next turn ran on the replacement, its first hook `SessionStart` with
-  `source` `resume`, under the same thread id. That `SessionStart` comes
-  from the runner's resume, not the reload: without a resume, a reloaded thread's
-  next hook is `UserPromptSubmit` from the replacement
-  ([#380](https://github.com/ned2/dashpot/issues/380)).
+  `source` `resume`, under the same thread id. This run resumed the thread
+  first, so it cannot say which of the two caused that `SessionStart`. At
+  0.180.0 [a reloaded thread publishes it without a
+  resume](#the-first-turn-after-a-daemon-restart-at-01800), and by its source
+  0.160.0 already queued it for every thread built from saved history. This
+  section used to credit it to the resume, as
+  [#380](https://github.com/ned2/dashpot/issues/380) did
+  ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
 - **A reloaded thread unloads.** The three reloaded threads no client resumed
   ran `SessionEnd` from the replacement 60.2 to 60.3 s after the old daemon
   exited, the unload delay counted from the reload.
@@ -1503,6 +1511,48 @@ thread's `SessionEnd` opens the settler's 10 s window (ADR 0086).
   open in no client, for 30 minutes. 0.180.0 published it after about 58 s.
   Neither the settler nor the notice counts that time, but the skills' "wait
   about a minute" does.
+
+### The first turn after a daemon restart at 0.180.0
+
+[#942](https://github.com/ned2/dashpot/issues/942) measured what a session of
+the managed daemon publishes, and what its model is told, once `codex app-server
+daemon restart` has replaced the daemon, on `codex-cli` 0.180.0 on Linux
+(2027-01-01). The daemon was isolated, its updater was off, the model was a
+loopback fixture, and the hooks ran Dashpot's real publisher with the message of
+[ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md).
+The metadata-only [trace](spikes/measurements/issue-942-codex-trace.jsonl)
+records every row, and the runner's verifier checks each:
+
+```bash
+node scripts/experiments/codex-942/verify.mjs docs/spikes/measurements/issue-942-codex-trace.jsonl
+```
+
+| First turn on the replacement | Hooks that began it | What its first model request carried |
+| --- | --- | --- |
+| `turn/start` on a reloaded thread, which no client had resumed | `SessionStart` with `source` `resume`, then `UserPromptSubmit` | The message |
+| The same, with a `cwd` in another Worktree | The same | The message, naming the run's Worktree |
+| `turn/start` after a client's `thread/resume` | The same: one `SessionStart` | The message |
+| `turn/start` on a reloaded thread that never held an Issue | The same | Nothing from Dashpot |
+| A turn waiting on the model when a 2 s `shutdownGraceSeconds` ran out, continued by Codex with no client connected | `SessionStart` with `source` `resume`, and no `UserPromptSubmit` | The message |
+
+- **The reload publishes the `SessionStart`, not the client's resume.** The
+  replacement loaded every thread with no hook, and each thread's first turn
+  then began with one. The next turn published none. By the `rust-v0.180.0`
+  source
+  ([`session.rs`](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/session.rs#L2369-L2405)),
+  every session built from saved history queues it for its next turn.
+- **A turn that is cut off publishes nothing as it ends.** The old daemon ran
+  no `Stop` and no `SessionEnd` for it. The replacement then began a new turn
+  on the thread.
+- **The message reached the model** in a `developer` message, once. Later
+  requests carried it only as part of the conversation so far.
+- **`work start` recovered the run.** Run as the message names it, it reported
+  that it restarted the run at the run's own Worktree, and from another
+  Worktree that it switched the work there. The run was then held by the
+  replacement daemon. Until then the session was listed unbound beside its
+  orphaned run.
+- **Not measured.** A restart by the updater, and a `SessionStart` after a
+  compaction.
 
 ### Shell snapshots at 0.180.0
 

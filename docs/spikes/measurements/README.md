@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Measurements
@@ -176,6 +176,7 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-863-trace.jsonl`](issue-863-trace.jsonl) | JSONL trace, Git 2.39.3 to 2.55.0 with `gh` 2.103.0 to 2.108.0 | [#863](https://github.com/ned2/dashpot/issues/863) | [`git-863`](../../../scripts/experiments/git-863/) | [ADR 0237](../../adr/0237-let-only-commands-for-a-remote-reach-one.md) |
 | [`issue-944-claude-2.1.358-trace.jsonl`](issue-944-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#944](https://github.com/ned2/dashpot/issues/944) | [`claude-944`](../../../scripts/experiments/claude-944/) | [Harness reference: refusing a sub-agent's command at 2.1.358](../../agent-harness-server-client-reference.md#refusing-a-sub-agents-command-at-21358) |
 | [`issue-937-claude-2.1.358-trace.jsonl.gz`](issue-937-claude-2.1.358-trace.jsonl.gz) | Gzipped JSONL trace, Claude Code 2.1.358 | [#937](https://github.com/ned2/dashpot/issues/937) | [`claude-162`](../../../scripts/experiments/claude-162/) with `SPIKE_BACKGROUND_LEAD_MINUTES`, the background-Lead run | [Harness reference: background Leads and their sub-agents at 2.1.358](../../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358) |
+| [`issue-942-codex-trace.jsonl`](issue-942-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#942](https://github.com/ned2/dashpot/issues/942) | [`codex-942`](../../../scripts/experiments/codex-942/) | [Harness reference: the first turn after a daemon restart at 0.180.0](../../agent-harness-server-client-reference.md#the-first-turn-after-a-daemon-restart-at-01800) |
 
 Where a row's `Recorded in` cell names the harness reference or agent sessions,
 the trace's writeup is not a spike: its findings went straight into that living

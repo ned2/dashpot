@@ -33,6 +33,7 @@ from .sessions.hook_publish import (
     HookPublication,
     publish_hook_event,
 )
+from .sessions.orphaned_runs import OrphanedRun
 from .sessions.processes import ProcessLookup, host_process_lookup
 from .sessions.work_store import ActiveWork
 
@@ -92,12 +93,16 @@ def _agent_context(publication: HookPublication) -> str | None:
     """What this hook run has to tell the session's agent, if anything.
 
     A hook continues only a Claude Code run (ADR 0053), and only a Codex
-    session is left a notice (ADR 0176), so one run never has both.
+    session is left a notice (ADR 0176) or told of its orphaned run (ADR
+    0255), which the publisher looks for only without a notice. So one hook
+    run never has two of them.
     """
     if publication.continued is not None:
         return continued_work_context(publication.continued)
     if publication.notice is not None:
         return ended_work_context(publication.notice)
+    if publication.orphaned is not None:
+        return orphaned_work_context(publication.orphaned)
     return None
 
 
@@ -130,6 +135,27 @@ def ended_work_context(notice: EndedRunNotice) -> str:
         f"{notice.issue_reference}' in the Worktree this session is in now "
         f"before going on, and confirm it with 'dashpot work show'.{workers} "
         f"Otherwise leave it ended."
+    )
+
+
+def orphaned_work_context(run: OrphanedRun) -> str:
+    """Tell a restarted session that its Agent Run is orphaned, and how to recover it."""
+    work = run.work
+    workers = (
+        f" Its {counted(len(work.workers), 'Worker Assignment')} will end with it: "
+        f"after 'work start', assign each Worker that is still running again."
+        if work.workers
+        else ""
+    )
+    return (
+        f"Dashpot: this Agent Session's Issue work is orphaned: the Codex "
+        f"process that ran it is gone, as after a daemon restart. Its Agent Run "
+        f"on {work.issue_reference}, started {work.started_at} at "
+        f"{run.worktree}, is still listed, but this session no longer holds it. "
+        f"If this conversation is still working on that Issue, run 'dashpot work "
+        f"start {work.issue_reference}' in the Worktree this session is in now "
+        f"before going on, and confirm it with 'dashpot work show'.{workers} "
+        f"Otherwise leave it as it is."
     )
 
 

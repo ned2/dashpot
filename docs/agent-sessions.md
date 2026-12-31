@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Agent sessions
@@ -984,6 +984,12 @@ In the dashboard, a Codex session's state means:
   runs there and is listed unbound beside its orphaned run, and a reloaded
   thread no client holds unloads about 60 s later, leaving the orphan as it
   was ([measured at 0.160.0](agent-harness-server-client-reference.md#managed-daemon-restart-and-stop-at-01600)).
+  A turn still running after `shutdownGraceSeconds` is cut off, and the
+  replacement continues it by itself. Either turn begins with a `SessionStart`,
+  where Dashpot's hook tells the agent that its run is orphaned and which
+  `dashpot work start` recovers it
+  ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md),
+  [measured at 0.180.0](agent-harness-server-client-reference.md#the-first-turn-after-a-daemon-restart-at-01800)).
 - **Unknown.** Dashpot cannot observe the Host Process, so liveness is
   unconfirmed (`○`). Unknown never ends, carries or continues a run.
 
@@ -991,8 +997,11 @@ To recover an orphaned Codex run, resume the conversation in the Worktree
 the run is in (the Sessions pane's `y` copies `codex resume <id> -C <worktree>`) and run
 `dashpot work start <issue>` from the resumed session. After a restart the
 conversation is already loaded in the replacement daemon, so its next turn
-can run `work start` without a resume. Until then the session is listed
-unbound beside its orphaned run. `work start` reports that
+can run `work start` without a resume. At every `SessionStart` while the run
+is known to be orphaned, a hook asks the agent to run it, unless another session
+that may still be running holds a run at the same Worktree or a Work Store
+record cannot be read. Until `work start`
+runs, the session is listed unbound beside its orphaned run. `work start` reports that
 it restarted the run, and binds a new run, with a new `startedAt`, to the new
 Host Process. To abandon the run instead, run
 `dashpot work stop --session <key>`. Dashpot never continues an orphaned
@@ -1920,6 +1929,9 @@ What each harness reports bounds what either pane can claim:
   A Lead that starts again later is told that its run and its assignments
   ended, and to make them again
   ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
+  One whose daemon restarted is told that its run is orphaned, and to make the
+  assignments again after `work start`
+  ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
 - **A followed-up Codex Worker** reads as working only when its Lead
   addressed the follow-up by the Worker's thread ID: a follow-up turn
   publishes no start, and one addressed by path is not observed
