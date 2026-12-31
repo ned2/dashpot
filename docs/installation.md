@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Install and maintain Dashpot
@@ -99,6 +99,8 @@ dashpot
 An existing empty directory is a valid empty Issue Source. Add Issues using the
 [Local Issue Markdown grammar](../conformance/issue/local-markdown.md); Dashpot
 does not create or edit them. This mode requires Git but does not require gh.
+[Some things differ](#how-a-local-markdown-project-differs) from a GitHub
+Project.
 
 If the Project's Pull Requests are on GitHub, name their repository too. This
 needs `gh`, [authenticated](../README.md#github-authentication), and changes
@@ -122,6 +124,55 @@ declared Issue work and is not a user-edited file format. Machine-local Workspac
 inventory and settings remain outside Project configuration. See
 [Project configuration](../README.md#project-configuration) for full discovery
 and ownership rules.
+
+### How a Local Markdown Project differs
+
+Worktrees, Branches, Agent Sessions and Issue work are the same whichever Issue
+Source a Project has, apart from what is below. The differences come from keeping
+Issues in files.
+
+**Pull Requests are opt-in.** Dashpot does not work out their repository from
+`origin`, even when that is on GitHub. It depends on
+[`pullRequestSource`](../README.md#pull-requests-of-a-local-markdown-project):
+
+| | Without the key | With it |
+| --- | --- | --- |
+| Pull Requests pane, `dashpot pr list` | Not configured | As in a GitHub Project |
+| `⚑` and `X`, for [finished Worktrees](../README.md#remove-finished-worktrees-together) | Nothing is marked or listed. Remove Worktrees one at a time, with `x` or `dashpot worktree remove` | As in a GitHub Project |
+| Removing a Worktree while sub-agents are listed as working | Blocked until they stop, or until a person who has checked uses the [Sub-agent Override](agent-sessions.md#the-sub-agent-override) | A person can also remove one whose Pull Request [has merged](agent-sessions.md#a-finished-worktree) |
+| GitHub and `gh` | Never asked | Asked about Pull Requests only |
+
+**With or without the key:**
+
+- **You keep the Issue files up to date.** Neither Dashpot nor GitHub edits
+  them, so merging a Pull Request closes no Local Issue. Set `state`,
+  `stateReason`, `closedAt` and `updatedAt` in the file, in the same Pull Request
+  if you can. `LAST ACTION` shows the `updatedAt` you wrote.
+- **Which copy of an Issue you see depends on the checkout.** The dashboard
+  reads the files of its Repository Anchor, normally the checkout you started it
+  in, uncommitted edits included. A command reads those of the Worktree it runs
+  in. An edit made on another Branch shows in the dashboard once the Repository
+  Anchor has it.
+- **Commit and push an Issue before making a Worktree for it.** `dashpot
+  worktree create` refuses a base that
+  [does not hold the Issue](../README.md#issue-worktrees).
+- **Some facts are not kept:** comments, Linked Pull Requests and label
+  colours. Issues cannot be ordered by `COMMENTS`, and the row of a Lead's
+  Worker names no Pull Request. Put what matters in the Issue's body.
+- **Search is simpler.** It matches text in the title, number, labels, assignees,
+  author, milestone, type and Project label, but not in the body: use `git grep`
+  for that. Of GitHub's qualifiers only `sort:created` and `sort:updated` work.
+  Choose open, Ready or closed Issues with the lifecycle selector, or with
+  `--state`.
+- **Relationships are written by hand.** For a blocker, either Issue's file is
+  enough. A blocker that is not among the Project's Issues counts as open, so the
+  Issue naming it is not Ready until you correct the entry.
+- **One bad file stops the whole Issue Source.** Every `.md` file under a source
+  directory must be a Local Issue, so keep a `README.md` somewhere else. Until
+  the file is mended or moved, no Issue is listed, in an open dashboard too. The
+  Diagnostic usually names the file.
+- **`dashpot-execute-issues` does not run there.** That skill needs GitHub
+  Issues, and stops. `dashpot-issue-work` works with both.
 
 ## Machine-local settings
 

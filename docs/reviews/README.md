@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-10-05
+date: 2026-12-30
 ---
 
 # Reviews
@@ -13,6 +13,7 @@ tracked in GitHub Issues and recorded in ADRs, not here.
 
 | Document | Status | Date |
 | --- | --- | --- |
+| [What Local Markdown Projects lack beside GitHub ones (2026-12-30)](local-markdown-parity-survey-2026-12-30.md) | research | 2026-12-30 |
 | [Lead and Worker design review (2026-10-05)](lead-worker-design-review-2026-10-05.md) | research | 2026-10-05 |
 | [Codebase review: refactor audit and current state (2026-09-17)](codebase-review-2026-09-17.md) | research | 2026-09-17 |
 | [Codebase review: clean-code uplifts and module boundaries (2026-09-13)](codebase-review-2026-09-13.md) | research | 2026-09-13 |
