@@ -701,11 +701,8 @@ class IssuesPullRequestsScreen(PeerScreen):
         for kind, bar in self.filter_bars.items():
             prompt = self.dashpot.queries.sources[kind].search_prompt(kind)
             bar.offer_search(prompt)
-        if self.dashpot.store.pages:
-            self.redraw(lists=True)
-        else:
-            self.issue_table_controller.update_loading()
-            self.update_status()
+        self.issue_table_controller.update_loading()
+        self.update_status()
         self.call_after_refresh(self.update_status)
 
     def on_theme_changed(self, _theme: Theme) -> None:
@@ -1289,8 +1286,6 @@ class DashpotApp(App[None]):
         dashboard.query_one(WorktreeTable).launch_available = (
             self.launcher_configuration.opener is not None
         )
-        # The first pages render whatever the store already holds, so a
-        # seeded store needs no rendering of its own before they are asked for.
         self.request_refresh("initial")
         if self.refresh_seconds > 0:
             self.refresh_timer = self.set_interval(
