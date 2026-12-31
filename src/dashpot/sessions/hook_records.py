@@ -215,8 +215,9 @@ class HookRecord(PersistedRecord):
     # events leave it; an agent absent here is the record's own (ADR 0107).
     # One whose entry is malformed maps to None: its Host Process is unknown.
     # So does one absent from a stored record whose ``sessionProcess`` is
-    # malformed (ADR 0234). A store writes that entry as null, which reads the
-    # same (ADR 0225).
+    # malformed (ADR 0234), and every one of a stored record where this whole
+    # field is no object (ADR 0262). A store writes that entry as null, which
+    # reads the same (ADR 0225).
     subagent_processes: Annotated[
         dict[str, SessionProcessRecord | None], BeforeValidator(_readable_hosts)
     ] = Field(default_factory=dict)
@@ -317,18 +318,23 @@ def read_degraded_record(raw: Mapping[str, Any]) -> tuple[HookRecord, tuple[str,
     """A stored hook record as a ``HookRecord``, with each malformed field it was read without.
 
     A malformed non-fatal field falls back to its default; a malformed fatal
-    one raises a ``ValidationError``. One default would say something false: a
-    record whose ``sessionProcess`` is malformed reads as naming no process,
+    one raises a ``ValidationError``. Two defaults would say something false.
+    A record whose ``sessionProcess`` is malformed reads as naming no process,
     as one that holds null or no such field does, but a process did run the
-    sub-agents it lists untagged. So each of those is read as tagged with an
-    unreadable one, and any rewrite keeps that (ADR 0234).
+    sub-agents it lists untagged (ADR 0234). One whose ``subagentProcesses``
+    is no object, null included, reads as tagging no sub-agent, as one without
+    the field does, but which it tagged is lost (ADR 0262). So in either, each
+    listed sub-agent without an entry of its own is read as tagged with an
+    unreadable process, and any rewrite keeps that.
     """
     record, degraded = validate_degrading(HookRecord, raw, fatal=HOOK_RECORD_FATAL)
     malformed_tags = tuple(
         f"subagentProcesses.{agent} names no readable Host Process"
         for agent in record.unreadable_subagent_hosts
     )
-    if raw.get("sessionProcess") is not None and record.session_process is None:
+    own_lost = raw.get("sessionProcess") is not None and record.session_process is None
+    tags_lost = not isinstance(raw.get("subagentProcesses", {}), dict)
+    if own_lost or tags_lost:
         unknown = dict.fromkeys(record.live_subagents)
         record = record.model_copy(
             update={"subagent_processes": unknown | record.subagent_processes}
@@ -656,7 +662,8 @@ def subagent_hosts(record: HookRecord) -> SubagentHosts:
     record's ``sessionProcess`` (ADR 0107): the process named there, None
     where the record names no process of its own, and ``"unreadable"`` where
     the agent's own entry cannot be read (ADR 0225), or it has none and the
-    record's ``sessionProcess`` cannot be (ADR 0234).
+    record's ``sessionProcess`` (ADR 0234), or ``subagentProcesses`` as a
+    whole (ADR 0262), cannot be.
     """
     unreadable = set(record.unreadable_subagent_hosts)
     return {

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-12-29
-amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md, 0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md
+amended-by: 0230-keep-a-sub-agent-of-another-live-host-process-through-its-sessions-move-end-and-supersession.md, 0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md, 0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md
 ---
 
 # Keep a Sub-agent whose Host Process is recorded unreadably listed as unknown
@@ -71,7 +71,10 @@ entry of its own, in a record whose `sessionProcess` is malformed, is treated
 as before: ADR 0134 has the publisher read that as naming no process, so the
 next named process takes the Sub-agent, and a `SessionStart` drops it. Amended by
 [ADR 0234](0234-read-a-sub-agent-as-unknown-where-its-records-own-host-process-is-unreadable.md):
-such a Sub-agent is now of an unknown Host Process too.
+such a Sub-agent is now of an unknown Host Process too. Amended by
+[ADR 0262](0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md)
+([#901](https://github.com/ned2/dashpot/issues/901)): so is every Sub-agent of a
+record whose whole `subagentProcesses` is not an object.
 
 ## Compatibility
 
@@ -127,3 +130,7 @@ such a Sub-agent is now of an unknown Host Process too.
   ([#866](https://github.com/ned2/dashpot/issues/866)): the limit above no
   longer holds. An end that names no process keeps the readably tagged
   Sub-agents too, and a move carries them from the record it replaces.
+- Amended by [ADR 0262](0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md)
+  ([#901](https://github.com/ned2/dashpot/issues/901)): a malformed entry is no
+  longer the only way there. Where the whole `subagentProcesses` is not an
+  object, every Sub-agent the record lists is of an unknown Host Process.
