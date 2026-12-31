@@ -6,7 +6,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from .git import Git, GitError
+from .git import Git, GitError, git_directory, is_git_directory
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,11 +74,50 @@ def main_worktree(records: Sequence[Mapping[str, str]]) -> Path:
     kept apart by ``--separate-git-dir`` stands for the checkout it does not
     record, so that every checkout gets one answer. A bare Repository has no
     main working tree; its first record is the bare directory, and a caller
-    that must tell the two apart reads its ``bare`` key.
+    that must tell the two apart reads its ``bare`` key. Where only a checkout
+    will do, :func:`main_working_tree` finds it.
     """
     # The first record always exists: it stands for the Repository itself,
     # whatever its linked Worktrees.
     return Path(records[0]["worktree"]).resolve()
+
+
+def main_working_tree(root: Path, git: Git) -> Path | None:
+    """The main working tree of the Repository that has ``root`` as a Worktree.
+
+    ``None`` where Git can name none: a bare Repository has none, and a Git
+    directory apart from its checkout may not record it, as
+    ``--separate-git-dir`` leaves it. A checkout that is recorded and gone is a
+    :class:`GitError`, as is a failure to ask. A main working tree answers for
+    itself with no Git command: only a linked Worktree's own Git directory
+    holds a ``commondir``.
+    """
+    own = git_directory(root)
+    if own is None or (own.is_dir() and not (own / "commondir").is_file()):
+        return root
+    first = git.at(root).worktree_records()[0]
+    listed = Path(first["worktree"])
+    if "bare" in first:
+        return None
+    if not is_git_directory(listed):
+        return listed.resolve()
+    question = ("config", "--get", "core.worktree")
+    recorded = git.at(listed).run(*question)
+    # Exit 1 alone means unset.
+    if recorded.returncode == 1:
+        return None
+    # A submodule's is relative to its Git directory, where Git does not run
+    # once the checkout is gone, so the linked Worktree is asked for the path.
+    path = git.at(root).maybe(*question)
+    raise GitError(
+        question,
+        listed,
+        returncode=recorded.returncode,
+        stderr=recorded.stderr,
+        detail=f"the main checkout that {listed} records is gone, or is no "
+        f"longer its checkout: "
+        f"{(listed / path).resolve() if path else recorded.stderr.strip()}",
+    )
 
 
 def linked_worktree(path: Path) -> LinkedWorktree | None:

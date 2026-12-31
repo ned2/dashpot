@@ -398,6 +398,18 @@ def test_assignment_refuses_an_unresolved_issue(tmp_path: Path) -> None:
     assert WorkStore(main).active()[0][0].workers == ()
 
 
+def test_a_lead_in_a_linked_worktree_assigns_an_issue_of_the_main_one(
+    tmp_path: Path,
+) -> None:
+    _main, first, second = arc(tmp_path)
+    factories.git(second, "rm", "-q", "-r", "issues")
+    leading(second, WORKER)
+
+    assert assign(second, "first", WORKER, first) == [
+        f"assigned Worker {WORKER} to first (I_first) at {first}"
+    ]
+
+
 def test_assignment_requires_the_leads_own_issue_work(tmp_path: Path) -> None:
     main, first, _second = arc(tmp_path)
     factories.hook_record(main, CODEX_SESSION, "codex", DAEMON)

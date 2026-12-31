@@ -96,10 +96,14 @@ _Avoid_: unblocked, which GitHub also uses for an Issue whose blockers are all
 closed but which may itself be closed
 
 **Local Issue**:
-The local Markdown representation of an Issue. Its file keeps no comments and
-no Linked Pull Requests, so Dashpot shows each as **not kept**: the Issue Source
-has no such fact, so nothing was to be fetched and no value, zero included, is
-known.
+The local Markdown representation of an Issue. A Project has one copy of them,
+the files in the Repository's main working tree, which every Worktree reads
+whether or not Git tracks them. Where Git can name no main working tree, a
+Worktree reads its own
+([ADR 0259](adr/0259-read-local-issues-from-the-main-working-tree.md)).
+A Local Issue's file keeps no comments and no Linked Pull Requests, so Dashpot
+shows each as **not kept**: the Issue Source has no such fact, so nothing was to
+be fetched and no value, zero included, is known.
 _Avoid_: not fetched or unavailable for a fact the Issue Source does not keep;
 they say that a fact it keeps did not arrive
 
@@ -151,14 +155,15 @@ Project are refused before observation starts.
 
 **Repository Anchor**:
 A configured local checkout through which Dashpot locates a Project and asks Git
-for its linked worktrees. It is also the authoritative checkout for Local Issues.
-An anchor may itself be a linked Worktree; what belongs to the Repository rather
-than to one checkout — the main working tree, and the default Worktree Root
-beside it — is asked of Git, not read from the anchor's path. One exception:
-`git init --separate-git-dir` leaves a Git directory that does not record its
-checkout. Unless a person sets `core.worktree` there, Dashpot knows that
-checkout's path only when an anchor, the directory a command runs in, or the
-Worktree path a command takes names it, and Git confirms it
+for its linked worktrees. It does not choose which copy of the Local Issues is
+read. An anchor may itself be a linked Worktree; what belongs to the Repository
+rather than to one checkout — the main working tree, the Local Issues in it, and
+the default Worktree Root beside it — is asked of Git, not read from the
+anchor's path. One exception: `git init --separate-git-dir` leaves a Git
+directory that does not record its checkout. Unless a person sets
+`core.worktree` there, Dashpot knows that checkout's path only when an anchor,
+the directory a command runs in, or the Worktree path a command takes names it,
+and Git confirms it
 ([ADR 0233](adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
 
 **Worktree**:
@@ -931,10 +936,8 @@ observed Project.
 
 **Issue Worktree**:
 A linked Worktree `dashpot worktree create` prepared for an Issue, on a new
-Branch from a base commit that carries the Project's configuration and, where
-the Issue is a Local Issue, the Issue itself
-([ADR 0011](adr/0011-prepare-issue-worktrees-by-convention.md),
-[ADR 0248](adr/0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md)). Its
+Branch from a base commit that carries the Project's configuration
+([ADR 0011](adr/0011-prepare-issue-worktrees-by-convention.md)). Its
 path and Branch name are Issue Hints for people and launchers; only a
 `work start` run inside a session there creates an Issue Binding, and one
 Issue may have any number of Issue Worktrees.

@@ -44,7 +44,11 @@ class LocalMarkdownIssueError(DashpotError, ValueError):
 
 
 class LocalMarkdownIssuesSource(IssueSource):
-    """Collect complete Issue snapshots from local Markdown documents."""
+    """Collect complete Issue snapshots from the Local Issue documents of one checkout.
+
+    ``root`` is that checkout, as
+    :func:`~dashpot.project.project_config.local_issue_checkout` finds it.
+    """
 
     def __init__(
         self,
@@ -68,6 +72,14 @@ class LocalMarkdownIssuesSource(IssueSource):
     @override
     def code_prefix(self) -> str:
         return "markdown"
+
+    @property
+    @override
+    def searched_in(self) -> str:
+        return (
+            f"this Project, whose Local Issues are read from "
+            f"{self.root / self.issues_path}"
+        )
 
     @override
     def find(self, hint: IssueHint) -> IssueProfile | None:
@@ -100,7 +112,9 @@ class LocalMarkdownIssuesSource(IssueSource):
                 text, project_id=self.project_id, path=relative_path
             )
         except LocalMarkdownIssueError as exc:
-            raise IssueSourceRefreshError(exc.code, f"{relative_path}: {exc}") from exc
+            raise IssueSourceRefreshError(
+                exc.code, f"{root / relative_path}: {exc}"
+            ) from exc
         if issue.reference != hint.reference:
             return super().find(hint)
         return issue
@@ -117,6 +131,14 @@ class LocalMarkdownIssuesSource(IssueSource):
         )
         self._check_collection_invariants(_collected(documents))
         return documents
+
+    @override
+    def _check_collection_invariants(self, collected: CollectedIssues) -> None:
+        """Refuse as the seam does, naming the checkout Issue Locations are relative to."""
+        try:
+            super()._check_collection_invariants(collected)
+        except IssueSourceRefreshError as exc:
+            raise IssueSourceRefreshError(exc.code, f"{exc} in {self.root}") from exc
 
     @override
     def _collect(self) -> CollectedIssues:
@@ -146,23 +168,25 @@ def read_local_issue_documents(
     """Read and parse every Local Issue document a configured path names.
 
     The configured path and every discovered document must resolve inside
-    the Repository Anchor ``root``; a directory's ``*.md`` documents are read
-    in repository-relative POSIX path order. Every failure is an
-    ``IssueSourceRefreshError`` with its ``markdown-*`` code. The collection
+    the checkout ``root``; a directory's ``*.md`` documents are read in
+    repository-relative POSIX path order. Every failure is an
+    ``IssueSourceRefreshError`` with its ``markdown-*`` code, and names the
+    full path, since the reader may be in another Worktree. The collection
     invariants are the caller's: ``LocalMarkdownIssuesSource`` checks them.
     """
     try:
-        anchor = root.resolve()
-        path = (anchor / issues_path).resolve()
-        if not path.is_relative_to(anchor):
+        checkout = root.resolve()
+        path = (checkout / issues_path).resolve()
+        if not path.is_relative_to(checkout):
             raise IssueSourceRefreshError(
                 "markdown-path",
-                "Configured Local Issue path must stay inside the Repository Anchor",
+                f"Configured Local Issue path must stay inside the checkout {checkout}: "
+                f"{issues_path}",
             )
         if not path.exists():
             raise IssueSourceRefreshError(
                 "markdown-not-found",
-                f"Configured Local Issue path does not exist: {issues_path}",
+                f"Configured Local Issue path does not exist: {checkout / issues_path}",
             )
         # The contract orders documents by repository-relative POSIX path;
         # sorting Paths compares their parts, which puts "a/b.md" before
@@ -174,12 +198,12 @@ def read_local_issue_documents(
         )
         documents: list[LocalIssueDocument] = []
         for document_path in paths:
-            relative_path = document_path.relative_to(anchor).as_posix()
-            if not document_path.resolve().is_relative_to(anchor):
+            relative_path = document_path.relative_to(checkout).as_posix()
+            if not document_path.resolve().is_relative_to(checkout):
                 raise IssueSourceRefreshError(
                     "markdown-path",
-                    f"{relative_path}: Local Issue files must stay inside the "
-                    "Repository Anchor",
+                    f"{document_path}: Local Issue files must stay inside the "
+                    f"checkout {checkout}",
                 )
             content = document_path.read_bytes()
             try:
@@ -188,7 +212,7 @@ def read_local_issue_documents(
                 )
             except LocalMarkdownIssueError as exc:
                 raise LocalMarkdownIssueError(
-                    f"{relative_path}: {exc}", code=exc.code
+                    f"{document_path}: {exc}", code=exc.code
                 ) from exc
             documents.append(LocalIssueDocument(relative_path, content, issue))
     except LocalMarkdownIssueError as exc:

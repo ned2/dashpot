@@ -533,7 +533,8 @@ Relative anchor paths are resolved relative to the inventory file. Every anchor
 is validated independently, and clones with the same Project Identity and
 Repository Identity are presented as one Project. Anchor order is significant:
 the first valid anchor for a Project supplies its display label and is the
-authoritative checkout used for Issue and Pull Request collection.
+checkout through which Issues and Pull Requests are collected. Local Issues are
+read from [that Repository's main working tree](docs/installation.md#how-a-local-markdown-project-differs).
 
 On every refresh, Dashpot asks Git for the main and linked worktrees reachable
 from every configured anchor. These runtime Observation Targets are deduplicated
@@ -544,7 +545,7 @@ Source. A Worktree locked by a running process is a coding agent working in
 it, which is the steady state and is reported as nothing at all; the lock is
 diagnosed once the process it names has exited, because that lock outlives its
 session and keeps the Worktree from being pruned. Target inventory is never persisted, and Project-level Issues are still
-collected exactly once from the authoritative anchor.
+collected exactly once, through that first anchor.
 
 In a Repository made with `git init --separate-git-dir`, Git lists the Git
 directory in place of the main checkout and does not record where that checkout
@@ -1151,6 +1152,9 @@ A Local Issue Markdown Project selects a repository-relative file or directory:
 }
 ```
 
+The path is read in the Repository's main working tree, from every Worktree and
+whether or not Git tracks the files, and that checkout's configuration names it
+([ADR 0259](docs/adr/0259-read-local-issues-from-the-main-working-tree.md)).
 The owned file grammar is documented in
 [`conformance/issue/local-markdown.md`](conformance/issue/local-markdown.md).
 Both adapters collect the complete source inventory, including open and
@@ -1252,8 +1256,8 @@ match, or an ambiguous hint is refused with exit code 2; nothing is written.
 it creates one linked Worktree at one path outside every Worktree of the
 Project, on one new Branch, and never fetches, pushes, merges, deletes, or
 moves anything. Only in a partial clone does Git fetch: the files it lacks,
-to read the base's configuration and Local Issues, even under `--dry-run`, and
-to check the Worktree out. Its conventions are recorded in
+to read the base's configuration, even under `--dry-run`, and to check the
+Worktree out. Its conventions are recorded in
 [ADR 0011](docs/adr/0011-prepare-issue-worktrees-by-convention.md):
 
 - **Worktree Root:** `--worktree-root DIR`, else `DASHPOT_WORKTREE_ROOT`,
@@ -1275,18 +1279,9 @@ to check the Worktree out. Its conventions are recorded in
   `master` when exactly one exists, else a refusal naming `--base`; resolved
   to an exact commit, never fetched, and reported with its source. The base
   revision's `.dashpot/config.json` must carry the anchor's Project and
-  Repository Identity, checked before anything is created.
-- **Local Issue at the base:** in a Local Markdown Project, the base's own
-  documents must hold the Issue too, or `dashpot issue show` and `work start`
-  would not find it in the new Worktree. An Issue that is not committed, or
-  not pushed when the base is `origin/HEAD`, is refused: commit and push it,
-  or pass a `--base` that holds it. It is looked for by Issue Identity under
-  the path the base's configuration names, so a renamed document still
-  counts. A document there that cannot be read or parsed is refused by name,
-  whichever Issue it holds, since the new Worktree could then list no Issues.
-  Documents are read as committed, without Git's filters, so Local Issues
-  kept under git-crypt or Git LFS are refused
-  ([ADR 0248](docs/adr/0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md)).
+  Repository Identity, checked before anything is created. It need not hold
+  the Issue: every Worktree reads
+  [Local Issues from the main working tree](docs/installation.md#how-a-local-markdown-project-differs).
 - **Branch:** `--branch NAME`, else `<number>-<title-slug>` (a Local Issue's
   slug), validated with `git check-ref-format --branch`; a name that extends
   an existing Branch with `/` is refused. The path leaf is the Branch with

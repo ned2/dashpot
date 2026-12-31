@@ -38,7 +38,6 @@ from ...project.project_config import (
 )
 from ...project.settings import WORKTREE_ROOT_VARIABLE, Settings, load_settings
 from .base import BaseSource, commit_of, resolve_base
-from .base_issue import check_base_holds_issue
 from .records import (
     INITIALIZING_LOCK,
     registered_at,
@@ -105,9 +104,10 @@ def create_issue_worktree(
     """Create a linked Worktree for an Issue, or report why it is refused.
 
     The Repository Anchor is the checkout the command runs in: it supplies the
-    Project configuration, the Issue Source, and the base. The default
-    Worktree Root is a property of the Git Repository instead, taken from its
-    main working tree, so every checkout of one Repository shares one pool.
+    Project configuration and the base. The default Worktree Root is a property
+    of the Git Repository instead, taken from its main working tree, so every
+    checkout of one Repository shares one pool. Local Issues are read from there
+    too (:func:`~dashpot.project.project_config.local_issue_checkout`).
     Every rule is applied before Git mutates anything; a plan with refusals
     creates nothing. With ``dry_run`` the plan is reported and Git is not
     called.
@@ -115,7 +115,7 @@ def create_issue_worktree(
     anchor = worktree_root(current, git)
     if git is None:
         # A partial clone lacks files the new Worktree checks out, and may lack
-        # the base's Project configuration (ADR 0237) and Local Issues.
+        # the base's Project configuration (ADR 0237).
         git = Git(anchor, timeout, git_runner(fetches_missing=True))
     git = git.at(anchor)
     config = load_project_config(anchor)
@@ -149,7 +149,6 @@ def create_issue_worktree(
             _check_base_compatibility(
                 git,
                 config,
-                issue,
                 resolution.ref or resolution.commit,
                 resolution.commit,
             )
@@ -274,11 +273,10 @@ def _local_branches(git: Git) -> list[str]:
 def _check_base_compatibility(
     git: Git,
     config: ProjectConfig,
-    issue: IssueProfile,
     base_ref: str,
     base_commit: str,
 ) -> list[str]:
-    """The base revision must carry the anchor's identities, and a Local Issue itself."""
+    """The base revision must carry the anchor's Project and Repository Identity."""
     shown = git.run("show", f"{base_commit}:{PROJECT_CONFIG_NAME}")
     if shown.returncode != 0:
         # The base may hold the file and Git still not read it, as when a
@@ -317,11 +315,7 @@ def _check_base_compatibility(
             + " and ".join(mismatches)
             + "; it configures a different Project"
         ]
-    if config.issue_source.kind != "markdown":
-        return []
-    return check_base_holds_issue(
-        git, issue, base_config, f"base {base_ref} ({base_commit[:12]})", base_commit
-    )
+    return []
 
 
 def _check_collisions(

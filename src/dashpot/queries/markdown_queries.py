@@ -10,6 +10,7 @@ from typing import TypeGuard, override
 from ..core.diagnostics import Diagnostic
 from ..core.issue_profile import IssueProfile
 from ..core.model import OpenBlocker, ProjectObservation
+from ..issues.issue_sources import IssueSourceRefreshError
 from ..issues.lifecycle import collection_open_blockers, in_lifecycle
 from ..issues.local_markdown_issues import LocalMarkdownIssuesSource
 from ..issues.ordering import IssueSortColumn, is_issue_sort_column, sort_issues
@@ -20,6 +21,7 @@ from ..project.project_config import (
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
     load_project_config,
+    require_local_issues,
 )
 from .cached_source import CachedQuerySource
 from .pages import (
@@ -66,6 +68,12 @@ def pull_requests_not_configured(page: QueryPage) -> bool:
 
 
 class MarkdownQuerySource(CachedQuerySource):
+    """Query the Local Issues of one checkout.
+
+    ``root`` is the checkout ``local_issue_checkout`` finds. Every request reads
+    the configuration there, never that of the Worktree the dashboard is in.
+    """
+
     def __init__(self, root: Path, config: ProjectConfig) -> None:
         assert isinstance(config.issue_source, LocalMarkdownIssueSourceConfig)
         self.root = root.resolve()
@@ -145,8 +153,14 @@ class MarkdownQuerySource(CachedQuerySource):
         configuration is read before them, so that such a failure still knows
         whether it changed.
         """
-        self.read_configuration = load_project_config(self.root).model_dump_json()
-        documents = self.issue_source.read_documents()
+        self._read_configuration()
+        try:
+            documents = self.issue_source.read_documents()
+        except IssueSourceRefreshError:
+            # The path it was built with can be missing because another is
+            # configured now, which is then what to say.
+            self._refuse_another_configuration()
+            raise
         digest = hashlib.sha256()
         for document in documents:
             for part in (document.path.encode(), document.content):
@@ -159,6 +173,19 @@ class MarkdownQuerySource(CachedQuerySource):
                 "configuration": self.read_configuration,
             }
         )
+
+    def _read_configuration(self) -> None:
+        """Read the configuration again, refusing one that declares no Local Issues here."""
+        declared = load_project_config(self.root)
+        self.read_configuration = declared.model_dump_json()
+        require_local_issues(declared, self.root, self.config.project_id)
+
+    def _refuse_another_configuration(self) -> None:
+        """Refuse Issues read under a configuration the source was not built with."""
+        if self.read_configuration != self.built_configuration:
+            raise ValueError(
+                "Project source configuration changed; reopen the dashboard"
+            )
 
     @override
     def last_known_context(self) -> SourceContext | None:
@@ -187,10 +214,7 @@ class MarkdownQuerySource(CachedQuerySource):
         The Project Totals count the complete collection before the search is
         interpreted, so a search the source refuses still reports them.
         """
-        if context.configuration != self.built_configuration:
-            raise ValueError(
-                "Project source configuration changed; reopen the dashboard"
-            )
+        self._refuse_another_configuration()
         opened = sum(issue.state == "open" for issue in self.records)
         count_totals(
             ProjectTotals(
@@ -318,6 +342,7 @@ class MarkdownQuerySource(CachedQuerySource):
                 last_good_at=None,
                 diagnostics=(PULL_REQUESTS_NOT_CONFIGURED,),
             )
+        self._read_configuration()
         observation = self.issue_source.refresh()
         return SourceEnumeration(
             context=self.context,

@@ -16,7 +16,7 @@ of date.
 
 | ADR | Decision | Status | Resolved by |
 | --- | --- | --- | --- |
-| 0001 | [Own the Project and Issue model](0001-own-project-and-issue-model.md) | amended | [0003](0003-prefer-project-local-dashpot-state.md) |
+| 0001 | [Own the Project and Issue model](0001-own-project-and-issue-model.md) | amended | [0003](0003-prefer-project-local-dashpot-state.md), [0259](0259-read-local-issues-from-the-main-working-tree.md) |
 | 0002 | [Require complete Issue profile snapshots](0002-require-complete-issue-profile-snapshots.md) | accepted | — |
 | 0003 | [Prefer Project-local Dashpot configuration and work state](0003-prefer-project-local-dashpot-state.md) | amended | [0004](0004-observe-one-project-per-run.md), [0058](0058-record-runtime-events-locally-and-send-none.md), [0059](0059-keep-an-append-only-event-log-in-each-checkout.md) |
 | 0004 | [Observe one Project per run](0004-observe-one-project-per-run.md) | accepted | — |
@@ -26,7 +26,7 @@ of date.
 | 0008 | [Let named management commands mutate on explicit invocation](0008-let-management-commands-mutate-on-explicit-invocation.md) | amended | [0014](0014-fetch-remotes-on-explicit-key-press.md), [0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md), [0029](0029-preserve-agent-runs-through-declared-codex-relocation.md), [0058](0058-record-runtime-events-locally-and-send-none.md), [0059](0059-keep-an-append-only-event-log-in-each-checkout.md), [0095](0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md), [0159](0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md), [0175](0175-ask-codex-whether-it-runs-the-registered-hooks.md), [0207](0207-let-a-person-forget-named-sub-agents-of-any-session.md) |
 | 0009 | [Hold one active Agent Run per Agent Session across a Repository's Worktrees](0009-hold-one-agent-run-per-session-across-worktrees.md) | amended | [0029](0029-preserve-agent-runs-through-declared-codex-relocation.md), [0067](0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md), [0134](0134-place-a-session-by-its-freshest-current-hook-record.md) |
 | 0010 | [Derive the Legend from the Glyphs the panes render](0010-derive-the-legend-from-rendered-glyphs.md) | amended | [0040](0040-summarize-integration-across-a-branch-rows-refs.md), [0050](0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md) |
-| 0011 | [Prepare Issue Worktrees by convention, and only report their removability](0011-prepare-issue-worktrees-by-convention.md) | amended | [0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md), [0039](0039-anchor-the-default-worktree-root-on-the-main-working-tree.md), [0052](0052-read-machine-local-settings-as-toml.md), [0248](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md) |
+| 0011 | [Prepare Issue Worktrees by convention, and only report their removability](0011-prepare-issue-worktrees-by-convention.md) | amended | [0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md), [0039](0039-anchor-the-default-worktree-root-on-the-main-working-tree.md), [0052](0052-read-machine-local-settings-as-toml.md), [0248](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md), [0259](0259-read-local-issues-from-the-main-working-tree.md) |
 | 0012 | [Observe Branch integration by commit reachability](0012-observe-branch-integration-by-reachability.md) | amended | [0017](0017-observe-branch-integration-by-content-when-commits-are-unreachable.md), [0018](0018-assess-remote-tracking-branch-integration.md), [0040](0040-summarize-integration-across-a-branch-rows-refs.md) |
 | 0013 | [Adopt Pydantic models at validating seams, keep dataclasses for trusted values](0013-adopt-pydantic-models-by-seam.md) | amended | [0041](0041-distinguish-github-wire-models-from-configuration.md), [0190](0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md) |
 | 0014 | [Fetch remotes on an explicit key press](0014-fetch-remotes-on-explicit-key-press.md) | amended | [0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) |
@@ -181,7 +181,7 @@ of date.
 | 0245 | [Expect newer harness releases to work](0245-expect-newer-harness-releases-to-work.md) | accepted | — |
 | 0246 | [Let a Local Markdown Project name the GitHub repository of its Pull Requests](0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md) | accepted | — |
 | 0247 | [Deny an OpenCode worker scripted requests to OpenCode's API](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md) | accepted | — |
-| 0248 | [Refuse a Worktree base that does not hold its Local Issue](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md) | accepted | — |
+| 0248 | [Refuse a Worktree base that does not hold its Local Issue](0248-refuse-a-worktree-base-that-does-not-hold-its-local-issue.md) | superseded | [0259](0259-read-local-issues-from-the-main-working-tree.md) |
 | 0249 | [Show a Worker that its harness names as asking as asking](0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md) | accepted | — |
 | 0250 | [Install OpenCode's integration where `OPENCODE_CONFIG_DIR` points](0250-install-opencodes-integration-where-opencode-config-dir-points.md) | accepted | — |
 | 0251 | [Publish the end of an OpenCode turn that no plugin instance received](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md) | accepted | — |
@@ -191,3 +191,4 @@ of date.
 | 0255 | [Tell a restarted Codex session that its Agent Run is orphaned](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md) | accepted | — |
 | 0256 | [Do not run the Claude Code pilot of root-session Workers](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md) | accepted | — |
 | 0257 | [Warn when a Codex launch drops the user's own permissions profile](0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md) | accepted | — |
+| 0259 | [Read Local Issues from the main working tree](0259-read-local-issues-from-the-main-working-tree.md) | accepted | — |

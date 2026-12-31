@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 from abc import ABC, abstractmethod
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from ..core.diagnostics import Diagnostic
 from ..core.errors import DashpotError, failure_text
+from ..core.git import Git
 from ..core.observation_errors import QUERY_OBSERVATION_FAILURES
 from ..core.timestamps import utc_now
 from .pages import (
@@ -381,7 +383,10 @@ def configured_query_source(
     """
     from ..project.project_config import (
         GitHubIssueSourceConfig,
+        ProjectConfigError,
         load_project_config,
+        local_issue_checkout,
+        require_local_issues,
     )
     from .github_queries import GitHubPullRequestsQuerySource, GitHubQuerySource
     from .markdown_queries import MarkdownQuerySource
@@ -395,4 +400,12 @@ def configured_query_source(
         return GitHubPullRequestsQuerySource(
             root, config, timeout=timeout, latest_rate_limit=latest_rate_limit
         )
-    return MarkdownQuerySource(root, config)
+    checkout = local_issue_checkout(root, Git(root, timeout))
+    if checkout != root:
+        # Without a usable configuration there, each query fails and says so,
+        # and the dashboard still opens.
+        with contextlib.suppress(ProjectConfigError):
+            declared = load_project_config(checkout)
+            require_local_issues(declared, checkout, config.project_id)
+            config = declared
+    return MarkdownQuerySource(checkout, config)

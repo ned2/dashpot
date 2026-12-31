@@ -1,9 +1,12 @@
 # Local Issue Markdown
 
 The Local Markdown Issue Source represents one Issue per UTF-8 Markdown file.
-Its configured path is relative to the Project's Repository Anchor and may name
-one file or a directory. A directory is a collection of its recursively
-discovered `*.md` files, ordered by repository-relative POSIX path.
+Its configured path is relative to the Repository's main working tree, which
+every Worktree reads whether or not Git tracks the files. Where Git can name no
+main working tree, each Worktree reads its own files
+([ADR 0259](../../docs/adr/0259-read-local-issues-from-the-main-working-tree.md)).
+The path may name one file or a directory. A directory is a collection of its
+recursively discovered `*.md` files, ordered by repository-relative POSIX path.
 
 ## Document structure
 
@@ -97,7 +100,7 @@ forging its provenance and location.
 
 An existing empty directory is a fresh empty Issue collection. A missing
 configured path is unavailable, not empty. Paths and discovered symlinks that
-resolve outside the Repository Anchor are rejected.
+resolve outside the checkout they are read from are rejected.
 
 Every document must parse and conform before a refresh is accepted. One
 malformed record, duplicate Issue Identity, duplicate Issue Number, or read
@@ -110,7 +113,7 @@ has resolved, as long as the Project's configuration has not changed. A command
 that runs once has no earlier collection. Diagnostics distinguish path, absence,
 permission, I/O, malformed syntax, profile, duplicate-identity, and
 duplicate-number failures. One about a document that is malformed, is not UTF-8,
-does not conform, or lies outside the Repository Anchor names its path.
+does not conform, or lies outside the checkout names its full path.
 
 The executable input example is
 [`tests/fixtures/local-markdown/ISSUES.md`](../../tests/fixtures/local-markdown/ISSUES.md),

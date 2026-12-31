@@ -38,7 +38,7 @@ def resolve_issue(root: Path, hint: str, timeout: float = 10) -> IssueProfile:
     issue = source.find(parse_issue_hint(hint))
     if issue is None:
         raise IssueResolutionError(
-            f"Issue Reference {hint!r} did not match an Issue in this Project"
+            f"Issue Reference {hint!r} did not match an Issue in {source.searched_in}"
         )
     return issue
 

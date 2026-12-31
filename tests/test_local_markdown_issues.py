@@ -187,6 +187,11 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
         self.assertEqual("unavailable", observation.status)
         self.assertEqual((), observation.issues)
         self.assertEqual("markdown-path", observation.diagnostics[0].code)
+        self.assertEqual(
+            f"Configured Local Issue path must stay inside the checkout {root}: "
+            "../outside.md",
+            observation.diagnostics[0].message,
+        )
 
     def test_discovered_file_symlink_cannot_escape_the_repository_anchor(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -212,7 +217,11 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
 
         self.assertEqual("unavailable", observation.status)
         self.assertEqual("markdown-path", observation.diagnostics[0].code)
-        self.assertIn("issues/linked.md", observation.diagnostics[0].message)
+        self.assertEqual(
+            f"{issues / 'linked.md'}: Local Issue files must stay inside the "
+            f"checkout {root}",
+            observation.diagnostics[0].message,
+        )
 
     def test_missing_source_is_not_an_empty_issue_collection(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:

@@ -434,10 +434,10 @@ def observe_branches(
     """List every local and Remote-Tracking Branch without fetching.
 
     Independent clones of one repository have their own refs, so the first
-    Repository Anchor that answers is authoritative, as it is for Local
-    Issues; the others are only tried when it cannot be listed. An anchor
-    that failed before the authoritative one answered is still surfaced as
-    a warning Diagnostic (issue #77 owner decision).
+    Repository Anchor that answers is authoritative; the others are only
+    tried when it cannot be listed. An anchor that failed before the
+    authoritative one answered is still surfaced as a warning Diagnostic
+    (issue #77 owner decision).
 
     A Branch checked out in the main Worktree names the path its Observation
     Target has, from the same anchors.

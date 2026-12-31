@@ -819,6 +819,22 @@ def two_worktrees(tmp_path: Path) -> tuple[Path, Path]:
     return main, linked
 
 
+def test_work_starts_in_a_linked_worktree_without_the_issue_files(
+    tmp_path: Path,
+) -> None:
+    main, linked = two_worktrees(tmp_path)
+    git(linked, "rm", "-q", "-r", "issues")
+    hook_record(linked, CODEX_SESSION, "codex", CODEX)
+
+    messages = start_issue_work(
+        linked, "build-observer", lookup=codex_lookup, environ=CODEX_ENVIRON
+    )
+
+    assert messages[0].startswith("started work on build-observer")
+    assert list(issue_ids(linked).values()) == ["I_observer"]
+    assert issue_ids(main) == {}
+
+
 def submodule_worktrees(tmp_path: Path) -> tuple[Path, Path]:
     """A Project that is a submodule of another Repository, and a linked Worktree of it."""
     source = repository(tmp_path / "source")

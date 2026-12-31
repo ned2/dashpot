@@ -22,7 +22,7 @@ from dashpot.project.project_config import (
     ProjectConfig,
     load_project_config,
 )
-from factories import init_repository
+from factories import git, init_repository
 
 
 def gh_runner(payload: dict[str, Any]) -> tuple[list[list[str]], CommandRunner]:
@@ -347,6 +347,37 @@ def test_a_markdown_path_is_looked_for_at_the_worktree_root(
     [_created, missing, _hint] = initialize_project(nested, markdown_path="issues")
 
     assert missing.startswith("issues does not exist yet")
+
+
+def test_markdown_in_a_linked_worktree_looks_in_the_main_working_tree(
+    git_repository: Path, tmp_path: Path
+) -> None:
+    main = git_repository.resolve()
+    git(main, "commit", "-q", "--allow-empty", "-m", "first")
+    linked = tmp_path / "linked"
+    git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+    needs_configuration = (
+        f"Local Issues are read from {main}, which must have the same "
+        ".dashpot/config.json: copy this one there, or replace this one with the "
+        "one it has; until then the Project's Issues are unavailable"
+    )
+
+    created, configuration, missing, hint = initialize_project(
+        linked, markdown_path="issues"
+    )
+    assert configuration == needs_configuration
+    assert missing.startswith(f"issues does not exist yet in {main}; create it")
+
+    config = linked / ".dashpot" / "config.json"
+    config.unlink()
+    (main / "issues").mkdir()
+    # One that is there already declares another Project than a new one does.
+    initialize_project(main, markdown_path="issues")
+    assert initialize_project(linked, markdown_path="issues") == [
+        created,
+        needs_configuration,
+        hint,
+    ]
 
 
 def test_init_runs_at_the_worktree_root_from_a_subdirectory(

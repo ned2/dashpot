@@ -60,7 +60,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Concept | Module | Role |
 | --- | --- | --- |
 | Project | [`project/init.py`](../src/dashpot/project/init.py) | Writes a new Project configuration into the current Repository. |
-| | [`project/project_config.py`](../src/dashpot/project/project_config.py) | Reads the Project configuration tracked at a Worktree's root. |
+| | [`project/project_config.py`](../src/dashpot/project/project_config.py) | Reads the Project configuration tracked at a Worktree's root, and decides which checkout's Local Issues are read. |
 | Workspace, Repository Anchor | [`project/anchors.py`](../src/dashpot/project/anchors.py) | The Workspace and Repository Anchor values. |
 | | [`project/workspace.py`](../src/dashpot/project/workspace.py) | Loads the Workspace inventory and resolves its Repository Anchors to one Project. |
 | | [`project/settings.py`](../src/dashpot/project/settings.py) | Machine-local settings — the Worktree Root, Refresh Periods, idle period and Event Level — and the configuration directory they share with the Workspace inventory. |
@@ -128,7 +128,6 @@ calls them. The `work` commands, which change the Work Store, are under
 | Remote Fetch | [`repository/fetch.py`](../src/dashpot/repository/fetch.py) | Fetches every remote of one Repository Anchor on explicit invocation. |
 | Issue Worktree, Worktree Root | [`repository/worktrees/create.py`](../src/dashpot/repository/worktrees/create.py) | Prepares an Issue Worktree after validating its plan. |
 | | [`repository/worktrees/base.py`](../src/dashpot/repository/worktrees/base.py) | Resolves a new Worktree's base ref and commit. |
-| | [`repository/worktrees/base_issue.py`](../src/dashpot/repository/worktrees/base_issue.py) | Checks that a new Worktree's base holds the Local Issue it is created for. |
 | Cleanup | [`repository/cleanup/__init__.py`](../src/dashpot/repository/cleanup/__init__.py) | The Cleanup seam the CLI, serialization and dashboard import. |
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |
