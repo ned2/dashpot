@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import time
 from collections.abc import AsyncGenerator, Generator, Iterator
@@ -12,13 +13,20 @@ from typing import Any
 
 import pytest
 from textual.app import App
+from textual.css import stylesheet
 from textual.pilot import Pilot
 
 from dashpot.sessions.working_directories import WorkingDirectories
 from factories import init_repository
+from parsed_css import ParsedCss
 from private_tmux import PrivateTmux, private_tmux_server
 
 SUITE_CHECKOUT = Path(__file__).resolve().parents[1]
+
+# How many more containers Python makes than it frees before it looks for
+# reference cycles: 2,000 by default. More than this did not reliably save more
+# time, and would report later what a test left open (docs/ci-performance.md).
+GARBAGE_THRESHOLD = 10_000
 
 # Settings Git takes from the environment over every configuration file.
 INHERITED_GIT_SETTINGS = (
@@ -31,11 +39,67 @@ INHERITED_GIT_SETTINGS = (
 )
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add a switch for each of the suite's own speedups, for diagnosing a test."""
+    group = parser.getgroup("dashpot", "Dashpot's test suite")
+    group.addoption(
+        "--python-gc",
+        action="store_true",
+        help="leave garbage collection as Python sets it, not frozen and rarer",
+    )
+    group.addoption(
+        "--parse-css-per-app",
+        action="store_true",
+        help="have each Textual app parse its own CSS, as the dashpot command does",
+    )
+
+
 def pytest_xdist_auto_num_workers(config: pytest.Config) -> int | None:
     """Bound automatic local workers while reserving CPU capacity."""
     if config.option.numprocesses != "auto":
         return None
     return max(1, min(8, (os.process_cpu_count() or 1) // 2))
+
+
+def freeze_heap() -> None:
+    """Leave everything now alive out of later garbage collections.
+
+    Garbage goes first, so what it left open is reported now rather than when
+    the worker's last test ends.
+    """
+    gc.collect()
+    gc.freeze()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def rarer_garbage_collection(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Collect garbage less often, and once more as each worker's last test ends.
+
+    What collecting the tests loaded mostly lives as long as the process, so
+    it is frozen until then. The last collection is a check, whatever the
+    settings: under xdist, pytest's own comes too late for an unclosed
+    resource or an unawaited coroutine it finds to fail the run.
+    """
+    if not request.config.getoption("--python-gc"):
+        freeze_heap()
+        gc.set_threshold(GARBAGE_THRESHOLD)
+    yield
+    # A frozen object that has become garbage since is found only once thawed.
+    gc.unfreeze()
+    gc.collect()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def css_parsed_once(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Parse each stylesheet once per worker, giving every app rules of its own.
+
+    A process a test starts, such as the real ``dashpot`` command, parses for
+    itself.
+    """
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        if not request.config.getoption("--parse-css-per-app"):
+            monkeypatch.setattr(stylesheet, "parse", ParsedCss(stylesheet.parse))
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -88,7 +152,8 @@ def suite_git_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
     It trusts this checkout, which a test's Git reads (``maintain_docs.py``
     lists its documents): CI's minimum-Git job runs as root over a checkout
     another user owns, and trusts it only through a global
-    ``safe.directory`` this configuration replaces.
+    ``safe.directory`` this configuration replaces. Git's automatic
+    maintenance is off, since no test repository lives long enough to need it.
     """
     root = tmp_path_factory.mktemp("git-config")
     hooks = root / "hooks"
@@ -102,6 +167,10 @@ def suite_git_config(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "\tgpgsign = false\n"
         "[tag]\n"
         "\tgpgsign = false\n"
+        "[maintenance]\n"
+        "\tauto = false\n"
+        "[gc]\n"
+        "\tauto = 0\n"
         "[init]\n"
         "\tdefaultBranch = main\n"
         "[core]\n"

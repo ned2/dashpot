@@ -144,7 +144,12 @@ def test_parallel_collection_records_the_exact_full_suite_command(
 ):
     fake_pytest(monkeypatch, report)
     evidence = review_coverage.collect(checkout, "HEAD", workers=2)
-    assert evidence.command[-4:] == ["-n", "2", "--dist=load", "--max-worker-restart=0"]
+    assert evidence.command[-4:] == [
+        "-n",
+        "2",
+        "--dist=worksteal",
+        "--max-worker-restart=0",
+    ]
     assert "--cov" in evidence.command
     assert review_coverage.verify(checkout, "HEAD").evidence == evidence
 
@@ -162,7 +167,12 @@ def test_serial_collection_explicitly_overrides_parallel_defaults(
 ):
     fake_pytest(monkeypatch, report)
     evidence = review_coverage.collect(checkout, "HEAD", workers=0)
-    assert evidence.command[-4:] == ["-n", "0", "--dist=load", "--max-worker-restart=0"]
+    assert evidence.command[-4:] == [
+        "-n",
+        "0",
+        "--dist=worksteal",
+        "--max-worker-restart=0",
+    ]
     assert review_coverage.verify(checkout, "HEAD").evidence == evidence
 
 

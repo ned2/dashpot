@@ -56,7 +56,7 @@ def benchmark(output: Path, workers: list[int], repeats: int, coverage: bool) ->
                 "--durations=30",
                 "-n",
                 str(count),
-                "--dist=load",
+                "--dist=worksteal",
                 "--max-worker-restart=0",
                 f"--junitxml={report}",
             ]
