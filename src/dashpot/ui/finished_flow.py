@@ -15,9 +15,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from functools import partial
 from pathlib import Path
-from typing import Protocol
-
-from textual.message import Message
 
 from ..core.errors import failure_text
 from ..observation.paged_store import PagedObservationStore
@@ -40,12 +37,6 @@ from .messages import (
 TITLE = "Dashpot cleanup"
 # What a refusal names while the Project is held.
 SUBJECT = "finished Worktrees"
-
-
-class FinishedHost(CleanupHost, Protocol):
-    """What this flow asks of the app beyond a single Cleanup."""
-
-    def post_message(self, message: Message) -> bool: ...
 
 
 class FinishedRemoval:
@@ -115,7 +106,7 @@ class FinishedCleanupFlow:
         cleaner: FinishedCleanupAdapter | None,
         store: PagedObservationStore,
         cleanups: CleanupFlow,
-        host: FinishedHost,
+        host: CleanupHost,
     ) -> None:
         # Without one the key is refused, as ``x`` is without its own seam.
         self.cleaner = cleaner
@@ -170,6 +161,7 @@ class FinishedCleanupFlow:
                 markup=False,
             )
             return
+        self.cleanups.withdraw_successes()
         self.host.push_screen(
             FinishedWorktreesScreen(self.label(project_id), message.found),
             partial(self.confirm, project_id),

@@ -403,17 +403,85 @@ def confirmation_lines(
 
 
 class CleanupChoice(MarkedCheckbox):
-    """Move between Cleanup choices without traversing their evidence."""
+    """A tick box of a removal dialog, one stop of its arrow keys."""
+
+
+class RemovalBody(VerticalScroll):
+    """The scrolling part of a removal dialog, whose arrow keys the dialog answers."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("down", "next_choice(1)", show=False),
-        Binding("up", "next_choice(-1)", show=False),
+        Binding("down", "screen.move_choice(1)", show=False),
+        Binding("up", "screen.move_choice(-1)", show=False),
+        Binding("left", "screen.move_button(-1)", show=False),
+        Binding("right", "screen.move_button(1)", show=False),
     ]
 
-    def action_next_choice(self, step: int) -> None:
-        choices = [one for one in self.screen.query(CleanupChoice) if not one.disabled]
-        if self in choices:
-            choices[(choices.index(self) + step) % len(choices)].focus()
+
+class RemovalDialog[Answer](ModalScreen[Answer]):
+    """A dialog that confirms a Cleanup: the arrow keys reach its choices and buttons.
+
+    ``Up`` and ``Down`` move between the tick boxes without traversing their
+    evidence, and between the last one and the buttons; ``Left`` and ``Right``
+    move between the buttons. Only ``Right`` from the first button, which
+    cancels, reaches the one that confirms, so a stray ``Enter`` after moving
+    down removes nothing.
+
+    The focus moves with ``set_focus``, at once: ``Widget.focus`` waits its
+    turn behind the keys already pressed, which would act where it was.
+
+    A key does nothing while the dialog has no controls, before it is composed
+    or as a Remote Fetch rebuilds it: a guard, not a case seen in the dashboard.
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        Binding("down", "move_choice(1)", show=False),
+        Binding("up", "move_choice(-1)", show=False),
+        Binding("left", "move_button(-1)", show=False),
+        Binding("right", "move_button(1)", show=False),
+    ]
+
+    def action_move_choice(self, step: int) -> None:
+        """Move the focus a tick box down or up, or scroll where none can take it."""
+        focused = self.focused
+        body = next(iter(self.query(RemovalBody)), None)
+        if body is None:
+            return
+        choices = [one for one in self.query(CleanupChoice) if not one.disabled]
+        # What else the body holds, such as a Details title, scrolls it.
+        evidence = (
+            focused is not None
+            and focused is not body
+            and not isinstance(focused, CleanupChoice | Button)
+        )
+        if evidence or not choices:
+            (body.scroll_down if step > 0 else body.scroll_up)()
+        elif isinstance(focused, CleanupChoice) and focused in choices:
+            following = choices.index(focused) + step
+            if following == len(choices):
+                self.focus_cancel()
+            else:
+                self.set_focus(choices[following])
+        elif step < 0:
+            self.set_focus(choices[-1])
+        elif not isinstance(focused, Button):
+            self.set_focus(choices[0])
+
+    def action_move_button(self, step: int) -> None:
+        """Move the focus along the buttons, entering them at the first."""
+        focused = self.focused
+        if isinstance(focused, CleanupChoice):
+            return
+        buttons = [one for one in self.query(Button) if not one.disabled]
+        if isinstance(focused, Button) and focused in buttons:
+            following = buttons.index(focused) + step
+            self.set_focus(buttons[max(0, min(following, len(buttons) - 1))])
+        else:
+            self.focus_cancel()
+
+    def focus_cancel(self) -> None:
+        """Focus the first button, which cancels, where the dialog has one yet."""
+        for cancel in self.query(Button)[:1]:
+            self.set_focus(cancel)
 
 
 class CleanupTargetView(Horizontal):
@@ -537,7 +605,7 @@ class CleanupTargetView(Horizontal):
         return None if self.primary else self.query_one(CleanupChoice)
 
 
-class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
+class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
     """Preview a Cleanup and collect the selection a person confirms."""
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -642,7 +710,7 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
             else preview.subject
         )
         with Vertical(id="cleanup-dialog"):
-            with VerticalScroll(id="cleanup-body"):
+            with RemovalBody(id="cleanup-body"):
                 yield Static(label, id="cleanup-title")
                 subject_view = Static(subject, markup=False, id="cleanup-subject")
                 # The name is enough to recognize the subject; the full path
@@ -705,7 +773,7 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
                             markup=False,
                             id="cleanup-despite-sessions",
                         )
-                        yield MarkedCheckbox(
+                        yield CleanupChoice(
                             "I have checked that none of these sub-agents works "
                             "in this Worktree",
                             False,
@@ -749,7 +817,7 @@ class CleanupScreen(ModalScreen[CleanupConfirmation | None]):
         elif self.can_confirm:
             # Never the confirm button: a stray Enter after the
             # key that opened this must not confirm.
-            self.query_one("#cleanup-body", VerticalScroll).focus()
+            self.query_one(RemovalBody).focus()
         else:
             self.query_one("#cleanup-cancel", Button).focus()
 

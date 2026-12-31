@@ -212,6 +212,8 @@ mutation is never rolled back, and the Project is re-observed afterwards
 ([ADR 0019](adr/0019-remove-branches-and-worktrees-on-explicit-confirmation.md)).
 Invoked from the dashboard's `x` key on a Branches or Worktrees row and from
 the `branch delete` and `worktree remove` commands.
+A removal dialog is the dashboard screen that confirms one: the Cleanup
+preview on `x`, or the list of Finished Worktrees on `X`.
 The dashboard keeps its concrete primary target fixed; optional additional
 targets require selection. Its `X` key on a Worktrees row is a Cleanup of the
 Project's Finished Worktrees: one preview lists them all selected, one

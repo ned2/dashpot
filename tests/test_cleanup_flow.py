@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -60,6 +60,7 @@ WORKTREE_REQUEST = WorktreeCleanupRequest(Path(ANCHOR), Path(WORKTREE))
 class FakeHost(FetchHost):
     """The fetch host with the screens and workers a Cleanup asks for."""
 
+    NOTIFICATION_TIMEOUT: ClassVar[float] = 5
     screen: Any = None
     screen_stack: list[Any] = field(default_factory=list)
     pushed: list[Any] = field(default_factory=list)
@@ -77,6 +78,9 @@ class FakeHost(FetchHost):
         exit_on_error: bool = True,
     ) -> object:
         raise AssertionError("no test here starts a preview fetch")
+
+    def post_message(self, message: Any) -> bool:
+        raise AssertionError("no test here completes a Cleanup")
 
     async def off_loop(self, operation: Any) -> Any:
         return operation()

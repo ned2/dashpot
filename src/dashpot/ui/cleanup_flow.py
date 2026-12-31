@@ -15,8 +15,9 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Protocol
 
+from textual.notifications import Notification, Notify
 from textual.worker import get_current_worker
 
 from ..core.errors import DashpotError, failure_text
@@ -39,6 +40,7 @@ from .messages import CleanupFinished, CleanupInspected, FetchFinished
 from .observation_runner import ObservationRunner
 
 if TYPE_CHECKING:
+    from textual.message import Message
     from textual.screen import Screen
 
     from .messages import ObservationFinished
@@ -50,6 +52,8 @@ class RefreshError(DashpotError):
 
 class CleanupHost(FlowHost, Protocol):
     """What the Cleanup flow asks of the app: its screens and its workers."""
+
+    NOTIFICATION_TIMEOUT: ClassVar[float]
 
     @property
     def screen(self) -> Screen[Any]: ...
@@ -69,6 +73,8 @@ class CleanupHost(FlowHost, Protocol):
         group: str = "default",
         exit_on_error: bool = True,
     ) -> object: ...
+
+    def post_message(self, message: Message) -> bool: ...
 
     async def off_loop[T](self, operation: Callable[[], T]) -> T: ...
 
@@ -155,6 +161,8 @@ class CleanupFlow:
             tuple[dict[ObservationKey, int], asyncio.Future[None]]
         ] = []
         self.refresh_timeout = 30.0
+        # The toasts of successful Cleanups, for the next dialog to withdraw.
+        self._successes: list[Notification] = []
         observations.landings.append(self.finish_observation)
 
     def request(self, selection: CleanupSelection | None) -> None:
@@ -290,6 +298,7 @@ class CleanupFlow:
         changed: bool = False,
     ) -> None:
         """Capture the preview's Project and Remote Fetch anchor once."""
+        self.withdraw_successes()
         project = self.store.project(project_id)
         previous = self.previews.get(project_id) if changed else None
         screen = CleanupScreen(
@@ -515,19 +524,41 @@ class CleanupFlow:
             )
             return
         self.release(message.project_id)
-        self.host.notify(
-            cleanup_summary(report),
-            severity="information" if report.succeeded else "error",
-            title=f"{label} cleanup",
-            markup=False,
-        )
-        if not report.succeeded:
+        title = f"{label} cleanup"
+        if report.succeeded:
+            self.announce_success(cleanup_summary(report), title)
+        else:
+            self.host.notify(
+                cleanup_summary(report), severity="error", title=title, markup=False
+            )
             # A successful report is already complete in the toast. Keep the
             # detailed screen only where a person needs the refusal or unknown
             # outcome and its recovery context.
             self.host.push_screen(CleanupReportScreen(report))
         if report.performed:
             self.reobserve(message.project_id)
+
+    def announce_success(self, summary: str, title: str) -> None:
+        """Say in a toast what a Cleanup removed, until the next removal dialog.
+
+        ``notify`` keeps the notification it makes to itself, so this posts
+        one as ``notify`` does and holds it for ``withdraw_successes``.
+        """
+        notification = Notification(
+            summary, title, timeout=self.host.NOTIFICATION_TIMEOUT
+        )
+        self._successes.append(notification)
+        self.host.post_message(Notify(notification))
+
+    def withdraw_successes(self) -> None:
+        """End each earlier success's toast, before a removal dialog opens.
+
+        A notification whose time is up is never drawn on the screen opened
+        next, nor again on the one beneath, while every other is left alone.
+        """
+        for notification in self._successes:
+            notification.timeout = 0
+        self._successes.clear()
 
     def reobserve(self, project_id: str) -> None:
         """Observe what a Cleanup changed the passive way, never inferring it."""

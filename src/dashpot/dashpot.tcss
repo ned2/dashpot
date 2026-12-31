@@ -775,6 +775,16 @@ FinishedWorktreesScreen, FinishedRemovalScreen {
     background: $background 70%;
 }
 
+/* A toast never covers a removal dialog's buttons, which are in the lower half
+   of the screen even in the shortest dialog. */
+RemovalDialog ToastRack, CleanupReportScreen ToastRack,
+FinishedRemovalScreen ToastRack {
+    dock: top;
+    align: right top;
+    max-height: 50%;
+    margin-bottom: 0;
+}
+
 #cleanup-dialog, #cleanup-report-dialog {
     width: 96;
     max-width: 100%;

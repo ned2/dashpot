@@ -87,9 +87,24 @@ class PeerScreen(Screen[None]):
         """
         self._left_style_inputs = self.style_inputs()
 
+    def show_toasts(self, shown: bool) -> None:
+        """Draw or hide the toasts this screen holds.
+
+        The screen on top draws a copy of each of its own, so one left here
+        would show twice, and beneath a removal dialog in another place. They
+        are hidden one by one: ``App.SUSPENDED_SCREEN_CLASS`` would restyle
+        every widget of both screens at each switch.
+        """
+        for rack in self.query_children("ToastRack"):
+            rack.query("Toast").set(visible=shown)
+
+    def on_screen_suspend(self, _: events.ScreenSuspend) -> None:
+        self.show_toasts(False)
+
     # Textual runs this beside a subclass's handler and before its own on
     # ``Screen``, all on the one event.
     def on_screen_resume(self, event: events.ScreenResume) -> None:
         if self._left_style_inputs == self.style_inputs():
             event.refresh_styles = False
         self._left_style_inputs = None
+        self.show_toasts(True)
