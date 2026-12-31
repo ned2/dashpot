@@ -1,19 +1,34 @@
-"""Report the session record stores and the Agent Session Identity claimed here.
+"""Report failed hook runs, the session record stores and the identity claimed here.
 
 ``--status`` closes each harness's report with these lines. None of them
-is installation: they read the session records the hooks write, and the
-identity this command's environment claims.
+is installation: they read the Event Logs and session records the hooks
+write, and the Agent Session Identity this command's environment claims.
 """
 
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from ...core.event_log import (
+    EVENTS_DIRECTORY,
+    SHARED_FILE_PREFIX,
+    current_event_log,
+)
+from ...core.event_log_files import (
+    EventSelection,
+    files_from_day,
+    read_event_lines,
+)
 from ...core.git import GitError
-from ...core.harness_names import HARNESS_DISPLAY
-from ...core.state_paths import is_configured_checkout
+from ...core.harness_names import HARNESS_DISPLAY, Harness
+from ...core.runtime_events import HookOutcome
+from ...core.state_paths import is_configured_checkout, project_state_directory
+from ...core.text import counted
+from ...core.timestamps import observed_instant
 from ...core.working_directory import current_directory
 from ...core.worktree_paths import repository_worktrees, same_path, worktree_root
 from ..harnesses import (
@@ -47,6 +62,102 @@ from ..session_identity import (
     session_claims,
 )
 from .registry import HarnessIntegration
+
+# How far back ``--status`` looks for failed hook runs.
+FAILED_HOOK_RUN_DAYS = 7
+
+
+@dataclass(frozen=True, slots=True)
+class FailedHookRun:
+    """One hook run that failed, as its ``hook.outcome`` recorded it."""
+
+    harness: Harness | None
+    # The event's own UTC stamp, as ``dashpot events`` prints it.
+    time: str
+    hook_event: str | None
+    error_type: str | None
+
+
+def failed_hook_runs(current: Path | None) -> tuple[FailedHookRun, ...]:
+    """Every harness's failed hook runs in this Repository lately, oldest first.
+
+    It reads the Event Log of each Worktree of the Repository. The
+    machine-local fallback is left out: it holds the runs no configured
+    checkout encloses, whose outcomes name no Worktree, so one there may be
+    of any directory on this machine. There is none to report while this
+    command records nothing, since the hooks take their level from the same
+    setting, and none from what cannot be read: ``dashpot events`` is where
+    that is reported.
+    """
+    log = current_event_log()
+    if log is None or log.level == "off":
+        return ()
+    try:
+        worktrees = repository_worktrees(worktree_root(current or current_directory()))
+    except GitError:
+        return ()
+    selection = EventSelection(
+        since=datetime.now(UTC) - timedelta(days=FAILED_HOOK_RUN_DAYS)
+    )
+    directories = [
+        project_state_directory(worktree) / EVENTS_DIRECTORY for worktree in worktrees
+    ]
+    failed: list[FailedHookRun] = []
+    for file in files_from_day(directories, selection.first_day, lambda _: None):
+        # A dashboard's own files hold no hook's outcome.
+        if not file.path.name.startswith(f"{SHARED_FILE_PREFIX}-"):
+            continue
+        with contextlib.suppress(OSError), file.path.open("rb") as stream:
+            failed.extend(_failed_runs(stream, selection))
+    return tuple(sorted(failed, key=lambda run: observed_instant(run.time)))
+
+
+def _failed_runs(
+    lines: Iterable[bytes], selection: EventSelection
+) -> Iterator[FailedHookRun]:
+    """The failed hook runs among one file's lines, those that cannot be read left out."""
+    for _number, _line, event in read_event_lines(_possible_failures(lines), selection):
+        if event is None:
+            continue
+        body = event.body
+        if isinstance(body, HookOutcome) and body.result == "failed":
+            yield FailedHookRun(
+                event.process.harness, event.time, body.hook_event, body.error_type
+            )
+
+
+def _possible_failures(lines: Iterable[bytes]) -> Iterable[bytes]:
+    """The lines that may hold a failed hook outcome, told without decoding them.
+
+    ``--status`` runs at the start of every session's Issue work, and
+    decoding each line of a large Event Log would take seconds.
+    """
+    return (line for line in lines if b'"hook.outcome"' in line and b'"failed"' in line)
+
+
+def failed_hook_run_status(
+    harness: Harness, failed: Iterable[FailedHookRun]
+) -> list[str]:
+    """One line on ``harness``'s runs among ``failed``, or none when it has none.
+
+    It says what happened and not why: a failed run may be the doing of an
+    unwritable state directory as much as of a harness release.
+    """
+    runs = [run for run in failed if run.harness == harness]
+    if not runs:
+        return []
+    latest = runs[-1]
+    # ``dashpot events`` filters by neither harness nor outcome, and reads the
+    # machine-local fallback too, whose hook runs name no Worktree.
+    pattern = f"hook:{harness}.* dashpot.worktree.path=.*outcome.result=failed"
+    return [
+        f"{counted(len(runs), f'{HARNESS_DISPLAY[harness]} hook run')} failed in "
+        f"this Repository in the last {FAILED_HOOK_RUN_DAYS} days, the latest at "
+        f"{latest.time} ({latest.hook_event or 'unknown event'}, "
+        f"{latest.error_type or 'unknown error'}); to list them, run: "
+        f"dashpot events --since {FAILED_HOOK_RUN_DAYS}d "
+        f"--level standard | grep '{pattern}'"
+    ]
 
 
 def record_store_status(

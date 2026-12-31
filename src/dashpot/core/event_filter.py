@@ -19,6 +19,7 @@ from typing import Literal
 from .runtime_events import (
     EventLevel,
     EventLogWriteFailed,
+    HookOutcome,
     RecordedLevel,
     RuntimeEvent,
     SpanEnded,
@@ -88,10 +89,12 @@ def event_facets(event: RuntimeEvent) -> EventFacets:
 
 
 def is_failure(event: RuntimeEvent) -> bool:
-    """Whether the event says work failed: a failed span or a dropped write."""
+    """Whether the event says work failed: a failed span or hook run, or a dropped write."""
     body = event.body
     if isinstance(body, SpanEnded):
         return body.status == "ERROR"
+    if isinstance(body, HookOutcome):
+        return body.result == "failed"
     return isinstance(body, EventLogWriteFailed)
 
 

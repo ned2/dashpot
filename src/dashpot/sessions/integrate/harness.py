@@ -6,7 +6,7 @@ or OpenCode's plugin, followed by each bundled skill's copy and agent's copy.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -23,7 +23,13 @@ from .agent_copies import (
     remove_agent,
 )
 from .claude_code_mod import CLAUDE_CODE_HOOKS
-from .diagnostics import claimed_identity_status, record_store_status
+from .diagnostics import (
+    FailedHookRun,
+    claimed_identity_status,
+    failed_hook_run_status,
+    failed_hook_runs,
+    record_store_status,
+)
 from .environment import PROCESS_ENVIRONMENT, IntegrationEnvironment
 from .hooks_file import HOOKS_FILE
 from .installer import HookInstaller
@@ -201,18 +207,25 @@ def integration_status(
     current: Path | None = None,
     environment: IntegrationEnvironment = PROCESS_ENVIRONMENT,
     records: bool = True,
+    failed_runs: Sequence[FailedHookRun] | None = None,
 ) -> list[str]:
     """Report the observable state of one harness's integration.
 
     ``records`` adds the session record stores, which every harness shares,
     so a report across harnesses states them once rather than per harness.
+    ``failed_runs`` are every harness's failed hook runs, which such a report
+    reads once; ``None`` reads them here. They are reported even where what
+    is installed cannot be read, since the Event Log says them on its own.
     """
     spec = integration(harness)
+    failed = failed_hook_run_status(
+        harness, failed_hook_runs(current) if failed_runs is None else failed_runs
+    )
     hooks = hook_installer(spec)
     try:
         configuration = configuration_in_use(spec, home, environment.environ)
     except IntegrationError as exc:
-        return [str(exc)]
+        return [str(exc), *failed]
     home = configuration.path
     messages: list[str] = []
     if configuration.variable is not None:
@@ -228,7 +241,7 @@ def integration_status(
                 hooks.approval_lines(spec, home, environment, changed=False)
             )
         except IntegrationError as exc:
-            return [*messages, str(exc)]
+            return [*messages, str(exc), *failed]
     destinations = _skill_copies(spec, home, environment)
     messages.extend(
         skill_status(skill, target, harness=spec.harness)
@@ -241,6 +254,7 @@ def integration_status(
     messages.extend(
         hooks.notes(spec, home, destinations, environment, status=True, current=current)
     )
+    messages.extend(failed)
     if records:
         messages.extend(record_store_status(state_dir, current, environment.lookup))
     messages.extend(

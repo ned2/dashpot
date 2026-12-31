@@ -38,6 +38,7 @@ from dashpot.core.runtime_events import (
     CommandAttributes,
     DiagnosticChanged,
     EventLogWriteFailed,
+    HookOutcome,
     LevelChanged,
     ObservationAttributes,
     ProcessEnd,
@@ -873,7 +874,7 @@ def test_outcomes_name_a_failure_an_exit_code_or_what_became_of_a_key() -> None:
     assert str(event_outcome(event(exited))) == "exit 128"
 
 
-def test_errors_only_keeps_failed_spans_and_dropped_writes() -> None:
+def test_errors_only_keeps_failed_spans_and_hook_runs_and_dropped_writes() -> None:
     errors = EventFilter(errors_only=True)
     failed = span(span_name="refresh", status="ERROR", error_type="Timeout")
     ok = span(span_name="refresh", status="OK")
@@ -881,5 +882,7 @@ def test_errors_only_keeps_failed_spans_and_dropped_writes() -> None:
     assert kept(event(failed))
     assert kept(event(EventLogWriteFailed(error_type="EIO")))
     assert not kept(event(ok))
+    assert kept(event(HookOutcome(result="failed", error_type="HookRecordError")))
+    assert not kept(event(HookOutcome(result="succeeded")))
     recorded = SettledFilter(EventFilter(show="recorded"), "off")
     assert not recorded.accepts(event(ok, level="full"))

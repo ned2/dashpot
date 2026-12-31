@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 from ...core.harness_names import HARNESS_DISPLAY, Harness
-from .diagnostics import record_store_status
+from .diagnostics import failed_hook_runs, record_store_status
 from .environment import PROCESS_ENVIRONMENT, IntegrationEnvironment
 from .harness import (
     has_update,
@@ -251,6 +251,7 @@ def integrations_status(
     harnesses have an update available, one line names the command that
     updates them together (ADR 0111).
     """
+    failed_runs = failed_hook_runs(current)
 
     def report(harness: Harness) -> list[str]:
         return integration_status(
@@ -259,6 +260,7 @@ def integrations_status(
             current=current,
             environment=environment,
             records=False,
+            failed_runs=failed_runs,
         )
 
     reports: list[HarnessReport] = []
