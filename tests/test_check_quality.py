@@ -206,6 +206,42 @@ def test_the_hooks_path_is_read_from_the_checkouts_git_configuration(
     assert check_quality.configured_hooks_path(git_repository) == ".githooks"
 
 
+def test_the_locked_pre_commit_refuses_to_install_under_a_hooks_path(
+    git_repository: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """``pre-commit install`` refuses, and writes nothing, under ``core.hooksPath``.
+
+    The development setup relies on this refusal: a checkout's own
+    ``pre-commit install`` cannot then rebind the hooks every checkout shares.
+    pre-commit has announced an ``install`` that uses the hooks Git 2.54 reads
+    from its configuration, which may not refuse. If an upgrade fails this
+    test, read the new ``install``: which file it writes, and which command.
+    Then either have ``check_quality.py`` warn about a ``hook.*`` entry that
+    runs on ``pre-commit`` or ``pre-push``, or hold ``uv.lock`` below that
+    release, and correct what README.md and AGENTS.md say of the refusal.
+    """
+    # pre-commit makes its store even to refuse, by default in the user's cache.
+    monkeypatch.setenv("PRE_COMMIT_HOME", str(tmp_path / "pre-commit-home"))
+    (git_repository / ".pre-commit-config.yaml").write_text("repos: []\n")
+    git(git_repository, "config", "core.hooksPath", ".githooks")
+    shared_config = git_repository / ".git" / "config"
+    before = shared_config.read_bytes()
+
+    refused = subprocess.run(
+        [sys.executable, "-m", "pre_commit", "install"],
+        cwd=git_repository,
+        capture_output=True,
+        text=True,
+    )
+
+    assert refused.returncode != 0
+    # Refused for the hooks path, not failed for some other reason.
+    assert "core.hooksPath" in refused.stdout + refused.stderr
+    assert shared_config.read_bytes() == before
+    assert not (git_repository / ".githooks").exists()
+    assert not (git_repository / ".git" / "hooks" / "pre-commit").exists()
+
+
 def test_a_misconfigured_hooks_path_warns_without_failing_the_gate(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
