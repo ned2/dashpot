@@ -193,7 +193,12 @@ def test_every_exemption_is_still_needed() -> None:
 REFUSED = f"local path {HOME}: write $HOME, ~ or /home/example instead"
 
 
-def commit(root: Path, files: dict[str, str | bytes | None], *options: str) -> str:
+def commit(
+    root: Path,
+    files: dict[str, str | bytes | None],
+    *options: str,
+    message: str = "Change files",
+) -> str:
     """Commit files with the content given, None removing one, and return the commit."""
     for name, content in files.items():
         if content is None:
@@ -201,7 +206,7 @@ def commit(root: Path, files: dict[str, str | bytes | None], *options: str) -> s
         else:
             write(root, name, content)
     git(root, "add", "--all")
-    git(root, "commit", "-q", "--allow-empty", "-m", "Change files", *options)
+    git(root, "commit", "-q", "--allow-empty", "-m", message, *options)
     return git(root, "rev-parse", "HEAD")
 
 
@@ -252,9 +257,10 @@ def test_a_path_a_later_commit_removes_is_refused_at_the_commit_that_adds_it(
         "",
         "A push publishes every commit in it, so a later commit that removes the "
         "path does not help.",
-        "Rewrite each commit named above, for example with "
-        f"`git rebase -i --rebase-merges {adding[:12]}^`, then push again.",
-        "Mark the commit `edit`, or for a merge add `break` after its line.",
+        "Rewrite each commit named above on the Branch that holds it, for example "
+        f"with `git rebase -i --rebase-merges {adding[:12]}^`, then push again.",
+        "For a file, mark the commit `edit`, or for a merge add `break` after its "
+        "line.",
         "If a remote has the commit already, run `git fetch` for that remote first.",
     ]
 
@@ -370,3 +376,65 @@ def test_a_file_name_is_never_read_as_part_of_the_listing(
     assert pushed(capsys) == [
         f"commit {adding[:12]}: {name}:1: {REFUSED}" for name in names
     ]
+
+
+def test_a_path_in_a_commit_message_is_refused_with_how_to_reword_it(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    adding = commit(
+        published, {}, message=f"Change files\n\nRan in\nsecret {HOME}/a {HOME}/b"
+    )
+    commit(published, {}, message="Ran in /home/example/a")
+
+    assert check_local_paths.main(["--pushed", "HEAD"]) == 1
+
+    assert capsys.readouterr().err.splitlines() == [
+        f"commit {adding[:12]}: message line 4: {REFUSED}",
+        "",
+        "A push publishes every commit in it, so a later commit that removes the "
+        "path does not help.",
+        "Rewrite each commit named above on the Branch that holds it, for example "
+        f"with `git rebase -i --rebase-merges {adding[:12]}^`, then push again.",
+        "For a message, mark the commit `reword`, or for a merge change `-C` to `-c` "
+        "on its line.",
+        "If a remote has the commit already, run `git fetch` for that remote first.",
+    ]
+
+
+def test_messages_and_files_are_refused_in_the_order_of_the_commits(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    first = commit(published, {"note.md": f"{HOME}/a\n"})
+    second = commit(published, {"b.md": f"{HOME}/b\n"}, message=f"Run {HOME}/b")
+
+    assert check_local_paths.main(["--pushed", "HEAD"]) == 1
+
+    refusals, _, advice = capsys.readouterr().err.partition("\n\n")
+    assert refusals.splitlines() == [
+        f"commit {first[:12]}: note.md:1: {REFUSED}",
+        f"commit {second[:12]}: message line 1: {REFUSED}",
+        f"commit {second[:12]}: b.md:1: {REFUSED}",
+    ]
+    assert f"--rebase-merges {first[:12]}^`" in advice
+    assert "For a file, mark" in advice
+    assert "For a message, mark" in advice
+
+
+def test_a_merge_message_and_one_in_another_encoding_are_read(
+    published: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(published, "switch", "-q", "-c", "side")
+    commit(published, {"side.md": "Clean\n"})
+    git(published, "switch", "-q", "main")
+    git(published, "merge", "-q", "--no-ff", "-m", f"Merge {HOME}/side", "side")
+    merge = git(published, "rev-parse", "HEAD")
+    write(published, "message", f"Caf\xe9 {HOME}/x\n".encode("latin-1"))
+    git(published, "config", "i18n.commitEncoding", "ISO-8859-1")
+    git(published, "commit", "-q", "--allow-empty", "-F", "message")
+    latin = git(published, "rev-parse", "HEAD")
+
+    assert pushed(capsys) == [
+        f"commit {merge[:12]}: message line 1: {REFUSED}",
+        f"commit {latin[:12]}: message line 1: {REFUSED}",
+    ]
+    assert pushed(capsys, "--published", latin) == []

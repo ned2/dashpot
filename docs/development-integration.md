@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-28
+date: 2026-12-31
 ---
 
 # Dashpot development integration
@@ -92,7 +92,9 @@ the evidence recorded in steps 1 and 2, and performs steps 3 and 4.
    `ci-revision-<attempt>` artifact records the reviewed head as
    `PR_HEAD_SHA`. Record the run URL and commit identities in the PR.
 3. The operator squash-merges the PR. The squash commit GitHub creates
-   carries the PR title and body, not the branch's own commits. If the PR
+   carries the messages of the branch's commits as its body, not the PR body,
+   which is why each is written to be kept. Its title is the commit's subject
+   when the branch has one commit, and the PR title otherwise. If the PR
    needs a new head after the handover, such as the rebase a textual conflict
    requires, the operator makes it or returns the PR to an agent that takes
    up the Issue work again; either way the new head needs the validation,

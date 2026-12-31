@@ -13,6 +13,10 @@
 # none of. Leaving it out needs pre-commit 4.6.0 or later, which accepts a
 # missing `--hook-dir` for Git 2.54's configured hooks; the config's
 # `minimum_pre_commit_version` and `uv.lock` both hold that floor.
+#
+# Git lists every ref of the push on standard input, but pre-commit checks only
+# the first it finds something to check in. So it runs once for each ref, and
+# the first failure refuses the whole push.
 set -e
 
 if ! command -v uv >/dev/null 2>&1; then
@@ -20,5 +24,16 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 1
 fi
 
-exec uv run --locked pre-commit hook-impl \
-    --config=.pre-commit-config.yaml --hook-type=pre-push -- "$@"
+check() {
+    uv run --locked pre-commit hook-impl \
+        --config=.pre-commit-config.yaml --hook-type=pre-push -- "$@"
+}
+
+listed=
+while IFS= read -r ref || [ -n "$ref" ]; do
+    listed=yes
+    printf '%s\n' "$ref" | check "$@"
+done
+
+# A push with nothing to update lists no ref.
+[ -n "$listed" ] || check "$@" </dev/null
