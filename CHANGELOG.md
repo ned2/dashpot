@@ -730,6 +730,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Switch between the Dashboard and Issues & Pull Requests with much less lag.
   Each switch rebuilt both screens' Footers and restyled every widget of the screen
   it showed, though neither had usually changed.
+- Refuse a Claude Code sub-agent's `dashpot work start`, `stop`, `relocate`,
+  `assign`, `unassign` and `forget-subagents`, which would change the Issue work
+  of the whole session, and tell it that they belong to the main session. `work
+  show` and the main session's own commands run as before. `dashpot integrate
+  claude-code` adds the `PreToolUse` hook that does it, as does `dashpot integrate
+  --installed` where no hook is missing. It is a safety net: it reads the common
+  ways to write such a command and lets any other run.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

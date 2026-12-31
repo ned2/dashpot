@@ -49,8 +49,9 @@ points out that Codex merges both layers.
 [`examples/codex-hooks.json`](../examples/codex-hooks.json) shows the equivalent
 manual Codex configuration.
 
-The hooks report session lifecycle only: which agent sessions are alive at a
-worktree and whether they are running or waiting. Codex registers
+The hooks report session lifecycle: which agent sessions are alive at a
+worktree and whether they are running or waiting. One of Claude Code's also
+[refuses a command](#a-claude-code-sub-agents-work-commands). Codex registers
 `SessionStart`, `UserPromptSubmit`, `Stop`, `Interrupt`, `SubagentStart`,
 `SubagentStop`, `PostModelRequest`, and `SessionEnd`, plus `PostToolUse`
 matched to its `collaborationfollowup_task` and `multi_agent_v1send_input` tools alone, so
@@ -62,7 +63,9 @@ Claude Code the same set but for `PostModelRequest`, and
 `ExitWorktree` tools alone, so a session that moves to another Worktree, or
 back, is placed there as soon as it arrives — one hook invocation per
 relocation, never per tool call
-([ADR 0009](adr/0009-hold-one-agent-run-per-session-across-worktrees.md)).
+([ADR 0009](adr/0009-hold-one-agent-run-per-session-across-worktrees.md)),
+and `PreToolUse` matched to `Bash` calls that name `dashpot work`, which
+records nothing.
 Claude Code publishes `Interrupt` or `StopFailure`, not `Stop`, for a turn
 that an interrupt or an API error ends
 ([ADR 0162](adr/0162-end-a-claude-code-turn-cut-short-only-when-it-is-the-one-running.md)).
@@ -86,7 +89,8 @@ An installation made before Codex sub-agents were subscribed reports
 `SubagentStart` and `SubagentStop` missing until `dashpot integrate codex`
 runs again, and one made before Claude Code's `Interrupt` and `StopFailure`
 were subscribed reports those missing until `dashpot integrate claude-code`
-does. One made before `PostModelRequest` was subscribed shows a goal turn as
+does. One made before the `PreToolUse` hook refuses no command until that
+runs again. One made before `PostModelRequest` was subscribed shows a goal turn as
 waiting until `dashpot integrate codex` runs again and the new hook is
 [approved](installation.md#approve-codexs-hooks).
 A session that has not
@@ -2012,9 +2016,25 @@ root's identity. `work start`, `relocate`, `stop`, `assign` and `unassign`
 refuse it as `delegated-session`, naming the Sub-agent and its session,
 because a Sub-agent's work belongs to its session's Agent Run
 ([ADR 0067](adr/0067-observe-conversations-apart-from-the-runtimes-that-serve-them.md)),
-as an OpenCode child session's command is refused. A Claude Code
-Sub-agent's shell carries its session's own identity, so Dashpot cannot
-tell it apart from the session's own command and does not refuse it.
+as an OpenCode child session's command is refused.
+
+#### A Claude Code sub-agent's `work` commands
+
+A Claude Code Sub-agent's shell carries its session's own identity, so the
+command cannot tell whose it is. Claude Code's `PreToolUse` hook can, and
+Dashpot's refuses a Sub-agent's `work start`, `stop`, `relocate`, `assign`,
+`unassign` and `forget-subagents` before they run
+([ADR 0253](adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md)).
+The Sub-agent is told that they belong to the main session, and nothing else in
+the same Bash call runs. `work show` still works, and so does every command of
+the main session, one started with `--agent` included.
+
+This is a safety net, so a Sub-agent is still told to leave these commands
+alone. A hook that fails lets the command run, as it does one it cannot read
+from the text, such as `bash -c 'dashpot work stop'`. Claude Code starts the
+hook only for a Bash call that names `dashpot work`, and for some others, such
+as one with `$(…)`. It adds some tens of milliseconds to those and
+nothing to the others.
 
 New Agent Runs use a deterministic harness-prefixed SHA-256 digest of the native
 session ID as their storage key. Full stored identity remains authoritative:

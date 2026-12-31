@@ -260,6 +260,10 @@ and keeping both sides' entries resolves it
 - The [#879 run](#queued-prompts-at-21358) on `2.1.358` (2026-12-30): what a mod
   hears of a prompt queued in the terminal, taken in or run as a turn of its
   own, and what Dashpot shows of that turn.
+- The [#944 run](#refusing-a-sub-agents-command-at-21358) on `2.1.358`
+  (2026-12-31): which Bash calls run a hook with an `if`, how Dashpot's refuses
+  a sub-agent's `dashpot work` commands and no other's, what the model is shown,
+  and what a hook that fails lets through.
 
 ### OpenCode evidence
 
@@ -3163,6 +3167,52 @@ and whether a release older than 2.1.353 loads a mod that hooks `classic.*`.
 
 ```bash
 node scripts/experiments/claude-879/verify.mjs docs/spikes/measurements/issue-879-claude-2.1.358-trace.jsonl
+```
+
+### Refusing a sub-agent's command at 2.1.358
+
+The [#944 run](../scripts/experiments/claude-944/run.mjs) asks whether a
+`PreToolUse` hook can refuse a sub-agent's `dashpot work` commands and leave the
+main session its own. It ran on Linux on 2026-12-31 under `claude -p`, with an
+isolated configuration, no login, a local model server and Dashpot's hooks
+([trace](spikes/measurements/issue-944-claude-2.1.358-trace.jsonl),
+[verifier](../scripts/experiments/claude-944/verify.mjs)). Measured:
+
+- **Whose call it is.** The input of a sub-agent's `Bash` call has its
+  `agent_id`, and so has that of a sub-agent it started. The main session's has
+  none. One started with `--agent` has an `agent_type` and no `agent_id`.
+- **What a handler's `if` matches.** `Bash(*dashpot work *)` ran the hook for all
+  18 ways tried of writing `dashpot work stop`: behind `uv run`, `env`, a path or
+  `python -m`, in a list, a pipeline, a subshell, a substitution, a condition or
+  `bash -c`, and through a variable. `Bash(dashpot work *)`,
+  `Bash(uv run dashpot work *)` and `Bash(* dashpot work *)` each missed some.
+- **What else it runs for.** A mention in a quoted string, and also `echo
+  $(date)`, backticks, a loop using its variable and a function definition. A
+  plain command, pipeline or list, `echo $HOME` and a here-document did not run
+  it, even one whose text names the command. The hooks reference says that a
+  pattern naming more than the command runs the hook anyway on `$()`, backticks
+  or `$VAR`, so `echo $HOME` differs from it.
+- **What the hook is given.** A `cd` to the directory the session is already in
+  is gone from the start of the command in its input.
+- **A refusal.** `permissionDecision: "deny"` with status 0 kept the whole call
+  from running. The model got an error result that reads `PreToolUse:Bash hook
+  error:` and then the reason.
+- **Through Dashpot.** All six changing commands were refused to a sub-agent,
+  and `stop` to the one below it and to one in the background. A commit message
+  that quotes the command was not. The session's Issue work went on until the
+  main session's own `stop`. `work show` ran for all of them.
+- **A hook that fails.** One that exited 1, printed no JSON or outlived its
+  timeout let the command run, and the sub-agent's `work stop` ended the
+  session's Issue work.
+- **Cost.** Dashpot's hook took about 29 ms (the median of 40 runs), of which
+  Python's own start is 16 ms.
+
+**Unknown:** an in-process teammate's call, the interactive terminal and a
+`--bg` session. The hooks reference calls the `if` filter best-effort.
+[Source: hooks reference](https://code.claude.com/docs/en/hooks).
+
+```bash
+node scripts/experiments/claude-944/verify.mjs docs/spikes/measurements/issue-944-claude-2.1.358-trace.jsonl
 ```
 
 ### Waiting on a background command at 2.1.358

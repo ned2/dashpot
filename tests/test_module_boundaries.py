@@ -107,6 +107,8 @@ LIGHT_PATHS = (
         "dashpot.sessions.turn_reports",
         ("pydantic", "dashpot.hook", "dashpot.core.pydantic", "dashpot.core.git"),
     ),
+    # What Claude Code waits for before it runs a command (ADR 0253).
+    ("dashpot.sessions.work_refusal", ("pydantic", "dashpot.hook", "dashpot.core")),
     (
         "dashpot.composition",
         ("dashpot.cli", *DASHBOARD, "dashpot.observation.collect"),

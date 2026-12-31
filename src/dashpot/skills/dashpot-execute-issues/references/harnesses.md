@@ -163,6 +163,11 @@ session with them. Whether a worker can move a lead inside a linked
 Worktree is not measured, which is one more reason the brief forbids
 moving any session.
 
+A Dashpot hook refuses a worker's `work` commands that would change your
+Issue work, and tells the worker they are yours (measured on 2.1.358). It
+reads only the common ways to write one and lets any other run, so the
+brief forbids them all the same.
+
 Claude Code isolates a session in a linked Worktree, and every sub-agent
 it spawns, when the session started with `--worktree`, entered the
 Worktree with `EnterWorktree`, or resumed such a session. It then refuses

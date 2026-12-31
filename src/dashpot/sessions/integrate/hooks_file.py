@@ -16,7 +16,7 @@ import re
 import shlex
 import stat
 import tempfile
-from collections.abc import Callable, Container, Sequence
+from collections.abc import Callable, Container, Mapping, Sequence
 from functools import partial
 from pathlib import Path
 from typing import Any, override
@@ -105,18 +105,20 @@ class HooksFile(HookInstaller):
     @override
     def has_update(self, spec: HarnessIntegration, home: Path) -> bool:
         # Which publisher a refresh would bind is not known here, so only a
-        # subscription to add, or a title or timeout to write, counts.
+        # subscription to add, or a title, timeout or ``if`` to write, counts.
         document = load_hooks_document(spec, home / spec.hooks_file)
         added, _missing = _lacking(spec, home, _installed_commands(document))
         if added:
             return True
         hooks = document.get("hooks", {})
-        events = {*spec.events, *(event for event, _ in spec.matched_events)}
+        conditions = {item.label: item.condition for item in spec.subscriptions}
         return any(
             handler.get("statusMessage") != spec.hook_title
             or handler.get("timeout") != spec.hook_timeout
-            for event in events
-            for handler in _split_dashpot_handlers(hooks.get(event, []))[1]
+            or handler.get("if") != conditions.get(hook_label(event, _matcher(group)))
+            for event in {item.event for item in spec.subscriptions}
+            for group in hooks.get(event) or []
+            for handler in _split_dashpot_handlers([group])[1]
         )
 
     @override
@@ -234,7 +236,7 @@ def _updated_record(
     """
     if earlier is None:
         return HooksRecord(subscriptions=spec.hook_labels)
-    managed = {*spec.events, *(event for event, _ in spec.matched_events)}
+    managed = {subscription.event for subscription in spec.subscriptions}
     newer = tuple(
         label
         for label in earlier.subscriptions
@@ -285,16 +287,17 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
         handler["statusMessage"] = spec.hook_title
     # One event may carry several subscriptions (a matcher per relocation
     # tool), so all of them are placed in one pass over its groups.
-    matchers_by_event: dict[str, list[str | None]] = {}
-    for event in spec.events:
-        matchers_by_event.setdefault(event, []).append(None)
-    for event, matcher in spec.matched_events:
-        matchers_by_event.setdefault(event, []).append(matcher)
-    for event, matchers in matchers_by_event.items():
+    handlers_by_event: dict[str, dict[str | None, dict[str, Any]]] = {}
+    for subscription in spec.subscriptions:
+        condition = subscription.condition
+        handlers_by_event.setdefault(subscription.event, {})[subscription.matcher] = (
+            handler if condition is None else {**handler, "if": condition}
+        )
+    for event, handlers in handlers_by_event.items():
         groups = hooks.get(event)
         if not isinstance(groups, list):
             groups = []
-        hooks[event] = _place_handlers(groups, matchers, handler)
+        hooks[event] = _place_handlers(groups, handlers)
     moved = _moved_hooks(spec, others, document)
     current = json.dumps(document, sort_keys=True) == original
     named = named_with_target(path)
@@ -343,28 +346,28 @@ def _plan_hooks(spec: HarnessIntegration, home: Path, command: Path) -> Planned:
 
 
 def _place_handlers(
-    groups: list[Any], matchers: Sequence[str | None], handler: dict[str, Any]
+    groups: list[Any], handlers: Mapping[str | None, dict[str, Any]]
 ) -> list[Any]:
-    """One event's matcher groups, with ``handler`` once for each of ``matchers``.
+    """One event's matcher groups, with each matcher's handler in them once.
 
-    A subscription already there gets the handler where its first one stands,
+    A subscription already there gets its handler where its first one stands,
     since Codex keeps the approval of every hook in the file by its position
     (ADR 0175). One that is missing is appended, and any other Dashpot handler dropped.
     """
-    unplaced = list(matchers)
+    unplaced = dict(handlers)
 
     def place(group: dict[str, Any], _: dict[str, Any]) -> dict[str, Any] | None:
         matcher = group.get("matcher")
         # An empty matcher subscribes the whole event, as none does.
         if matcher == "":
             matcher = None
-        if matcher not in unplaced:
+        if not (matcher is None or isinstance(matcher, str)):
             return None
-        unplaced.remove(matcher)
-        return dict(handler)
+        handler = unplaced.pop(matcher, None)
+        return None if handler is None else dict(handler)
 
     placed = _rewrite_dashpot_handlers(groups, place)
-    for matcher in unplaced:
+    for matcher, handler in unplaced.items():
         group: dict[str, Any] = {"hooks": [dict(handler)]}
         if matcher is not None:
             group = {"matcher": matcher, **group}

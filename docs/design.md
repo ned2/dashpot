@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-29
+date: 2026-12-31
 ---
 
 # Design
@@ -263,7 +263,11 @@ with `action: keep`
 `locates_session` adds the shared rule that a
 child-scoped event, `SessionStart` or `SessionEnd` is never designated. An
 event carrying `agent_id` is child-scoped (`is_child_scoped`) whichever
-harness sent it. OpenCode has no hook events: its plugin's helper
+harness sent it. Claude Code's `PreToolUse` never reaches the publisher: the
+hook command answers it first, and may refuse a Sub-agent's `dashpot work`
+command
+([`work_refusal.py`](../src/dashpot/sessions/work_refusal.py),
+[ADR 0253](adr/0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md)). OpenCode has no hook events: its plugin's helper
 ([`opencode_publish.py`](../src/dashpot/sessions/opencode_publish.py))
 translates a session's own events, ordered by OpenCode's per-session
 sequence, into these events, a child session's as its root's Sub-agent
