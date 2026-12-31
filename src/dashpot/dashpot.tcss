@@ -315,6 +315,18 @@ DetailRow.-list > .field-value {
     background: $error-muted;
 }
 
+/* An ANSI theme has no muted colours: they would be the terminal's own solid
+   red and yellow, under its default text. */
+#diagnostics.-warning:ansi {
+    color: $warning;
+    background: $surface;
+}
+
+#diagnostics.-error:ansi {
+    color: $error;
+    background: $surface;
+}
+
 /* Give every visible key binding an equal share of the footer instead of
    packing the bindings against the left edge. */
 Footer > FooterKey {

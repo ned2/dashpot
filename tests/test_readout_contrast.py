@@ -34,6 +34,31 @@ def drawn(widget: Static) -> list[tuple[str, Style]]:
     ]
 
 
+@pytest.mark.parametrize("theme", ["ansi-dark", "ansi-light"])
+@pytest.mark.asyncio
+async def test_an_ansi_theme_draws_diagnostics_on_the_terminals_own_background(
+    monkeypatch: pytest.MonkeyPatch, theme: str
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.theme = theme
+        diagnostics = app.dashboard.query_one("#diagnostics", Static)
+        for severity in ("error", "warning"):
+            paint_readout(
+                diagnostics,
+                Alert((AlertItem(severity, "what happened"),)),
+                shown="-has-messages",
+                text=lambda value: value.lines,
+            )
+            await settle_screen(app, pilot, f"the {severity} Diagnostics")
+            for _, style in drawn(diagnostics):
+                assert style.bgcolor is not None and style.bgcolor.is_default
+                assert style.color is not None and not style.color.is_default
+
+
 @pytest.mark.parametrize("theme", ["textual-dark", "textual-light"])
 @pytest.mark.parametrize("no_color", [False, True])
 @pytest.mark.asyncio

@@ -418,7 +418,8 @@ Put a severity's colour behind text, not in it. In the two default themes
 colour a grey of the same brightness, which takes `$error` to 2.4 on the dark
 theme. `$text` on `$error-muted` or `$warning-muted` is at least 7.8 in both
 themes, with or without `NO_COLOR`, and above 5 in every other theme the palette
-offers except the ANSI ones, which were not measured. `$text` on `$error`
+offers except the ANSI ones. Those have no muted colours, only the terminal's
+own solid ones, so there the text keeps the severity's colour. `$text` on `$error`
 itself is drawn at 4.47, so the alert line uses `color: auto` there (5.4).
 [`test_readout_contrast.py`](../tests/test_readout_contrast.py) measures what is
 drawn.
