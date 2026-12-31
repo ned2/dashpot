@@ -26,8 +26,10 @@ of the design's open decisions.
 
 [ADR 0124](../adr/0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md)
 decided #479 on 2026-10-05: sub-agent Workers stay, and root-session Workers
-are qualified one harness at a time, Claude Code first through a pilot. This
-analysis stays as the comparison behind that decision.
+are qualified one harness at a time, Claude Code first through a pilot.
+[ADR 0256](../adr/0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+decided on 2027-01-01 not to run that pilot. This analysis stays as the
+comparison behind ADR 0124.
 
 This revision, made on 2026-10-05, reads the code and documents at `main`
 c8069ac, which is both this branch's HEAD and its merge base with
@@ -344,7 +346,7 @@ Three caveats remain with root-session Workers:
 | Can a Sub-agent be given its own Worktree? | Only Claude Code's own `.claude/worktrees/` through `isolation: "worktree"`; the Agent tool's `cwd` is withheld from the model | No: a spawned agent always takes its parent's working directory | No: a child takes its parent's location |
 | Waking the other party | Cross-session `SendMessage`, with `notify_when_idle`: a new turn for an idle session, delivery inside the running turn for a busy one, and an idle notice that quotes the Worker's final text (measured, #479) | `codex queue --thread <id>`, a durable queue that starts a turn on an idle thread, from Worker to Lead and from an unsandboxed shell only; mail to a running `exec` Worker is lost, so the Lead resumes it instead | A synthetic message to the Lead, the core operation OpenCode's own `<subagent>` notice uses, which wakes an idle Lead and steers a busy one |
 | Unattended permission asks | A Worker parks in "Needs input" until a person attaches, and Dashpot reads it as `running` (measured, #479); auto, the default mode since 2.1.283, works with `--bg`; messages across the bypass and prompting classes are held (measured, #479) | No one to ask: full access, `--approve-for-me`, `-c approvals_reviewer=auto_review`, or fail; every resume restates the posture | Asks wait; the Lead can list and answer them through the API, where `reject` cancels every pending ask and `always` saves a Project-wide rule; a service stop loses them |
-| Lifecycle hazard | An idle session retired after about 61 minutes with no hook; a SIGTERM respawn loses the Issue Binding; every Worker gets the environment of the shell that first started the supervisor, not the Lead's (measured, #479) | Each follow-up is a new process and a new run; SIGTERM or SIGKILL orphans the run | One idle timer per location; a service stop orphans every Worker's run, and a turn the restarted service resumes cannot bind again until a fresh prompt; a Worker gets the service's environment, not the Lead's |
+| Lifecycle hazard | An idle session retired after about 61 minutes with no hook; a SIGTERM respawn loses the Issue Binding; every Worker gets the environment of the shell that first started the supervisor, not necessarily the Lead's (measured, #479) | Each follow-up is a new process and a new run; SIGTERM or SIGKILL orphans the run | One idle timer per location; a service stop orphans every Worker's run, and a turn the restarted service resumes cannot bind again until a fresh prompt; a Worker gets the service's environment, not the Lead's |
 | Strength of the evidence | Measured (#479) at 2.1.287 and 2.1.289: identity, environment, occupancy, messaging both ways, permission classes and asks, the commit instruction, `claude stop` and a SIGTERM respawn; hooks, process and idle eviction measured before (#162, #326) | Measured (#479): launch, identity, `codex queue` both ways, resume and its posture, signals, a daemon restart and a sandboxed Lead | Measured (#479): dispatch with metadata, the synthetic message, asks and replies, the finish, a service restart and a standalone Lead; root sessions made through the API measured before |
 
 The evidence notes give each harness's capability matrix, risks and the

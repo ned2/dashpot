@@ -222,8 +222,10 @@ release, and a second check that could only agree with the first.
   [ADR 0124](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md):
   Workers stay background Sub-agents on every harness, and root-session
   Workers are qualified one harness at a time, starting with a Claude Code
-  pilot. Each Arc names one accountable person, and the Worker ceiling counts
-  per person across their Arcs.
+  pilot, which
+  [ADR 0256](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md)
+  has since decided not to run. Each Arc names one accountable person, and the
+  Worker ceiling counts per person across their Arcs.
 - Amended by
   [ADR 0147](0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md):
   the Arc's working record moves from Issue comments to a local Arc Ledger

@@ -44,6 +44,9 @@ measured by #479; only bypass is gated for `--bg`; a Worker receives the
 supervisor's whole environment, not only forwarded variables; and a
 SIGTERM respawn loses the Worker's Issue Binding.
 
+Corrected 2027-01-01 ([#634](https://github.com/ned2/dashpot/issues/634)): the
+first dispatch's shell variables do reach its own Worker.
+
 ## Conclusion
 
 There is a better fit than a Sub-agent: **a root `claude --bg` session started
@@ -66,8 +69,10 @@ The #479 experiment found five constraints on that route (measured, #479):
    moves the Lead's own session there.
 2. **The environment is the supervisor's.** Every `--bg` Worker gets the
    whole environment of the shell that first started the configuration
-   directory's supervisor; a dispatch's own shell variables never reach its
-   Worker. Only `--settings` `env` reaches one Worker.
+   directory's supervisor. The first dispatch's own shell variables therefore
+   reach its Worker, and every later one; a later dispatch's do not reach
+   theirs ([harness reference](../agent-harness-server-client-reference.md#background-session-environment-at-21287-and-21289)).
+   Only `--settings` `env` reaches one Worker alone.
 3. **A SIGTERM respawn loses the binding.** The supervisor resumes the same
    session, but the killed process's `SessionEnd` has already ended the
    Agent Run, so the Worker must run `work start` again.
@@ -142,7 +147,9 @@ and at 2.1.287 and 2.1.289 (#479):
   `--session-id`, so the Lead cannot choose the Worker's id; it reads the
   full `sessionId` from `claude agents --json --cwd <worktree>` (measured,
   #479). The Worker's brief could carry the Lead's session id or messaging
-  socket. A stamp in the launch shell's environment fails, but a
+  socket. A stamp in the launch shell's environment is no such link:
+  one from the first dispatch, whose shell started the supervisor, reaches every
+  Worker, and one from a later dispatch reaches none. A
   `--settings '{"env":{…}}'` stamp reaches only its own Worker's shells and
   hooks, and survives a respawn (measured, #479;
   [environment](#environment-and-credentials)). Split-pane teammates do
@@ -170,8 +177,9 @@ and at 2.1.287 and 2.1.289 (#479):
   - **Holds.** A held message waits for approval until the `dialogExpiry`
     deadline, five minutes by default, set in user or managed settings, or
     per session by `CLAUDE_CODE_USER_DIALOG_TIMEOUT_MS` (documented); since
-    a dispatch's shell variables never reach a `--bg` Worker, it would have
-    to come through `--settings` (inference, unmeasured). A bypassing `-p`
+    a dispatch's shell variables reach its `--bg` Worker only when its shell
+    started the supervisor, and then every later Worker too, it would have to
+    come through `--settings` (inference, unmeasured). A bypassing `-p`
     Lead dropped a held message 300 seconds after the hold (measured,
     #479). A background Worker with no terminal attached still held a
     message 330 seconds after its hold (measured, #479); the documentation
@@ -195,7 +203,8 @@ Measured (#479), on both pins:
   configuration directory starts its supervisor, and every later `--bg`
   Worker of that directory, from any Lead, inherits that first shell's
   environment, which included the Lead process's own. Each Worker carried
-  the first dispatch's markers, never its own dispatch's; a second Lead's
+  the first dispatch's markers. Those were the first Worker's own; a later
+  Worker did not get its own dispatch's. A second Lead's
   environment reached none of its Workers, which carried the first Lead's.
   No name filter applies: a variable named like a token passed exactly as a
   neutral one did. This refutes the earlier reading that a Worker receives
@@ -212,10 +221,10 @@ Measured (#479), on both pins:
 Inference, for real use: a Worker's credentials, such as a `GH_TOKEN`, are
 whatever the shell that first started the user's supervisor held, which may
 be another session's, another Project's or another checkout's `.envrc`, not
-the Lead's. A credential a Lead exports before dispatch never reaches its
-Worker, and a credential the supervisor holds reaches every Worker of every
-Lead. When a later supervisor takes a new shell's environment, after the
-supervisor exits, is unmeasured. A per-Worker credential would go through
+the Lead's. A credential a Lead exports before dispatch reaches its Worker only
+when that dispatch starts the supervisor, and a credential the supervisor holds
+reaches every Worker of every Lead. When a later supervisor takes a new shell's
+environment, after the supervisor exits, is unmeasured. A per-Worker credential would go through
 `--settings` `env`, ideally a settings file rather than inline JSON, which
 would put it on the command line.
 
@@ -297,8 +306,9 @@ would put it on the command line.
 
 1. **The supervisor's environment** (measured, #479;
    [above](#environment-and-credentials)). The Lead's identity does not
-   reach a Worker, but neither do the Lead's credentials or stamps; the
-   first shell to start the supervisor sets them for every Worker.
+   reach a Worker. Nor do the credentials or stamps a dispatch exports,
+   unless its shell is the first, which starts the supervisor: that shell sets
+   them for every Worker.
 2. **A Worker blocked on an ask waits for a person**, and Dashpot shows it
    `running` (measured, #479). The Lead sees `blocked` in
    `claude agents --json` but cannot answer.
