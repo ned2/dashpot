@@ -104,9 +104,13 @@ malformed record, duplicate Issue Identity, duplicate Issue Number, or read
 failure fails the whole new collection. Numbers are unique within the Project;
 gaps are valid and Dashpot does not allocate them while the source is
 read-only. The common Issue Source lifecycle then reports the last complete
-collection as stale when one exists, or unavailable otherwise. Diagnostics
-distinguish path, absence, permission, I/O, malformed syntax, profile,
-duplicate-identity, and duplicate-number failures.
+collection as stale when one exists, or unavailable otherwise. An open dashboard
+does the same for each page it has loaded, for its counts, and for the Issues it
+has resolved, as long as the Project's configuration has not changed. A command
+that runs once has no earlier collection. Diagnostics distinguish path, absence,
+permission, I/O, malformed syntax, profile, duplicate-identity, and
+duplicate-number failures. One about a document that is malformed, is not UTF-8,
+does not conform, or lies outside the Repository Anchor names its path.
 
 The executable input example is
 [`tests/fixtures/local-markdown/ISSUES.md`](../../tests/fixtures/local-markdown/ISSUES.md),

@@ -124,19 +124,21 @@ def test_default_query_lists_no_rows_for_only_closed_issues() -> None:
 
 
 def test_text_query_matches_catalogued_fields() -> None:
-    matching = issue(
-        "I_matching",
+    assigned = issue(
+        "I_assigned",
         "open",
+        number=1,
         title="Fix launch controls",
         assignees=["navigation-owner"],
     )
-    hidden = issue("I_hidden", "open", body="navigation-owner")
-    observed = workspace(matching, hidden)
+    described = issue("I_described", "open", number=2, body="Ask navigation-owner.")
+    hidden = issue("I_hidden", "open", number=3)
+    observed = workspace(assigned, described, hidden)
 
     result = issue_rows(observed, IssueListQuery(text="NAVIGATION-OWNER"))
 
-    assert result.summary.matched_issue_count == 1
-    assert [row.issue.id for row in result.rows] == ["I_matching"]
+    assert result.summary.matched_issue_count == 2
+    assert {row.issue.id for row in result.rows} == {"I_assigned", "I_described"}
 
 
 def test_text_query_matches_labels_like_the_tracker_feed() -> None:

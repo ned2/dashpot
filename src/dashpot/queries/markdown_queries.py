@@ -72,6 +72,9 @@ class MarkdownQuerySource(CachedQuerySource):
         self.config = config
         self.path = (self.root / config.issue_source.path).resolve()
         self.records: tuple[IssueProfile, ...] = ()
+        # The configuration the source was built with, and the one its file
+        # held when last read.
+        self.built_configuration = self.read_configuration = config.model_dump_json()
         self.issue_source = LocalMarkdownIssuesSource(
             self.root,
             project_id=config.project_id,
@@ -138,8 +141,11 @@ class MarkdownQuerySource(CachedQuerySource):
         """Read the documents once for both the revision and complete Profiles.
 
         The Issue Source reads them, so a refused collection fails here
-        with the same Diagnostic code an export reports for it.
+        with the same Diagnostic code an export reports for it. The
+        configuration is read before them, so that such a failure still knows
+        whether it changed.
         """
+        self.read_configuration = load_project_config(self.root).model_dump_json()
         documents = self.issue_source.read_documents()
         digest = hashlib.sha256()
         for document in documents:
@@ -150,8 +156,21 @@ class MarkdownQuerySource(CachedQuerySource):
         return self.context.model_copy(
             update={
                 "revision": digest.hexdigest(),
-                "configuration": load_project_config(self.root).model_dump_json(),
+                "configuration": self.read_configuration,
             }
+        )
+
+    @override
+    def last_known_context(self) -> SourceContext | None:
+        """The one context the source ever reads Issues under, whatever their revision.
+
+        ``None`` while the Project names another configuration: what was read
+        under the one the source was built with is then never shown as stale.
+        """
+        if self.read_configuration != self.built_configuration:
+            return None
+        return self.context.model_copy(
+            update={"configuration": self.built_configuration}
         )
 
     @override
@@ -168,7 +187,7 @@ class MarkdownQuerySource(CachedQuerySource):
         The Project Totals count the complete collection before the search is
         interpreted, so a search the source refuses still reports them.
         """
-        if context.configuration != self.config.model_dump_json():
+        if context.configuration != self.built_configuration:
             raise ValueError(
                 "Project source configuration changed; reopen the dashboard"
             )

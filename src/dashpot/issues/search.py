@@ -25,6 +25,7 @@ class IssueSearchField(StrEnum):
     MILESTONE = "milestone"
     TYPE = "type"
     TITLE = "title"
+    BODY = "body"
 
     def values(
         self, issue: IssueProfile, project: ProjectObservation
@@ -43,6 +44,8 @@ class IssueSearchField(StrEnum):
             return _optional_value(issue.milestone)
         if self is IssueSearchField.TYPE:
             return _optional_value(issue.issue_type)
+        if self is IssueSearchField.BODY:
+            return (issue.body,)
         return (issue.title,)
 
 

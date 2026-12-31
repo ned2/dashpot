@@ -212,6 +212,7 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
 
         self.assertEqual("unavailable", observation.status)
         self.assertEqual("markdown-path", observation.diagnostics[0].code)
+        self.assertIn("issues/linked.md", observation.diagnostics[0].message)
 
     def test_missing_source_is_not_an_empty_issue_collection(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
@@ -446,6 +447,27 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
         self.assertEqual((), observation.issues)
         self.assertEqual("markdown-malformed", observation.diagnostics[0].code)
         self.assertIn("issues/bad.md", observation.diagnostics[0].message)
+
+    def test_a_file_that_is_not_utf_8_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            issues = root / "issues"
+            issues.mkdir()
+            document = local_document(issue_id="I_bad", reference="bad", title="Café")
+            (issues / "bad.md").write_bytes(document.encode("latin-1"))
+            source = LocalMarkdownIssuesSource(
+                root, issues_path=Path("issues"), project_id=PROJECT_ID
+            )
+
+            observation = source.refresh()
+            # Its own slug reads the one file first, then refuses alike.
+            with self.assertRaises(IssueSourceRefreshError) as caught:
+                source.find(parse_issue_hint("bad"))
+
+        self.assertEqual("markdown-malformed", observation.diagnostics[0].code)
+        self.assertEqual("markdown-malformed", caught.exception.code)
+        for message in (observation.diagnostics[0].message, str(caught.exception)):
+            self.assertIn("issues/bad.md: Local Issue is not valid UTF-8", message)
 
     def test_body_preserves_nested_markdown(self) -> None:
         body = "\n".join(

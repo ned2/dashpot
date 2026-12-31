@@ -174,18 +174,17 @@ def read_local_issue_documents(
         )
         documents: list[LocalIssueDocument] = []
         for document_path in paths:
+            relative_path = document_path.relative_to(anchor).as_posix()
             if not document_path.resolve().is_relative_to(anchor):
                 raise IssueSourceRefreshError(
                     "markdown-path",
-                    "Local Issue files must stay inside the Repository Anchor",
+                    f"{relative_path}: Local Issue files must stay inside the "
+                    "Repository Anchor",
                 )
-            relative_path = document_path.relative_to(anchor).as_posix()
             content = document_path.read_bytes()
             try:
                 issue = parse_local_markdown_issue(
-                    content.decode("utf-8"),
-                    project_id=project_id,
-                    path=relative_path,
+                    _decoded(content), project_id=project_id, path=relative_path
                 )
             except LocalMarkdownIssueError as exc:
                 raise LocalMarkdownIssueError(
@@ -196,13 +195,19 @@ def read_local_issue_documents(
         raise IssueSourceRefreshError(exc.code, str(exc)) from exc
     except PermissionError as exc:
         raise IssueSourceRefreshError("markdown-permission", str(exc)) from exc
-    except UnicodeError as exc:
-        raise IssueSourceRefreshError("markdown-malformed", str(exc)) from exc
     except FileNotFoundError as exc:
         raise IssueSourceRefreshError("markdown-not-found", str(exc)) from exc
     except OSError as exc:
         raise IssueSourceRefreshError("markdown-io", str(exc)) from exc
     return tuple(documents)
+
+
+def _decoded(content: bytes) -> str:
+    """Decode one document's bytes, refusing them as malformed when not UTF-8."""
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise LocalMarkdownIssueError(f"Local Issue is not valid UTF-8: {exc}") from exc
 
 
 def _collected(documents: tuple[LocalIssueDocument, ...]) -> CollectedIssues:

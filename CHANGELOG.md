@@ -36,6 +36,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   for GitHub's rate limit. `dashpot init --markdown` says when the directory
   does not exist yet, and the `dashpot-execute-issues` skill stops when the
   Project's Issues are not on GitHub.
+- Keep a Local Markdown Project's Issues on show when one of its files is bad.
+  An open dashboard keeps the Issues and counts it last loaded, marked stale,
+  where it used to empty the Issues pane, and the Diagnostic names the file even
+  when it is not valid UTF-8. Searching such a Project now also finds text in an
+  Issue's body.
 - See every Open Blocker of a Local Issue in the Issue view, including one that
   only the blocking Issue's file names.
 - See which OpenCode or Claude Code session waits for you to answer a

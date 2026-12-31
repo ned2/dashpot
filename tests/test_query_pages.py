@@ -297,6 +297,31 @@ def test_markdown_searches_apostrophes_backslashes_and_open_quotes(
     assert [issue.number for issue in page.issues] == [4]
 
 
+def test_markdown_searches_the_body_of_an_issue(tmp_path):
+    source = markdown(tmp_path)
+    (tmp_path / "issues" / "4.md").write_text(
+        local_issue_document(
+            issue_id="I_4",
+            number=4,
+            reference="four",
+            title="Four",
+            body="Notes.\n\n## Cause\n\nThe Pilot light\nwent out.",
+        )
+    )
+
+    def found(query: str) -> list[int]:
+        return [
+            issue.number
+            for issue in source.query_page(QueryRequest(query=query)).page.issues
+        ]
+
+    # As in every other field: any case, a quoted phrase, and each term
+    # wherever it occurs.
+    for query in ("pilot", '"pilot light"', "four pilot", "pilot sort:created"):
+        assert found(query) == [4]
+    assert found("pilot absent") == []
+
+
 def test_markdown_refuses_a_sort_it_cannot_answer(tmp_path):
     page = markdown(tmp_path).query_page(QueryRequest(query="sort:comments")).page
 
@@ -1291,13 +1316,200 @@ def test_markdown_judges_a_page_against_blockers_outside_it(tmp_path):
     )
 
 
-def test_markdown_source_that_cannot_observe_has_no_last_good_page(tmp_path):
+def _break_markdown(tmp_path: Path) -> Path:
+    """Add a file that is not a Local Issue, and say where, to be removed again."""
+    bad = tmp_path / "issues" / "README.md"
+    bad.write_text("# r\n")
+    return bad
+
+
+def test_a_bad_file_keeps_the_last_local_issues_and_totals_stale(tmp_path):
     source = markdown(tmp_path)
-    assert source.query_page(QueryRequest()).page.status == "fresh"
+    good = source.query_page(QueryRequest())
+    (resolved,) = source.resolve_identities(["I_1"])
+    bad = _break_markdown(tmp_path)
+
+    # A failure repeated by every refresh keeps the same last good load.
+    for _ in range(2):
+        failed = source.query_page(QueryRequest())
+        (issue,) = source.resolve_identities(["I_1"])
+        for observed in (failed.page, failed.totals, issue):
+            assert observed.status == "stale"
+            [diagnostic] = observed.diagnostics
+            assert diagnostic.code == "markdown-malformed"
+            assert "issues/README.md" in diagnostic.message
+        assert failed.page.issues == good.page.issues
+        assert failed.page.matched_count == 3
+        assert failed.page.last_good_at == good.page.last_good_at
+        assert (failed.totals.open_count, failed.totals.closed_count) == (3, 0)
+        assert issue.issue == resolved.issue
+
+    bad.unlink()
+    mended = source.query_page(QueryRequest())
+    (issue,) = source.resolve_identities(["I_1"])
+    for observed in (mended.page, mended.totals, issue):
+        assert (observed.status, observed.diagnostics) == ("fresh", ())
+
+
+def test_a_bad_file_leaves_no_issues_without_a_good_load_before_it(tmp_path):
+    source = markdown(tmp_path)
+    _break_markdown(tmp_path)
+
+    observation = source.query_page(QueryRequest())
+    (issue,) = source.resolve_identities(["I_1"])
+
+    for observed in (observation.page, observation.totals, issue):
+        assert observed.status == "unavailable"
+        assert "issues/README.md" in observed.diagnostics[0].message
+    assert observation.totals.open_count is None
+
+
+@pytest.mark.parametrize(
+    "asked",
+    [
+        QueryRequest(query="Issue"),
+        QueryRequest(ordering="number:desc"),
+        QueryRequest(state="all"),
+        QueryRequest(page_size=2),
+    ],
+)
+def test_a_bad_file_never_answers_one_request_with_the_issues_of_another(
+    tmp_path, asked
+):
+    source = markdown(tmp_path)
+    source.query_page(QueryRequest())
+    _break_markdown(tmp_path)
+
+    observation = source.query_page(asked)
+
+    assert observation.page.status == "unavailable"
+    # The totals count the whole Project whatever the page asked.
+    assert observation.totals.status == "stale"
+    assert observation.totals.open_count == 3
+
+
+def test_a_bad_file_keeps_the_last_page_loaded_before_other_edits(tmp_path):
+    source = markdown(tmp_path)
+    first = source.query_page(QueryRequest()).page
+    source.resolve_identities(["I_1"])
+    markdown_issue(tmp_path / "issues", 4)
+    # Only the search and the other identity load the edited files.
+    source.query_page(QueryRequest(query="Issue"))
+    source.resolve_identities(["I_4"])
+    _break_markdown(tmp_path)
+
+    failed = source.query_page(QueryRequest())
+    (issue,) = source.resolve_identities(["I_1"])
+
+    assert (failed.page.status, failed.page.issues) == ("stale", first.issues)
+    assert failed.page.last_good_at == first.last_good_at
+    assert (failed.totals.status, failed.totals.open_count) == ("stale", 4)
+    assert issue.status == "stale" and issue.issue is not None
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_local_continuation_outlives_a_bad_file_but_not_an_edit(tmp_path, edited):
+    source = markdown(tmp_path)
+    first = source.query_page(QueryRequest(page_size=1)).page
+    onward = QueryRequest(page_size=1, cursor=first.next_cursor)
+    second = source.query_page(onward).page
+    bad = _break_markdown(tmp_path)
+
+    failed = source.query_page(onward).page
+    assert (failed.status, failed.issues) == ("stale", second.issues)
+    # Each page of one request keeps its own Issues.
+    restarted = source.query_page(QueryRequest(page_size=1)).page
+    assert (restarted.status, restarted.issues) == ("stale", first.issues)
+
+    bad.unlink()
+    if edited:
+        markdown_issue(tmp_path / "issues", 4)
+        with pytest.raises(InvalidContinuation):
+            source.query_page(onward)
+    else:
+        assert source.query_page(onward).page.status == "fresh"
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"issue_source": {"kind": "markdown", "path": "elsewhere"}},
+        {"display_label": "Edited"},
+        {"project_id": "9f1f2d57-8f0e-4b39-9d3c-1f0d3a7a5c11"},
+    ],
+    ids=["directory", "label", "project"],
+)
+@pytest.mark.parametrize("loaded_since", [False, True])
+def test_a_bad_file_under_a_changed_configuration_keeps_nothing(
+    tmp_path, change, loaded_since
+):
+    source = markdown(tmp_path)
+    configured: dict[str, Any] = {
+        "project_id": PROJECT_ID,
+        "repository_id": REPOSITORY_ID,
+        "issue_source": {"kind": "markdown", "path": "issues"},
+    }
+    source.query_page(QueryRequest())
+    source.resolve_identities(["I_1"])
+    write_project_config(tmp_path, **{**configured, **change})
+    if loaded_since:
+        source.query_page(QueryRequest())
+        source.resolve_identities(["I_1"])
+    _break_markdown(tmp_path)
+
+    observation = source.query_page(QueryRequest())
+    (issue,) = source.resolve_identities(["I_1"])
+    for observed in (observation.page, observation.totals, issue):
+        assert observed.status == "unavailable"
+    assert not observation.page.issues and issue.issue is None
+
+    # Restored, the configuration names the Issues that were loaded under it.
+    write_project_config(tmp_path, **configured)
+    restored = source.query_page(QueryRequest())
+    assert restored.page.status == restored.totals.status == "stale"
+    assert len(restored.page.issues) == 3
+
+
+def test_a_bad_file_leaves_another_local_project_fresh(tmp_path):
+    broken_root, other_root = tmp_path / "broken", tmp_path / "other"
+    for root in (broken_root, other_root):
+        root.mkdir()
+    broken, other = markdown(broken_root), markdown(other_root)
+    (other_root / "issues" / "3.md").unlink()
+    broken.query_page(QueryRequest())
+    other.query_page(QueryRequest())
+    _break_markdown(broken_root)
+
+    failed = broken.query_page(QueryRequest())
+    unaffected = other.query_page(QueryRequest())
+
+    assert (failed.page.status, failed.totals.open_count) == ("stale", 3)
+    assert (unaffected.page.status, unaffected.totals.open_count) == ("fresh", 2)
+    assert unaffected.page.diagnostics == ()
+
+
+def test_an_unreadable_configuration_keeps_the_last_local_issues_stale(tmp_path):
+    source = markdown(tmp_path)
+    good = source.query_page(QueryRequest()).page
+    (tmp_path / ".dashpot" / "config.json").write_text("{")
+
+    failed = source.query_page(QueryRequest())
+
+    assert (failed.page.status, failed.page.issues) == ("stale", good.issues)
+    assert failed.totals.status == "stale"
+
+
+def test_a_missing_directory_keeps_the_last_local_issues_stale(tmp_path):
+    source = markdown(tmp_path)
+    good = source.query_page(QueryRequest()).page
     for path in (tmp_path / "issues").iterdir():
         path.unlink()
     (tmp_path / "issues").rmdir()
-    assert source.query_page(QueryRequest()).page.status == "unavailable"
+
+    failed = source.query_page(QueryRequest()).page
+
+    assert (failed.status, failed.issues) == ("stale", good.issues)
+    assert failed.diagnostics[0].code == "markdown-not-found"
 
 
 def _refuse_markdown_collection(tmp_path, refusal) -> OSError | None:
