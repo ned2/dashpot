@@ -5,6 +5,19 @@ date: 2027-01-01
 
 # Warn when a Codex launch drops the user's own permissions profile
 
+**Note, 2027-01-01.** The preflight now reads a fourth key, the profile file's
+`sandbox_mode`, and also warns in the case that the consequences below name as
+unread: a profile file that sets it without `default_permissions` selects
+Codex's legacy sandbox and drops the user's profile. Codex takes the selector
+from the highest configuration layer that sets either key, and within one layer
+`default_permissions` wins, so a file that sets both is judged by
+`default_permissions` as before. Only whether the key is set is kept, never its
+value. There is no warning for a value Codex does not have, since Codex refuses
+such a launch. A run of Codex 0.180.0 with a synthetic configuration agreed:
+under each of the three modes a file that the user's profile denies could be
+read, and with both keys set and that profile selected or extended it could not
+([#998](https://github.com/ned2/dashpot/issues/998)).
+
 A user's Codex configuration can select a permissions profile of their own
 with `default_permissions`. A launch profile that selects another one runs
 without theirs, deny rules included, unless it extends it.

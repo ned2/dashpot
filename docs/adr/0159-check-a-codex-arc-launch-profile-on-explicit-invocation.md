@@ -8,7 +8,8 @@ amended-by: 0175-ask-codex-whether-it-runs-the-registered-hooks.md, 0221-never-r
 
 Amended by [ADR 0257](0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md):
 the command now reads the names of permissions profiles from the user's two
-Codex configuration files, and may print them in a warning.
+Codex configuration files, and may print them in a warning. It also reads
+whether the profile file sets `sandbox_mode`.
 
 Starting an Arc exposes missing directory grants, gate-cache variables,
 Git transport and GitHub authentication one failure at a time.

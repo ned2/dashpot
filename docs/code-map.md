@@ -49,7 +49,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | | [`cli/preflight.py`](../src/dashpot/cli/preflight.py) | `dashpot preflight codex`: report an operator-written launch profile's capabilities and remedies. |
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
-| | [`preflight_permissions.py`](../src/dashpot/preflight_permissions.py) | Tells whether a launch profile drops the user's own Codex permissions profile, reading only profile names from two files. |
+| | [`preflight_permissions.py`](../src/dashpot/preflight_permissions.py) | Tells whether a launch profile drops the user's own Codex permissions profile, reading only profile names, and whether `sandbox_mode` is set, from two files. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
 | Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook that reports an event runs: reads one hook event from standard input and publishes it. |
 | Composition | [`composition.py`](../src/dashpot/composition.py) | Builds the collector and Query Sources for an entry point, and composes Cleanup's preview, selection and execution into a report. |

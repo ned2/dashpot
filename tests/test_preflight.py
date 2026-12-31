@@ -326,6 +326,27 @@ def warnings_for(
             'default_permissions = "arc"\n[permissions.arc]\n',
             id="users-default-is-built-in",
         ),
+        pytest.param(
+            'default_permissions = ":workspace"\n',
+            'sandbox_mode = "danger-full-access"\n',
+            id="legacy-sandbox-over-a-built-in",
+        ),
+        pytest.param(
+            'sandbox_mode = "read-only"\n' + OWN,
+            "[shell_environment_policy.set]\n",
+            id="only-the-users-file-sets-a-sandbox-mode",
+        ),
+        pytest.param(
+            OWN,
+            'sandbox_mode = "workspace-write"\ndefault_permissions = "mine"\n',
+            id="sets-both-keys-and-is-the-users",
+        ),
+        pytest.param(
+            OWN,
+            'sandbox_mode = "workspace-write"\ndefault_permissions = "arc"\n'
+            '[permissions.arc]\nextends = "mine"\n',
+            id="sets-both-keys-and-extends-the-users",
+        ),
     ],
 )
 def test_a_launch_that_keeps_the_users_permissions_profile_has_no_warning(
@@ -362,6 +383,13 @@ def test_a_launch_that_keeps_the_users_permissions_profile_has_no_warning(
             ":danger-full-access",
             id="is-a-built-in",
         ),
+        pytest.param(
+            OWN,
+            'sandbox_mode = "read-only"\ndefault_permissions = "arc"\n'
+            "[permissions.arc]\n",
+            "arc",
+            id="sets-both-keys-and-replaces-it",
+        ),
     ],
 )
 def test_a_launch_that_drops_the_users_permissions_profile_warns_by_name(
@@ -371,6 +399,43 @@ def test_a_launch_that_drops_the_users_permissions_profile_warns_by_name(
     assert warning.name == "permissions-profile"
     assert f"{selected!r}, which does not extend 'mine'" in warning.detail
     assert "extends 'mine'" in warning.remedy
+    assert "SECRET" not in warning.model_dump_json()
+
+
+@pytest.mark.parametrize("mode", ["read-only", "workspace-write", "danger-full-access"])
+def test_a_sandbox_mode_alone_drops_the_users_permissions_profile_and_is_not_named(
+    tmp_path, monkeypatch, mode
+):
+    (warning,) = warnings_for(
+        tmp_path, monkeypatch, OWN, f'sandbox_mode = "{mode}"\n[permissions.arc]\n'
+    )
+    assert warning.name == "permissions-profile"
+    assert "selects Codex's legacy sandbox" in warning.detail
+    assert "The rules of 'mine'" in warning.detail
+    assert "default_permissions to 'mine'" in warning.remedy
+    shown = warning.model_dump_json()
+    assert mode not in shown
+    assert "SECRET" not in shown
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        pytest.param("", id="sandbox-mode-alone"),
+        pytest.param(
+            'default_permissions = "arc"\n[permissions.arc]\n', id="both-keys"
+        ),
+    ],
+)
+def test_a_users_sandbox_mode_that_the_profile_file_replaces_does_not_silence_the_warning(
+    tmp_path, monkeypatch, profile
+):
+    # Codex refuses this value only where nothing replaces it.
+    config = 'sandbox_mode = "SECRET-MODE"\n' + OWN
+    (warning,) = warnings_for(
+        tmp_path, monkeypatch, config, 'sandbox_mode = "read-only"\n' + profile
+    )
+    assert "The rules of 'mine'" in warning.detail
     assert "SECRET" not in warning.model_dump_json()
 
 
@@ -399,6 +464,8 @@ def test_a_launch_that_drops_the_users_permissions_profile_warns_by_name(
         pytest.param(OWN, "x = " + "[" * 100_000, id="nested-too-deep"),
         pytest.param(OWN, "default_permissions = \n", id="not-toml"),
         pytest.param(OWN, "default_permissions = 1\n", id="not-a-name"),
+        pytest.param(OWN, 'sandbox_mode = "nope"\n', id="unknown-sandbox-mode"),
+        pytest.param(OWN, "sandbox_mode = []\n", id="not-a-sandbox-mode"),
         pytest.param(
             OWN,
             'default_permissions = "arc"\npermissions.arc = 1\n',
@@ -463,19 +530,35 @@ def test_an_unqualified_release_is_not_judged_by_the_qualified_ones_rules(
     assert report.warnings == ()
 
 
+# A quoted key can hold an escape sequence, which must not reach a terminal.
+REPLACES = (
+    'default_permissions = "arc\\u001b[2J"\n'
+    '[permissions."arc\\u001b[2J".filesystem]\n"/SECRET-GRANT" = "write"\n'
+)
+
+
 @pytest.mark.parametrize("json_output", [False, True])
 @pytest.mark.parametrize("passed", [False, True])
+@pytest.mark.parametrize(
+    "profile,shown",
+    [
+        pytest.param(
+            REPLACES, "'arc\\x1b[2J', which does not extend 'mine'", id="replaces-it"
+        ),
+        pytest.param(
+            'sandbox_mode = "danger-full-access"\n',
+            "legacy sandbox, since the profile file sets sandbox_mode",
+            id="legacy-sandbox",
+        ),
+    ],
+)
 def test_a_warning_is_reported_by_name_only_and_leaves_the_exit_status_alone(
-    tmp_path, monkeypatch, capsys, json_output, passed
+    tmp_path, monkeypatch, capsys, json_output, passed, profile, shown
 ):
     codex_home, state = tmp_path / "home", tmp_path / "state"
     codex_home.mkdir()
     (codex_home / "config.toml").write_text(OWN)
-    # A quoted key can hold an escape sequence, which must not reach a terminal.
-    (codex_home / "arc.config.toml").write_text(
-        'default_permissions = "arc\\u001b[2J"\n'
-        '[permissions."arc\\u001b[2J".filesystem]\n"/SECRET-GRANT" = "write"\n'
-    )
+    (codex_home / "arc.config.toml").write_text(profile)
     # The real runner starts this stand-in for Codex, so that the Event Log
     # records its commands.
     bin_directory = tmp_path / "bin"
@@ -497,8 +580,8 @@ def test_a_warning_is_reported_by_name_only_and_leaves_the_exit_status_alone(
     args = ["preflight", "codex", "--profile", "arc"]
     assert cli.main([*args, "--json"] if json_output else args) == (0 if passed else 2)
 
-    output = capsys.readouterr().out
-    shown = "'arc\\x1b[2J', which does not extend 'mine'"
+    captured = capsys.readouterr()
+    output = captured.out
     if json_output:
         (warning,) = json.loads(output)["warnings"]
         assert warning["name"] == "permissions-profile"
@@ -508,10 +591,14 @@ def test_a_warning_is_reported_by_name_only_and_leaves_the_exit_status_alone(
         assert "warning: permissions-profile: " in output
         assert shown in output
     assert "\x1b" not in output
-    assert "SECRET" not in output
+    for value in ("SECRET", "danger-full-access"):
+        assert value not in output + captured.err
     recorded = written_text(state / "dashpot" / "events")
     assert "codex" in recorded
-    for value in ("SECRET", "mine", "permissions-profile", "does not extend"):
+    for value in (
+        *("SECRET", "mine", "permissions-profile", "does not extend"),
+        *("danger-full-access", "sandbox_mode"),
+    ):
         assert value not in recorded
 
 
