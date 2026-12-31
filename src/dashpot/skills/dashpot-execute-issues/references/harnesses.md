@@ -646,9 +646,9 @@ approval policy whether a refused command may ask.
   <APPROVAL_POLICY>'` and exits before starting (seen with Codex 0.162.1,
   not measured), so drop the `-a` option when the user chooses it.
 
-Of the sandbox grant above, these are not measured: `gh` under it against
-GitHub itself, and macOS, where Codex sandboxes with Seatbelt rather than
-bubblewrap.
+Of the sandbox grant above, these are not measured: `gh` under the profile
+file's grant, `gh` against GitHub itself, and macOS, where Codex sandboxes with
+Seatbelt rather than bubblewrap.
 
 The 0.162.0 fixture also measures a strict Guardian stop. Report
 its user-confirmation guidance and wait for explicit confirmation before

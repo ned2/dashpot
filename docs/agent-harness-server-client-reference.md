@@ -1752,11 +1752,10 @@ port, behind a loopback proxy that let nothing else through, because `gh`
 2.108.0 looks up a request's token by the host's name without its port, and so
 does not find a login stored under `host:port` (source, and seen in a dry run).
 So Git's words for the failed connection name that proxy, and would differ for
-github.com. The own-client cases started
-a new session with the sandbox options of the execute-issues skill's resume
-command; they did not resume one. Not measured: GitHub itself, macOS, another
-keyring, a locked keyring, `gh` renewing a login, and a Lead launched with a
-named permissions profile.
+github.com. The own-client cases started a new session with the sandbox options
+of the execute-issues skill's resume command; they did not resume one. Not
+measured: GitHub itself, macOS, another keyring, a locked keyring, `gh` renewing
+a login, and a Lead launched with a named permissions profile.
 
 ```bash
 node scripts/experiments/codex-862/verify.mjs docs/spikes/measurements/issue-862-codex-trace.jsonl

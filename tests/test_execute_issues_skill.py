@@ -388,8 +388,8 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     assert "was not measured in the retained 0.160.0 experiments" in codex
     assert "ask the user to run the arc without it" not in codex
     assert (
-        "Of the sandbox grant above, these are not measured: `gh` under it against "
-        "GitHub itself, and macOS"
+        "Of the sandbox grant above, these are not measured: `gh` under the "
+        "profile file's grant, `gh` against GitHub itself, and macOS"
     ) in codex
     assert "macOS, where Codex sandboxes with Seatbelt" in codex
     # Issue #671: the preflight reports every failure with one remedy, and
