@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-26
-amended-by: 0003-prefer-project-local-dashpot-state.md
+amended-by: 0003-prefer-project-local-dashpot-state.md, 0259-read-local-issues-from-the-main-working-tree.md
 ---
 
 # Own the Project and Issue model
@@ -82,3 +82,6 @@ clones require separate anchors.
   read implicitly; migration will be an explicit future workflow.
 - Named Workspaces earn their place only as saved Project groupings; worktree
   state and target diagnostics remain runtime observations.
+- Amended by [ADR 0259](0259-read-local-issues-from-the-main-working-tree.md):
+  the Repository's main working tree, not the configured anchor, is
+  authoritative for Local Issues.

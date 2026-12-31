@@ -16,6 +16,7 @@ from pydantic import (
 )
 
 from ..core.errors import DashpotError
+from ..core.git import Git
 from ..core.pydantic import (
     ConfigModel,
     NonBlankString,
@@ -23,6 +24,7 @@ from ..core.pydantic import (
     translate_validation_error,
 )
 from ..core.state_paths import PROJECT_CONFIG_PATH
+from ..core.worktree_paths import main_working_tree
 
 # The configuration's path as text, for a message or a path within a commit.
 PROJECT_CONFIG_NAME = PROJECT_CONFIG_PATH.as_posix()
@@ -189,3 +191,33 @@ def parse_project_config(text: str, path: Path) -> ProjectConfig:
         )
         raise ProjectConfigError(f"{path} {message.lstrip()}") from exc
     return config
+
+
+def local_issue_checkout(root: Path, git: Git) -> Path:
+    """The checkout whose files are the Local Issues of the Project at ``root``.
+
+    A Repository has one copy, in its main working tree, which every Worktree
+    reads. Only where Git can name no main working tree does a Worktree read
+    its own files. Every reader asks here
+    ([ADR 0259](../../../docs/adr/0259-read-local-issues-from-the-main-working-tree.md)).
+    """
+    return main_working_tree(root, git) or root
+
+
+def require_local_issues(
+    config: ProjectConfig, checkout: Path, project_id: str
+) -> LocalMarkdownIssueSourceConfig:
+    """The Local Issues the configuration at ``checkout`` declares for a Project.
+
+    Refused where it declares none: the main working tree can be on a Branch
+    that configures another Project, or takes its Issues from GitHub.
+    """
+    source = config.issue_source
+    if config.project_id != project_id or not isinstance(
+        source, LocalMarkdownIssueSourceConfig
+    ):
+        raise ProjectConfigError(
+            f"Local Issues are read from {checkout}, whose {PROJECT_CONFIG_NAME} "
+            f"declares none for the Project {project_id}"
+        )
+    return source

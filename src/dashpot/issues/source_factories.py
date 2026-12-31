@@ -17,6 +17,9 @@ from ..project.project_config import (
     GitHubIssueSourceConfig,
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
+    load_project_config,
+    local_issue_checkout,
+    require_local_issues,
 )
 from .issue_sources import IssueSource
 
@@ -51,8 +54,9 @@ def build_issue_source(
 ) -> IssueSource:
     """Build the Issue Source the Project's configuration declares.
 
-    ``git`` reuses a caller's adapter for the origin-remote check instead of
-    probing again. Each kind's module loads when it is the one configured.
+    ``git`` reuses a caller's adapter, for the origin-remote check and to find
+    the checkout Local Issues are read from. Each kind's module loads when it
+    is the one configured.
     """
     check_issue_source(root, config, git=git)
     if isinstance(config.issue_source, GitHubIssueSourceConfig):
@@ -67,10 +71,16 @@ def build_issue_source(
     if isinstance(config.issue_source, LocalMarkdownIssueSourceConfig):
         from .local_markdown_issues import LocalMarkdownIssuesSource
 
+        adapter = git if git is not None else Git(root, timeout)
+        checkout = local_issue_checkout(root, adapter)
+        # Which files are the Issues is read where the files are.
+        declared = config if checkout == root else load_project_config(checkout)
         return LocalMarkdownIssuesSource(
-            root,
+            checkout,
             project_id=config.project_id,
-            issues_path=Path(config.issue_source.path),
+            issues_path=Path(
+                require_local_issues(declared, checkout, config.project_id).path
+            ),
         )
     raise RuntimeError(  # pragma: no cover - exhaustive guard for future kinds.
         "unsupported configured Issue Source"

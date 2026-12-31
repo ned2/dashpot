@@ -27,6 +27,7 @@ from .project_config import (
     IssueSourceConfig,
     LocalMarkdownIssueSourceConfig,
     ProjectConfig,
+    local_issue_checkout,
 )
 
 # Printed for every Local Markdown Project created without the key: Dashpot does
@@ -70,6 +71,7 @@ def initialize_project(
     if config_path.is_file():
         raise InitError(f"already configured: {config_path}")
     declared: dict[str, object] = {}
+    issues_checkout = root
     if markdown_path is not None:
         try:
             issue_source: IssueSourceConfig = LocalMarkdownIssueSourceConfig(
@@ -77,6 +79,7 @@ def initialize_project(
             )
         except ValidationError as exc:
             raise InitError(f"--markdown {describe_validation_error(exc)}") from exc
+        issues_checkout = local_issue_checkout(root, adapter)
         repository_id = f"repository:{uuid.uuid4()}"
         display_label = root.name
         if pull_requests is not None:
@@ -129,11 +132,19 @@ def initialize_project(
             f"cannot write Project configuration {config_path}: {failure_text(exc)}"
         ) from exc
     messages = [f"created {config_path}"]
-    if markdown_path is not None and not (root / markdown_path).exists():
+    elsewhere = f" in {issues_checkout}" if issues_checkout != root else ""
+    if elsewhere:
         messages.append(
-            f"{markdown_path} does not exist yet; create it as a directory of "
-            "Local Issue Markdown files, or as one such file: until then the "
-            "Project's Issues are unavailable"
+            f"Local Issues are read from {issues_checkout}, which must have the "
+            f"same {PROJECT_CONFIG_NAME}: copy this one there, or replace this "
+            "one with the one it has; until then the Project's Issues are "
+            "unavailable"
+        )
+    if markdown_path is not None and not (issues_checkout / markdown_path).exists():
+        messages.append(
+            f"{markdown_path} does not exist yet{elsewhere}; create it as a "
+            "directory of Local Issue Markdown files, or as one such file: until "
+            "then the Project's Issues are unavailable"
         )
     if markdown_path is not None and pull_requests is None:
         messages.append(PULL_REQUEST_SOURCE_HINT)

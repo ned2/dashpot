@@ -8,9 +8,8 @@ predates ``.dashpot/config.json``; nothing talks to the network.
 from __future__ import annotations
 
 import json
-import os
 import shlex
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -19,12 +18,9 @@ import pytest
 from dashpot.core.commands import CommandError, CommandResult, run_command
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.git import MUTATION_TIMEOUT, Git, GitError
-from dashpot.core.issue_profile import IssueProfile
 from dashpot.issues.issue_resolution import show_issue
-from dashpot.issues.local_markdown_issues import parse_local_markdown_issue
 from dashpot.project.settings import Settings, SettingsError
 from dashpot.repository.cleanup import SUB_AGENT_SCOPE, CleanupError
-from dashpot.repository.worktrees import base_issue
 from dashpot.repository.worktrees import create as worktrees
 from dashpot.repository.worktrees.create import (
     WorktreeCreateError,
@@ -541,379 +537,47 @@ def test_base_configuring_another_project_is_refused(tmp_path: Path) -> None:
     assert "different Project" in plan.refusals[0]
 
 
-# --- Base without the Local Issue ----------------------------------------------
+# --- What the base has to hold --------------------------------------------------
 
 
-NEW_ISSUE = {
-    "new.md": {"issue_id": "I_40", "number": 40, "reference": "new", "title": "New"}
-}
-
-
-def commit_all(root: Path, message: str = "change") -> str:
-    """Commit everything in the checkout and return the commit."""
-    git(root, "add", "-A")
-    git(root, "commit", "-q", "-m", message)
-    return git(root, "rev-parse", "HEAD")
-
-
-def configure_source(root: Path, source: dict[str, str]) -> None:
-    (root / ".dashpot" / "config.json").write_text(
-        json.dumps({**CONFIG, "issueSource": source})
-    )
-
-
-def assert_nothing_created(tmp_path: Path, root: Path) -> None:
-    assert worktree_paths(root) == [str(root)]
-    assert local_branches(root) == {"main"}
-    assert not (tmp_path / "p" / "sim.worktrees").exists()
-
-
-@pytest.mark.parametrize("dry_run", [False, True])
-@pytest.mark.parametrize("committed", [False, True])
-def test_a_base_without_the_local_issue_is_refused(
-    tmp_path: Path, committed: bool, dry_run: bool
+@pytest.mark.parametrize("kind", ["markdown", "github"])
+def test_the_base_is_read_for_its_configuration_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     root = sim(tmp_path)
-    write_issues(root, NEW_ISSUE)
-    if committed:
-        commit_all(root)
-    refs = git(root, "for-each-ref")
-
-    plan = create(root, "new", dry_run=dry_run)
-
-    commit = git(root, "rev-parse", "origin/main")
-    assert plan.created is False
-    assert plan.refusals == (
-        f"base refs/remotes/origin/main ({commit[:12]}) does not hold Local Issue "
-        "new (I_40): no document of issues there has its identity, and a session "
-        "there could never opt into its work; commit and push the Issue, or choose "
-        "a --base that holds it",
-    )
-    assert worktree_plan_document(plan)["refusals"] == list(plan.refusals)
-    assert git(root, "for-each-ref") == refs
-    assert_nothing_created(tmp_path, root)
-
-
-@pytest.mark.parametrize("form", ["branch", "commit"])
-def test_an_unpushed_local_issue_is_held_by_a_base_that_has_it(
-    tmp_path: Path, form: str
-) -> None:
-    root = sim(tmp_path)
-    write_issues(root, NEW_ISSUE)
-    commit = commit_all(root)
-
-    plan = create(root, "new", base="main" if form == "branch" else commit)
-
-    assert plan.refusals == ()
-    assert show_issue(Path(plan.path), "new").id == "I_40"
-
-
-def test_an_explicit_base_without_the_local_issue_is_refused_by_name(
-    tmp_path: Path,
-) -> None:
-    root = sim(tmp_path)
-    old = git(root, "rev-parse", "HEAD")
-    write_issues(root, NEW_ISSUE)
-    commit_all(root)
-
-    plan = create(root, "new", base=old)
-
-    assert len(plan.refusals) == 1
-    assert plan.refusals[0].startswith(f"base {old} ({old[:12]}) does not hold")
-
-
-def test_a_local_issue_is_found_at_the_base_by_identity_alone(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    documents = root / "issues"
-    (documents / "sub").mkdir()
-    (documents / "worktree-protocol.md").rename(documents / "sub" / "renamed.md")
-    renumbered = {"issue_id": "I_35", "number": 70, "reference": "moved", "title": "M"}
-    successor = {**WORKTREE_PROTOCOL_ISSUES["worktree-protocol.md"], "issue_id": "I_99"}
-    # The renamed document is found though its number and Reference changed too.
-    assert create(root, dry_run=True).refusals == ()
-    write_issues(root, {"sub/renamed.md": renumbered})
-    assert create(root, "moved", dry_run=True).refusals == ()
-
-    # Another Issue then takes the path, number and Reference the base gives it.
-    write_issues(root, {"worktree-protocol.md": successor})
-
-    for hint in ("35", "worktree-protocol"):
-        (refusal,) = create(root, hint, dry_run=True).refusals
-        assert "does not hold Local Issue worktree-protocol (I_99)" in refusal
-
-
-def test_a_base_without_the_issue_directory_is_refused(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "bare-config")
-    git(root, "rm", "-q", "-r", "issues")
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    plan = create(root, base="bare-config")
-
-    assert len(plan.refusals) == 1
-    assert "does not hold Local Issue worktree-protocol (I_35)" in plan.refusals[0]
-
-
-@pytest.mark.parametrize("path", ["docs/issues", "docs/issues/", "ISSUE.md", "."])
-def test_the_bases_own_issue_path_is_read(tmp_path: Path, path: str) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "elsewhere")
-    if path == ".":
-        # Every Markdown file is then a document.
-        git(root, "rm", "-q", "README.md")
-    elif path == "ISSUE.md":
-        git(root, "mv", "issues/worktree-protocol.md", path)
-    else:
-        (root / "docs").mkdir()
-        git(root, "mv", "issues", "docs/issues")
-    configure_source(root, {"kind": "markdown", "path": path})
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    plan = create(root, base="elsewhere")
-
-    assert plan.refusals == ()
-    assert show_issue(Path(plan.path), "35").id == "I_35"
-
-
-def test_a_base_that_takes_its_issues_from_github_is_refused(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "hosted")
-    configure_source(root, {"kind": "github"})
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    (refusal,) = create(root, base="hosted").refusals
-
-    assert "takes its Issues from GitHub" in refusal
-    assert "Local Issue worktree-protocol (I_35)" in refusal
-
-
-@pytest.mark.parametrize(
-    ("content", "reason"),
-    [
-        (b"", "Local Issue must start with JSON front matter"),
-        (b"no front matter\n", "Local Issue must start with JSON front matter"),
-        (b"---\n{\n---\n# T\n", "front matter is not valid JSON"),
-        (b'---\n{"number": ' + b"9" * 5000 + b"}\n---\n# T\n", "integer string"),
-        (b"---\n{}\n---\n# caf\xe9\n", "Local Issue is not UTF-8 text"),
-    ],
-)
-def test_a_document_the_base_cannot_give_is_refused_by_name(
-    tmp_path: Path, content: bytes, reason: str
-) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "broken")
-    for name in ("a [1].md", "z.md"):
-        (root / "issues" / name).write_bytes(content)
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    # The base holds the Issue, but no Issue Source reads past the others.
-    plan = create(root, base="broken")
-
-    assert len(plan.refusals) == 2
-    for refusal, name in zip(plan.refusals, ("a [1].md", "z.md"), strict=True):
-        assert refusal.startswith("base refs/heads/broken (")
-        assert f": issues/{name}: " in refusal
-        assert reason in refusal
-    assert not (tmp_path / "p" / "sim.worktrees").exists()
-
-
-def test_a_document_nested_too_deep_to_decode_is_refused_by_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = sim(tmp_path)
-
-    # How deep is too deep depends on the interpreter and its stack.
-    def too_deep(text: str, *, project_id: str, path: str) -> IssueProfile:
-        if path == "issues/other.md":
-            raise RecursionError("nested too deep")
-        return parse_local_markdown_issue(text, project_id=project_id, path=path)
-
-    monkeypatch.setattr(base_issue, "parse_local_markdown_issue", too_deep)
-
-    (refusal,) = create(root).refusals
-
-    assert refusal.endswith(": issues/other.md: nested too deep")
-
-
-def test_a_document_whose_name_is_not_utf8_is_refused(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    blob = git(root, "rev-parse", "HEAD:issues/other.md")
-    # Put in the index alone: not every file system takes such a name.
-    name = os.fsdecode(b"issues/caf\xe9.md")
-    git(root, "rm", "-q", "issues/other.md")
-    git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
-    git(root, "commit", "-q", "-m", "misname")
+    if kind == "github":
+        config = {**CONFIG, "issueSource": {"kind": "github"}}
+        (root / ".dashpot" / "config.json").write_text(json.dumps(config))
+        git(root, "commit", "-q", "-a", "-m", "take the Issues from GitHub")
+        issue = make_issue(number=35, title="Hosted", reference="ned2/dashpot#35")
+        monkeypatch.setattr(worktrees, "resolve_issue", lambda *_: issue)
     base = git(root, "rev-parse", "HEAD")
-    git(root, "reset", "-q", "--hard", "origin/main")
+    commands: list[list[str]] = []
 
-    (refusal,) = create(root, base=base, dry_run=True).refusals
-
-    assert "issues/caf\ufffd.md: Local Issue cannot be read" in refusal
-
-
-def test_a_base_whose_files_git_cannot_list_is_refused(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-
-    def failing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
-        if args[1] == "ls-tree":
-            return CommandResult(list(args), 128, "", "fatal: not a tree object\n")
-        return run_command(args, cwd, timeout)
-
-    (refusal,) = create(root, git_adapter=Git(root, runner=failing)).refusals
-
-    assert refusal.startswith("cannot read the Local Issue documents of issues at base")
-    assert refusal.endswith(": fatal: not a tree object")
-
-
-def test_a_file_that_is_no_document_is_not_read_at_the_base(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    (root / "issues" / "picture.png").write_bytes(b"\x89PNG\0")
-    (root / "issues-notes.md").write_text("notes\n")
-    base = commit_all(root)
-
-    assert create(root, base=base, dry_run=True).refusals == ()
-
-
-def test_the_text_of_a_document_reaches_the_parser_as_committed(
-    tmp_path: Path,
-) -> None:
-    root = sim(tmp_path)
-    document = root / "issues" / "worktree-protocol.md"
-    # Text that looks like Git's own output, the replacement character itself,
-    # no final newline, and attributes and settings that change a diff.
-    body = (
-        "\n++ b/x\n@@ -0,0 +1,2 @@\nindex 000..abc\n\\ No newline at end of file\n"
-        "\ufffd\u2028\r\nend"
-    )
-    document.write_bytes(document.read_bytes() + body.encode())
-    (root / ".gitattributes").write_text("*.md diff=own\nissues/other.md -diff\n")
-    for setting, value in (
-        ("color.ui", "always"),
-        ("diff.noprefix", "true"),
-        ("diff.own.command", "false"),
-        ("diff.own.textconv", "false"),
-    ):
-        git(root, "config", setting, value)
-    base = commit_all(root)
-
-    assert create(root, base=base, dry_run=True).refusals == ()
-    assert create(root, "36", base=base, dry_run=True).refusals == ()
-
-
-def test_a_sha256_repository_is_read_at_the_base(tmp_path: Path) -> None:
-    root = tmp_path / "p" / "sim"
-    root.mkdir(parents=True)
-    git(root, "init", "-q", "-b", "main", "--object-format=sha256")
-    (root / ".dashpot").mkdir()
-    configure_source(root, {"kind": "markdown", "path": "issues"})
-    write_issues(root, WORKTREE_PROTOCOL_ISSUES)
-    document = root / "issues" / "worktree-protocol.md"
-    document.write_text(f"{document.read_text()}\ufffd\n")
-    commit_all(root)
-    write_issues(root, NEW_ISSUE)
-
-    assert create(root, dry_run=True).refusals == ()
-    assert "does not hold" in create(root, "new", dry_run=True).refusals[0]
-
-
-def test_links_are_followed_within_the_base(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    (root / "tracker").mkdir()
-    git(root, "mv", "issues", "tracker/real")
-    (root / "issues").symlink_to("tracker/real")
-    git(root, "mv", "tracker/real/worktree-protocol.md", "tracker/text")
-    (root / "tracker" / "real" / "35.md").symlink_to("../link")
-    (root / "tracker" / "link").symlink_to("text")
-    base = commit_all(root)
-
-    plan = create(root, base=base)
-
-    assert plan.refusals == ()
-    assert show_issue(Path(plan.path), "35").id == "I_35"
-
-
-@pytest.mark.parametrize("target", ["../../out.md", "/out.md", "gone.md", "link.md"])
-def test_a_link_the_base_cannot_follow_is_refused_by_name(
-    tmp_path: Path, target: str
-) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "linked")
-    (root / "issues" / "link.md").symlink_to(target)
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    (refusal,) = create(root, base="linked").refusals
-
-    assert "issues/link.md: Local Issue is not a file of the Repository" in refusal
-
-
-def test_an_issue_path_that_links_outside_the_base_is_refused(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    git(root, "checkout", "-q", "-b", "linked")
-    git(root, "rm", "-q", "-r", "issues")
-    (root / "issues").symlink_to("../elsewhere")
-    commit_all(root)
-    git(root, "checkout", "-q", "main")
-
-    (refusal,) = create(root, base="linked").refusals
-
-    assert "the configured Local Issue path links outside" in refusal
-
-
-def recording(commands: list[list[str]]) -> Callable[..., CommandResult]:
-    def run(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+    def recording(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
         commands.append(list(args))
         return run_command(args, cwd, timeout)
 
-    return run
-
-
-def test_many_documents_are_read_with_two_git_commands(tmp_path: Path) -> None:
-    root = sim(tmp_path)
-    commands: list[list[str]] = []
-    write_issues(
-        root,
-        {
-            f"{number}.md": {
-                "issue_id": f"I_{number}",
-                "number": number,
-                "reference": f"issue-{number}",
-                "title": "Another",
-            }
-            for number in range(100, 160)
-        },
-    )
-    base = commit_all(root)
-
-    adapter = Git(root, runner=recording(commands))
-    plan = create(root, base=base, dry_run=True, git_adapter=adapter)
-
-    assert plan.refusals == ()
-    readers = {"ls-tree", "diff-tree", "cat-file"}
-    reads = [command[1] for command in commands if command[1] in readers]
-    assert reads == ["ls-tree", "diff-tree"]
-
-
-def test_a_github_project_reads_no_issue_at_the_base(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = sim(tmp_path)
-    configure_source(root, {"kind": "github"})
-    base = commit_all(root)
-    issue = make_issue(number=35, title="Hosted", reference="ned2/dashpot#35")
-    monkeypatch.setattr(worktrees, "resolve_issue", lambda *_: issue)
-    commands: list[list[str]] = []
-
-    plan = create(root, base=base, git_adapter=Git(root, runner=recording(commands)))
+    plan = create(root, base=base, git_adapter=Git(root, runner=recording))
 
     assert plan.created is True
-    # The base is read for its configuration alone, then given to the Branch.
+    # Read, then given to the Branch.
     given = [item[1] for item in commands if any(base in word for word in item)]
     assert given == ["rev-parse", "rev-parse", "show", "update-ref"]
+
+
+def test_a_base_with_a_broken_local_issue_is_not_refused(tmp_path: Path) -> None:
+    root = sim(tmp_path)
+    git(root, "checkout", "-q", "-b", "broken")
+    (root / "issues" / "other.md").write_text("no front matter")
+    git(root, "commit", "-q", "-a", "-m", "break an Issue")
+    git(root, "checkout", "-q", "main")
+
+    plan = create(root, base="broken")
+
+    assert plan.created is True
+    # The new Worktree reads the main working tree's files, not its own.
+    assert show_issue(Path(plan.path), "36").id == "I_36"
 
 
 # --- Path and Branch collisions ------------------------------------------------

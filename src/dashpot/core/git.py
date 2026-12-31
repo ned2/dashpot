@@ -266,7 +266,7 @@ class Git:
         ([ADR 0233](../../../docs/adr/0233-name-the-checkout-of-a-separate-git-directory-only-from-a-path-dashpot-is-given.md)).
         """
         directory = Path(listed)
-        if not _is_git_directory(directory):
+        if not is_git_directory(directory):
             return listed
         recorded = self.at(directory).maybe("rev-parse", "--show-toplevel")
         if recorded is not None:
@@ -291,7 +291,7 @@ class Git:
         ``config.worktree``, so the directory itself is asked.
         """
         directory = Path(listed)
-        if not _is_git_directory(directory):
+        if not is_git_directory(directory):
             return False
         asked = self.at(directory).run("config", "--get", "core.worktree")
         # Exit 1 alone means unset. Git fails otherwise, without reading the
@@ -307,12 +307,16 @@ class Git:
             result = self.run(*args)
         if result.returncode != 0:
             raise GitError(
-                args, self.root, returncode=result.returncode, stderr=result.stderr
+                args,
+                self.root,
+                returncode=result.returncode,
+                stderr=result.stderr,
+                detail=_missing_git_directory(self.root),
             )
         return result
 
 
-def _is_git_directory(path: Path) -> bool:
+def is_git_directory(path: Path) -> bool:
     """Whether a path Git lists as a Worktree is a Git directory, by its files alone.
 
     A checkout may track a file named ``HEAD``, but it has a ``.git`` too.
@@ -335,6 +339,24 @@ def git_directory(checkout: Path) -> Path | None:
     if not pointer.startswith("gitdir: "):
         return None
     return (checkout / pointer.removeprefix("gitdir: ").strip()).resolve()
+
+
+def _missing_git_directory(path: Path) -> str | None:
+    """Say which Git directory is gone from under the checkout holding ``path``.
+
+    So it is in a linked Worktree whose main checkout was moved or deleted. Git
+    2.55 names no path there: ``not a git repository: (null)``.
+    """
+    try:
+        for checkout in (path, *path.parents):
+            if (checkout / ".git").exists():
+                own = git_directory(checkout)
+                if own is None or own.exists():
+                    return None
+                return f"{checkout / '.git'} names a Git directory that is gone: {own}"
+    except (OSError, ValueError):
+        pass
+    return None
 
 
 def is_checkout_of(checkout: Path, directory: Path) -> bool:

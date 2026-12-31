@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: superseded
 date: 2026-12-30
+superseded-by: 0259-read-local-issues-from-the-main-working-tree.md
 ---
 
 # Refuse a Worktree base that does not hold its Local Issue

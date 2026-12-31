@@ -116,6 +116,11 @@ class IssueSourceRefreshError(SourceRefreshError):
 class IssueSource(RetainingSource[CollectedIssues, IssueSourceObservation]):
     """Refresh complete Issue collections while retaining the last good value."""
 
+    @property
+    def searched_in(self) -> str:
+        """Where a hint that matches nothing was looked for, for the refusal."""
+        return "this Project"
+
     def find(self, hint: IssueHint) -> IssueProfile | None:
         """Resolve one Issue Hint to at most one Issue of a fresh collection.
 

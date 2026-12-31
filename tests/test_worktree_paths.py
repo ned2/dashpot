@@ -11,9 +11,11 @@ from dashpot.core.git import Git, GitError
 from dashpot.core.worktree_paths import (
     LinkedWorktree,
     linked_worktree,
+    main_working_tree,
     main_worktree,
     repository_worktrees,
     worktree_records,
+    worktree_root,
 )
 from factories import add_submodule, git, init_repository, keep_git_directory_apart
 
@@ -261,3 +263,79 @@ def test_a_separate_git_directory_that_records_its_checkout_is_asked_for_it(tmp_
     git(apart, "config", "core.worktree", str(checkout))
 
     assert repository_worktrees(linked) == [checkout, linked]
+
+
+def test_a_linked_worktree_whose_main_checkout_moved_names_where_it_was(tmp_path):
+    main = committed_repository(tmp_path / "repo")
+    linked = tmp_path / "linked"
+    git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+    (linked / "nested").mkdir()
+    main.rename(tmp_path / "moved")
+    gone = f"names a Git directory that is gone: {main}/.git/worktrees/linked"
+
+    for ask in (
+        lambda: worktree_root(linked / "nested"),
+        lambda: main_working_tree(linked, Git(linked)),
+    ):
+        with pytest.raises(GitError) as caught:
+            ask()
+        assert caught.value.detail == f"{linked / '.git'} {gone}"
+
+
+@pytest.mark.parametrize("pointer", [None, "not a pointer", "gitdir: \0"])
+def test_git_speaks_for_itself_where_no_git_directory_is_known_gone(tmp_path, pointer):
+    if pointer is not None:
+        (tmp_path / ".git").write_text(pointer)
+
+    with pytest.raises(GitError) as caught:
+        worktree_root(tmp_path)
+
+    assert caught.value.detail == caught.value.stderr.strip()
+
+
+def test_only_a_linked_worktree_asks_git_for_the_main_working_tree(tmp_path):
+    commands: list[list[str]] = []
+
+    def counting(args, root, timeout):
+        commands.append(list(args))
+        return run_command(args, root, timeout)
+
+    def found_from(checkout: Path) -> tuple[Path | None, int]:
+        commands.clear()
+        return main_working_tree(checkout, Git(checkout, runner=counting)), len(
+            commands
+        )
+
+    main = committed_repository(tmp_path / "repo")
+    linked = (tmp_path / "linked").resolve()
+    git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+    assert found_from(main) == (main, 0)
+    assert found_from(linked) == (main, 1)
+
+    apart = keep_git_directory_apart(main, tmp_path / "apart.git")
+    assert found_from(main) == (main, 0)
+    assert found_from(linked) == (None, 3)
+    git(apart, "config", "core.worktree", str(main))
+    assert found_from(linked) == (main, 2)
+
+
+def test_a_worktree_of_a_bare_repository_has_no_main_working_tree(tmp_path):
+    source = committed_repository(tmp_path / "source")
+    bare = tmp_path / "bare.git"
+    git(tmp_path, "clone", "-q", "--bare", str(source), str(bare))
+    linked = tmp_path / "linked"
+    git(bare, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    assert main_working_tree(linked, Git(linked)) is None
+
+
+def test_a_git_that_cannot_list_the_worktrees_names_no_main_working_tree(tmp_path):
+    main = committed_repository(tmp_path / "repo")
+    linked = tmp_path / "linked"
+    git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
+
+    def failing(args, root, timeout):
+        raise CommandError("timed out", code="command-timed-out")
+
+    with pytest.raises(GitError):
+        main_working_tree(linked, Git(linked, runner=failing))

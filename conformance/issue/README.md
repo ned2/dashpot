@@ -67,8 +67,8 @@ Number and is not equality with its earlier snapshot.
 
 A GitHub origin contains the durable repository identity. Its location is the
 current HTTPS Issue URL. A Markdown origin records its source kind. Its
-location is resolved relative to the configured Repository Anchor; absolute
-checkout paths never enter the Issue profile.
+location is relative to the checkout its file is read from; absolute checkout
+paths never enter the Issue profile.
 The owned file grammar, discovery rules, and failure behavior are defined by
 the [Local Issue Markdown schema](local-markdown.md).
 

@@ -148,14 +148,25 @@ Issues in files.
   them, so merging a Pull Request closes no Local Issue. Set `state`,
   `stateReason`, `closedAt` and `updatedAt` in the file, in the same Pull Request
   if you can. `LAST ACTION` shows the `updatedAt` you wrote.
-- **Which copy of an Issue you see depends on the checkout.** The dashboard
-  reads the files of its Repository Anchor, normally the checkout you started it
-  in, uncommitted edits included. A command reads those of the Worktree it runs
-  in. An edit made on another Branch shows in the dashboard once the Repository
-  Anchor has it.
-- **Commit and push an Issue before making a Worktree for it.** `dashpot
-  worktree create` refuses a base that
-  [does not hold the Issue](../README.md#issue-worktrees).
+- **There is one copy of the Issues, in the main working tree.** That is the
+  checkout you cloned or ran `git init` in. The dashboard and every command read
+  it from whichever Worktree they run in, uncommitted edits included
+  ([ADR 0259](adr/0259-read-local-issues-from-the-main-working-tree.md)). An Issue
+  added or edited on another Branch shows once it reaches that checkout: after a
+  merge, and after a pull there.
+- **The main working tree must have the Issues.** While it is on a Branch
+  without the Issue files or `.dashpot/config.json`, no Worktree can read any
+  Issue. The message names the checkout and the path.
+- **You need not commit the Issue files.** Tracked, untracked and ignored files
+  work the same, and `dashpot worktree create` does not look for the Issue in
+  its base. Files kept out of Git have no history and no backup, and
+  `git clean -fdx` deletes them. Commit `.dashpot/config.json` either way, since
+  every Worktree needs it.
+- **Some Repositories have no main working tree that Git can name.** In a bare
+  Repository, each Worktree reads its own Issue files. So does a linked Worktree
+  of a Repository made with `git init --separate-git-dir`, until you record the
+  main checkout there:
+  `git --git-dir=<git directory> config core.worktree <main checkout>`.
 - **Some facts are not kept:** comments, Linked Pull Requests and label
   colours. Issues cannot be ordered by `COMMENTS`, and the row of a Lead's
   Worker names no Pull Request. Put what matters in the Issue's body.
