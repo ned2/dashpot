@@ -224,6 +224,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Nothing is refused for it, and a release that is absent or cannot be read is
   reported without failing the command. An `opencode` on `PATH` that fails to
   answer now reads as unreadable, with why, not as absent.
+- See when a harness's lifecycle hooks have been failing. `dashpot integrate
+  <harness> --status` says in one line how many of its hook runs in the
+  Repository failed in the last seven days, with the latest one's time, event and
+  class of error and the command that lists them. **Errors only** on the Events
+  tab now keeps failed hook runs too.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, Issue, Project, time or level; see
   an Agent Session's recent outcomes in `dashpot work show`; and remove old

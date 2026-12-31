@@ -198,7 +198,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`sessions/integrate/agent_copies.py`](../src/dashpot/sessions/integrate/agent_copies.py) | Manages each harness's copy of a bundled agent. |
 | | [`sessions/integrate/writes.py`](../src/dashpot/sessions/integrate/writes.py) | Checks every destination `integrate` writes before writing any, then writes each. |
 | | [`sessions/integrate/publisher.py`](../src/dashpot/sessions/integrate/publisher.py) | Binds a managed plugin or mod to the hook publisher, and reports the publisher `integrate` binds and the linked Worktree it may live in. |
-| | [`sessions/integrate/diagnostics.py`](../src/dashpot/sessions/integrate/diagnostics.py) | Reports the session record stores and the Agent Session Identity claimed where `--status` runs. |
+| | [`sessions/integrate/diagnostics.py`](../src/dashpot/sessions/integrate/diagnostics.py) | Reports failed hook runs, the session record stores and the Agent Session Identity claimed where `--status` runs. |
 | Bundled skills, agent, plugins and mod | [`skills/dashpot-issue-work/`](../src/dashpot/skills/dashpot-issue-work/) | The model-invoked skill for Issue work: opt-in, Worktree dispatch, handoff, recovery and finish. |
 | | [`skills/dashpot-execute-issues/`](../src/dashpot/skills/dashpot-execute-issues/) | The user-invoked skill a Lead runs to land an Arc of Issues through Workers. |
 | | [`agents/dashpot-worker.md`](../src/dashpot/agents/dashpot-worker.md) | The OpenCode agent each Worker of `dashpot-execute-issues` runs as, denied OpenCode's session move and creation, its questions, and every other agent as a Sub-agent. |

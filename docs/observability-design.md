@@ -427,9 +427,9 @@ same in a file and in the command's output.
   records, or `standard` only), Kind, Program (one program's commands),
   Period (any time, the window the Stats tab covers, or the last GitHub
   refresh) and Errors only filters last until the dashboard exits, and `c`
-  clears them. Period is the buffer's alone. Errors only keeps failed spans
-  and dropped writes; a non-zero exit the caller read as an answer shows its
-  code but is no error. The table follows the newest event until a person moves back
+  clears them. Period is the buffer's alone. Errors only keeps failed spans,
+  failed hook runs and dropped writes; a non-zero exit the caller read as an
+  answer shows its code but is no error. The table follows the newest event until a person moves back
   through it; `End` follows again.
 - **The Event Log files on the Events tab**
   ([#452](https://github.com/ned2/dashpot/issues/452),
@@ -500,6 +500,14 @@ same in a file and in the command's output.
   file is invisible. `dashpot work show` lists its Agent Session's recent
   outcomes — at most 20 from the last 7 days, failures included — reading
   back one day at a time only as far as it needs.
+- **`dashpot integrate <harness> --status`**
+  ([#934](https://github.com/ned2/dashpot/issues/934)) says in one line when any
+  of the harness's hook runs in this Repository failed in the last 7 days. It
+  reads the shared files of every Worktree, where hooks write, and neither a
+  dashboard's own files nor the machine-local fallback, whose hook runs name no
+  Worktree. Only a line that contains both `"hook.outcome"` and `"failed"` is
+  decoded, so 100 MB with few failures takes about 0.2 seconds. It passes
+  over what it cannot read in silence.
 
 ## Measurements
 

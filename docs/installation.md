@@ -556,6 +556,9 @@ lines and files are still reported on standard error. `dashpot events` reads onl
 Event Log's own `.jsonl` files: a file that has been renamed or compressed,
 by `logrotate` or anything else, is invisible to it.
 
+On the dashboard's Events tab, **Errors only** keeps failed spans, failed hook
+runs and events that could not be written.
+
 `dashpot work show` ends with the current Agent Session's recent outcomes
 from the same Event Log — at most 20 from the last 7 days, failures
 included — reading back only as many days as it needs.
@@ -1414,6 +1417,37 @@ that ends because the hooks file cannot be read names no release. Asking runs
 does not exist, for that one command, so that it does not write to yours
 ([ADR 0243](adr/0243-ask-each-harness-on-path-for-its-release.md)).
 
+### Failed hook runs
+
+When any of a harness's hook runs in this Repository failed in the last seven
+days, `dashpot integrate <harness> --status` says so in one line, such as:
+
+```text
+3 Codex hook runs failed in this Repository in the last 7 days, the latest at 2026-12-30T09:14:02.518340Z (Stop, HookRecordError); to list them, run: dashpot events --since 7d --level standard | grep 'hook:codex.* dashpot.worktree.path=.*outcome.result=failed'
+```
+
+It gives how many failed, then the latest one's time in UTC, its hook event and
+its class of error. A failed run never stops the session, but Dashpot may not
+have what that hook reported, so a session can read wrong or be missing. The
+line does not say why the runs failed: a state directory Dashpot cannot write
+and a harness release that changed what it sends can each cause it. It does not
+change the exit status, and it is printed even when the harness's hooks file
+cannot be read. `dashpot integrate --status`, with no harness named, has no such
+line for a harness that is not integrated.
+
+The runs are read from the [Event Log](#event-log) of every Worktree of the
+Repository. These are not counted:
+
+- a run outside every configured checkout, since its record does not say which
+  directory it ran in;
+- a hook that recorded no outcome, because the harness stopped it at its timeout,
+  it crashed, or the Event Log could not be written, as on a full disk;
+- a run in an Event Log file or line that cannot be read, which `--status` does
+  not mention and `dashpot events` reports.
+
+While `event_level` is `off`, `--status` says nothing of failed runs, older ones
+included.
+
 ### Approve Codex's hooks
 
 Codex keeps your approval of each hook against its exact definition, so a new
@@ -1524,6 +1558,7 @@ integrated harnesses have an update available, its last line names
 | Codex sessions are missing, and `--status` reports hooks not approved, changed since they were approved, or disabled in Codex | Codex skips those hooks, silently under `codex exec`. Open `/hooks` in Codex, approve or enable each of Dashpot's hooks, and run `dashpot integrate codex --status` again; see [Approve Codex's hooks](#approve-codexs-hooks). |
 | `--status` reports hooks not loaded by Codex, or could not check whether they are approved | Fix the file Codex names, or remove `hooks = false` under `[features]` in its `config.toml`. A check that could not run says why: no `codex` on PATH, a release without the call, or a configuration directory Codex cannot write, as in some sandboxes; run `--status` outside the sandbox. |
 | Every hook event fails after a Worktree was removed, or `--status` warns that the publisher lives in a linked Worktree | The hooks were bound to a publisher in that Worktree's `.venv`, which the Cleanup removed. Rerun `dashpot integrate <harness>` from the Repository's main working tree or from an installed tool environment; `integrate` refuses to bind a linked Worktree's publisher in the first place. |
+| `--status` says that hook runs failed | Run the command the line gives. Each event names the hook event, the Agent Session where the payload did, and the class of error: an errno name such as `EACCES` points at the state directory. If they started when the harness updated, [report the break](https://github.com/ned2/dashpot/issues) with the release `--status` names; see [Failed hook runs](#failed-hook-runs). |
 | The dashboard shows an `event-log-unavailable` Diagnostic | It could not write its [Event Log](#event-log); the work carries on and the events are dropped. Check that the checkout's `.dashpot/state/events/`, or the machine-local fallback, is writable and its disk is not full, or set `event_level = 'off'`. |
 | The dashboard shows an `event-log-large` Diagnostic | Its checkout's Event Log holds more than 200 MB. Preview with `dashpot events remove --before DATE --dry-run` in the directory the Diagnostic names, then remove, or schedule removal; see [Remove old Event Log files](#remove-old-event-log-files). |
 | A `work-session-elsewhere` Diagnostic names two Worktrees | The session's freshest current hook record places it at one Worktree while its Issue work is recorded at another, and no Live Relocation carried it. From inside that session at the Worktree where it now runs, run `dashpot work start` with the same Issue to switch the work there, or `dashpot work stop` to end it; see [Agent sessions](agent-sessions.md#issue-work-opt-in). |
