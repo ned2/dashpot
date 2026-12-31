@@ -285,7 +285,7 @@ holds the design they implement.
 | | [`core/event_log_files.py`](../src/dashpot/core/event_log_files.py) | Finds, reads, measures and removes an Event Log's files, merging a Repository's by time. |
 | | [`core/event_log_index.py`](../src/dashpot/core/event_log_index.py) | Holds the files compactly for the Events tab, reading again only those that changed. |
 | Runtime Event | [`core/runtime_events.py`](../src/dashpot/core/runtime_events.py) | The closed models of every Runtime Event, and the tolerant reader of one line. |
-| | [`core/event_filter.py`](../src/dashpot/core/event_filter.py) | `EventFilter`: which Runtime Events the Events tab shows and a Runtime Stats figure counts. |
+| | [`core/event_filter.py`](../src/dashpot/core/event_filter.py) | `EventFilter`: which Runtime Events the Events tab shows, a Runtime Stats figure counts and `dashpot events` picks by kind or failure. |
 | | [`core/command_outcomes.py`](../src/dashpot/core/command_outcomes.py) | Records a management command's `command.outcome` Runtime Event. |
 | | [`ui/refresh_spans.py`](../src/dashpot/ui/refresh_spans.py) | Times each dashboard refresh, and every key it asks for, as spans. |
 | | [`ui/change_events.py`](../src/dashpot/ui/change_events.py) | Records the Agent Session and Diagnostic changes a dashboard observes as Runtime Events. |

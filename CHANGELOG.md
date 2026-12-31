@@ -236,9 +236,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   <harness> --status` says in one line how many of its hook runs in the
   Repository failed in the last seven days, with the latest one's time, event and
   class of error and the command that lists them. **Errors only** on the Events
-  tab now keeps failed hook runs too.
+  tab now keeps failed hook runs too, and the outcome column shows each hook
+  run's result, marking a failed one `ERROR` as it does a failed span.
 - Read the Event Log with `dashpot events`, merged across a Repository's
-  Worktrees and filtered by Agent Session, Issue, Project, time or level; see
+  Worktrees and filtered by Agent Session, harness, Issue, Project, kind of
+  event, failure, time or level, with or without what ran outside every
+  configured checkout; see
   an Agent Session's recent outcomes in `dashpot work show`; and remove old
   Event Log files with `dashpot events remove --before DATE`. The dashboard
   warns with an `event-log-large` Diagnostic past 200 MB.

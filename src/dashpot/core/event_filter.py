@@ -6,17 +6,19 @@ filter's events, so the two count the same while the events are the same.
 A filter is settled against the events it is read over, wherever they come
 from, since a period such as the last GitHub refresh is found among them
 (ADR 0215). Events read from the Event Log's files take the same filter
-without its period (ADR 0216).
+without its period (ADR 0216), and ``dashpot events`` picks a kind of event
+or only failures through it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal
 
 from .runtime_events import (
+    EventBody,
     EventLevel,
     EventLogWriteFailed,
     HookOutcome,
@@ -24,6 +26,7 @@ from .runtime_events import (
     RuntimeEvent,
     SpanEnded,
     is_recorded,
+    on_disk_name,
 )
 from .runtime_stats import command_program, last_github_refresh
 from .timestamps import utc_stamp
@@ -35,6 +38,11 @@ EventShow = Literal["all", "recorded", "standard"]
 # Stats covers, or the spans of the refresh its last-refresh section counts.
 EventPeriod = Literal["all", "window", "refresh"]
 ALL_KINDS = "all"
+# The raw fields that say a line's kind and whether its work failed.
+_NAME_FIELD = on_disk_name(EventBody, "name")
+_SPAN_NAME_FIELD = on_disk_name(SpanEnded, "span_name")
+_STATUS_FIELD = on_disk_name(SpanEnded, "status")
+_RESULT_FIELD = on_disk_name(HookOutcome, "result")
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,13 +97,28 @@ def event_facets(event: RuntimeEvent) -> EventFacets:
 
 
 def is_failure(event: RuntimeEvent) -> bool:
-    """Whether the event says work failed: a failed span or hook run, or a dropped write."""
+    """Whether the event says work failed: a failed span or hook run, or a dropped write.
+
+    ``_may_be_failure`` asks the same of a line's raw fields, and changes
+    with it.
+    """
     body = event.body
     if isinstance(body, SpanEnded):
         return body.status == "ERROR"
     if isinstance(body, HookOutcome):
         return body.result == "failed"
     return isinstance(body, EventLogWriteFailed)
+
+
+def _may_be_failure(fields: Mapping[str, object]) -> bool:
+    """Whether a line's raw fields may be an event :func:`is_failure` counts."""
+    match fields.get(_NAME_FIELD):
+        case "span":
+            return fields.get(_STATUS_FIELD) == "ERROR"
+        case "hook.outcome":
+            return fields.get(_RESULT_FIELD) == "failed"
+        case name:
+            return name == "event_log.write_failed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +159,21 @@ class SettledFilter:
         if chosen.program is not None and facets.program != chosen.program:
             return False
         return not chosen.errors_only or facets.failed
+
+    def may_accept(self, fields: Mapping[str, object]) -> bool:
+        """Whether a line with these raw fields may hold an event the filter keeps.
+
+        It says no only where :meth:`accepts` would refuse the event the
+        line validates to. It asks only what leaves out most lines, their
+        kind and whether they failed, so that few are validated for nothing.
+        """
+        chosen = self.chosen
+        if chosen.kind != ALL_KINDS:
+            name = fields.get(_NAME_FIELD)
+            kind = fields.get(_SPAN_NAME_FIELD) if name == "span" else name
+            if kind != chosen.kind:
+                return False
+        return not chosen.errors_only or _may_be_failure(fields)
 
     def matching(self, events: Iterable[RuntimeEvent]) -> tuple[RuntimeEvent, ...]:
         """The events the filter keeps, in the order given."""

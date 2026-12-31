@@ -129,11 +129,22 @@ def test_failed_runs_are_counted_and_the_named_command_lists_exactly_them(
     assert run_hook(harness, main, without_session(main, "SessionStart")) == 1
     # A run in another Worktree of the Repository is one of its runs too.
     assert run_hook(harness, linked, without_session(linked, "Stop")) == 1
-    # Neither another harness's run nor one outside every configured
-    # checkout, which names no Worktree, is this harness's failure here.
+    # Neither another harness's run, nor one outside every configured
+    # checkout, which names no Worktree, nor a run or a command that did not
+    # fail is this harness's failure here.
     assert run_hook(other, main, without_session(main, "Stop")) == 1
     assert run_hook(harness, tmp_path, without_session(tmp_path, "Stop")) == 1
     assert written_events(fallback_directory(), "hook.outcome") != []
+    log = writer(
+        events_directory(main),
+        Clock(datetime.now(UTC)),
+        kind=f"hook:{harness}:Stop",
+        harness=harness,
+    )
+    log.record(HookOutcome(hook_event="Stop", result="succeeded", hook_reason="failed"))
+    with pytest.raises(OSError), log.start_as_current_span("command", level="standard"):
+        raise OSError(2, "No such file")
+    log.close()
 
     [line] = failed_lines(capsys, harness)
 
@@ -144,7 +155,10 @@ def test_failed_runs_are_counted_and_the_named_command_lists_exactly_them(
         f"2 {display} hook runs {FAILED_RUNS}, the latest at {latest['time']} "
         f"(Stop, {latest['error.type']})"
     )
-    assert command.startswith("dashpot events --since 7d ")
+    assert command == (
+        f"dashpot events --harness {harness} --kind hook.outcome --errors-only "
+        "--repository-only --since 7d"
+    )
     listed = pasted(command)
     assert len(listed) == 2
     assert all(f" hook:{harness}:" in event for event in listed)

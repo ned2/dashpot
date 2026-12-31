@@ -15,6 +15,7 @@ from pydantic import Field
 from dashpot import cli, event_logs
 from dashpot.cli import events as cli_events
 from dashpot.core import runtime_events
+from dashpot.core.event_filter import EventFilter, settle_file_filter
 from dashpot.core.event_log import (
     DASHBOARD_KIND,
     EVENTS_DIRECTORY,
@@ -38,17 +39,25 @@ from dashpot.core.event_log_files import (
 )
 from dashpot.core.harness_names import Harness
 from dashpot.core.runtime_events import (
+    EVENT_BODIES,
+    AgentSessionChanged,
     CommandAttributes,
+    CommandOutcome,
+    DiagnosticChanged,
     EventBody,
     EventLevel,
+    EventLogWriteFailed,
     HookOutcome,
     LevelChanged,
     ObservationAttributes,
     ProcessEnd,
     ProcessIdentity,
     ProcessStart,
+    RateLimitPauseChanged,
     RuntimeEvent,
     SpanEnded,
+    SubagentsAcknowledged,
+    UnattendedPauseChanged,
 )
 from dashpot.core.state_paths import machine_state_directory, project_state_directory
 from dashpot.event_logs import LEVEL_VARIABLE
@@ -63,6 +72,7 @@ from helpers import written_events
 RUN_A = "a" * 32
 RUN_B = "b" * 32
 RUN_C = "c" * 32
+RUN_D = "d" * 32
 MIDDAY = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
 SESSION = "01a05099-1563-79a3-8504-e30d50949ca6"
 OTHER_SESSION = "01c7192b-2990-4f83-ad33-290ac22eb4d1"
@@ -152,6 +162,12 @@ def read_all(
         )
     )
     return events, unreadable
+
+
+def matching(kind: str = "all", *, errors_only: bool = False) -> EventSelection:
+    """A selection by the Events tab's own filter."""
+    chosen = EventFilter(kind=kind, errors_only=errors_only)
+    return EventSelection(matching=settle_file_filter(chosen, level="full"))
 
 
 def names_and_runs(events: list[dict[str, Any]]) -> list[tuple[str, str]]:
@@ -324,6 +340,124 @@ def test_events_filter_by_session_issue_project_and_level(
     assert [run for _name, run in names_and_runs(standard)] == [RUN_A, RUN_B, RUN_C]
     assert len(full) == 4
     assert nothing == []
+
+
+def test_events_filter_by_harness_kind_and_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main, linked = repository_with_linked_worktree(tmp_path)
+    clock = Clock()
+    codex = writer(
+        events_directory(main),
+        clock,
+        run=RUN_A,
+        kind="hook:codex:Stop",
+        harness="codex",
+        session_id=SESSION,
+    )
+    claude = writer(
+        events_directory(linked),
+        clock,
+        run=RUN_B,
+        kind="hook:claude-code:Stop",
+        harness="claude-code",
+    )
+    command = writer(events_directory(main), clock, run=RUN_C, kind="command:observe")
+    for log in (codex, claude, command):
+        log.start()
+    for log in (codex, claude):
+        log.record(HookOutcome(result="succeeded"))
+        clock.now += timedelta(hours=1)
+        log.record(HookOutcome(result="failed", error_type="HookRecordError"))
+    clock.now += timedelta(hours=1)
+    with (
+        pytest.raises(OSError),
+        codex.start_as_current_span("command", level="standard"),
+    ):
+        raise OSError(2, "No such file")
+    with command.start_as_current_span("command"):
+        pass
+    command.record(EventLogWriteFailed(error_type="ENOSPC"))
+    monkeypatch.chdir(main)
+
+    def read(*argv: str) -> list[tuple[str, str]]:
+        return names_and_runs(read_json(capsys, *argv))
+
+    outcome, span, dropped = "hook.outcome", "span", "event_log.write_failed"
+    assert read("--harness", "codex") == [
+        ("process.start", RUN_A),
+        (outcome, RUN_A),
+        (outcome, RUN_A),
+        (span, RUN_A),
+    ]
+    assert read("--kind", outcome) == [
+        (outcome, RUN_A),
+        (outcome, RUN_A),
+        (outcome, RUN_B),
+        (outcome, RUN_B),
+    ]
+    # A span is its own kind by its span name.
+    assert read("--kind", "command") == [(span, RUN_A), (span, RUN_C)]
+    assert read("--errors-only") == [
+        (outcome, RUN_A),
+        (outcome, RUN_B),
+        (span, RUN_A),
+        (dropped, RUN_C),
+    ]
+    # They combine with each other and with the other filters.
+    failed_hooks = ("--kind", outcome, "--errors-only")
+    assert read(*failed_hooks, "--harness", "claude-code") == [(outcome, RUN_B)]
+    assert read(*failed_hooks, "--session", SESSION) == [(outcome, RUN_A)]
+    assert read(*failed_hooks, "--since", "2026-09-27T14:00:00Z") == [(outcome, RUN_B)]
+    assert read("--kind", "command", "--level", "standard") == [(span, RUN_A)]
+    assert read(*failed_hooks, "--harness", "opencode") == []
+    # Text keeps the same events as --json.
+    assert cli.main(["events", *failed_hooks, "--harness", "codex"]) == 0
+    [line] = capsys.readouterr().out.splitlines()
+    assert " hook:codex:Stop hook.outcome " in line
+    assert line.endswith("dashpot.outcome.result=failed error.type=HookRecordError")
+
+
+@pytest.mark.parametrize(
+    ("argv", "known"),
+    [
+        (("--kind", "hook.outcomes"), ("command", "github.request", "hook.outcome")),
+        # No event is of this kind: each span is named by its work.
+        (("--kind", "span"), ("command", "github.request", "hook.outcome")),
+        (("--harness", "emacs"), ("codex", "claude-code", "opencode")),
+    ],
+)
+def test_an_unknown_kind_or_harness_is_refused_naming_the_known_ones(
+    capsys: pytest.CaptureFixture[str], argv: tuple[str, str], known: tuple[str, ...]
+) -> None:
+    assert cli.main(["events", *argv]) == 2
+
+    refusal = capsys.readouterr().err
+    assert f'Invalid value "{argv[1]}" for {argv[0]}. Choose from: ' in refusal
+    assert all(f'"{name}"' in refusal for name in known)
+
+
+def test_events_of_the_repository_only_leave_the_fallback_out(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    main, linked = repository_with_linked_worktree(tmp_path)
+    clock = Clock()
+    writer(events_directory(main), clock, run=RUN_A).start()
+    writer(events_directory(linked), clock, run=RUN_B).start()
+    writer(fallback_directory(), clock, run=RUN_C).start()
+    monkeypatch.chdir(main)
+
+    own = read_json(capsys, "--repository-only")
+
+    assert [run for _name, run in names_and_runs(own)] == [RUN_A, RUN_B]
+    # Outside every Repository the fallback is all there is to read.
+    monkeypatch.chdir(tmp_path)
+    assert len(read_json(capsys)) == 1
+    assert read_json(capsys, "--repository-only") == []
 
 
 def test_events_since_a_day_or_an_instant(
@@ -590,7 +724,7 @@ def test_a_file_that_cannot_be_read_is_reported_and_the_rest_printed(
 
 
 def varied_events(directory: Path) -> None:
-    """Write events of every kind a selection tells apart into ``directory``."""
+    """Write every event there is into ``directory``, failed ones among them."""
     clock = Clock(MIDDAY - timedelta(hours=2))
     hook = writer(
         directory,
@@ -605,8 +739,10 @@ def varied_events(directory: Path) -> None:
     dashboard = writer(directory, clock, run=RUN_C, kind=DASHBOARD_KIND)
     hook.start()
     hook.record(HookOutcome(result="succeeded"))
+    hook.record(HookOutcome(result="failed", error_type="HookRecordError"))
     clock.now += timedelta(hours=1)
     command.start()
+    command.record(EventLogWriteFailed(error_type="ENOSPC"))
     with command.start_as_current_span(
         "command", attributes=CommandAttributes(program="git")
     ):
@@ -623,9 +759,29 @@ def varied_events(directory: Path) -> None:
             attributes=ObservationAttributes(kind="branches", project_id=project),
         ).end()
     clock.now += timedelta(hours=1)
-    dashboard.record(LevelChanged(previous="full", current="standard"))
+    for body in (
+        AgentSessionChanged(change="appeared"),
+        DiagnosticChanged(change="appeared", code="git-failed", severity="error"),
+        RateLimitPauseChanged(
+            change="started", limit="primary", until="2026-09-27T13:00:00Z"
+        ),
+        UnattendedPauseChanged(change="started", signal="idle"),
+        SubagentsAcknowledged(agents=("a1",), outcome="unknown"),
+        LevelChanged(previous="full", current="standard"),
+    ):
+        dashboard.record(body)
+    command.record(
+        CommandOutcome(
+            command="work start",
+            result="failed",
+            error_type="GitError",
+            duration_seconds=0.5,
+        )
+    )
     command.end(0)
     hook.end(1)
+    # A process whose start is in no file here opens with ``process.continued``.
+    writer(directory, clock, run=RUN_D).end(0)
 
 
 @pytest.mark.parametrize(
@@ -643,6 +799,10 @@ def varied_events(directory: Path) -> None:
         EventSelection(outcomes_only=True),
         EventSelection(session=SESSION, outcomes_only=True, level="standard"),
         EventSelection(project="alpha", since=MIDDAY - timedelta(hours=1)),
+        matching("hook.outcome"),
+        matching("command"),
+        matching(errors_only=True),
+        matching("command", errors_only=True),
     ],
     ids=repr,
 )
@@ -655,6 +815,8 @@ def test_selecting_a_line_before_validating_it_keeps_what_the_event_selects(
     selected, _unreadable = read_all((tmp_path,), selection)
 
     assert unreadable == []
+    # An event added later is told apart here too, by its raw fields as well.
+    assert {event.body.name for event in every} == EVENT_BODIES.keys()
     assert selected == [event for event in every if selection.admits(event)]
     assert 0 < len(selected) < len(every)
 
@@ -681,6 +843,21 @@ def test_a_selection_answers_from_a_lines_raw_fields() -> None:
     assert outcomes.may_admit({**span, "otel.status_code": "ERROR"})
     assert not outcomes.may_admit({"event.name": "process.start"})
     assert not outcomes.may_admit(line(**{"dashpot.level": "full"}))
+    commands = matching("command")
+    assert commands.may_admit({**span, "dashpot.span.name": "command"})
+    assert not commands.may_admit({**span, "dashpot.span.name": "refresh"})
+    assert not commands.may_admit(line())
+    assert matching("hook.outcome").may_admit(line())
+    failures = matching(errors_only=True)
+    assert failures.may_admit({**span, "otel.status_code": "ERROR"})
+    assert not failures.may_admit({**span, "otel.status_code": "OK"})
+    assert failures.may_admit(line(**{"dashpot.outcome.result": "failed"}))
+    assert not failures.may_admit(line(**{"dashpot.outcome.result": "succeeded"}))
+    assert failures.may_admit({"event.name": "event_log.write_failed"})
+    # A command that failed is no failed span or hook run, as on the Events tab.
+    assert not failures.may_admit(
+        {"event.name": "command.outcome", "dashpot.outcome.result": "failed"}
+    )
     # An identity matches at the top or among a span's attributes.
     alpha = EventSelection(project="alpha")
     assert alpha.may_admit({**span, "attributes": {"dashpot.project.id": "alpha"}})

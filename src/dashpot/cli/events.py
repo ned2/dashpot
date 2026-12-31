@@ -11,6 +11,12 @@ from typing import Annotated
 
 from cyclopts import App, Parameter, Token
 
+from ..core.event_filter import (
+    ALL_KINDS,
+    EventFilter,
+    SettledFilter,
+    settle_file_filter,
+)
 from ..core.event_log_files import (
     EventSelection,
     UnreadableEventLog,
@@ -20,7 +26,8 @@ from ..core.event_log_files import (
     remove_event_logs,
     repository_event_log_directories,
 )
-from ..core.runtime_events import RecordedLevel, RuntimeEvent
+from ..core.harness_names import Harness
+from ..core.runtime_events import EventKind, RecordedLevel, RuntimeEvent
 from ..core.text import counted
 from ..core.working_directory import current_directory
 from ..event_logs import owned_event_log
@@ -82,7 +89,8 @@ events = App(
         "Read or remove the Event Log: the Runtime Events Dashpot records on "
         "this machine.\n\n"
         "Reading merges the Event Log of every Worktree of this Repository "
-        "with the machine-local fallback, ordered by time. A dashboard records "
+        "with the machine-local fallback, which --repository-only leaves out, "
+        "ordered by time. A dashboard records "
         "its events, including those about other Projects of its Workspace, in "
         "the checkout it was started in, so read them from there. remove "
         "mutates: only this checkout's Event Log files (or the machine-local "
@@ -99,6 +107,10 @@ def events_read(
         str | None,
         Parameter(help="ID: only events of this Agent Session Identity"),
     ] = None,
+    harness: Annotated[
+        Harness | None,
+        Parameter(help="only events of this harness's Agent Sessions and hooks"),
+    ] = None,
     issue: Annotated[
         str | None,
         Parameter(
@@ -114,6 +126,36 @@ def events_read(
             )
         ),
     ] = None,
+    kind: Annotated[
+        EventKind | None,
+        Parameter(
+            help=(
+                "only events of this kind, as the Events tab names them: the "
+                "event's name, or a span's own"
+            )
+        ),
+    ] = None,
+    errors_only: Annotated[
+        bool,
+        Parameter(
+            show_default=False,
+            help=(
+                "only failures, as Errors only keeps on the Events tab: failed "
+                "spans, failed hook runs and events that could not be written"
+            ),
+        ),
+    ] = False,
+    repository_only: Annotated[
+        bool,
+        Parameter(
+            show_default=False,
+            help=(
+                "leave out the machine-local fallback, which holds what ran "
+                "outside every configured checkout, wherever on this machine; "
+                "outside a Repository nothing is left to read"
+            ),
+        ),
+    ] = False,
     since: Annotated[
         datetime | None,
         Parameter(
@@ -160,15 +202,19 @@ def events_read(
     own = EVENT_LOG.get()
     unreadable_logs: list[UnreadableEventLog] = []
     events = read_event_logs(
-        repository_event_log_directories(current_directory(), timeout=timeout),
+        repository_event_log_directories(
+            current_directory(), timeout=timeout, fallback=not repository_only
+        ),
         EventSelection(
             session=session,
+            harness=harness,
             issue=issue,
             project=project,
             since=since,
             level=level,
             # This command's own start is not what anyone reads it for.
             exclude_run=None if own is None else own.identity.run_id,
+            matching=_tab_filter(kind, errors_only=errors_only),
         ),
         unreadable=unreadable_logs.append,
     )
@@ -195,6 +241,15 @@ def events_read(
                 file=sys.stderr,
             )
     return 0
+
+
+def _tab_filter(kind: EventKind | None, *, errors_only: bool) -> SettledFilter | None:
+    """The Events tab's filter for ``--kind`` and ``--errors-only``, or none for neither."""
+    if kind is None and not errors_only:
+        return None
+    chosen = EventFilter(kind=kind or ALL_KINDS, errors_only=errors_only)
+    # --level narrows the levels on its own.
+    return settle_file_filter(chosen, level="full")
 
 
 def _print_events(events: Iterable[RuntimeEvent], *, json_output: bool) -> None:

@@ -20,6 +20,7 @@ from collections.abc import Iterable, Mapping
 from typing import Annotated, Any, ClassVar, Literal, Self
 
 from pydantic import (
+    BaseModel,
     ConfigDict,
     Field,
     PlainSerializer,
@@ -101,13 +102,13 @@ CommandWords = Annotated[
 ]
 
 InstallKind = Literal["wheel", "editable", "directory", "archive", "vcs", "unknown"]
-EventName = Literal[
+# The name of every event but a span.
+OccurrenceName = Literal[
     "process.start",
     "process.continued",
     "process.end",
     "level.changed",
     "event_log.write_failed",
-    "span",
     "hook.outcome",
     "command.outcome",
     "cleanup.subagents_acknowledged",
@@ -116,8 +117,17 @@ EventName = Literal[
     "rate_limit_pause.changed",
     "unattended_pause.changed",
 ]
+EventName = Literal[OccurrenceName, "span"]
 SpanName = Literal["command", "github.request", "refresh", "observation", "query"]
+# What a person picks events by: a span is its own kind by its span name.
+EventKind = Literal[SpanName, OccurrenceName]
 SpanStatus = Literal["OK", "ERROR"]
+
+
+def on_disk_name(model: type[BaseModel], field: str) -> str:
+    """The name ``field`` of ``model`` has in an Event Log line."""
+    alias = model.model_fields[field].alias
+    return field if alias is None else str(alias)
 
 
 class EventModel(PublishedModel):

@@ -872,6 +872,25 @@ def test_outcomes_name_a_failure_an_exit_code_or_what_became_of_a_key() -> None:
     assert str(event_outcome(event(exited))) == "exit 128"
 
 
+def test_a_hook_runs_outcome_reads_as_a_spans_does() -> None:
+    succeeded = event(HookOutcome(hook_event="Stop", result="succeeded"))
+    assert event_outcome(succeeded) == event_outcome(event(span(span_name="refresh")))
+    assert str(event_outcome(succeeded)) == "OK"
+    failed = event(HookOutcome(result="failed", error_type="HookRecordError"))
+    failed_span = span(
+        span_name="refresh", status="ERROR", error_type="HookRecordError"
+    )
+    # The word marks it where the colour cannot be seen.
+    assert str(event_outcome(failed)) == "ERROR HookRecordError"
+    marked = event_outcome(event(failed_span))
+    # Rich compares two texts without their styles.
+    assert event_outcome(failed) == marked
+    assert event_outcome(failed).style == marked.style == "bold red"
+    # No hook run refuses today, but a log may say one did.
+    refused = event_outcome(event(HookOutcome(result="refused")))
+    assert (str(refused), refused.style) == ("refused", "")
+
+
 def test_errors_only_keeps_failed_spans_and_hook_runs_and_dropped_writes() -> None:
     errors = EventFilter(errors_only=True)
     failed = span(span_name="refresh", status="ERROR", error_type="Timeout")

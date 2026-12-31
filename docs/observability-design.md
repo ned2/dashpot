@@ -428,7 +428,8 @@ same in a file and in the command's output.
   Period (any time, the window the Stats tab covers, or the last GitHub
   refresh) and Errors only filters last until the dashboard exits, and `c`
   clears them. Period is the buffer's alone. Errors only keeps failed spans,
-  failed hook runs and dropped writes; a non-zero exit the caller read as an
+  failed hook runs and dropped writes, and the outcome column marks a failed
+  hook run as it does a failed span; a non-zero exit the caller read as an
   answer shows its code but is no error. The table follows the newest event until a person moves back
   through it; `End` follows again.
 - **The Event Log files on the Events tab**
@@ -483,13 +484,17 @@ same in a file and in the command's output.
     `getrusage` reports, labelled as the peak, so drawing the screen starts
     no process.
 - **`dashpot events`** ([#316](https://github.com/ned2/dashpot/issues/316)):
-  `--session`, `--issue`, `--project`, `--since` and `--level` filters and
-  `--json`, merging every Worktree of the Repository and the machine-local
-  fallback by time and leaving out the reader's own run. A filter matches
-  its field wherever an event carries it, so a field a later event adds
-  filters too. Reading is tolerant: an unreadable line or file is reported
-  on standard error, with or without `--json`, and the rest is still
-  printed. `--json` prints JSON Lines, one event per line
+  `--session`, `--harness`, `--issue`, `--project`, `--kind`,
+  `--errors-only`, `--since` and `--level` filters and `--json`, merging
+  every Worktree of the Repository and, unless `--repository-only`, the
+  machine-local fallback by time and leaving out the reader's own run. A
+  filter on an identity matches its field wherever an event carries it, so a
+  field a later event adds filters too. `--kind` and `--errors-only` are the
+  Events tab's own filter
+  ([#972](https://github.com/ned2/dashpot/issues/972)). Reading is tolerant:
+  an unreadable line or file is reported on standard error, with or without
+  `--json`, and the rest is still printed. `--json` prints JSON Lines, one event
+  per line
   ([ADR 0099](adr/0099-print-runtime-events-as-json-lines.md),
   [#450](https://github.com/ned2/dashpot/issues/450)). Lines are selected
   by their raw fields before they are validated, and the output streams
@@ -505,7 +510,9 @@ same in a file and in the command's output.
   of the harness's hook runs in this Repository failed in the last 7 days. It
   reads the shared files of every Worktree, where hooks write, and neither a
   dashboard's own files nor the machine-local fallback, whose hook runs name no
-  Worktree. Only a line that contains both `"hook.outcome"` and `"failed"` is
+  Worktree. The `dashpot events` command it names takes the same kind and
+  failures from the same Event Logs, so it lists the runs that were counted.
+  Only a line that contains both `"hook.outcome"` and `"failed"` is
   decoded, so 100 MB with few failures takes about 0.2 seconds. It passes
   over what it cannot read in silence.
 
