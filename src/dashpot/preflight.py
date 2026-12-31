@@ -39,9 +39,10 @@ LIMITS = (
     "Git remote and gh authentication checks do not establish push, Issue/PR write, or merge permission.",
     "No check renews a login of the gh on PATH, since stopping gh during a renewal can lose the login. "
     "What gh cannot tell without renewing it is reported as unknown, which does not pass.",
-    "The permissions-profile warning compares default_permissions and extends in $CODEX_HOME/config.toml and the "
-    "profile file only. It does not read sandbox_mode, or a system, managed or project configuration, and it is "
-    "silent where those two files do not settle the answer, and on any release or platform but the qualified one, "
+    "The permissions-profile warning reads only $CODEX_HOME/config.toml and the profile file: default_permissions "
+    "and extends in both, and whether the profile file sets sandbox_mode, whose value it does not keep. It does "
+    "not read a system, managed or project configuration, and it is silent where those two files do not settle "
+    "the answer, and on any release or platform but the qualified one, "
     "so no warning does not prove that your rules are kept.",
 )
 
@@ -148,6 +149,19 @@ def _check(name: str, passed: bool | None, detail: str) -> PreflightCheck:
 def _dropped_warning(dropped: DroppedPermissions) -> PreflightWarning:
     """Name the user's permissions profile that the launch drops, and how to keep it."""
     # A quoted TOML key can hold control characters, which `!r` escapes.
+    if dropped.selected is None:
+        return PreflightWarning(
+            name="permissions-profile",
+            detail=(
+                "This launch selects Codex's legacy sandbox, since the profile file sets sandbox_mode and no "
+                f"default_permissions, and not {dropped.own!r}, the permissions profile your Codex configuration "
+                f"selects. The rules of {dropped.own!r}, any deny rules included, would not apply."
+            ),
+            remedy=(
+                "To keep them, remove sandbox_mode from the profile file, or have the file also set "
+                f"default_permissions to {dropped.own!r} or to a permissions profile that extends it."
+            ),
+        )
     return PreflightWarning(
         name="permissions-profile",
         detail=(
