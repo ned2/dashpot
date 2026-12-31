@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Agent sessions
@@ -186,9 +186,11 @@ Dashpot cannot tell where a sub-agent works, and says to wait for it to
 finish. It also says that a sub-agent stays listed until its harness reports
 that it stopped, which one that was stopped or interrupted may never do, so if none
 is still working, there is a way out, which depends on the process that runs it
-([below](#what-a-sub-agent-blocker-says)). A Codex child
-interrupted through its own thread reports no stop
-([#374](https://github.com/ned2/dashpot/issues/374)). Neither does a Claude
+([below](#what-a-sub-agent-blocker-says)). For Codex it names one that failed
+too. A Codex child interrupted through its own thread reports no stop
+([#374](https://github.com/ned2/dashpot/issues/374)), nor does one that an API
+error ends, which was read from Codex's source and not measured
+([#394](https://github.com/ned2/dashpot/issues/394)). Neither does a Claude
 Code sub-agent that its session stops with `TaskStop`, or that a headless
 SDK interrupt kills ([#419](https://github.com/ned2/dashpot/issues/419)).
 One that fails and is resumed within the same turn can be missing while it
@@ -302,15 +304,23 @@ none. A Codex `/clear` follows no `SessionEnd`, and a thread a daemon unloads
 ends with `reason` `other`, so neither moves a listing. Each `SubagentStop`
 also removes its agent from every ended record of its process, whichever
 session the record belongs to, so a stop that arrives before the switch's
-`SessionStart` still clears it. `/fork` is no switch: it ends no session and
+`SessionStart` still clears it. A `SubagentStop` or `StopFailure` that names the
+old session and is stored just after that `SessionStart` does not, so the
+sub-agent can stay listed on the session that follows. That session then reads
+`running`, and its `sub-agent` blocker holds off Cleanup across the Repository,
+until the Host Process exits or a person runs
+`dashpot work forget-subagents SESSION_ID --agent AGENT_ID` with the new
+session's id. It has not been seen in a real session
+([ADR 0192](adr/0192-ignore-a-cut-short-turns-end-once-its-session-has-moved-on.md)).
+`/fork` is no switch: it ends no session and
 starts its copy in another Host Process, a background session, while a
 working sub-agent stays with the session that started it and stops there. Another live session's records are never
 changed this way; the stopping session's own records left behind are
 (above).
 Here the blocker says the session *ended with* its sub-agents listed, and
 names the way out for one that was stopped, was interrupted or ended with its
-session and may never report: once none is still working, run
-`dashpot work forget-subagents SESSION_ID` from a Worktree of the
+session, or under Codex failed, and may never report: once none is still
+working, run `dashpot work forget-subagents SESSION_ID` from a Worktree of the
 Repository. That management command drops only the named session's ended
 records that list sub-agents, each only if no hook changed it meanwhile, and
 touches no live session, Agent Run or Work Store record; `--harness` chooses
@@ -338,8 +348,9 @@ dashpot work forget-subagents SESSION_ID --agent AGENT_ID --agent AGENT_ID
 ```
 
 It is the way out for a sub-agent of a live session that was stopped or
-interrupted and never reported it, while the session and its other sub-agents
-work on. Only a person runs it, having checked that each one no longer works:
+interrupted, or a Codex one that failed, and never reported it, while the
+session and its other sub-agents work on. Only a person runs it, having checked
+that each one no longer works:
 Dashpot cannot tell, and an agent never runs it on its own sub-agents or its
 siblings. The blocker's JSON lists the IDs. The command works whether the
 session's Host Process is live, unknown or gone, and takes the IDs out of
@@ -608,9 +619,10 @@ rerun show the blocker naming live Codex children. A Codex child whose own
 turn is interrupted publishes no hook, so it keeps the block up until the
 Host Process that runs it exits, or until a person runs
 `dashpot work forget-subagents`, which needs `--agent` while the session is
-live.
-That was measured on 0.160.0 for a controller's interrupt of the child's
-turn and for the parent model's `interrupt_agent` tool
+live. One whose turn an API error ends keeps it up the same way
+([read from source](agent-harness-server-client-reference.md#a-failed-sub-agent-at-01800)).
+The interruption was measured on 0.160.0 for a controller's interrupt of the
+child's turn and for the parent model's `interrupt_agent` tool
 ([#420](spikes/codex-worker-mechanics-spike.md#7-interruption)), which upstream
 reports too ([openai/codex#38142](https://github.com/openai/codex/issues/38142)),
 and on 0.166.0 for `interrupt_agent` and for Esc on a child selected in the
@@ -891,8 +903,11 @@ In the dashboard, a Codex session's state means:
   Codex
   publishes no hook when a sub-agent's own turn is interrupted, by a
   controller, by the parent model's `interrupt_agent`, or by Esc with the
-  sub-agent chosen in the terminal's agent picker. A sub-agent interrupted
-  that way holds the session running until the thread unloads,
+  sub-agent chosen in the terminal's agent picker. Nor does it publish a
+  `SubagentStop` when an API error ends that turn, by its source at 0.180.0; that
+  was [read, not measured](agent-harness-server-client-reference.md#a-failed-sub-agent-at-01800)
+  ([#394](https://github.com/ned2/dashpot/issues/394)). A sub-agent that ends in
+  one of these ways holds the session running until the thread unloads,
   its Host Process is gone, or a person forgets it. It blocks Cleanup across
   the Repository for longer: until its Host Process is gone, or until a
   person runs `dashpot work forget-subagents`, naming it with `--agent` while
@@ -1766,10 +1781,11 @@ reads the rest.
 Under an Agent Run whose session has sub-agents listed as working, in any
 Worktree of the Repository, `dashpot work show` adds an indented line naming
 them. They hold the run running until the harness reports each one stopped,
-which one that was stopped or interrupted may never do: a Codex child
-interrupted through its own thread
-([#374](https://github.com/ned2/dashpot/issues/374)), or a Claude Code
-sub-agent its session stops with `TaskStop`, or one a headless SDK interrupt
+which one that was stopped or interrupted, or for Codex failed, may never do: a
+Codex child interrupted through its own thread
+([#374](https://github.com/ned2/dashpot/issues/374)) or, by Codex's source,
+failed by an API error ([#394](https://github.com/ned2/dashpot/issues/394)), or
+a Claude Code sub-agent its session stops with `TaskStop`, or one a headless SDK interrupt
 kills ([#419](https://github.com/ned2/dashpot/issues/419)). So the line names the
 harness's way to end the session if none is still working, as the
 [`sub-agent` blocker](#sub-agents-and-worktree-cleanup) does.
@@ -1866,8 +1882,9 @@ What each harness reports bounds what either pane can claim:
   own sub-agent, such as its reviewer, shows on the Lead alone, since the
   sub-agent's parent is unknown.
 - **A stop that is never reported.** A Claude Code Worker stopped with
-  `TaskStop` and an interrupted Codex child publish no stop, so each still
-  reads `running` until the Lead runs `work unassign` or its run ends.
+  `TaskStop` and a Codex child that was interrupted or failed publish no stop
+  (for a failed one, [by Codex's source](agent-harness-server-client-reference.md#a-failed-sub-agent-at-01800)),
+  so each still reads `running` until the Lead runs `work unassign` or its run ends.
 - **A Codex Lead the daemon unloads.** Its run ends, and its assignments with
   it, while its Workers may still work, unless the Lead starts again at its
   run's Worktree within about 10 s of the unload

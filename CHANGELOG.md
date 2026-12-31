@@ -444,8 +444,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Codex sub-agents hold their session running and block Worktree Cleanup
   like Claude Code's; rerun `dashpot integrate codex` to subscribe them.
   `dashpot work show` lists the sub-agents holding a run running, and it and
-  the `sub-agent` blocker say one may have been interrupted without Codex
-  reporting its stop, and how to end the session if none is still working.
+  the `sub-agent` blocker say one may have been interrupted, or have failed,
+  without Codex reporting its stop, and how to end the session if none is
+  still working.
 - Say in the `sub-agent` blocker, `work show`, and every offered Worktree
   removal that a Claude Code sub-agent waiting on background work of its own
   is not listed until it resumes: Claude Code reports the same stop for it as
@@ -501,11 +502,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   printed a traceback and exited 1, which the Event Log read as a crash.
 - Forget named sub-agents of a session that is still live, with `dashpot work
   forget-subagents SESSION_ID --agent ID`, repeated for each one. A sub-agent
-  that was stopped or interrupted may never report it, and until now only its
-  session's end freed the Worktrees it blocked. A person runs it, having
-  checked that the sub-agent no longer works; the bundled skills forbid an
-  agent from running it. The command's Event Log outcome names the sub-agents
-  it forgot, as `dashpot.sub_agent.ids`, with or without `--agent`.
+  that was stopped or interrupted, or a Codex one that failed, may never report
+  it, and until now only its session's end freed the Worktrees it blocked. A
+  person runs it, having checked that the sub-agent no longer works; the
+  bundled skills forbid an agent from running it. The command's Event Log
+  outcome names the sub-agents it forgot, as `dashpot.sub_agent.ids`, with or
+  without `--agent`.
 - Say in the `sub-agent` blocker and `work show`, for a live Codex session the
   managed daemon hosts, that ending the session does not by itself clear a
   sub-agent that never reported its stop, and name the `dashpot work

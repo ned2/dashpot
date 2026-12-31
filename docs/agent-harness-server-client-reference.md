@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-30
+date: 2026-12-31
 ---
 
 # Agent harness server and client reference
@@ -167,6 +167,9 @@ and keeping both sides' entries resolves it
 - The [#720 run](#goal-turns-at-01800) on `0.180.0` (2026-12-29): which hooks a
   goal turn runs, completed, failed and interrupted, and what Dashpot shows of
   it.
+- The `rust-v0.180.0` source, read on 2026-12-31 for
+  [#927](https://github.com/ned2/dashpot/issues/927) and not measured: a
+  [failed sub-agent](#a-failed-sub-agent-at-01800) publishes no `SubagentStop`.
 
 ### Claude Code evidence
 
@@ -988,7 +991,8 @@ notice is now left in its Worktree's state.
   was killed. This is the undelivered-`SubagentStop` risk
   [ADR 0016](adr/0016-hold-a-session-running-while-its-sub-agents-work.md)
   names, and the blocker and `dashpot work show` now say a listed sub-agent
-  may have been interrupted and name the way to end the session. Upstream
+  may have been interrupted, or for Codex have failed, and name the way to end
+  the session. Upstream
   tracks the missing `SubagentStop` as
   [openai/codex#38142](https://github.com/openai/codex/issues/38142),
   reported on 0.147.0 for a third path not measured here: the parent model
@@ -1292,6 +1296,22 @@ command, and waited. The metadata-only
 `SubagentStop` is dispatched only from a turn that finishes without a
 follow-up, and the interrupt hooks return at once for a sub-agent, so every
 path that aborts a child's own turn strands it in Dashpot's view.
+
+### A failed sub-agent at 0.180.0
+
+A Codex sub-agent whose turn ends on an API error publishes no `SubagentStop`
+either. This was read from the `rust-v0.180.0` source, where a turn error
+[reports the error and ends the turn](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/core/src/session/turn.rs#L1134-L1180)
+without running the stop hooks. Dashpot has not measured it. A commenter on
+[openai/codex#38142](https://github.com/openai/codex/issues/38142#issuecomment-7965733687)
+reproduced it at 0.179.0, with an HTTP 400 only.
+
+So Dashpot goes on listing a failed child as working, as it does an interrupted
+one, and the same steps clear it. For Codex the `sub-agent` blocker and
+`dashpot work show` therefore name one that failed beside one that was stopped
+or interrupted. A `PostModelRequest` with status `failed` does not unlist it:
+Codex sends that hook for each attempt and does not say whether it will retry.
+[#394](https://github.com/ned2/dashpot/issues/394) tracks the missing stop.
 
 ### Codex Lead launches at 0.180.0
 

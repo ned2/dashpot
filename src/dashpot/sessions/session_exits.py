@@ -2,7 +2,7 @@
 
 Every session-derived Cleanup blocker and ``dashpot work show`` read it, so a
 person is told one way to move or end a session, whichever surface asks,
-including when a sub-agent the session lists may only have been interrupted:
+including when a sub-agent the session lists may have ended unreported:
 ``subagent_way_out`` decides that from the Host Process that runs each one.
 Each harness's resume command lives here too, which the Sessions pane copies
 for an Orphaned Agent Run.
@@ -170,6 +170,13 @@ WAITING_SUBAGENTS_UNLISTED: Mapping[Harness, str] = {
     "claude-code": "A Claude Code sub-agent waiting on background work of its "
     "own is not listed until it resumes",
 }
+
+
+# The harnesses whose failed sub-agent may report no stop. A Codex turn that an
+# API error ends runs no stop hook, read from its source at 0.180.0 and not
+# measured (#394). Claude Code publishes ``StopFailure`` for one (ADR 0162), and
+# OpenCode ``session.execution.failed``.
+FAILED_SUBAGENTS_UNREPORTED: frozenset[Harness] = frozenset({"codex"})
 
 
 def _unlisted_first(harness: Harness) -> str:
@@ -349,11 +356,12 @@ def subagent_way_out(standing: SubagentStanding) -> SubagentWayOut:
     until the Host Process that runs it is gone (ADR 0107); an end of the
     session alone keeps it listed (ADR 0095). Some harnesses end a sub-agent
     without a stop: a Codex worker that ends with its deleted lead, a Codex
-    child interrupted through its own thread (#374), and a Claude Code
-    sub-agent its session stops with ``TaskStop``, or one a headless SDK
-    interrupt kills (#419). So the sentence names none of those mechanisms,
-    covers a stopped sub-agent as well as an interrupted one, and never
-    guesses which one is still working. A harness whose sub-agents can go
+    child interrupted through its own thread (#374) or failed by an API error
+    (#394), and a Claude Code sub-agent its session stops with ``TaskStop``, or
+    one a headless SDK interrupt kills (#419). So the sentence names none of
+    those mechanisms, covers a stopped sub-agent as well as an interrupted one,
+    and a failed one for a harness of ``FAILED_SUBAGENTS_UNREPORTED``, and
+    never guesses which one is still working. A harness whose sub-agents can go
     unlisted while they wait says so first.
     """
     if standing.liveness == "ended":
@@ -374,11 +382,24 @@ def subagent_way_out(standing: SubagentStanding) -> SubagentWayOut:
     )
 
 
+def _may_never_report(harness: Harness, *, session_ended: bool = False) -> str:
+    """The clause naming which sub-agents of ``harness`` may never be reported stopped."""
+    fails_silently = harness in FAILED_SUBAGENTS_UNREPORTED
+    if session_ended:
+        failed = ", failed" if fails_silently else ""
+        ending = f"was stopped, was interrupted{failed} or ended with its session"
+    elif fails_silently:
+        ending = "was stopped, was interrupted or failed"
+    else:
+        ending = "was stopped or interrupted"
+    return f"one that {ending} may never do"
+
+
 def _listed_until(harness: Harness) -> str:
     """That a sub-agent stays listed until a stop that may never be reported."""
     return (
         f"Dashpot lists a sub-agent until {HARNESS_DISPLAY[harness]} reports "
-        f"that it stopped, which one that was stopped or interrupted may never do"
+        f"that it stopped, which {_may_never_report(harness)}"
     )
 
 
@@ -458,8 +479,7 @@ def _gone_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
             f"The session's own process is gone, but another process may still "
             f"run what it lists: Dashpot lists a sub-agent there until "
             f"{HARNESS_DISPLAY[standing.harness]} reports that it stopped, which "
-            f"one that was stopped or interrupted may never do, or until that "
-            f"process exits"
+            f"{_may_never_report(standing.harness)}, or until that process exits"
         )
     reasons: list[str] = []
     if "managed-daemon" in standing.hosts:
@@ -504,9 +524,8 @@ def _ended_session_way_out(standing: SubagentStanding) -> SubagentWayOut:
     return SubagentWayOut(
         f"{subject} until "
         f"{HARNESS_DISPLAY[standing.harness]} reports that it stopped{exits}, "
-        f"which one that was stopped, was interrupted or ended with its session "
-        f"may never do{condition} none is still working, run "
-        f"{standing.forget_command}",
+        f"which {_may_never_report(standing.harness, session_ended=True)}"
+        f"{condition} none is still working, run {standing.forget_command}",
         _RUN_THE_COMMAND,
         standing.forget_command,
     )

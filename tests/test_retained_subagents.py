@@ -129,8 +129,8 @@ def ended_blocker_detail(a: Path, count: str, *, settled: bool = False) -> str:
         f"works in, so one may be working here: wait for {them} to finish. Dashpot "
         f"lists a sub-agent of an ended session until Codex reports that it "
         f"stopped or the session's process exits, which one that was stopped, "
-        f"was interrupted or ended with its session may never do, so if none "
-        f"is still working, run dashpot work forget-subagents {CODEX_SESSION} "
+        f"was interrupted, failed or ended with its session may never do, so if "
+        f"none is still working, run dashpot work forget-subagents {CODEX_SESSION} "
         f"--harness codex. {OVERRIDE_POINTER}"
     )
 
@@ -252,7 +252,7 @@ def test_work_show_names_the_ended_sessions_workers_before_the_settler_decides(
         f"  codex pid 4242 ended with 1 sub-agent listed as working ({WORKER}). "
         f"Dashpot lists a sub-agent of an ended session until Codex reports that "
         f"it stopped or the session's process exits, which one that was "
-        f"stopped, was interrupted or ended with its session may never do, so "
+        f"stopped, was interrupted, failed or ended with its session may never do, so "
         f"if none is still working, run dashpot work forget-subagents "
         f"{CODEX_SESSION} --harness codex"
     ]
@@ -264,9 +264,9 @@ def test_work_show_names_the_ended_sessions_workers_before_the_settler_decides(
 # first step, since the daemon goes on running (#716).
 DAEMON_WAY_OUT = (
     "Dashpot lists a sub-agent until Codex reports that it stopped, which one that "
-    "was stopped or interrupted may never do. Ending that session does not clear "
-    "the listing by itself, because the daemon that hosts it goes on running. A "
-    "person who has checked that none is still working can end that session's "
+    "was stopped, was interrupted or failed may never do. Ending that session does "
+    "not clear the listing by itself, because the daemon that hosts it goes on "
+    "running. A person who has checked that none is still working can end that session's "
     "client, wait about 60 s for the daemon to end the session, then run dashpot "
     f"work forget-subagents {CODEX_SESSION} --harness codex"
 )
@@ -274,9 +274,9 @@ DAEMON_WAY_OUT = (
 # record does not show which kind of host it is.
 CLIENT_WAY_OUT = (
     "Dashpot lists a sub-agent until Codex reports that it stopped, which one that "
-    "was stopped or interrupted may never do, so if none is still working, end that "
-    "session's client (a daemon-hosted thread ends about 60 s after its last client "
-    "leaves)"
+    "was stopped, was interrupted or failed may never do, so if none is still "
+    "working, end that session's client (a daemon-hosted thread ends about 60 s "
+    "after its last client leaves)"
 )
 
 
