@@ -1190,6 +1190,271 @@ service or supervisor supplies the environment, the new session's commands get
 that environment whatever its client starts with. So only a check run inside
 the new session sees the environment its commands run with.
 
+## Guard what an agent publishes to GitHub
+
+An agent that writes Issues, Pull Requests and comments can put a token, a
+private email address or a local path into one, and what a public repository
+holds can be cached and indexed as soon as it is posted. Dashpot's bundled
+`dashpot-execute-issues` skill tells agents to leave such details out, but an
+instruction is not a check.
+
+A hook that your harness runs before each tool call can check. **Dashpot ships
+no such guard and maintains none**: it observes sessions and does not police
+them. This section is a recipe for writing your own, which is then yours to
+test and keep up to date.
+
+### What the guard does
+
+It reads the shell command an agent is about to run. When the command publishes
+through `gh`, it scans the text to be published, and refuses the whole command
+if it finds something private. It runs for every command, so it lets all others
+through at once.
+
+These commands publish text:
+
+| `gh` command | Where the text comes from |
+| --- | --- |
+| `issue` or `pr` with `create`, `comment`, `edit`, `close` or `reopen`; `pr review`, `pr merge` or `pr revert` | `--title`, `--subject`, `--body`, `--comment`, `--body-file` |
+| `discussion` with `create`, `comment` or `edit` | `--title`, `--body`, `--body-file` |
+| `release` with `create` or `edit` | `--title`, `--notes`, `--notes-file` |
+| `gist` with `create` or `edit` | `--desc`, and the files it names |
+| `api`, when it sends fields or a body | `--raw-field`, `--field`, `--input` |
+
+`new` is another name for most of the `create` commands, and most options have
+a short form, such as `-F` for `--body-file`. The text is in the command
+itself, here-documents included, or in a file the command names, as in
+`-F body.md` or `-F body=@body.md`.
+
+The guard looks there for:
+
+- **the shape of a token**, for each service you hold tokens for;
+- **private literals**, such as an email address or a machine's name;
+- **the secrets in your secret files**, one to a line;
+- **the values of environment variables** whose names say they hold a secret;
+- **local paths**: your home directory, and Claude Code's scratchpad.
+
+### An example for Claude Code
+
+This is a starting point, not a finished guard. It needs only Python 3 and its
+standard library. Save it outside any repository, for example as
+`/home/example/.claude/hooks/publish_guard.py`:
+
+```python
+"""Refuse a gh command that would publish something private."""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+CONFIG = Path("~/.config/publish-guard.json").expanduser()
+QUOTED = r""""(?:\\.|[^"\\])*"|'[^']*'"""
+WORD = rf"({QUOTED}|[^\s;|&<>()]+)"
+SAME_COMMAND = rf"""\s(?:{QUOTED}|\\.|[^\n;|&"'\\])*?"""
+OPTIONS = r"(?:\s+-\S+(?:\s+[^\s-]\S*)?)*"  # Such as -R owner/name.
+PUBLISHES = re.compile(
+    rf"\bgh{OPTIONS}\s+(?:issue|pr|discussion|release|gist){SAME_COMMAND}"
+    r"\b(?:create|new|comment|edit|close|reopen|review|merge|revert)\b"
+    rf"|\bgh{OPTIONS}\s+api{SAME_COMMAND}(?:-[a-zA-Z]*[fF]|--field|--raw-field|--input)"
+)
+HEREDOC = re.compile(r"<<-?\s*(['\"]?)(\w+)\1([^\n]*)\n.*?\n\s*\2\b", re.DOTALL)
+FILE_OPTION = re.compile(
+    r"\s(?:--(?:body-file|notes-file|input|field)|-[a-zA-Z]*F)[ =]*" + WORD
+)
+FILE_READ = re.compile(r"(?:\bcat\s|\$\(<|\s<)([^\n;|&<>()]+)")
+SECRET_NAME = re.compile(r"TOKEN|SECRET|PASSWORD|API_KEY")
+SHORTEST = 8  # A shorter secret would match ordinary text.
+
+
+def refuse(reason):
+    print(f"Not published: {reason}", file=sys.stderr)
+    sys.exit(2)
+
+
+def plain(word):
+    return os.path.expandvars(re.sub("[\"']", "", word))
+
+
+call = json.load(sys.stdin)
+command = call["tool_input"].get("command", "").replace("\\\n", " ")
+shell = HEREDOC.sub(r"\3", command)  # Without the text of here-documents.
+publishing = PUBLISHES.search(shell)
+if not publishing:
+    sys.exit(0)
+
+config = json.loads(CONFIG.read_text())
+folder = Path(call["cwd"])
+# A leading `cd` and the name of a body file are not published.
+if moved := re.match(r"\s*cd\s+" + WORD + r"\s*(?:&&|;|\n)", command):
+    folder /= Path(plain(moved[1])).expanduser()
+    command = command[moved.end() :]
+
+files = []
+for option in FILE_OPTION.finditer(shell, publishing.start()):
+    name = plain(option[1])
+    if field := re.match(r"[\w\[\]]+=(@?)", name):
+        if not field[1]:
+            continue  # A field given inline.
+        name = name[field.end() :]
+    command = command.replace(option[0], " ")
+    if name == "-":
+        continue  # Standard input.
+    files.append(folder / Path(name).expanduser())
+    if not os.path.isfile(files[-1]):
+        refuse(
+            "an option such as -F names no file that can be read. Write a body file"
+            " in an earlier call, and keep text that mentions -F in the file."
+        )
+words = re.findall(WORD, "\n".join(FILE_READ.findall(shell)))
+if re.search(r"\bgist\s", shell):
+    words += re.findall(WORD, shell)
+named = [folder / Path(plain(word)).expanduser() for word in words]
+files += [path for path in named if os.path.isfile(path)]
+text = "\n".join([command, *(path.read_text(errors="replace") for path in files)])
+
+secrets = [value for name, value in os.environ.items() if SECRET_NAME.search(name)]
+for name in config["secret_files"]:
+    for line in Path(name).expanduser().read_text().splitlines():
+        secrets += [line.strip(), re.split("[=:]", line, maxsplit=1)[-1].strip(" \"',")]
+
+if any(re.search(pattern, text) for pattern in config["token_patterns"]):
+    refuse("it holds something shaped like a token.")
+if any(literal.casefold() in text.casefold() for literal in config["literals"]):
+    refuse("it holds one of the user's private literals.")
+if any(len(secret) >= SHORTEST and secret in text for secret in secrets):
+    refuse("it holds the value of a secret.")
+if re.search(re.escape(str(Path.home())) + r"\b|/tmp/claude-\d+/", text):
+    refuse("it holds a local path. Use relative paths, in the command too.")
+```
+
+It reads what is private to you from `~/.config/publish-guard.json`. The values
+here are placeholders:
+
+```json
+{
+  "token_patterns": ["example_token_[0-9A-Za-z]{20}"],
+  "literals": ["person@example.invalid"],
+  "secret_files": ["~/.config/example/credentials"]
+}
+```
+
+- `token_patterns` are Python regular expressions. Take each token's shape from
+  the documentation of the service that issues it.
+- `literals` match in any mix of upper and lower case.
+- `secret_files` hold one secret to a line, alone or after `=` or `:`. Other
+  lines of eight characters or more count as secrets too, so list files that
+  hold little else. They are read afresh each time, so a renewed secret needs
+  no edit here.
+
+Make the configuration readable by you alone with `chmod 600`, and commit
+neither it nor its contents. A refusal says what kind of thing was found, never
+the value, because the agent reads that message.
+
+Then register the script in `~/.claude/settings.json`, beside the hooks already
+there, Dashpot's included:
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3",
+            "args": ["/home/example/.claude/hooks/publish_guard.py"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
+Claude Code's [hooks reference](https://code.claude.com/docs/en/hooks) defines
+this contract. The hook gets the tool call as JSON on standard input. Exit code
+2 refuses the call, and the agent is shown what the script wrote to standard
+error. Any other failure, such as a crash, a timeout or a missing configuration
+file, lets the command run unless `onFailure` is `block`, which needs Claude
+Code 2.1.295 or later. If Python or the script is missing, every Bash command
+is then refused until you repair it.
+
+Try the script by hand before you register it, and again after each change.
+This should print a refusal and then `2`:
+
+```bash
+printf '%s' '{"cwd": "/", "tool_input": {"command": "gh issue comment 1 --body person@example.invalid"}}' |
+  python3 /home/example/.claude/hooks/publish_guard.py
+echo $?
+```
+
+The example was tried this way on made-up commands, not in a Claude Code
+session. It took 30 to 50 ms per command on a Linux workstation, whether or not
+the command publishes.
+
+### What it does not catch
+
+Treat the guard as a net under the instruction, not a replacement for it. It
+misses:
+
+- **Text it cannot see in the command**: another program's output, piped to
+  `gh` or substituted into an option; a shell variable; the commit messages
+  that `--fill` uses, a `--template`, or notes from a tag.
+- **Some files**: what the same command writes to a body file before it
+  publishes it; a relative name after any `cd` but one that starts the command,
+  where it may read another file of that name; a file given to `cat` whose name
+  holds a character such as `(` or `&`; and a gist's file given as a pattern or
+  attached to its option, as in `--add=notes.md`.
+- **Other ways to publish**: `gh` inside a script, an alias or a here-document
+  that a shell runs, a `gh` command the table leaves out, a file uploaded to a
+  release, `git push`, `curl`, or an MCP server's tools.
+- **A secret it does not know**: one encoded or split across lines, one shaped
+  like no pattern you listed, one in a secret file of another form, such as
+  JSON on a single line, or one in a variable that the agent's shell has and
+  the hook's environment lacks.
+- **Sessions where the hook does not run**: another harness, a cloud session,
+  or one with hooks turned off. What you type in a terminal is not checked
+  either.
+
+It also refuses some harmless commands: one with an absolute path under your
+home directory, other than in a `cd` that starts it or as a body file's name;
+and one where `-F` belongs to another program, as in `| awk -F:`, or is only
+mentioned in an inline body. Each has a plain way round: a relative path, a
+separate call, or a body file.
+
+If a secret does get out, revoke it. Deleting the comment does not take back
+what was already copied.
+
+### Codex and OpenCode
+
+Both document a hook that can do the same. Dashpot has not measured a guard in
+either, so test yours before you rely on it.
+
+- **Codex** has a `PreToolUse` hook too. Its
+  [hooks documentation](https://learn.chatgpt.com/docs/hooks) says that shell
+  commands match as `Bash`, that the input holds `cwd` and
+  `tool_input.command`, and that exit code 2 refuses the call with the reason
+  on standard error. By that account the script above can serve, but **don't
+  copy the registration**. It goes in Codex's own `hooks.json`, and Codex skips
+  the hook until you approve it in `/hooks`. The page describes neither `args`
+  nor `onFailure`, so give the whole command as one string,
+  `"command": "python3 /home/example/.claude/hooks/publish_guard.py"`, and have
+  the script catch every error and exit with 2. The page calls `cwd` the
+  session's working directory, so for a command run elsewhere the script may not
+  find a file, or may read another of that name. It calls tool hooks "a useful
+  guardrail, not a complete enforcement boundary".
+- **OpenCode** documents plugins for this rather than command hooks. A
+  [server plugin](https://opencode.ai/docs/build/plugins/server/) registers
+  `ctx.tool.hook("execute.before", …)`, which sees each tool's input before it
+  runs; the shell tool is named [`shell`](https://opencode.ai/docs/tools/). The
+  [migration guide](https://opencode.ai/docs/build/plugins/migrate-v1/) shows
+  one that stops a call by throwing an error. The documentation does not say
+  what happens to the call when the plugin itself fails to load.
+
 ## Observe agent sessions
 
 Install and run the selected harness once so its configuration directory

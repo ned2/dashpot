@@ -857,6 +857,11 @@ session-ends run about 11 minutes, its background-Lead run about 80, its
 attach-clients run about 2 and its language-server run about 1; all five can
 wait until the release is to become the last verified one.
 
+Before a Codex run, read what the
+[measurements index](docs/spikes/measurements/README.md) says about a Codex
+runner's hook subscription: `codex-161`'s verifier does not yet accept the
+`PostModelRequest` hook that its runner now subscribes.
+
 Name each executable by its absolute path, in the directory its own installer
 gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
 or `~/.local/share/claude/versions/<release>`. An OpenCode executable can be

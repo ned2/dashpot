@@ -50,6 +50,16 @@ than re-measured
 runner's inline Python and requires every source it hashes to exist, so a
 module move fails the suite instead of the next run.
 
+Before you rerun a Codex runner, or copy one, compare its hook subscription with
+[`codex-161/run.mjs`](../../../scripts/experiments/codex-161/run.mjs). Most older
+runners subscribe every event of
+[`examples/codex-hooks.json`](../../../examples/codex-hooks.json) without its
+matcher, so `PostToolUse` runs after every tool call. Since
+[#720](https://github.com/ned2/dashpot/issues/720) that file also holds
+`PostModelRequest`, which runs after every model request. A verifier that lists
+the events, or the exact order of hooks, must allow for it, as `codex-161`'s and
+`codex-356`'s do not yet. Make these changes with the new trace.
+
 A `.json` file is one JSON array of samples from the first-load latency spike.
 The dashboard timings come from the profiling command its
 [method](../github-startup-latency-experiments.md#method-and-limits) retains
