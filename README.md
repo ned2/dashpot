@@ -1468,10 +1468,10 @@ makes it:
 - [`docs/research/`](docs/research/README.md) — investigations of upstream
   capabilities, of Dashpot's data access, and of tools Dashpot could build on or
   learn from, made to inform a decision or an implementation.
-- [`docs/spikes/`](docs/spikes/README.md) — dated, reproducible experiments
-  against a harness, GitHub, or the development suite, or with a prototype, with
-  their raw traces
-  indexed in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md).
+- [`docs/spikes/`](docs/spikes/README.md) — dated experiments: reproducible
+  ones against a harness, GitHub, or the development suite, with their raw traces
+  indexed in [`docs/spikes/measurements/`](docs/spikes/measurements/README.md),
+  and ones with a prototype that is not kept.
 - [`docs/reviews/`](docs/reviews/README.md) — point-in-time reviews and audits
   of the codebase, its models, and its open Issues.
 - [`docs/proposals/`](docs/proposals/README.md) — designs and the evidence

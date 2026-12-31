@@ -17,18 +17,19 @@ what is kept.
 
 **It is worth building.** The operator, having used the prototype, called it
 "absolutely useful already" and means to build it into Dashpot for several
-languages. The links are complete enough in Python and in TypeScript, the
-pictures are readable, and most of the code is shared between the languages.
+languages. The links are complete enough in Python, and nearly so in TypeScript,
+where a known fault can show a false "no callers". The pictures are readable, and
+most of the code is shared between the languages.
 
 | Question | Bar set beforehand | Result |
 | --- | --- | --- |
-| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Met.** Agents answered six of ten; the operator would, for Python |
+| Does it help? | Six of ten questions answered without grep, and the operator would reach for it again | **Met.** Agents answered six of ten. The operator called it "absolutely useful already", when it mapped only Python |
 | Are Python's links complete enough? | 90% of the links of 20 hand-traced functions, and never "no callers" when only calls were checked | **Met: 271 of 272**, though a wider check found more missing in tests |
-| Are TypeScript's? | The same | **Met: 221 of 232 uses**, 5 more shown as possible, and 39 of 41 of what the functions use |
-| Is a function's map readable? | At 120×40, every group of non-test files visible, names uncut | **Met** for all but 39 of 2,587 functions, which are wider and scroll |
-| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in Python: at most 0.76 s and 0.37 s. Not timed in this way for TypeScript |
+| Are TypeScript's? | The same | **Met for the 90%:** 219 of 232 uses when first scored, 221 after a review's fixes, and 39 of 41 of what the functions use. **Not met for the rest:** one way of re-exporting a name can still show "no callers" |
+| Is a function's map readable? | At 120×40, every group of non-test files visible, names uncut | **Met,** as first tested, for all but 39 of 2,587 functions, which are wider and scroll |
+| Is it quick? | First picture within 3 s, refocus within 0.5 s | **Met** in Python, as first tested: at most 0.76 s and 0.37 s. Not timed in this way for TypeScript |
 | Does the editor round trip work? | Emacs opens at the line, the map refocuses from Emacs, each keeps its place | **Met** in a private tmux server and a private Emacs |
-| Can languages share one foundation? | Nothing outside a language's own modules names it, and Python's links stay as they were | **Met** for two. Rust, on paper, needs three more changes |
+| Can languages share one foundation? | Nothing outside a language's own modules names it, and Python's links stay as they were | **Met** for two, with one small change to what Python shows. Rust, on paper, needs three more changes |
 
 Two things are still open:
 
@@ -38,8 +39,8 @@ Two things are still open:
 
 ## Two uses
 
-The operator expects to use it many times a day, in two ways that start from
-different places:
+The operator thinks it likely that they would use it many times a day, in two ways
+that start from different places:
 
 - **Exploring**, above all a codebase that is new. It starts from the whole: the
   import map.
@@ -47,8 +48,8 @@ different places:
   The prototype does not have this.
 
 Agents and the operator disagreed about imports. The agents that answered
-questions with the early file-imports view found little use for it, and an
-earlier version of this document said to drop it. The operator wanted a map of
+questions with the early file-imports view found little use for it, and the first
+advice was to drop it or leave it for last. The operator wanted a map of
 every import, to explore with. Answering a question and learning a codebase are
 different tasks, and the trials only tested the first.
 
@@ -112,13 +113,16 @@ there are some does more harm than one that shows less. Three things came of it:
   possible, apart from the confirmed ones.
 - **What could not be read is said:** calls that could not be resolved, and files
   that do not parse.
-- **What the language runs by itself is said,** such as a method a framework or
-  the language calls with no call in the code.
+- **A function with no known caller is never said to be unused.** The map says when
+  the language itself may call it, as with Python's `__enter__`, or when it
+  replaces a method from outside the checkout. Otherwise it says only that it may
+  still be called by name.
 
 ## The import map
 
 `dashpot map` with no place draws every import of a checkout. A box is a
-directory, or a file of a directory that was opened, and is above all it imports.
+directory, or a file of a directory that was opened, and is above all it imports,
+except in a loop.
 This is Dashpot on the prototype's branch, with `composition.py` selected:
 
 ```text
@@ -163,24 +167,26 @@ no imports to or from the rest
        trace_drift.py
 ```
 
-The first version was rejected by the operator, and what changed says most about
-what makes such a map readable:
+The operator questioned whether the first version was meant to look as it did, and
+what changed since says most about what makes such a map readable:
 
 | Tried | What happened |
 | --- | --- |
-| Boxes in layers, with links marked only by an arrow on each name | Read like a word list |
-| Lines from the selected box alone, not from every box | "The lines are very helpful, much more so than the panel" |
+| Boxes in layers, with links marked only by an arrow on each name | In the implementing agent's view, it read like a list of words |
+| Lines from the selected box alone, not from every box | The operator found the lines "very helpful. much more so than the panel" |
 | Boxes side by side because their import chains were as long | The operator asked why unrelated modules shared a line. Nothing answered it |
 | A column for each parent directory | Now across says where a module lives, and down says what it builds on |
-| A side panel listing every linked file as text | Felt like a list. It now has the map's colours and order, with a heading and a count for each box |
+| A side panel listing every linked file as text | To the operator it felt "a bit like a list of text". It now has the map's colours and order, with a heading and a count for each box |
 
-The last two have not been tried by the operator yet.
+The operator has given no verdict on the last two changes yet.
 
 - **Loops are the weak spot.** Files that import each other cannot be put in
   order, so they are framed together. In one TypeScript project 13 of the main
   boxes are in one loop, and the map says little about how they relate.
 - **It needs no language server,** so it opens on any checkout whose imports can
   be read.
+- **It can leave links out without saying so:** a file that cannot be parsed or read
+  is not said to be missing its imports. A real build has to say it.
 - **Not in it:** a search, the path between two files, the import's own line, and
   colours for a light terminal.
 
@@ -208,7 +214,8 @@ answers against the keys, and an independent reviewer graded them again.
 The two gradings differ on one answer, the new option's, which met every point of
 its key but whose agent could not tell whether its list was complete.
 
-The six are generous. In two, the agents credited the function list and code pane
+The six are generous. Two agents used terminals of 400 and 600 rows, which show
+far more at once than a person's. In two answers, the agents credited the function list and code pane
 more than the links, so counting only what the picture itself answered gives
 four. In two others, documentation read beforehand gave away part of the answer.
 None of the agents would use the map in place of grep and an editor, though two
@@ -315,8 +322,8 @@ that has not moved to TypeScript 7 can be mapped too. What it took:
 
 - **A server answers only from the projects it was shown, and does not say so.**
   Asked with no other file opened, it gave 61 of 110 uses on the first set,
-  against 99 with them. Opening one test and one other file for each settings file
-  that has the name in it scored the same as opening every such file.
+  against 99 with them. For each settings file, opening one test and one other
+  file that contain the name scored the same as opening every such file.
 - **Neither has type hierarchy,** so overrides are worked out from the syntax,
   references and implementations.
 - **References mix methods that override each other,** so each use is checked by
@@ -325,8 +332,15 @@ that has not moved to TypeScript 7 can be mapped too. What it took:
 
 ### Known gaps
 
-- Run-time calls: a function called through a field or a parameter is counted as
-  not resolved, not followed.
+- A function called through a field or a parameter is counted as not resolved, not
+  followed. That was 169 of 11,036 named calls in Dashpot and 16 of 935 in the
+  second project, when first tested.
+- A method that a framework calls by its name, such as Textual's `on_mount`, is not
+  recognised as called.
+- Python's import roots are guessed, and a made-up layout was found where the guess
+  invents an import.
+- Unsure uses of JavaScript's `toString`, `toJSON` and `valueOf` are left out without
+  a word.
 - In TypeScript, a name that a file imports and then exports under another name
   can show **no callers** when it is used from another project, with nothing to say
   so. This breaks the rule above and has to be fixed in a real build.
@@ -378,7 +392,9 @@ like Python details only afterwards:
 | A file parses or it does not | A parser that carries on after an error |
 
 Python's links stayed the same, byte for byte, on both Python projects with ty, and
-on the second with basedpyright too.
+on the second with basedpyright too. One thing did change, which neither project
+shows: a name imported from a package that is not installed now counts as a
+possible use of any function with that name.
 
 ### Rust, on paper
 
@@ -387,7 +403,7 @@ This was read from rust-analyzer's source at `fbe78172`, of 2026-12-29, and
 
 | The shared part must | Because |
 | --- | --- |
-| Wait until a server says it is ready | Until its files are loaded, rust-analyzer answers with nothing and no error, which would be shown as "no callers". It announces when it is ready, if asked to |
+| Wait until a server says it is ready | Until its files are loaded, rust-analyzer answers with nothing and no error, which would be shown as "no callers". It announces when it is ready, if asked to. It can also refuse an answer because the files changed, and has to be asked again |
 | Let the language say what a method belongs to | Rust's methods are in `impl` blocks apart from their type, sometimes in another file |
 | Allow tests inside a file that is no test | Rust's unit tests usually sit in the file they test |
 
@@ -419,19 +435,21 @@ trusted, starting a server should be the person's choice.
   over a private Unix socket. From Emacs it took 0.34 s, and `Backspace` returned
   to the earlier place. It uses the saved file's lines, so unsaved edits put it
   off.
-- The language server ended with the map however the map ended, including by
-  `SIGKILL`.
+- With the Python servers, the language server ended with the map however the map
+  ended, including by `SIGKILL`.
 
 ## Recommendation
 
 **Build it, starting afresh from `main` in reviewed pieces, not by landing the
 prototype.** What it should be is for a proposal and its ADRs to settle, above all
-that Dashpot would explain code as well as watch work. This experiment supports
-these for it:
+that Dashpot would explain code as well as watch work. These are proposals for it.
+The last two follow from what was measured or seen. The first two rest on the
+operator's answers, on design work and on reading:
 
 1. Keep the two maps in one place, the import map as the way in and a function's
    map below it, and reach the changed functions of a Worktree from its row.
-2. Build on several languages from the start, with the three changes Rust needs.
+2. Build on several languages from the start, with at least the three changes
+   Rust seems to need.
 3. Never let an empty answer pass for "none".
 4. Start a language server only when a function is first opened.
 
@@ -442,7 +460,8 @@ these for it:
   its terminal, and two had fixes the first two did not.
 - **Independent agents reviewed the prototype** at each stage, and their findings
   were fixed or are listed above. For the import map, a checker followed the
-  drawn lines on about 35,000 made-up maps and found no fault in the last version.
+  drawn lines in about 35,000 pictures of made-up codebases, and in pictures of
+  real ones, and found no fault in the last version.
 - **The full coverage run was waived** by the operator for the prototype, since
   its code is thrown away. Focused tests and every commit hook ran.
 - **One person's view** is the evidence that it helps. Four projects on one Linux
