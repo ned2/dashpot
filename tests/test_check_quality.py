@@ -406,14 +406,44 @@ def test_pre_push_passes_the_pushed_refs_on(
     assert push.stdin == f"refs/heads/main {head} refs/heads/main {'0' * 40}"
 
 
+def test_pre_push_runs_pre_commit_once_for_each_ref_and_once_for_none(
+    hooked_repository: HookedRepository, tmp_path: Path
+) -> None:
+    checkout, record = hooked_repository
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(checkout, "remote", "add", "origin", str(remote))
+    git(checkout, "branch", "topic")
+    head = git(checkout, "rev-parse", "HEAD")
+    record.write_text("")
+
+    git(checkout, "push", "-q", "origin", "main", "topic")
+
+    pushes = recorded_hook_calls(record)
+    assert sorted(push.stdin for push in pushes) == [
+        f"refs/heads/{branch} {head} refs/heads/{branch} {'0' * 40}"
+        for branch in ("main", "topic")
+    ]
+
+    record.write_text("")
+    git(checkout, "push", "-q", "origin", "main", "topic")
+
+    up_to_date = recorded_hook_calls(record)
+    assert [push.stdin for push in up_to_date] == [""]
+    for push in (*pushes, *up_to_date):
+        assert push.cwd == checkout.resolve()
+        assert push.arguments == hook_call("pre-push", "origin", str(remote))
+
+
 # --- A push through the tracked hook, pre-commit and the gate ----------------
 
 HOME = f"/home/{'realname'}"
 
 # Runs pre-commit and the two scripts for real, through the tests' own Python,
 # and passes every other gate. A build leaves the archives the gate looks for.
-# One push runs the scripts four times at most, so a gate that keeps starting
-# itself is stopped rather than left to run without end.
+# Each ref of a push runs the scripts four times at most, and no test pushes more
+# than three, so a gate that keeps starting itself is stopped rather than left to
+# run without end.
 PUSH_UV = f"""#!/bin/sh
 if [ "$1" = build ]; then
     for last in "$@"; do :; done
@@ -429,7 +459,7 @@ case "$1 $2" in
     "python scripts/check_quality.py" | "python scripts/check_local_paths.py")
         shift
         printf '%s\\n' "$*" >> "$DASHPOT_PUSH_RECORD"
-        [ "$(wc -l < "$DASHPOT_PUSH_RECORD")" -le 8 ] || exit 1
+        [ "$(wc -l < "$DASHPOT_PUSH_RECORD")" -le 12 ] || exit 1
         exec {shlex.quote(sys.executable)} "$@" ;;
 esac
 """
@@ -455,12 +485,17 @@ class PushingRepository:
     remote: Path
     record: Path
 
-    def commit(self, name: str, text: str) -> str:
+    def commit(self, name: str, text: str, message: str = "Write a file") -> str:
         """Commit a file with no commit hook, as ``--no-verify`` does."""
         (self.checkout / name).write_text(text)
         git(self.checkout, "add", name)
-        git(self.checkout, "commit", "-q", "--no-verify", "-m", f"Write {name}")
+        git(self.checkout, "commit", "-q", "--no-verify", "-m", message)
         return git(self.checkout, "rev-parse", "HEAD")
+
+    def branch(self, name: str, text: str) -> str:
+        """Start a Branch at ``main`` with one commit, writing ``text`` to a file."""
+        git(self.checkout, "switch", "-q", "-C", name, "main")
+        return self.commit(f"{name}.md", text)
 
     def push(self, *arguments: str) -> subprocess.CompletedProcess[str]:
         """Push through the hooks, forgetting what earlier pushes ran."""
@@ -477,6 +512,10 @@ class PushingRepository:
     def ran(self) -> list[str]:
         """Each run of the two scripts the last push made, in order."""
         return self.record.read_text().splitlines()
+
+    def pushes_read(self) -> list[str]:
+        """The revision of each check of pushed commits the last push made, in order."""
+        return [line.split()[2] for line in self.ran() if "--pushed" in line]
 
     def at_remote(self, branch: str) -> str:
         """The commit the remote has for a Branch, or an empty string."""
@@ -651,19 +690,141 @@ def test_deleting_a_branch_runs_no_gate(pushing_repository: PushingRepository) -
     assert repository.ran() == []
 
 
-def test_pre_commit_checks_only_one_ref_of_a_push(
+def test_a_path_in_a_commit_message_is_refused(
     pushing_repository: PushingRepository,
 ) -> None:
-    """The limit the README states: rewrite it there if pre-commit changes."""
     repository = pushing_repository
-    clean = repository.commit("note.md", "Clean\n")
-    git(repository.checkout, "switch", "-q", "-c", "zeta")
-    unclean = repository.commit("note.md", f"{HOME}/x\n")
+    adding = repository.commit("note.md", "Clean\n", f"Write a note\n\nIn {HOME}/x")
+    repository.commit("note.md", "Clean again\n")
 
-    assert repository.push("origin", "topic", "zeta").returncode == 0
+    refused = repository.push("origin", "topic")
 
-    assert [line for line in repository.ran() if "--pushed" in line] == [
-        f"scripts/check_local_paths.py --pushed {clean} "
-        f"--published {git(repository.checkout, 'rev-parse', 'main')}"
-    ]
-    assert repository.at_remote("zeta") == unclean
+    assert refused.returncode != 0
+    assert f"commit {adding[:12]}: message line 3: local path {HOME}:" in refused.stdout
+    assert f"{HOME}/" not in refused.stdout
+    assert "mark the commit `reword`" in refused.stdout
+    assert repository.at_remote("topic") == ""
+
+
+@pytest.mark.parametrize("arguments", [("topic", "zeta"), ("--all",)])
+def test_every_branch_of_a_push_is_checked(
+    pushing_repository: PushingRepository, arguments: tuple[str, ...]
+) -> None:
+    repository = pushing_repository
+    topic = repository.branch("topic", "Clean\n")
+    zeta = repository.branch("zeta", "Clean\n")
+
+    accepted = repository.push("origin", *arguments)
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert sorted(repository.pushes_read()) == sorted([topic, zeta])
+    assert repository.at_remote("topic") == topic
+    assert repository.at_remote("zeta") == zeta
+
+
+@pytest.mark.parametrize("arguments", [("topic", "zeta"), ("--all",)])
+@pytest.mark.parametrize("failing", ["first", "second"])
+def test_a_push_is_refused_whichever_of_its_branches_fails(
+    pushing_repository: PushingRepository, arguments: tuple[str, ...], failing: str
+) -> None:
+    repository = pushing_repository
+    # Git lists the Branches by name.
+    texts = ["Clean\n", "Clean\n"]
+    texts[failing == "second"] = f"{HOME}/x\n"
+    topic = repository.branch("topic", texts[0])
+    zeta = repository.branch("zeta", texts[1])
+
+    refused = repository.push("origin", *arguments)
+
+    assert refused.returncode != 0
+    adding = topic if failing == "first" else zeta
+    assert f"commit {adding[:12]}: " in refused.stdout
+    branch = "topic" if failing == "first" else "zeta"
+    assert f"Checking refs/heads/{branch}\n" in refused.stdout
+    # The first failure ends the push.
+    assert repository.pushes_read() == [topic, zeta][: 1 + (failing == "second")]
+    assert repository.at_remote("topic") == repository.at_remote("zeta") == ""
+
+
+@pytest.mark.parametrize("options", [(), ("-a", "-m", "Release")])
+def test_a_tag_pushed_with_a_branch_is_checked(
+    pushing_repository: PushingRepository, options: tuple[str, ...]
+) -> None:
+    repository = pushing_repository
+    adding = repository.branch("tagged", f"{HOME}/x\n")
+    git(repository.checkout, "tag", *options, "v1")
+    repository.branch("topic", "Clean\n")
+
+    refused = repository.push("origin", "topic", "v1")
+
+    assert refused.returncode != 0
+    assert f"commit {adding[:12]}: tagged.md:1: local path {HOME}:" in refused.stdout
+    assert git(repository.remote, "for-each-ref", "refs/tags") == ""
+    assert repository.at_remote("topic") == ""
+
+    git(repository.checkout, "tag", "--force", *options, "v1", "topic")
+    accepted = repository.push("origin", "topic", "v1")
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert git(repository.remote, "for-each-ref", "refs/tags") != ""
+
+
+def test_a_deletion_beside_an_update_leaves_the_update_checked(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    old = repository.branch("old", "Clean\n")
+    assert repository.push("origin", "old").returncode == 0
+    unclean = repository.branch("topic", f"{HOME}/x\n")
+
+    assert repository.push("origin", ":old", "topic").returncode != 0
+
+    assert repository.pushes_read() == [unclean]
+    assert repository.at_remote("old") == old
+    assert repository.at_remote("topic") == ""
+
+    clean = repository.branch("topic", "Clean\n")
+    accepted = repository.push("origin", ":old", "topic")
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert repository.pushes_read() == [clean]
+    assert repository.at_remote("old") == ""
+    assert repository.at_remote("topic") == clean
+
+
+def test_a_push_with_nothing_to_update_runs_no_gate(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    repository.branch("topic", "Clean\n")
+    assert repository.push("origin", "topic").returncode == 0
+
+    up_to_date = repository.push("origin", "topic", "main")
+
+    assert up_to_date.returncode == 0, up_to_date.stdout
+    assert repository.ran() == []
+
+
+def test_every_branch_is_checked_where_the_remote_has_no_common_commit(
+    pushing_repository: PushingRepository, tmp_path: Path
+) -> None:
+    repository = pushing_repository
+    other = init_repository(tmp_path / "other.git")
+    git(other, "config", "core.bare", "true")
+    git(repository.checkout, "remote", "add", "other", str(other))
+    repository.branch("topic", "Clean\n")
+    unclean = repository.branch("zeta", f"{HOME}/x\n")
+
+    refused = repository.push("other", "topic", "zeta")
+
+    # pre-commit names the ref here, and no revision.
+    assert repository.pushes_read() == ["refs/heads/topic", "refs/heads/zeta"]
+    assert refused.returncode != 0
+    assert f"commit {unclean[:12]}: zeta.md:1:" in refused.stdout
+    assert git(other, "for-each-ref") == ""
+
+    git(repository.checkout, "branch", "-q", "--force", "clean", "topic")
+    accepted = repository.push("other", "topic", "clean")
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert git(other, "for-each-ref").count("refs/heads/") == 2

@@ -6,13 +6,16 @@ and that revision is checked in a temporary detached worktree instead. The
 pre-push hook skips tests because CI runs them on the pull request.
 
 A push publishes each of its commits, so under the hook the local-path check
-also reads what every commit no remote has adds, not only the revision's own
-files. The pushing checkout's `check_local_paths.py` does that, so it covers a
-Branch whose revision is older than the check.
+also reads what every commit no remote has adds, and its message, not only the
+revision's own files. The pushing checkout's `check_local_paths.py` does that,
+so it covers a Branch whose revision is older than the check.
 
-pre-commit runs its pre-push hooks once, for the first ref Git lists that is
-not a deletion and has something to check. So `git push origin a b` checks one
-of the two, and Git decides which. Push such Branches one at a time.
+pre-commit runs its pre-push hooks once, for the first ref it is given that is
+not a deletion and has something to check. So `.githooks/pre-push` runs it once
+for each ref of a push, and each run of this script checks one revision, and
+says which ref it is for. The hook stops at the first ref that fails, and Git
+then pushes none of them. The local-path check reads no symlink target, file
+name or annotated tag's message.
 
 Each run also warns, without failing, when Git does not run this Repository's
 tracked hooks from `.githooks`; `--hooks-path-only` gives that warning alone,
@@ -242,6 +245,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     revision = pushed_revision()
     try:
         if revision:
+            if ref := os.environ.get(PRE_COMMIT_LOCAL_BRANCH):
+                print(f"Checking {ref}", flush=True)
             # The pushed revision's own gate is a direct run, which warns.
             run_pushed_revision(
                 revision,

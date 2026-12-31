@@ -739,12 +739,15 @@ two things:
 - what each commit adds, for the commits that no remote has. A push publishes
   every commit in it, so a path that one commit adds and a later one removes
   is public all the same, and no later commit takes it out of the Branch's
-  history.
+  history. The commit's message is read too.
 
-A refusal of the second kind names the commit, the file and the line. Rewrite
-that commit: run `git rebase -i --rebase-merges <commit>^` and mark it `edit`,
+A refusal of the second kind names the commit, and the file and line or the
+message's line. Rewrite that commit: on the Branch that holds it, run
+`git rebase -i --rebase-merges <commit>^`. For a file, mark the commit `edit`,
 or if it is a merge add a `break` line after its `merge` line. Replace the path,
-then `git commit --amend` and `git rebase --continue`. The rebase makes each merge
+then `git commit --amend` and `git rebase --continue`. For a message, mark the
+commit `reword`, or if it is a merge change `-C` to `-c` on its `merge` line, and
+replace the path in the editor Git opens. The rebase makes each merge
 after a rewritten commit again, without what was changed by hand in it, so compare
 the result with the old head. Where the Branch's files are
 clean already and its separate commits need not be kept,
@@ -762,9 +765,13 @@ that only a private remote has therefore counts as published. The gate reads:
 | To a remote whose Branches were never fetched | Those no other remote has either. If no remote was ever fetched, the whole history, which holds paths from before this rule: run `git fetch` first |
 | Deleting a Branch | None, and no other gate runs |
 
-One limit remains. pre-commit runs the gate for one ref of a push, so
-`git push origin a b`, `--all`, `--tags` or `--follow-tags` checks one of them,
-and Git decides which. Push Branches one at a time.
+The gate runs in full, one ref after another, for each that brings the remote a
+new commit, whether `git push origin a b`, `--all`, `--tags` or `--follow-tags`
+lists them. The first that fails stops the whole push, and the refusal names the
+ref.
+
+Three things are still not read: the target of a symlink, the name of a file,
+and the message of an annotated tag.
 
 Reading fifty commits of this Repository took 0.8 seconds, and every tracked
 file 1.1 seconds, on a Linux workstation in December 2026.
@@ -1511,8 +1518,10 @@ it:
    An agent's work ends before this step, with the PR open, its validation
    section recorded, and CI green
    ([AGENTS.md](AGENTS.md#integration-and-rebase)); it neither
-   merges the PR nor enables auto-merge. The PR title and body, not the
-   branch's own commits, are what land on `main`, and nothing runs CI on
+   merges the PR nor enables auto-merge. The messages of the branch's commits,
+   not the PR body, become the squash commit's body on `main`, so write each to
+   be kept. Its title is the subject of the branch's commit when there is only
+   one, and the PR title otherwise. Nothing runs CI on
    `main` itself, so the merged result is not verified before it lands. After
    the merge, the operator verifies that remote `main` carries the squash
    commit, synchronizes the local main checkout only through an authorized

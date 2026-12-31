@@ -1,4 +1,4 @@
-"""Refuse an absolute local path in the tracked text files named.
+"""Refuse an absolute local path in tracked text files and pushed commits.
 
 The Repository is public, and a path quoted from the machine it was written on
 publishes a person's username and the layout of their files. Three kinds are
@@ -22,8 +22,11 @@ Git runs no commit hook for ``git commit --no-verify``, nor for a commit a
 rebase replays, so the pre-push gate (``check_quality.py``) checks again.
 ``--tracked`` reads every tracked file of the checkout, which there is the
 pushed revision's own. ``--pushed`` reads what each commit of the push adds,
-because a push publishes every commit: a path that a later commit removes is
-still in the Branch's history, where no later commit can take it back.
+and its message, because a push publishes every commit: a path that a later
+commit removes is still in the Branch's history, where no later commit can take
+it back.
+
+Not read are symlink targets, file names, and the messages of annotated tags.
 """
 
 from __future__ import annotations
@@ -180,12 +183,10 @@ def rules_for(name: str) -> list[Rule]:
     return [rule for rule in RULES if tracked not in rule.exempt]
 
 
-def refusal(name: str, path: LocalPath) -> str:
-    """The line that refuses one local path in the file named."""
-    return (
-        f"{name}:{path.line}: local path {path.found}: "
-        f"write {path.rule.placeholder} instead"
-    )
+def refusal(name: str | None, path: LocalPath) -> str:
+    """The line that refuses one local path in the file named, or in a message."""
+    place = f"message line {path.line}" if name is None else f"{name}:{path.line}"
+    return f"{place}: local path {path.found}: write {path.rule.placeholder} instead"
 
 
 def refusals(names: Sequence[str]) -> Iterator[str]:
@@ -299,18 +300,18 @@ def is_regular(mode: str) -> bool:
 
 
 @contextmanager
-def blob_reader() -> Generator[Callable[[str], bytes]]:
-    """A function reading one Git blob at a time, all through one process."""
+def object_reader() -> Generator[Callable[[str], bytes]]:
+    """A function reading one Git object at a time, all through one process."""
     with subprocess.Popen(
         ["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE
     ) as process:
         requests, answers = process.stdin, process.stdout
         assert requests is not None and answers is not None
 
-        def read(blob: str) -> bytes:
-            requests.write(f"{blob}\n".encode())
+        def read(name: str) -> bytes:
+            requests.write(f"{name}\n".encode())
             requests.flush()
-            _blob, _kind, size = answers.readline().split()
+            _name, _kind, size = answers.readline().split()
             content = answers.read(int(size))
             answers.read(1)
             return content
@@ -320,20 +321,32 @@ def blob_reader() -> Generator[Callable[[str], bytes]]:
 
 @dataclass(frozen=True, slots=True)
 class PushRefusal:
-    """A local path one commit of a push adds."""
+    """A local path one commit of a push adds to a file, or has in its message."""
 
     commit: str
-    name: str
+    # The file's, or None for the commit's message.
+    name: str | None
     path: LocalPath
 
 
-def push_refusals(commits: Sequence[str]) -> Iterator[PushRefusal]:
+def message_refusals(commits: Sequence[str]) -> Iterator[PushRefusal]:
+    """Each local path in the commits' own messages, in the order of the commits."""
+    with object_reader() as read:
+        for commit in commits:
+            # The headers end at the first empty line. A message in another
+            # encoding is still read, since a path is mostly ASCII.
+            message = read(commit).partition(b"\n\n")[2].decode(errors="replace")
+            for path in local_paths(message):
+                yield PushRefusal(commit, None, path)
+
+
+def file_refusals(commits: Sequence[str]) -> Iterator[PushRefusal]:
     """Each local path the commits add, in the order of the commits.
 
     A line that a parent's version of the file already holds is not this
     commit's: it is refused at the commit that added it, or a remote has it.
     """
-    with blob_reader() as read:
+    with object_reader() as read:
         for change in changes(commits):
             text = text_in(change.name, read(change.blob))
             if text is None:
@@ -352,21 +365,44 @@ def push_refusals(commits: Sequence[str]) -> Iterator[PushRefusal]:
                     yield PushRefusal(change.commit, change.name, path)
 
 
-def rewrite_advice(commit: str) -> str:
-    """What to do about a refused push whose first refused commit is ``commit``."""
+def push_refusals(commits: Sequence[str]) -> list[PushRefusal]:
+    """Each local path the commits publish, commit by commit, its message first."""
+    return sorted(
+        [*message_refusals(commits), *file_refusals(commits)],
+        key=lambda refused: commits.index(refused.commit),
+    )
+
+
+def rewrite_advice(refused: Sequence[PushRefusal]) -> str:
+    """What to do about a push refused for these, the oldest commit's first."""
+    commit = refused[0].commit
     has_parent = subprocess.run(
         ["git", "rev-parse", "--quiet", "--verify", f"{commit}^"],
         stdout=subprocess.DEVNULL,
         check=False,
     )
     start = "--root" if has_parent.returncode else f"{commit[:12]}^"
-    return (
-        "\nA push publishes every commit in it, so a later commit that removes the "
-        "path does not help.\nRewrite each commit named above, for example with "
-        f"`git rebase -i --rebase-merges {start}`, then push again.\n"
-        "Mark the commit `edit`, or for a merge add `break` after its line.\n"
+    lines = [
+        "",
+        "A push publishes every commit in it, so a later commit that removes the "
+        "path does not help.",
+        "Rewrite each commit named above on the Branch that holds it, for example "
+        f"with `git rebase -i --rebase-merges {start}`, then push again.",
+    ]
+    if any(each.name is not None for each in refused):
+        lines.append(
+            "For a file, mark the commit `edit`, or for a merge add `break` after "
+            "its line."
+        )
+    if any(each.name is None for each in refused):
+        lines.append(
+            "For a message, mark the commit `reword`, or for a merge change `-C` to "
+            "`-c` on its line."
+        )
+    lines.append(
         "If a remote has the commit already, run `git fetch` for that remote first."
     )
+    return "\n".join(lines)
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
@@ -379,7 +415,8 @@ def main(arguments: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--pushed",
         metavar="REVISION",
-        help="read what each commit adds that a push of this revision publishes",
+        help="read what each commit adds, and its message, that a push of this "
+        "revision publishes",
     )
     parser.add_argument(
         "--published",
@@ -391,13 +428,13 @@ def main(arguments: Sequence[str] | None = None) -> int:
     found = list(refusals(names))
     if options.pushed is not None:
         commits = unpublished_commits(options.pushed, options.published)
-        refused = list(push_refusals(commits))
+        refused = push_refusals(commits)
         found += [
             f"commit {each.commit[:12]}: {refusal(each.name, each.path)}"
             for each in refused
         ]
         if refused:
-            found.append(rewrite_advice(refused[0].commit))
+            found.append(rewrite_advice(refused))
     for line in found:
         print(line, file=sys.stderr)
     return 1 if found else 0
