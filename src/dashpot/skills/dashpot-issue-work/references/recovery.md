@@ -163,9 +163,11 @@ Worktree from Cleanup until it or the session ends.
 
 Tell the user the pid and command the blocker names, and relay what the
 blocker says ending it does: it leaves the session running, and frees the
-Worktree when nothing else is inside. Ending the session also ended it in
-the case [#695](https://github.com/ned2/dashpot/issues/695) records. Never
-end the process yourself.
+Worktree when nothing else is inside. Ending the session ends it too: at
+2.1.358 Claude Code asked a stub language server to shut down and then sent
+it SIGTERM, after `/exit` and after the session's terminal was killed. If a
+later check still names the pid, the user has to end that process. Never end
+it yourself.
 
 ## Codex Worktree still occupied after leaving
 

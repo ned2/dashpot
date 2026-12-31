@@ -67,6 +67,10 @@ Session that process belongs to, when it belongs to one.
   and whether Claude Code always does is not yet measured
   ([#697](https://github.com/ned2/dashpot/issues/697)). The skill's recovery
   reference, which speaks for one harness, mentions ending the session too.
+  *Note, 2027-01-01: measured at 2.1.358 with a stub server, a Claude Code
+  session [ends its language server](../agent-harness-server-client-reference.md#where-a-language-server-runs-at-21358)
+  as it ends. The sentence still names only ending the process, since it
+  speaks for every harness and every kind of process.*
 - **Narration, not a gate.** The attribution is part of the blocker's
   `detail`, which a preview's fingerprint already leaves out. The blocker's
   kind, and so whether the Worktree is removable, is unchanged. Dashpot
@@ -119,3 +123,9 @@ confirmation all carry the attribution, since they share
   session always ends it, and how other LSP plugins behave are not settled
   here. They are left to a spike on a pinned release
   ([#697](https://github.com/ned2/dashpot/issues/697)).
+  *Note, 2027-01-01: in the
+  [spike](../agent-harness-server-client-reference.md#where-a-language-server-runs-at-21358),
+  at 2.1.358, a `Write` started a stub server, and both endings tried,
+  `/exit` and a killed terminal, ended it. A probe reported on #695 saw the
+  same at 2.1.316 after an `Edit` or an `LSP` call. How a real language server
+  reacts on this release, and how other plugins behave, stays open.*

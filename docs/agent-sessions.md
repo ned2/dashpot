@@ -717,7 +717,8 @@ work ([ADR 0160](adr/0160-name-the-agent-session-a-process-inside-a-worktree-des
 A session can leave behind a process it started: Claude Code's language
 server, started in the directory the session was in when it first edited a
 file the LSP plugin serves, stays in a Worktree the session left with
-`ExitWorktree` ([#695](https://github.com/ned2/dashpot/issues/695)). For a
+`ExitWorktree` until the session ends
+([measured at 2.1.358 with a stub server](agent-harness-server-client-reference.md#where-a-language-server-runs-at-21358)). For a
 descendant whose Host Process is not itself inside the Worktree, the blocker
 adds that ending the process leaves its session running. It says that this
 frees the Worktree only when nothing else is inside. Only a session whose Host
@@ -1080,7 +1081,7 @@ a process of its own, which is its Host Process; its sub-agents share it:
 | --- | --- | --- |
 | Interactive `claude` terminal | The `claude` process | `SessionEnd` when it exits |
 | Headless `claude -p`, with plain, `json` or `stream-json` output | The `claude` process | `SessionEnd`, with reason `other`, when it exits on its own; with plain or `stream-json` output, also on SIGINT or SIGTERM, and none after SIGKILL ([headless exits](#headless-claude--p-exits)) |
-| Supervised worker, `claude --bg` | The worker the supervisor runs for the session: a versioned executable with `--session-id` or `--resume`, or a claimed `claude bg-spare` | `SessionEnd` at `claude stop` or `claude daemon stop`, and at a SIGTERM, after which the supervisor starts the session again; none when the supervisor retires an idle worker |
+| Background session, `claude --bg`, with no `claude attach` client, one or several | The process the supervisor runs for the session, never a client's: a versioned executable with `--session-id` or `--resume`, or a claimed `claude bg-spare` | `SessionEnd` at `claude stop` or `claude daemon stop`, and at a SIGTERM, after which the supervisor starts the session again; none when a client goes, or when the supervisor retires an idle session |
 
 In the dashboard, a Claude Code session's state means:
 
@@ -1197,13 +1198,21 @@ attached client, or `claude daemon stop`, expect to wait that long. A
 unbound. `/exit` in an attached client only detaches it. An interactive or
 headless client's run ends at its `SessionEnd`, as before.
 
+Several `claude attach` clients on one background session show the same
+session. It keeps its process, its run and one row in Dashpot whichever client
+a prompt is typed in, and when one leaves or its terminal is killed. A client's
+`/exit` leaves that terminal in the `claude agents` view, for which Claude Code
+starts a spare session, even when it was the only client. Dashpot lists the
+spare too, waiting and with no Issue, until the view closes
+([measured at 2.1.358](agent-harness-server-client-reference.md#several-clients-on-one-background-session-at-21358)).
+
 `ExitWorktree(remove)` of a Worktree that `EnterWorktree` created by `name`
 is not supported for Issue work: it deletes the Worktree and the run in it.
-Not supported, because they were not measured at the last verified release: several
-`claude attach` clients on one worker at once; Remote Control, whose server
-needs a claude.ai login the isolated runs do not have; the Agent SDK, agent
-teams, cloud and web sessions and the desktop app; and every operating system
-other than Linux, including macOS's supervised process shapes.
+Not supported, because they were not measured at the last verified release:
+Remote Control, whose server needs a claude.ai login the isolated runs do not
+have; the Agent SDK, agent teams, cloud and web sessions and the desktop app;
+and every operating system other than Linux, including macOS's supervised
+process shapes.
 
 Dashpot still records the hooks a session publishes in a mode that is not
 supported, but nothing vouches for what they mean. Recovery is the same in every
