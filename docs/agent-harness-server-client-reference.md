@@ -174,6 +174,10 @@ and keeping both sides' entries resolves it
   (2027-01-01): the first turn of a thread the managed daemon's replacement
   reloaded, with and without a client's resume, and a turn cut off by a short
   `shutdownGraceSeconds` that Codex continued by itself.
+- The [#862 run](#a-workers-push-with-a-keyring-login-at-01800) on `0.180.0`
+  (2027-01-01): a Worker's `gh` and its pushes with a login only in the
+  keyring, in the Lead's own client and under the managed daemon, with network
+  access on and off.
 
 ### Claude Code evidence
 
@@ -1713,6 +1717,46 @@ feature included.
 
 ```bash
 node scripts/experiments/codex-659-keyring/verify.mjs docs/spikes/measurements/issue-659-codex-keyring-trace.jsonl
+```
+
+### A Worker's push with a keyring login at 0.180.0
+
+The [#862 run](../scripts/experiments/codex-862/run.mjs) asks whether a Worker
+can push over HTTPS with a `gh` login that is only in the keyring, and whether
+that depends on which Codex process runs its commands (2027-01-01, Linux, `gh`
+2.108.0). In each case a terminal's Lead spawns a multi-agent v2 Worker in
+`workspace-write`, under `approval_policy = "never"`. The Worker runs
+`gh auth status`, `gh api user`, `git ls-remote`, a first push and a
+`--force-with-lease` push.
+
+| Codex process that runs the Worker's commands | Network access on | Network access off |
+| --- | --- | --- |
+| The Lead's own client, launched with `--sandbox` and `-c` options | All five work | All five fail |
+| The managed daemon, its sandbox set in `config.toml` | All five work | All five fail |
+
+- **The daemon changes nothing.** It had the address of the session bus because
+  the command that started it did. A daemon started without that address was
+  not measured.
+- **With network access off, the keyring and the remote are both out of
+  reach.** `connect` to the bus fails with `EPERM`, `gh auth status` says "The
+  token in default is invalid", and Git says "Failed to connect". The remote
+  received no request.
+- **Git got the token from `gh`**, through the credential helper that `gh auth
+  setup-git` writes to the user's Git configuration. `hosts.yml` named the
+  account and held no token.
+
+The login was synthetic, in a private GNOME Keyring on a private session bus,
+and every `git` and `gh` refused to start with any other bus address. GitHub
+and the remote were one loopback HTTPS server. It had a host name without a
+port, behind a loopback proxy that let nothing else through, because `gh`
+sends no token to a host with a port. So Git's words for the failed connection
+name that proxy, and would differ for github.com. The own-client cases started
+a new session with the sandbox options of the execute-issues skill's resume
+command; they did not resume one. Not measured: GitHub itself, macOS, another
+keyring, a locked keyring, and `gh` renewing a login.
+
+```bash
+node scripts/experiments/codex-862/verify.mjs docs/spikes/measurements/issue-862-codex-trace.jsonl
 ```
 
 ### Goal turns at 0.180.0

@@ -392,14 +392,18 @@ as current.
        worked. With `accept-new` and an absent file outside the roots, the
        connection went ahead, but the new key was not recorded.
 - **Unknown**: a real GitHub remote, and so a token's permission to push
-  workflow changes. Also unknown: a push with a login in the system keyring
-  ([#862](https://github.com/ned2/dashpot/issues/862)), automatic review of
-  an escalated push, and macOS.
+  workflow changes. Also unknown: automatic review of an escalated push, and
+  macOS.
 - **Measured** (0.180.0, `codex exec`,
   [#659](../agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)):
   `gh` uses a keyring login with network access on. With it off, `gh auth
   status` calls the token invalid though the login is sound, and the skill now
   says so.
+- **Measured** (0.180.0, a terminal's Lead and its Worker,
+  [#862](../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800)):
+  with network access on, a Worker also pushes over HTTPS with a login that is
+  only in the keyring, in the Lead's own client and under the managed daemon.
+  With it off, it does so in neither. The skill lists that login as measured.
 
 ### F10: The fixture parent is deliberately not writable
 
@@ -725,13 +729,12 @@ What remains:
   Lead and a fresh Worker, through `ned2/env#8`.
 - Measure each F9 remedy against a real GitHub remote:
   - the token's workflow permission;
-  - a push with a login in the system keyring, though `gh` itself used one
-    with network access on
-    ([#862](https://github.com/ned2/dashpot/issues/862));
   - automatic review of an escalated push.
 
   [#684](https://github.com/ned2/dashpot/issues/684) measured all three
-  against a loopback remote.
+  against a loopback remote, and
+  [#862](https://github.com/ned2/dashpot/issues/862) the HTTPS one with a login
+  in the system keyring.
 - Decide how a sandboxed Lead launches the pinned runners, and implement
   any runner change with renewed evidence
   ([#685](https://github.com/ned2/dashpot/issues/685)).

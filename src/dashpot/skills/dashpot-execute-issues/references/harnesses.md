@@ -397,11 +397,16 @@ as the paragraph below on a session's variables explains.
 
 With HTTPS and with SSH, the worker's `git ls-remote`, first push and
 `--force-with-lease` push succeeded, and its pre-push hook ran inside the
-sandbox. These were not measured:
+sandbox. That HTTPS run had `gh`'s login in `hosts.yml`. A login that is only
+in the system keyring works too, while network access is on: with an HTTPS
+remote and the credential helper that `gh auth setup-git` writes, a worker's
+`gh` commands, `git ls-remote`, first push and `--force-with-lease` push
+succeeded, both in the lead's own client and under Codex's managed daemon.
+With network access off, all of them failed in both (measured on 0.180.0 on
+Linux, with GNOME Keyring and a loopback remote). These were not measured:
 
 - GitHub itself, so a token's permission to push workflow changes;
-- a push with a login in the system keyring, though `gh` itself used one
-  with network access on (measured with `codex exec` 0.180.0);
+- a keyring other than GNOME Keyring, and a locked one;
 - automatic review of an escalated push;
 - macOS.
 
@@ -595,7 +600,7 @@ operation. Never switch to other credentials yourself.
 `gh auth status` can also call a sound login's token invalid. In a sandbox
 without network access, or in `read-only`, `gh` cannot reach a login in the
 system keyring, says "The token in default is invalid" and suggests logging in
-again (measured with `codex exec` 0.180.0 and GNOME Keyring). Check that
+again (measured on 0.180.0 with GNOME Keyring). Check that
 network access is on before you ask the user to log in again.
 
 **Permission posture.** Measured on Codex 0.160.0 on Linux, except
