@@ -1,5 +1,5 @@
 // Real-adapter acceptance run for Issue #162: Claude Code clients and
-// supervised workers through Dashpot's shared runtime model (ADR 0067).
+// supervised background sessions through Dashpot's shared runtime model (ADR 0067).
 // Drives a pinned Claude Code binary against a loopback Messages API fixture
 // with an isolated configuration directory. Every hook event goes to this
 // checkout's real Claude Code publisher, subscribed exactly as `dashpot
@@ -11,18 +11,24 @@
 //
 // Usage: TMPDIR=<private dir> node run.mjs <absolute claude binary> [expected version]
 // SPIKE_IDLE_MINUTES=<n> runs the idle-eviction scenario instead, waiting up
-// to n minutes for the supervisor to retire an idle bound worker.
+// to n minutes for the supervisor to retire an idle bound session.
 // SPIKE_SESSION_ENDS=1 runs the session-ends scenario instead (#530): what
 // each way a session can end publishes, and whether and when the supervisor
-// brings a worker's session back.
+// brings a background session back.
 // SPIKE_BACKGROUND_LEAD_MINUTES=<n> runs the background-Lead scenario instead
-// (#937): two bound workers whose turn ends while their sub-agent has n minutes
+// (#937): two bound sessions whose turn ends while their sub-agent has n minutes
 // of work left, one by many short commands and one by a single long command,
-// beside an idle worker, after two more whose process is signalled while their
+// beside an idle one, after two more whose process is signalled while their
 // sub-agent works.
+// SPIKE_ATTACH_CLIENTS=1 runs the attach-clients scenario instead (#702):
+// several `claude attach` clients on one bound background session, each typing
+// turns, leaving and coming back.
+// SPIKE_LANGUAGE_SERVER=1 runs the language-server scenario instead (#697):
+// what becomes of a language server a terminal session started in a Worktree
+// once the session leaves it, and once the session ends.
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { spawn, execFile, execFileSync } from "node:child_process";
+import { spawn, spawnSync, execFile, execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
@@ -78,6 +84,9 @@ const expectedVersion = process.argv[3] ?? "2.1.358";
 const idleMinutes = Number(process.env.SPIKE_IDLE_MINUTES ?? 0);
 const sessionEnds = process.env.SPIKE_SESSION_ENDS === "1";
 const backgroundLeadMinutes = Number(process.env.SPIKE_BACKGROUND_LEAD_MINUTES ?? 0);
+const attachClients = process.env.SPIKE_ATTACH_CLIENTS === "1";
+const languageServer = process.env.SPIKE_LANGUAGE_SERVER === "1";
+assert([idleMinutes > 0, sessionEnds, backgroundLeadMinutes > 0, attachClients, languageServer].filter(Boolean).length <= 1, "Choose one scenario for a run");
 const dashpot = path.join(checkout, ".venv", "bin", "dashpot");
 const publisher = path.join(checkout, ".venv", "bin", "dashpot-claude-code-hook");
 const python = path.join(checkout, ".venv", "bin", "python");
@@ -194,13 +203,13 @@ const sequences = {
   "rebind-2": [work("c2-start-nested", "start", "issue-2"), work("c2-show-rebound", "show")],
   "managed-remove": [work("c3-start", "start", "issue-3"), enter({ name: "managed" }), work("c3-show-managed", "show"), exit("remove"), work("c3-show-removed", "show")],
   "path-remove": [enter({ path: disposable }), exit("remove"), report("c3-after-path-remove"), exit("keep"), report("c3-after-keep")],
-  "worker-carry": [work("w1-start", "start", "issue-1"), enter({ path: sibling }), work("w1-show-sibling", "show")],
-  "worker-bound": [work("w2-start", "start", "issue-4"), work("w2-show", "show")],
-  "worker-plain": [report("w3")],
+  "background-carry": [work("w1-start", "start", "issue-1"), enter({ path: sibling }), work("w1-show-sibling", "show")],
+  "background-bound": [work("w2-start", "start", "issue-4"), work("w2-show", "show")],
+  "background-plain": [report("w3")],
   "after-replace": [work("w1-show-replaced", "show"), report("w1-replaced")],
-  "worker-respawn": [work("w5-start", "start", "issue-6"), work("w5-show", "show")],
+  "background-respawn": [work("w5-start", "start", "issue-6"), work("w5-show", "show")],
   "after-respawn": [work("w5-show-respawned", "show"), report("w5-respawned")],
-  "worker-idle": [work("w4-start", "start", "issue-5"), work("w4-show", "show")],
+  "background-idle": [work("w4-start", "start", "issue-5"), work("w4-show", "show")],
   "after-idle": [work("w4-show-after", "show")],
   // The session-ends sequences: `<name>-bind` binds an Issue of its own.
   "ends-busy": [report("ends-busy", 45000)],
@@ -209,9 +218,9 @@ const sequences = {
   "ends-nested-launcher": [report("ends-nested-launcher")],
   "ends-nested-versioned": [report("ends-nested-versioned")],
 };
-const endsWorkers = ["term", "busy", "kill", "abort", "segv", "ptyhost", "stop", "returned", "moved", "spaced", "quick", "attached", "exit", "typedstop", "clear",
+const endsSessions = ["term", "busy", "kill", "abort", "segv", "ptyhost", "stop", "returned", "moved", "spaced", "quick", "attached", "exit", "typedstop", "clear",
   "unsupervised", "daemon"];
-const endsNames = [...endsWorkers, "headless", "terminal", "versioned", "resumed"];
+const endsNames = [...endsSessions, "headless", "terminal", "versioned", "resumed"];
 endsNames.forEach((name, index) => {
   sequences[`${name}-bind`] = [work(`${name}-start`, "start", `issue-${index + 1}`), ...(name === "moved" ? [enter({ path: sibling })] : []), work(`${name}-show`, "show")];
   sequences[`${name}-after`] = [work(`${name}-show-after`, "show")];
@@ -243,6 +252,27 @@ for (const [name, { issue, holds }] of Object.entries(leads)) {
   finalTexts[`lead-${name}-child`] = `SPIKE:lead-${name}-woken`;
   sequences[`lead-${name}-woken`] = [work(`lead-${name}-show-woken`, "show")];
   sequences[`lead-${name}-after`] = [work(`lead-${name}-show-after`, "show")];
+}
+// The attach-clients sequences. Each turn's answer is a word of its own, so a
+// terminal that shows it shows that turn.
+Object.assign(sequences, {
+  "shared-bind": [work("shared-start", "start", "issue-1"), work("shared-show-bind", "show")],
+  "shared-long": [report("shared-long", 15000)],
+  "shared-queued": [work("shared-show-queued", "show")],
+});
+const sharedTurns = ["from-a", "from-b", "b-alone", "from-c"];
+for (const name of sharedTurns) sequences[`shared-${name}`] = [work(`shared-show-${name}`, "show")];
+const answerOf = (label) => `ANSWERED-${label}`;
+for (const label of [...sharedTurns, "long", "queued"].map((name) => `shared-${name}`)) finalTexts[label] = answerOf(label);
+// The language-server sequences, one set for each of the two sessions. The
+// extension is no real language's, so only the fixture's server takes it.
+const writeFixture = (directory, name) => ({ tool: "Write", input: { file_path: path.join(directory, `${name}.spikelang`), content: "fixture\n" } });
+const serverSessions = ["exited", "closed"];
+for (const name of serverSessions) {
+  sequences[`server-${name}-enter`] = [enter({ path: sibling }), report(`server-${name}-entered`)];
+  sequences[`server-${name}-write`] = [writeFixture(sibling, `${name}-sibling`)];
+  sequences[`server-${name}-leave`] = [exit("keep"), report(`server-${name}-left`)];
+  sequences[`server-${name}-main`] = [writeFixture(fixture, `${name}-main`)];
 }
 const modelRequests = new Map();
 const model = await listen(async (req, res) => {
@@ -325,7 +355,7 @@ env.ANTHROPIC_BASE_URL = model.url;
 // Subscribe the hook exactly as `dashpot integrate claude-code` does, read
 // from this checkout's integration, with the wrapper in place of the
 // publisher. Only the timeout is the fixture's: the wrapper adds a hop. The
-// settings name the loopback gateway too: since 2.1.326 a worker replaced
+// settings name the loopback gateway too: since 2.1.326 a session replaced
 // under a supervisor whose environment lacks it stops with "No LLM gateway"
 // instead of starting (#737).
 const integration = JSON.parse(execFileSync(python, ["-c",
@@ -335,12 +365,21 @@ const subscriptions = {};
 for (const event of integration.events) (subscriptions[event] ??= []).push({ hooks: [handler] });
 for (const [event, matcher] of integration.matched) (subscriptions[event] ??= []).push({ matcher, hooks: [handler] });
 writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, "settings.json"), JSON.stringify({ env: { ANTHROPIC_BASE_URL: env.ANTHROPIC_BASE_URL }, hooks: subscriptions }, null, 2));
-// Pre-accept onboarding and trust so neither clients nor workers prompt.
+// Pre-accept onboarding and trust so neither clients nor background sessions prompt.
 writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, ".claude.json"), JSON.stringify({
   hasCompletedOnboarding: true, theme: "dark", bypassPermissionsModeAccepted: true,
   customApiKeyResponses: { approved: [env.ANTHROPIC_API_KEY.slice(-20)], rejected: [] },
   projects: Object.fromEntries([fixture, sibling, nested, disposable].map((dir) => [dir, { hasTrustDialogAccepted: true, allowedTools: [] }])),
 }, null, 2));
+
+// A plugin that gives Claude Code the fixture's language server, which writes
+// its log outside every Worktree. The log's path is on the server's command
+// line, and tells its process from any other.
+const serverLog = path.join(root, "language-server.jsonl");
+const plugin = path.join(root, "plugin");
+mkdirSync(path.join(plugin, ".claude-plugin"), { recursive: true });
+writeFileSync(path.join(plugin, ".claude-plugin", "plugin.json"), JSON.stringify({ name: "fixture-language", version: "1.0.0", description: "The fixture's language server" }));
+writeFileSync(path.join(plugin, ".lsp.json"), JSON.stringify({ spikelang: { command: process.execPath, args: [path.join(here, "language-server.mjs"), serverLog], extensionToLanguage: { ".spikelang": "spikelang" } } }));
 
 const commonArgs = ["--dangerously-skip-permissions", "--model", "fixture-model"];
 const claude = async (args, options = {}) => {
@@ -355,15 +394,17 @@ const claude = async (args, options = {}) => {
   trace("action.claude", { args, cwd: options.cwd ?? fixture, pid: child.pid, status, signal, stdout: retained(stdout).slice(-1000), stderr: retained(stderr).slice(-1000) });
   return { status, stdout, stderr };
 };
-// Every process whose environment names the fixture configuration, so the
-// operator's own Claude Code sessions are never observed or signalled.
+// Every process whose environment names the fixture configuration, or whose
+// command line names the fixture's language server log, so the operator's own
+// Claude Code sessions are never observed or signalled.
 const fixtureProcesses = () => {
   const found = [];
   for (const name of readdirSync("/proc")) {
     if (!/^\d+$/.test(name)) continue;
     let environ;
-    try { environ = readFileSync(`/proc/${name}/environ`, "utf8"); } catch { continue; }
-    if (!environ.includes(`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR}`)) continue;
+    let cmdline;
+    try { environ = readFileSync(`/proc/${name}/environ`, "utf8"); cmdline = readFileSync(`/proc/${name}/cmdline`, "utf8"); } catch { continue; }
+    if (!environ.includes(`CLAUDE_CONFIG_DIR=${env.CLAUDE_CONFIG_DIR}`) && !cmdline.includes(serverLog)) continue;
     try { found.push(describe(Number(name))); } catch {}
   }
   return found;
@@ -374,7 +415,9 @@ const agentsJSON = async (label, all = false) => {
   try { parsed = JSON.parse(result.stdout); } catch {}
   const agents = (parsed ?? []).filter((entry) => entry.kind === "background")
     .map(({ id, name, pid, sessionId, state, status, cwd }) => ({ id, name, pid, sessionId, state, status, cwd }));
-  trace("agents", { label, all, agents });
+  // Any session listed beside the background ones, by kind.
+  const others = (parsed ?? []).filter((entry) => entry.kind !== "background").map(({ kind, pid, sessionId, cwd }) => ({ kind, pid, sessionId, cwd }));
+  trace("agents", { label, all, agents, others });
   return agents;
 };
 // Each Worktree's Dashpot state files, by name: where hook records and Work
@@ -443,9 +486,9 @@ const client = async (name, cwd, { executable = launcher, leading = [], resumes 
   };
   return state;
 };
-// A supervised worker: dispatched with `--bg`, found by name in the listing
+// A supervised background session: dispatched with `--bg`, found by name in the listing
 // once its first turn has stopped.
-const worker = async (name, label, cwd) => {
+const background = async (name, label, cwd) => {
   const dispatched = await claude(["--bg", `SPIKE:${label}`, "--name", name, ...commonArgs], { cwd });
   assert.equal(dispatched.status, 0, `dispatch ${name}: ${dispatched.stderr}`);
   let job;
@@ -456,12 +499,12 @@ const worker = async (name, label, cwd) => {
     await delay(1000);
   }
   assert(job && stopsOf(job.sessionId) > 0, `${name} stopped its first turn`);
-  trace("worker", { name, label, ...job });
+  trace("background-session", { name, label, ...job });
   return job;
 };
 
-// A turn typed into a running worker through `claude attach` on a
-// pseudo-terminal; closing the terminal detaches without stopping the worker.
+// A turn typed into a running background session through `claude attach` on a
+// pseudo-terminal; closing the terminal detaches without stopping it.
 const stripAnsi = (text) => text.replace(/\u001b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\u001b\][^\u0007]*\u0007/g, "");
 const attachTurn = async (job, label) => {
   const before = stopsOf(job.sessionId);
@@ -483,11 +526,11 @@ const attachTurn = async (job, label) => {
     child.kill("SIGTERM");
     await delay(1000);
   }
-  trace("turn", { worker: job.name, label, session: job.sessionId });
+  trace("turn", { background: job.name, label, session: job.sessionId });
 };
 
 // A terminal running Claude Code on a pseudo-terminal, typed into as a person
-// would: a client of its own, or an attachment to a worker.
+// would: a client of its own, or an attachment to a background session.
 const terminal = (command, label) => {
   const child = spawn("script", ["-qfec", command, "/dev/null"],
     { cwd: fixture, env: { ...env, TERM: "xterm-256color", COLUMNS: "120", LINES: "40" }, stdio: ["pipe", "pipe", "pipe"] });
@@ -496,10 +539,10 @@ const terminal = (command, label) => {
   child.stdout.on("data", (chunk) => { output += stripAnsi(String(chunk)); });
   child.on("exit", (status, signal) => { exited = { status, signal }; trace("terminal.exit", { label, status, signal }); });
   trace("terminal", { label, command, pid: child.pid });
-  return { child, exited: () => exited, dump: () => { if (process.env.SPIKE_DEBUG_TERMINAL === "1") writeFileSync(path.join(root, `terminal-${label}.txt`), output); },
+  return { child, exited: () => exited, shows: (text) => output.includes(text), dump: () => { if (process.env.SPIKE_DEBUG_TERMINAL === "1") writeFileSync(path.join(root, `terminal-${label}.txt`), output); },
     type: async (text) => { child.stdin.write(text); await delay(700); child.stdin.write("\r"); await delay(300); } };
 };
-// Longer than the settler of a worker's `SessionEnd` waits before it ends the
+// Longer than the settler of a background session's `SessionEnd` waits before it ends the
 // run (`RETURN_SECONDS` in `deferred_end.py`).
 const settlerWindow = 32000;
 // What observation says of one Issue's runs over time, read without blocking
@@ -540,27 +583,27 @@ const followEnd = async (name, session, act, { watch = 45000 } = {}) => {
   return trace("end.followed", { name, session, issueId, actedAt: at, watch, endOutcomes: endOutcomes(session),
     hooks: own().map((record) => ({ event: record.event, detail: record.payload.reason ?? record.payload.source ?? null, cwd: record.payload.cwd, pid: Number(record.env.CLAUDE_PID), ms: record.receiptTime - at })), timeline });
 };
-const workerPid = (job) => Number(hooks().findLast((record) => record.payload.session_id === job.sessionId && record.env?.CLAUDE_PID).env.CLAUDE_PID);
-const signalWorker = (name, job, signal) => {
-  const pid = workerPid(job);
+const hostPid = (job) => Number(hooks().findLast((record) => record.payload.session_id === job.sessionId && record.env?.CLAUDE_PID).env.CLAUDE_PID);
+const signalSession = (name, job, signal) => {
+  const pid = hostPid(job);
   assert(fixtureProcesses().some((entry) => entry.pid === pid), `${name} is a fixture process`);
   process.kill(pid, signal);
-  trace("action.kill", { worker: name, pid, signal });
+  trace("action.kill", { background: name, pid, signal });
 };
 
 try {
   trace("environment", { version, platform: os.platform(), release: os.release(), arch: os.arch(), node: process.version,
     binary, executable: execFileSync("readlink", ["-f", binary], { encoding: "utf8" }).trim(), subscriptions: integration,
     flags: Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith("CLAUDE") || key.startsWith("DISABLE") || key === "ANTHROPIC_BASE_URL")),
-    fixture, sibling, nested, disposable, idleMinutes, sessionEnds, backgroundLeadMinutes,
+    fixture, sibling, nested, disposable, idleMinutes, sessionEnds, backgroundLeadMinutes, attachClients, languageServer,
     dashpotHead: execFileSync("git", ["-C", checkout, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
-    sourceSHA256: Object.fromEntries([...["run.mjs", "hook.mjs", "command.mjs", "ancestry.mjs", "verify.mjs"].map((file) => [file, path.join(here, file)]),
+    sourceSHA256: Object.fromEntries([...["run.mjs", "hook.mjs", "command.mjs", "ancestry.mjs", "language-server.mjs", "verify.mjs"].map((file) => [file, path.join(here, file)]),
       ...["harnesses.py", "hook_publish.py", "deferred_end.py", "work_reconciliation.py", "hook_records.py", "work.py"].map((file) => [`src/dashpot/sessions/${file}`, path.join(checkout, "src", "dashpot", "sessions", file)]),
       ["src/dashpot/hook.py", path.join(checkout, "src", "dashpot", "hook.py")]]
       .map(([name, file]) => [name, createHash("sha256").update(readFileSync(file)).digest("hex")])) });
 
   // The acceptance scenarios, unless the run is one of the others.
-  if (idleMinutes === 0 && !sessionEnds && backgroundLeadMinutes === 0) {
+  if (idleMinutes === 0 && !sessionEnds && backgroundLeadMinutes === 0 && !attachClients && !languageServer) {
     // Scenario 1: a headless client moved by the worktree tools. Unbound, it
     // carries nothing; bound, EnterWorktree and ExitWorktree(keep) carry its
     // run; a background sub-agent outlives the parent's turn; closing the
@@ -625,17 +668,17 @@ try {
     await waitFor(() => c3.exited && hookOf(c3.session, "SessionEnd"), "c3 SessionEnd and exit", 60000);
     observe("c3-ended");
 
-    // Scenario 4: two supervised workers under one supervisor. The first
+    // Scenario 4: two background sessions under one supervisor. The first
     // binds and enters the sibling Worktree, then dies abruptly and is
     // replaced; the second stays bound in the main Worktree throughout.
-    trace("scenario", { name: "workers" });
-    const w1 = await worker("fixture-w1", "worker-carry", fixture);
-    const w2 = await worker("fixture-w2", "worker-bound", fixture);
-    observe("two-workers-bound");
+    trace("scenario", { name: "background-sessions" });
+    const w1 = await background("fixture-w1", "background-carry", fixture);
+    const w2 = await background("fixture-w2", "background-bound", fixture);
+    observe("two-sessions-bound");
     const beforeKill = hooks().length;
     assert(fixtureProcesses().some((entry) => entry.pid === w1.pid), "w1 is a fixture process");
     process.kill(w1.pid, "SIGKILL");
-    trace("action.kill", { worker: "w1", pid: w1.pid, signal: "SIGKILL" });
+    trace("action.kill", { background: "w1", pid: w1.pid, signal: "SIGKILL" });
     await waitFor(() => hookOf(w1.sessionId, "SessionStart", beforeKill), "w1 replacement SessionStart", 90000);
     const replacement = Number(hookOf(w1.sessionId, "SessionStart", beforeKill).env.CLAUDE_PID);
     const probeReplacement = (label) => { try { trace("replacement", { label, ...describe(replacement) }); } catch { trace("replacement", { label, pid: replacement, gone: true }); } };
@@ -644,44 +687,44 @@ try {
     probeReplacement("settled");
     await agentsJSON("w1-replaced");
     observe("w1-replaced");
-    // The replacement's next turn, typed into the attached worker as a person would.
+    // The replacement's next turn, typed into the attached session as a person would.
     await attachTurn(w1, "after-replace");
     probeReplacement("after-turn");
     observe("w1-replaced-turn");
 
-    // Scenario 5: the supervisor is replaced while its workers keep running.
+    // Scenario 5: the supervisor is replaced while its sessions keep running.
     trace("scenario", { name: "supervisor-replacement" });
     await claude(["daemon", "stop", "--any", "--keep-workers"], { timeout: 30000 });
     await delay(2000);
     trace("processes", { label: "supervisor-stopped", processes: fixtureProcesses().map(({ pid, ppid, comm, cmdline }) => ({ pid, ppid, comm, cmdline })) });
     observe("supervisor-stopped");
-    await worker("fixture-w3", "worker-plain", sibling);
+    await background("fixture-w3", "background-plain", sibling);
     await delay(2000);
     await agentsJSON("supervisor-replaced");
     trace("processes", { label: "supervisor-replaced", processes: fixtureProcesses().map(({ pid, ppid, comm, cmdline }) => ({ pid, ppid, comm, cmdline })) });
     observe("supervisor-replaced");
 
-    // Scenario 6: an explicit stop of a bound worker, then its respawn.
-    trace("scenario", { name: "worker-stop-respawn" });
+    // Scenario 6: an explicit stop of a bound session, then its respawn.
+    trace("scenario", { name: "stop-respawn" });
     let before = hooks().length;
     await claude(["stop", w2.id], { timeout: 30000 });
     await delay(3000);
     observe("w2-stopping");
     await delay(settlerWindow);
-    trace("worker.stop", { worker: "w2", hooks: hooks().slice(before).map((record) => [record.event, record.payload.session_id === w2.sessionId, record.payload.reason ?? record.payload.source ?? null]) });
+    trace("background-session.stop", { background: "w2", hooks: hooks().slice(before).map((record) => [record.event, record.payload.session_id === w2.sessionId, record.payload.reason ?? record.payload.source ?? null]) });
     observe("w2-stopped");
     before = hooks().length;
     await claude(["respawn", w2.id], { timeout: 30000 });
     await waitFor(() => hookOf(w2.sessionId, "SessionStart", before), "w2 respawn SessionStart", 90000);
     await delay(2000);
     observe("w2-respawned");
-    // The replaced worker dies again and is stopped before its replacement
+    // The replaced process dies again and is stopped before its replacement
     // runs any turn, so the only hook at its Worktree is its SessionEnd.
     trace("scenario", { name: "replacement-stopped-before-turn" });
     const current = Number(hooks().filter((record) => record.payload.session_id === w1.sessionId && record.env?.CLAUDE_PID).at(-1).env.CLAUDE_PID);
     before = hooks().length;
     process.kill(current, "SIGKILL");
-    trace("action.kill", { worker: "w1", pid: current, signal: "SIGKILL" });
+    trace("action.kill", { background: "w1", pid: current, signal: "SIGKILL" });
     await waitFor(() => hookOf(w1.sessionId, "SessionStart", before), "w1 second replacement SessionStart", 90000);
     await delay(2000);
     observe("w1-replaced-again");
@@ -690,22 +733,22 @@ try {
     await delay(3000);
     observe("w1-stopping");
     await delay(settlerWindow);
-    trace("worker.stop", { worker: "w1", hooks: hooks().slice(before).map((record) => [record.event, record.payload.session_id === w1.sessionId, record.payload.reason ?? record.payload.source ?? null]) });
+    trace("background-session.stop", { background: "w1", hooks: hooks().slice(before).map((record) => [record.event, record.payload.session_id === w1.sessionId, record.payload.reason ?? record.payload.source ?? null]) });
     observe("w1-stopped");
 
-    // Scenario 8: a bound worker dies while no supervisor runs, so nothing
+    // Scenario 8: a bound session's process dies while no supervisor runs, so nothing
     // replaces it until `claude respawn` brings it back.
     trace("scenario", { name: "respawn-after-abrupt-exit" });
-    const w5 = await worker("fixture-w5", "worker-respawn", fixture);
+    const w5 = await background("fixture-w5", "background-respawn", fixture);
     observe("w5-bound");
     await claude(["daemon", "stop", "--any", "--keep-workers"], { timeout: 30000 });
     await delay(2000);
     before = hooks().length;
     assert(fixtureProcesses().some((entry) => entry.pid === w5.pid), "w5 is a fixture process");
     process.kill(w5.pid, "SIGKILL");
-    trace("action.kill", { worker: "w5", pid: w5.pid, signal: "SIGKILL" });
+    trace("action.kill", { background: "w5", pid: w5.pid, signal: "SIGKILL" });
     await delay(15000);
-    trace("worker.unsupervised-kill", { hooks: hooks().slice(before).filter((record) => record.payload.session_id === w5.sessionId).map((record) => [record.event, record.payload.source ?? record.payload.reason ?? null]) });
+    trace("background-session.unsupervised-kill", { hooks: hooks().slice(before).filter((record) => record.payload.session_id === w5.sessionId).map((record) => [record.event, record.payload.source ?? record.payload.reason ?? null]) });
     await agentsJSON("w5-killed", true);
     observe("w5-killed");
     before = hooks().length;
@@ -720,41 +763,41 @@ try {
     observe("w5-respawned-turn");
   }
 
-  // The session-ends run (#530): one bound worker per way of ending, and the
-  // clients that are no worker, each ended and then followed.
+  // The session-ends run (#530): one bound background session per way of ending, and the
+  // clients that are none, each ended and then followed.
   if (sessionEnds) {
     const bound = {};
-    for (const name of endsWorkers) bound[name] = await worker(`fixture-${name}`, `${name}-bind`, fixture);
-    observe("workers-bound");
+    for (const name of endsSessions) bound[name] = await background(`fixture-${name}`, `${name}-bind`, fixture);
+    observe("sessions-bound");
 
     trace("scenario", { name: "one-end-each" });
     const before = stopsOf(bound.busy.sessionId);
-    const busyTurn = attachTurn(bound.busy, "ends-busy").catch((error) => trace("turn.cut", { worker: "busy", stops: stopsOf(bound.busy.sessionId) - before, error: String(error).slice(0, 200) }));
+    const busyTurn = attachTurn(bound.busy, "ends-busy").catch((error) => trace("turn.cut", { background: "busy", stops: stopsOf(bound.busy.sessionId) - before, error: String(error).slice(0, 200) }));
     await waitFor(() => commands().some((record) => record.label === "ends-busy" && record.phase === "start"), "busy turn began", 60000);
     await Promise.all([
-      followEnd("term", bound.term.sessionId, () => signalWorker("term", bound.term, "SIGTERM")),
-      followEnd("busy", bound.busy.sessionId, () => signalWorker("busy", bound.busy, "SIGTERM")),
-      followEnd("kill", bound.kill.sessionId, () => signalWorker("kill", bound.kill, "SIGKILL")),
-      followEnd("abort", bound.abort.sessionId, () => signalWorker("abort", bound.abort, "SIGABRT")),
-      followEnd("segv", bound.segv.sessionId, () => signalWorker("segv", bound.segv, "SIGSEGV")),
+      followEnd("term", bound.term.sessionId, () => signalSession("term", bound.term, "SIGTERM")),
+      followEnd("busy", bound.busy.sessionId, () => signalSession("busy", bound.busy, "SIGTERM")),
+      followEnd("kill", bound.kill.sessionId, () => signalSession("kill", bound.kill, "SIGKILL")),
+      followEnd("abort", bound.abort.sessionId, () => signalSession("abort", bound.abort, "SIGABRT")),
+      followEnd("segv", bound.segv.sessionId, () => signalSession("segv", bound.segv, "SIGSEGV")),
       followEnd("ptyhost", bound.ptyhost.sessionId, () => {
-        const parent = describe(workerPid(bound.ptyhost)).ppid;
-        assert(describe(parent).cmdline.startsWith("claude bg-pty-host "), "the worker's parent is its PTY host");
+        const parent = describe(hostPid(bound.ptyhost)).ppid;
+        assert(describe(parent).cmdline.startsWith("claude bg-pty-host "), "the session's parent process is its PTY host");
         process.kill(parent, "SIGKILL");
-        trace("action.kill", { worker: "ptyhost", target: "its PTY host", pid: parent, signal: "SIGKILL" });
+        trace("action.kill", { background: "ptyhost", target: "its PTY host", pid: parent, signal: "SIGKILL" });
       }),
       followEnd("stop", bound.stop.sessionId, () => claude(["stop", bound.stop.id], { timeout: 30000 })),
-      followEnd("moved", bound.moved.sessionId, () => signalWorker("moved", bound.moved, "SIGTERM")),
+      followEnd("moved", bound.moved.sessionId, () => signalSession("moved", bound.moved, "SIGTERM")),
       followEnd("returned", bound.returned.sessionId, async () => { await claude(["stop", bound.returned.id], { timeout: 30000 }); await delay(3000); await claude(["respawn", bound.returned.id], { timeout: 30000 }); }),
     ]);
     await busyTurn;
     await agentsJSON("one-end-each", true);
     for (const name of ["term", "busy", "kill", "abort", "segv", "ptyhost", "moved", "returned"]) {
-      await attachTurn(bound[name], `${name}-after`).catch((error) => trace("turn.failed", { worker: name, error: String(error).slice(0, 200) }));
+      await attachTurn(bound[name], `${name}-after`).catch((error) => trace("turn.failed", { background: name, error: String(error).slice(0, 200) }));
     }
     observe("one-end-each-after");
 
-    // One worker signalled each time it comes back: `spaced` once it has run
+    // One session signalled each time it comes back: `spaced` once it has run
     // for a while, `quick` as soon as it is up, to see whether the supervisor
     // backs off or gives up.
     trace("scenario", { name: "repeated-ends" });
@@ -762,7 +805,7 @@ try {
       for (let round = 1; round <= rounds; round++) {
         const start = hooks().length;
         const at = Date.now();
-        signalWorker(name, bound[name], "SIGTERM");
+        signalSession(name, bound[name], "SIGTERM");
         const came = await waitFor(() => hookOf(bound[name].sessionId, "SessionStart", start), `${name} round ${round}`, 90000).then(() => true, () => false);
         await delay(500);
         trace("repeated.round", { name, round, came, hooks: hooks().slice(start).filter((record) => record.payload.session_id === bound[name].sessionId)
@@ -771,11 +814,11 @@ try {
         if (!came) return;
         await delay(rest);
       }
-      await attachTurn(bound[name], `${name}-after`).catch((error) => trace("turn.failed", { worker: name, error: String(error).slice(0, 200) }));
+      await attachTurn(bound[name], `${name}-after`).catch((error) => trace("turn.failed", { background: name, error: String(error).slice(0, 200) }));
     };
     await Promise.all([repeat("spaced", 5, 9000), repeat("quick", 6, 500)]);
     await agentsJSON("repeated-ends", true);
-    // Why the supervisor gives up on a worker is only in its own log.
+    // Why the supervisor gives up on a session is only in its own log.
     trace("supervisor.settled", { lines: readFileSync(path.join(env.CLAUDE_CONFIG_DIR, "daemon.log"), "utf8").split("\n").filter((line) => line.includes(" bg settled ")) });
 
     // Ends with a client attached: a signal, and `/exit`, `/stop` and `/clear`
@@ -784,7 +827,7 @@ try {
     for (const [name, act] of [["attached", null], ["exit", "/exit"], ["typedstop", "/stop"], ["clear", "/clear"]]) {
       const attachment = terminal(`${launcher} attach ${bound[name].id}`, name);
       await delay(4000);
-      await followEnd(name, bound[name].sessionId, () => act === null ? signalWorker(name, bound[name], "SIGTERM") : attachment.type(act));
+      await followEnd(name, bound[name].sessionId, () => act === null ? signalSession(name, bound[name], "SIGTERM") : attachment.type(act));
       trace("attachment", { name, exited: attachment.exited() });
       attachment.dump();
       attachment.child.kill("SIGTERM");
@@ -792,10 +835,10 @@ try {
     }
     await agentsJSON("attached-ends", true);
 
-    // Sessions that are no worker: the launcher's client and terminal, the
-    // versioned executable a person ran themselves, and clients a worker's
+    // Sessions that are not in the background: the launcher's client and terminal, the
+    // versioned executable a person ran themselves, and clients a background session's
     // own shell started.
-    trace("scenario", { name: "no-worker-ends" });
+    trace("scenario", { name: "client-ends" });
     await attachTurn(bound.kill, "ends-nested");
     const versionedId = randomUUID();
     for (const [name, options] of [["headless", {}], ["versioned", { executable: binary, leading: ["--session-id", versionedId] }],
@@ -815,22 +858,22 @@ try {
     typed.dump();
     typed.child.kill("SIGTERM");
 
-    // A worker signalled with no supervisor to bring it back, and then every
-    // worker ended by the supervisor's own stop.
+    // A session signalled with no supervisor to bring it back, and then every
+    // session ended by the supervisor's own stop.
     trace("scenario", { name: "supervisor-ends" });
     await claude(["daemon", "stop", "--any", "--keep-workers"], { timeout: 30000 });
     await delay(2000);
-    await followEnd("unsupervised", bound.unsupervised.sessionId, () => signalWorker("unsupervised", bound.unsupervised, "SIGTERM"));
-    await worker("fixture-revive", "worker-plain", sibling);
+    await followEnd("unsupervised", bound.unsupervised.sessionId, () => signalSession("unsupervised", bound.unsupervised, "SIGTERM"));
+    await background("fixture-revive", "background-plain", sibling);
     await followEnd("daemon", bound.daemon.sessionId, () => claude(["daemon", "stop", "--any"], { timeout: 30000 }));
     observe("all-ended");
   }
 
-  // The idle-eviction run: a bound worker left idle until the supervisor
+  // The idle-eviction run: a bound session left idle until the supervisor
   // retires it, then attached again.
   if (idleMinutes > 0) {
     trace("scenario", { name: "idle-eviction", minutes: idleMinutes });
-    const w4 = await worker("fixture-w4", "worker-idle", fixture);
+    const w4 = await background("fixture-w4", "background-idle", fixture);
     observe("w4-bound");
     const deadline = Date.now() + idleMinutes * 60000;
     let alive = true;
@@ -867,7 +910,7 @@ try {
     // A Lead is ready once it has assigned its sub-agent; without that the long
     // run would show nothing of a Worker.
     const lead = async (name) => {
-      const job = await worker(`fixture-lead-${name}`, `lead-${name}`, fixture);
+      const job = await background(`fixture-lead-${name}`, `lead-${name}`, fixture);
       const assigned = commands().find((record) => record.label === `lead-${name}-assign` && record.phase === "end");
       assert.equal(assigned?.dashpot?.status, 0, `${name}: ${assigned?.dashpot?.stderr}`);
       return job;
@@ -891,7 +934,7 @@ try {
       trace("lead.before", { name, session: job.sessionId, command: command.label, shell, ...await issueRuns(issueId) });
       const since = hooks().length;
       const at = Date.now();
-      signalWorker(`lead-${name}`, job, signal);
+      signalSession(`lead-${name}`, job, signal);
       const timeline = [];
       while (Date.now() - at < 270000) {
         const ms = Date.now() - at;
@@ -909,14 +952,14 @@ try {
     if (failed) throw failed.reason;
 
     // Two Leads whose turn has ended while their sub-agent has work, and beside
-    // them a bound worker with nothing to do, which shows when this supervisor
+    // them a bound session with nothing to do, which shows when this supervisor
     // retires an idle one. No client is attached to any of them, and
     // `claude agents` is not run until the end.
     trace("scenario", { name: "lead-outlives-turn", minutes: backgroundLeadMinutes });
     const watched = {
       many: await lead("many"),
       one: await lead("one"),
-      idle: await worker("fixture-w4", "worker-idle", fixture),
+      idle: await background("fixture-w4", "background-idle", fixture),
     };
     const processes = Object.fromEntries(Object.entries(watched).map(([name, job]) => [name, processOf(job.pid)]));
     trace("lead.watched", { processes, sessions: Object.fromEntries(Object.entries(watched).map(([name, job]) => [name, job.sessionId])) });
@@ -956,6 +999,137 @@ try {
       trace("lead.after", { name, session: watched[name].sessionId, ...await issueRuns(`I_fixture_${leads[name].issue}`) });
     }
     trace("clocks", { label: "end", ...clocks() });
+  }
+
+  // The attach-clients run (#702): one bound background session and the
+  // clients attached to it, looked at after each step.
+  if (attachClients) {
+    trace("scenario", { name: "attach-clients" });
+    const shared = await background("fixture-shared", "shared-bind", fixture);
+    const clients = {};
+    const turns = [];
+    // A client is the process `claude attach` runs as below its terminal. It
+    // stops being one when it ends, or goes on as something else. Once found it
+    // is looked up by its pid, since one that outlived its terminal would no
+    // longer descend from it.
+    const clientProcess = ({ pid: known, terminal: { child } }) => fixtureProcesses().find((entry) => (known ? entry.pid === known
+      : entry.pid !== child.pid && ancestry(entry.pid, 6, child.pid).some(({ pid }) => pid === child.pid))) ?? null;
+    const isAttached = (client) => clientProcess(client)?.cmdline.startsWith(`${launcher} attach `) ?? false;
+    const look = async (label) => {
+      await agentsJSON(label, true);
+      observe(label);
+      trace("clients", { label, clients: Object.fromEntries(Object.entries(clients).map(([name, client]) => [name,
+        { pid: client.pid, process: clientProcess(client), exited: client.terminal.exited(), shows: turns.filter((turn) => client.terminal.shows(answerOf(turn))) }])) });
+    };
+    const attach = async (name) => {
+      clients[name] = { terminal: terminal(`${launcher} attach ${shared.id}`, `client-${name}`) };
+      await waitFor(() => isAttached(clients[name]), `client ${name} started`, 15000);
+      clients[name].pid = clientProcess(clients[name]).pid;
+      await delay(4000);
+      await look(`${name}-attached`);
+    };
+    const type = async (name, turn) => {
+      turns.push(turn);
+      trace("typed", { client: name, turn });
+      await clients[name].terminal.type(`SPIKE:${turn}`);
+    };
+    const turnFrom = async (name, turn) => {
+      const before = stopsOf(shared.sessionId);
+      await type(name, turn);
+      await waitFor(() => stopsOf(shared.sessionId) > before, `${turn} Stop`, 60000);
+      await delay(2000);
+      await look(turn);
+    };
+    // `/exit` leaves the `claude agents` view in the terminal, which goes with
+    // the terminal.
+    const leave = async (name) => {
+      trace("typed", { client: name, turn: "/exit" });
+      await clients[name].terminal.type("/exit");
+      await waitFor(() => !isAttached(clients[name]), `client ${name} left`, 30000);
+      await delay(4000);
+      await look(`${name}-left`);
+      clients[name].terminal.child.kill("SIGTERM");
+      await waitFor(() => !clientProcess(clients[name]) && clients[name].terminal.exited(), `client ${name}'s terminal closed`, 30000);
+      await delay(2000);
+      await look(`${name}-closed`);
+    };
+    await look("alone");
+    // The control: what `/exit` does in the only client the session has had.
+    await attach("only");
+    await leave("only");
+    await attach("a");
+    await attach("b");
+    await turnFrom("a", "shared-from-a");
+    await turnFrom("b", "shared-from-b");
+    // A prompt from one client while the other's turn runs.
+    await type("a", "shared-long");
+    await waitFor(() => commands().some((record) => record.label === "shared-long" && record.phase === "start"), "long turn began", 60000);
+    await delay(2000);
+    await type("b", "shared-queued");
+    await waitFor(() => {
+      const shown = commands().find((record) => record.label === "shared-show-queued" && record.phase === "end");
+      return shown && hooks().some((record) => record.event === "Stop" && record.receipt > shown.receipt);
+    }, "queued turn Stop", 90000);
+    await delay(2000);
+    await look("shared-queued");
+    await leave("a");
+    await turnFrom("b", "shared-b-alone");
+    process.kill(clients.b.terminal.child.pid, "SIGKILL");
+    trace("action.kill", { client: "b", target: "its terminal", pid: clients.b.terminal.child.pid, signal: "SIGKILL" });
+    await waitFor(() => !clientProcess(clients.b) && clients.b.terminal.exited(), "client b gone", 30000);
+    await delay(2000);
+    await look("b-gone");
+    await attach("c");
+    await turnFrom("c", "shared-from-c");
+    await claude(["stop", shared.id], { timeout: 30000 });
+    await delay(3000);
+    await look("stopping");
+    await delay(settlerWindow);
+    await look("stopped");
+    for (const client of Object.values(clients)) { client.terminal.dump(); client.terminal.child.kill("SIGTERM"); }
+  }
+
+  // The language-server run (#697): a terminal session enters the sibling
+  // Worktree, edits there, leaves it and edits in the main one, and then ends:
+  // the first by `/exit`, the second with its terminal.
+  if (languageServer) {
+    const serverEvents = () => { try { return readFileSync(serverLog, "utf8").trim().split("\n").map((line) => JSON.parse(line)); } catch { return []; } };
+    const servers = () => fixtureProcesses().filter((entry) => entry.cmdline.includes("language-server.mjs")).map(({ pid, ppid, startTime, cwd }) => ({ pid, ppid, startTime, cwd }));
+    const look = (session, label, fields = {}) => {
+      const running = servers();
+      const checked = spawnSync(dashpot, ["worktree", "check", "--json", sibling], { cwd: fixture, env, encoding: "utf8", timeout: 60000 });
+      let removal = null;
+      try { const { removable, obstacles } = JSON.parse(checked.stdout); removal = { removable, obstacles: obstacles.map(({ kind, detail }) => ({ kind, detail })) }; } catch {}
+      return trace("language-servers", { session, label, ...fields, servers: running, removal, status: checked.status, stderr: checked.stderr.slice(-500) });
+    };
+    for (const name of serverSessions) {
+      trace("scenario", { name: `language-server-${name}` });
+      const since = hooks().length;
+      const typed = terminal(`${launcher} --plugin-dir ${plugin} ${commonArgs.join(" ")}`, name);
+      await delay(5000);
+      const own = () => hooks().slice(since);
+      for (const step of ["enter", "write", "leave", "main"]) {
+        const before = own().filter((record) => record.event === "Stop").length;
+        await typed.type(`SPIKE:server-${name}-${step}`);
+        await waitFor(() => own().filter((record) => record.event === "Stop").length > before, `${name} ${step} Stop`, 60000);
+        await delay(2000);
+        look(name, step);
+      }
+      const { payload: { session_id: session }, env: { CLAUDE_PID: host } } = own().findLast((record) => record.event === "Stop");
+      const alive = (pid) => fixtureProcesses().some((entry) => entry.pid === Number(pid));
+      trace("language-server.ending", { name, session, host: Number(host), by: name === "exited" ? "/exit" : "SIGKILL of its terminal" });
+      const at = Date.now();
+      if (name === "exited") await typed.type("/exit"); else process.kill(typed.child.pid, "SIGKILL");
+      await waitFor(() => !alive(host), `${name} session ended`, 30000);
+      const gone = Date.now();
+      await delay(1000);
+      look(name, "after-1s", { endedMs: gone - at, sinceEndMs: Date.now() - gone });
+      await delay(Math.max(0, gone + 5000 - Date.now()));
+      look(name, "after-5s", { endedMs: gone - at, sinceEndMs: Date.now() - gone });
+      typed.dump();
+      typed.child.kill("SIGTERM");
+      trace("language-server.log", { name, events: serverEvents() });
+    }
   }
   console.log(`All scenarios completed: ${root}`);
 } finally {

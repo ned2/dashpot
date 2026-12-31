@@ -272,6 +272,16 @@ and keeping both sides' entries resolves it
   (2026-12-31), through Dashpot's real publisher: whether a `--bg` session whose
   turn has ended keeps its process for 75 minutes while a sub-agent works, and
   what becomes of a sub-agent when that process is killed.
+- The [#702 run](#several-clients-on-one-background-session-at-21358) on
+  `2.1.358` (2027-01-01), through Dashpot's real publisher: what two
+  `claude attach` clients on one bound `--bg` session change, and what each way
+  of leaving one does.
+- The [#697 run](#where-a-language-server-runs-at-21358) on `2.1.358`
+  (2027-01-01), with a stub server: where a session's language server runs once
+  the session has left the Worktree it started the server in, and whether it
+  outlives the session.
+- The #937 run [repeated](#background-leads-and-their-sub-agents-at-21358) on
+  `2.1.358` for #989 (2027-01-01), under a stricter verifier.
 
 ### OpenCode evidence
 
@@ -2579,8 +2589,13 @@ between them only through `ExitWorktree(keep)` and a new `EnterWorktree`
 ([ADR 0085](adr/0085-return-a-claude-code-session-before-entering-another-issue-worktree.md)).
 By the executable's source, `EnterWorktree` outside `.claude/worktrees/`
 asks the person for permission in a mode that does not bypass permissions.
-That prompt, interactive terminals, and supervised workers were not
-measured here.
+This run measured neither that prompt nor interactive terminals. The
+[#531 run](#permission-prompts-through-dashpot-at-21358) measured both at
+2.1.358: a terminal session asks before it enters a linked Worktree, and moves
+once the prompt is allowed. Nor did it measure background sessions, whose
+`EnterWorktree` the
+[acceptance run](#clients-and-supervised-workers-through-dashpot-at-21286)
+covers.
 
 ### Turns cut short at 2.1.358
 
@@ -2667,6 +2682,56 @@ node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-53
   ended at once
   ([ADR 0187](adr/0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md)).
 
+### Several clients on one background session at 2.1.358
+
+The [Claude Code acceptance runner](../scripts/experiments/claude-162/run.mjs),
+started with `SPIKE_ATTACH_CLIENTS=1` for
+[Issue #702](https://github.com/ned2/dashpot/issues/702) on Linux on
+2027-01-01, attached `claude attach` clients to one `--bg` session bound to an
+Issue, each on a terminal of its own, and typed into them. Hooks went through
+Dashpot's real publisher, under an isolated configuration and a loopback
+Messages API. Each step ran once. The verifier checks this section against the
+[trace](spikes/measurements/issue-702-claude-2.1.358-trace.jsonl.gz):
+
+```bash
+TMPDIR=<private dir> SPIKE_ATTACH_CLIENTS=1 setsid -f node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
+node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-702-claude-2.1.358-trace.jsonl.gz
+```
+
+**Several clients are several windows on one session.** From its start to
+`claude stop` the session kept one `session_id`, one process, one Agent Run and
+one row in Dashpot.
+
+- **Two at once.** Attaching a second client did not detach the first. A turn
+  typed in either ran in the session's process, and both terminals showed its
+  answer.
+- **A prompt from one while the other's turn runs** is queued as it is in one
+  terminal: it published its `UserPromptSubmit` within 5 s, while the turn's
+  command still ran, and that turn took it in, with one `Stop` for both.
+- **Leaving.** `/exit` in one client, and a SIGKILL of another's terminal,
+  left the session and any other client as they were. A client attached later
+  ran a turn as the first had. No client's process published a hook while it
+  was attached.
+- **`/exit` opens the `claude agents` view** in that terminal, in the client's
+  own process. A pre-warmed spare then published `SessionStart` `startup` for a
+  session of its own. As the terminal closed, `SessionEnd` `other` came from
+  the spare and, for a session id that never started, from the view's process.
+  The session's only client did this just as one of two did, so the number of
+  clients is not the cause, and `claude --resume` of a running session
+  [does it too](#changes-after-21278).
+- **What Dashpot showed of that.** While the view was open, the spare's session
+  had a row of its own, waiting and with no Agent Run. The bound session's row
+  did not change.
+- **`claude stop`** closed the attached client and ended the run once the
+  settler's 30 s window was over, as
+  [for one with no client](#how-a-background-session-ends-at-21358).
+- **`CLAUDE_CODE_SESSION_ATTENDED`** was `0` in every hook of the session,
+  whether or not a client was attached, so it does not say that one is.
+
+**Not measured:** more than two clients at once; clients on terminals of
+different sizes; a permission prompt answered in one of two; and a session
+moved to another Worktree with two attached.
+
 ### Background Leads and their sub-agents at 2.1.358
 
 [Issue #937](https://github.com/ned2/dashpot/issues/937) asked whether a
@@ -2729,10 +2794,23 @@ measured, and the laptop did not sleep.
   the new process, still bound, and the sub-agent was listed with its Worker
   Assignment.
 
+[Issue #989](https://github.com/ned2/dashpot/issues/989) made five of the
+verifier's checks stricter and repeated the run on 2027-01-01. Both that
+[trace](spikes/measurements/issue-989-claude-2.1.358-trace.jsonl.gz) and the
+first one pass them.
+
+Low memory can end such a long command early. This was seen once, on
+2027-01-01, in an earlier attempt at that repeat whose trace was not kept, so
+the verifier does not check it: Claude Code stopped the background command of
+an idle background session because the system was critically low on memory. The
+session kept its process and its Agent Run, and was woken as it is when such a
+command ends by itself.
+
 **Not measured:** a real model, which must decide for itself what to do about
-an interrupted command; a machine that sleeps or runs short of memory, which
-the [supervisor contract](https://code.claude.com/docs/en/agent-view#the-supervisor-process)
-says can also stop a session; a process that ends while its sub-agent waits on
+an interrupted command; a machine that sleeps, or one so short of memory that
+the session itself is stopped, both of which the
+[supervisor contract](https://code.claude.com/docs/en/agent-view#the-supervisor-process)
+describes; a process that ends while its sub-agent waits on
 a background command; a supervisor that ends or is updated while sub-agents
 work; a permission prompt; a client that attaches and leaves while a sub-agent
 works; and more than one sub-agent to a session. Stopping a `--bg` session
@@ -2800,6 +2878,47 @@ node scripts/experiments/claude-518/verify.mjs docs/spikes/measurements/issue-51
   out that [Agent sessions](agent-sessions.md#headless-claude--p-exits) gives
   were measured. A session resumed and killed again kept the same run,
   orphaned under the new Host Process.
+
+### Where a language server runs at 2.1.358
+
+The [Claude Code acceptance runner](../scripts/experiments/claude-162/run.mjs),
+started with `SPIKE_LANGUAGE_SERVER=1` for
+[Issue #697](https://github.com/ned2/dashpot/issues/697) on Linux on
+2027-01-01, asked what becomes of a session's language server when the session
+leaves a Worktree, and when it ends. Two terminal sessions each entered a
+sibling Worktree, wrote a file there, left with `ExitWorktree(keep)` and wrote
+one in the main checkout. The first then ended by `/exit`, the second with its
+terminal. The server is a
+[stub](../scripts/experiments/claude-162/language-server.mjs) that a minimal
+plugin, given with `--plugin-dir`, names for a made-up file extension. It
+answers and logs what it is sent, so the run shows what Claude Code does, and
+not how a real language server reacts. The verifier checks this section against
+the [trace](spikes/measurements/issue-697-claude-2.1.358-trace.jsonl):
+
+```bash
+TMPDIR=<private dir> SPIKE_LANGUAGE_SERVER=1 setsid -f node scripts/experiments/claude-162/run.mjs ~/.local/share/claude/versions/2.1.358
+node scripts/experiments/claude-162/verify.mjs docs/spikes/measurements/issue-697-claude-2.1.358-trace.jsonl
+```
+
+- **Start.** `EnterWorktree` started no server. The first `Write` of a file the
+  plugin serves did, as a child of the session's process, with the Worktree as
+  its working directory.
+- **Leaving.** `ExitWorktree(keep)` neither moved nor stopped it. The same
+  process stayed in the Worktree and was sent the file written in the main
+  checkout as well. Meanwhile `dashpot worktree check` refused the Worktree
+  with a `process` blocker that named the server and its session.
+- **The session's end.** After `/exit`, and after a SIGKILL of the terminal,
+  the server was gone 1 s after the session's process was, and the blocker with
+  it. Claude Code had sent the server a `shutdown` request and then SIGTERM.
+
+An earlier probe, on 2.1.316 with basedpyright, was
+[reported on #695](https://github.com/ned2/dashpot/issues/695#issuecomment-6592970121)
+and its trace was not kept. In headless sessions it saw the same after an `Edit`
+or an `LSP` call, and none started by a `Read`. The server was gone within 1 s
+of a normal exit, SIGTERM, SIGKILL and SIGHUP.
+
+**Not measured:** a real language server on this release; one that ignores both
+the request and the signal; and a sub-agent's server.
 
 ### Sub-agents waiting on their own background work at 2.1.358
 
