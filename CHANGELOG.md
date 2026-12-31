@@ -461,6 +461,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   their JSON gains `unlistedWorkers`. It blocks nothing. The
   `dashpot-execute-issues` skill has a Lead run `dashpot work unassign` for a
   finished Worker, which ends the warning.
+- Say what happens when one Pull Request closes several Issues. The Agent Run,
+  or the Worker, belongs to the primary Issue alone, and the Pull Request names
+  the others, which show no Agent Run of their own. Both bundled skills say so.
 - Keep a sub-agent listed, holding its session running and blocking
   Worktree Cleanup, while the Host Process that runs it lives, when another
   Host Process takes its session on, as an OpenCode `--standalone` client

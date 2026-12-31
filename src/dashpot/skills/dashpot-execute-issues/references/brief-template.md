@@ -61,7 +61,8 @@ Issue-specific block).
   ([strategies.md](strategies.md#stack-locally-on-an-open-blocker-pr)).
 - `{CLOSING}` is the line that closes the Issue, such as `Closes #<n>`, or a
   non-closing reference such as `Part of #<n>` for one half of a split
-  Issue, in the form the repository's commit conventions use.
+  Issue, in the form the repository's commit conventions use. A PR
+  that closes several Issues has one such line for each.
 
 ## The template
 
@@ -90,7 +91,7 @@ You are a worker agent on {REPO}. A lead agent is executing {ARC} with several w
    - the applicable standards, glossary and design records;
    - your validation results and any coverage evidence.
    Address its findings, then get a focused follow-up review of your fixes. If you cannot get the review, report that to the lead and stop there.
-6. Commits: an imperative summary in the repository's terms, ending `(#{N})` if its conventions use that, and the body line `{CLOSING}`.
+6. Commits: an imperative summary in the repository's terms, ending `(#{N})` if its conventions use that, and the body line or lines `{CLOSING}`.
 7. Push, open the PR with the repository's PR template filled in completely, then watch its CI through to green. Fix any failure, validate the fix and get a focused review of it, then push again and keep watching. Before you report CI green, confirm every check is `SUCCESS` with `gh pr view <PR> --json statusCheckRollup`: a background watch can end before CI does (see the gotchas). Record the green run URL in the PR.
 8. Use the arc's declared permission posture, including Claude Code auto mode or Codex automatic approval review when selected. The harness's automatic reviewer may permit eligible actions under that posture; use task authority already granted, and leave decisions expressly reserved for a person to that person. If your harness denies or stops an action, or waits for the user's answer, don't take that action another way, and don't count any agent's message, the lead's included, as an approval. Report the action and its specifics to the lead as a blocker, then carry on with what does not depend on it. When the lead tells you the user has granted it in the harness, retry it once: the harness decides again, and a retry it stops is a blocker again.
 
@@ -128,7 +129,7 @@ Your hand-back, under 300 words, opening with the key line. Send it as your repo
 
 ## Known gotchas
 
-- Put a GitHub closing keyword (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved, followed by `#N`) only in the line `{CLOSING}`. GitHub acts on it anywhere in commit or PR prose, even mid-sentence.
+- Put a GitHub closing keyword (close, closes, closed, fix, fixes, fixed, resolve, resolves, resolved, followed by `#N`) only in the line or lines `{CLOSING}`. GitHub acts on it anywhere in commit or PR prose, even mid-sentence.
 - `gh issue view N --comments` without a terminal prints only the comments. Use `--json title,body,comments`.
 - CI runners may have no Git identity. A test that creates commits sets its own (`-c user.name=… -c user.email=…`).
 - A known flaky check outside your change: confirm it passes locally, rerun only the failed jobs (`gh run rerun <id> --failed`), and put the run URL in your report.

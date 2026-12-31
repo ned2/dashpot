@@ -1463,6 +1463,28 @@ def test_issue_work_skill_leaves_the_worktree_once_its_run_has_stopped(
     assert "requires, which already returns the session" in flowed(move)
 
 
+def test_issue_work_skill_binds_one_issue_when_a_pull_request_closes_several(
+    tmp_path: Path,
+) -> None:
+    # A run holds one Issue Binding, so an agent that is not told so switches it
+    # from Issue to Issue to declare the rest (ADR 0254).
+    home = codex_home(tmp_path)
+    install_integration("codex", home, command_path=publisher(tmp_path))
+
+    skill = installed_skill(home)
+    establish = flowed(skill_section(skill / "SKILL.md", "Establish the workflow"))
+    assert "bind the primary one" in establish
+    assert "keep it bound to the end" in establish
+    assert (
+        "`work start` on another switches the Agent Run rather than adding to it"
+        in establish
+    )
+    assert (
+        "names every Issue, gives each GitHub Issue its own closing line" in establish
+    )
+    assert "A rolled-in Issue shows no Agent Run of its own" in establish
+
+
 def test_issue_work_skill_leaves_the_sub_agent_override_to_the_user(
     tmp_path: Path,
 ) -> None:

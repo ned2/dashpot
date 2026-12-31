@@ -57,6 +57,13 @@ binding but cannot create one.
 Observation commands and dashboards stay passive; run a management command
 only for the action the user requested.
 
+When one pull request will close several Issues, bind the primary one, which
+is the one an Issue Worktree was prepared for, and keep it bound to the end:
+`work start` on another switches the Agent Run rather than adding to it. The
+pull request names every Issue, gives each GitHub Issue its own closing line,
+and says which were rolled in. A rolled-in Issue shows no Agent Run of its own
+in Dashpot, which is expected.
+
 A Sub-agent shares this Agent Session, so it never runs `work` commands of
 its own. A session that delegates another Issue to a Sub-agent, as the lead
 of `dashpot-execute-issues` does, keeps its one Issue Binding and attributes

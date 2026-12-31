@@ -18,7 +18,7 @@ the user.
 You are the **lead**. An **arc** is the set of Issues you are landing:
 either an epic's sub-issues, or a list the user gives you, usually chosen to
 unblock something downstream. Each **worker** is a background sub-agent of
-your session that takes one Issue to an open PR with green CI, in its own
+your session that takes an Issue to an open PR with green CI, in its own
 Issue Worktree. You own the sequencing, the briefs, integration between
 siblings, merging when you are allowed to, cleanup, and follow-ups.
 
@@ -347,6 +347,11 @@ never from a worker:
   worker the thread ID it reports first. Your harness's section of
   [harnesses.md](references/harnesses.md) says which.
 - **`--worktree`** is the Issue Worktree from step 1.
+- **A worker with several Issues for one PR** is assigned only to the primary
+  one, the Issue its Worktree was created for: a second `work assign` replaces
+  the first. The others show no activity from it, which is expected. Name them
+  in its Issue-specific block as Issues to read and implement too, and have its
+  PR close them all and say which were rolled in.
 - **A refusal that lists no such sub-agent as working** means Dashpot has
   not yet recorded the worker's start, or the worker already finished. Run
   the same command again shortly, and assign each worker right after its

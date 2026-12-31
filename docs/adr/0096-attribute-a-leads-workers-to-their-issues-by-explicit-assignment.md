@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-04
-amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md, 0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md, 0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md
+amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md, 0209-count-a-workers-own-sub-agents-as-its-issues-activity.md, 0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md, 0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md, 0254-bind-one-issue-when-one-pull-request-closes-several.md
 ---
 
 # Attribute a Lead's Workers to their Issues by explicit assignment
@@ -23,6 +23,11 @@ names it or a Sub-agent known to descend from it.
 Amended by [ADR 0252](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md):
 each assigned Worker has a row under its Lead's in the Sessions pane for as
 long as its assignment lasts, so an assignment alone now shows something there.
+
+Amended by [ADR 0254](0254-bind-one-issue-when-one-pull-request-closes-several.md):
+#215's first case, which this decision leaves open, is decided: one Issue
+Binding, on the primary Issue. A Worker given several Issues for one Pull
+Request is likewise assigned to the primary one.
 
 Amended in place for [#593](https://github.com/ned2/dashpot/issues/593):
 this amendment retires, from headless `observe`, the check that left unbound

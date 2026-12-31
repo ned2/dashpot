@@ -317,7 +317,7 @@ are read from the tracker's structured signals before its prose. A Project
 whose Issue Source is Local Markdown, and that names no GitHub repository for its
 Pull Requests, reports `pull-requests-not-configured`
 rather than inferring GitHub hosting from a Git remote
-([ADR 0021](adr/0021-bound-each-github-refresh-by-a-budget.md)). The
+([ADR 0246](adr/0246-let-a-local-markdown-project-name-the-github-repository-of-its-pull-requests.md)). The
 dashboard's own failures are Diagnostics too: a failed refresh of one
 observation reports `refresh-failed` from `refresh:<kind>:<Project>`, and a
 failed Remote Fetch `remote-fetch-failed` from `fetch:<Project>`. A
@@ -467,7 +467,10 @@ ends Agent Runs without ending or restarting the session. A live Agent
 Session holds at most one active Agent Run across the linked Worktrees of one
 Git Repository: a session that has moved to another Worktree of the same
 Repository and starts work there switches its run rather than adding one
-([ADR 0009](adr/0009-hold-one-agent-run-per-session-across-worktrees.md)). A
+([ADR 0009](adr/0009-hold-one-agent-run-per-session-across-worktrees.md)).
+Work that closes several Issues in one Pull Request is still one run, bound to
+the primary Issue; the Issues rolled in with it show no Agent Run of their own
+([ADR 0254](adr/0254-bind-one-issue-when-one-pull-request-closes-several.md)). A
 Codex run can keep its identity and `startedAt` through a sequential resume
 only when its old client declared a Relocation Intent and the intended target's
 hook evidence completes it
@@ -764,10 +767,10 @@ _Avoid_: lead for any Agent Session that merely delegates work;
 orchestrator or coordinator
 
 **Worker**:
-A background Sub-agent of a Lead that takes one Issue to an open PR in its
-own Issue Worktree. It shares the Lead's Agent Session, so it has no Agent
-Run or Issue Binding of its own and runs no `work` command. The Worktree it
-works in is where its commands run, never its Observation Location
+A background Sub-agent of a Lead that takes one Issue, or several rolled into
+one Pull Request, to an open PR in its own Issue Worktree. It shares the Lead's
+Agent Session, so it has no Agent Run or Issue Binding of its own and runs no
+`work` command. The Worktree it works in is where its commands run, never its Observation Location
 ([ADR 0092](adr/0092-ship-a-user-invoked-execute-issues-skill-for-every-harness.md)).
 Its Lead's Worker Assignment attributes it to its Issue. A Worker stays a
 Sub-agent on every harness until an ADR lets a Worker run as its own root
@@ -801,7 +804,9 @@ An offered removal of that Worktree warns of a Claude Code Worker that is not
 listed as working, and nothing is blocked by it
 ([ADR 0206](adr/0206-warn-of-an-assigned-worker-not-listed-as-working-beside-the-worktree-it-was-sent-to.md)).
 It does keep that Worktree from being a Finished Worktree, whether or not the
-Worker is listed.
+Worker is listed. A Worker has one assignment at a time. One given several
+Issues for one Pull Request is assigned to the primary Issue
+([ADR 0254](adr/0254-bind-one-issue-when-one-pull-request-closes-several.md)).
 _Avoid_: binding or Agent Run for an assignment; assignment for an Issue's
 assignees on its Issue Source; session for a Worker's row; done for a Worker
 not listed; inferring an assignment from a Branch, a
@@ -909,7 +914,12 @@ A durable association between an Agent Run and an Issue by Issue Identity,
 created by an explicit opt-in from the running session and stored in the Work
 Store. It survives changes to Project membership, Issue Reference, and Issue
 Location and is observed relationship state rather than part of the Issue
-entity.
+entity. An Agent Run has one. When one Pull Request closes several Issues, the
+binding names the **primary Issue** and the others are **rolled in**: the Pull
+Request names them, and a rolled-in Issue shows no Agent Run of its own
+([ADR 0254](adr/0254-bind-one-issue-when-one-pull-request-closes-several.md)).
+_Avoid_: secondary binding; reading an Issue without an Agent Run as one nobody
+works on
 
 **Issue Hint**:
 A mutable Issue Reference used only to establish an Issue Binding at opt-in
