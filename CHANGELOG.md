@@ -238,6 +238,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   class of error and the command that lists them. **Errors only** on the Events
   tab now keeps failed hook runs too, and the outcome column shows each hook
   run's result, marking a failed one `ERROR` as it does a failed span.
+- See how each management command ended in the outcome column of the Events tab:
+  `OK`, `refused` or `ERROR`, the last two with the class of error where there is
+  one. **Errors only** and `dashpot events --errors-only` now keep a command that
+  failed, but not one that refused. Failures there are marked in reverse video
+  instead of red, so they are readable with `NO_COLOR` set.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, harness, Issue, Project, kind of
   event, failure, time or level, with or without what ran outside every

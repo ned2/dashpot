@@ -428,10 +428,15 @@ same in a file and in the command's output.
   Period (any time, the window the Stats tab covers, or the last GitHub
   refresh) and Errors only filters last until the dashboard exits, and `c`
   clears them. Period is the buffer's alone. Errors only keeps failed spans,
-  failed hook runs and dropped writes, and the outcome column marks a failed
-  hook run as it does a failed span; a non-zero exit the caller read as an
-  answer shows its code but is no error. The table follows the newest event until a person moves back
-  through it; `End` follows again.
+  hook runs and management commands, and dropped writes, and the outcome
+  column marks each of them the same way, by a word and reverse video rather
+  than a colour, which `NO_COLOR` would dim
+  ([#984](https://github.com/ned2/dashpot/issues/984)). A management command
+  that refused, whatever made it refuse, shows as `refused` but is not counted
+  as an error ([#985](https://github.com/ned2/dashpot/issues/985)); a non-zero
+  exit the caller read as an answer shows its code but is no error either. The
+  table follows the newest event until a person moves back through it; `End`
+  follows again.
 - **The Event Log files on the Events tab**
   ([#452](https://github.com/ned2/dashpot/issues/452),
   [ADR 0216](adr/0216-read-the-event-log-files-on-the-events-tab.md)): its

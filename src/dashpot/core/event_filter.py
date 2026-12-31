@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Literal
 
 from .runtime_events import (
+    CommandOutcome,
     EventBody,
     EventLevel,
     EventLogWriteFailed,
@@ -97,15 +98,16 @@ def event_facets(event: RuntimeEvent) -> EventFacets:
 
 
 def is_failure(event: RuntimeEvent) -> bool:
-    """Whether the event says work failed: a failed span or hook run, or a dropped write.
+    """Whether the event says work failed: a span, hook run or management command, or a dropped write.
 
-    ``_may_be_failure`` asks the same of a line's raw fields, and changes
-    with it.
+    A management command that refused is not counted, whatever made it refuse
+    (#985). ``_may_be_failure`` asks the same of a line's raw fields, and
+    changes with it.
     """
     body = event.body
     if isinstance(body, SpanEnded):
         return body.status == "ERROR"
-    if isinstance(body, HookOutcome):
+    if isinstance(body, HookOutcome | CommandOutcome):
         return body.result == "failed"
     return isinstance(body, EventLogWriteFailed)
 
@@ -115,7 +117,7 @@ def _may_be_failure(fields: Mapping[str, object]) -> bool:
     match fields.get(_NAME_FIELD):
         case "span":
             return fields.get(_STATUS_FIELD) == "ERROR"
-        case "hook.outcome":
+        case "hook.outcome" | "command.outcome":
             return fields.get(_RESULT_FIELD) == "failed"
         case name:
             return name == "event_log.write_failed"

@@ -593,10 +593,14 @@ events. `--kind` takes a kind of event as the dashboard's Events tab names it:
 the event's name, such as `hook.outcome`, or for a span the span's own name, such
 as `github.request`. A harness or kind Dashpot does not know is refused, and the
 refusal names those it knows. `--errors-only` keeps what **Errors only** keeps on
-the Events tab: failed spans, failed hook runs and events that could not be
-written. `--repository-only` leaves out the machine-local fallback, which holds
-what ran outside every configured checkout, wherever on this machine; outside a
-Repository there is then nothing to read. An event must pass every filter given.
+the Events tab: failed spans, hook runs and management commands, and events that
+could not be written. A management command that refused is not counted as a
+failure. A refusal is any command Dashpot ended with its own message, including
+one GitHub or Git caused, so to find why a command did nothing, read
+`--kind command.outcome` as well. `--repository-only` leaves out the
+machine-local fallback, which holds what ran outside every configured checkout,
+wherever on this machine; outside a Repository there is then nothing to read. An
+event must pass every filter given.
 
 A dashboard records every event of its run in the checkout it was started
 in, including its observations of the Workspace's other Projects, so read a
@@ -618,9 +622,13 @@ lines and files are still reported on standard error. `dashpot events` reads onl
 Event Log's own `.jsonl` files: a file that has been renamed or compressed,
 by `logrotate` or anything else, is invisible to it.
 
-On the dashboard's Events tab, **Errors only** keeps failed spans, failed hook
-runs and events that could not be written. The **outcome** column marks a failed
-span or hook run `ERROR`, with its error's code or class.
+On the dashboard's Events tab, **Errors only** keeps failed spans, hook runs and
+management commands, and events that could not be written. The **outcome**
+column marks a failure in reverse video, which stays readable with `NO_COLOR`
+set: `ERROR`, with the error's code or class where there is one, or `dropped`
+for an event that could not be written. A management command that refused reads
+`refused`, with its error's code or class where there is one; it is neither
+marked nor kept by **Errors only**.
 
 `dashpot work show` ends with the current Agent Session's recent outcomes
 from the same Event Log — at most 20 from the last 7 days, failures

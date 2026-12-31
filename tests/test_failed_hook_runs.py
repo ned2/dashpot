@@ -25,7 +25,7 @@ from dashpot import cli, hook
 from dashpot.core import event_log_files
 from dashpot.core.event_log import EventLogDestination
 from dashpot.core.harness_names import Harness
-from dashpot.core.runtime_events import HookOutcome
+from dashpot.core.runtime_events import CommandOutcome, HookOutcome
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.sessions.integrate import integration_status
 from helpers import written_events
@@ -144,6 +144,14 @@ def test_failed_runs_are_counted_and_the_named_command_lists_exactly_them(
     log.record(HookOutcome(hook_event="Stop", result="succeeded", hook_reason="failed"))
     with pytest.raises(OSError), log.start_as_current_span("command", level="standard"):
         raise OSError(2, "No such file")
+    log.record(
+        CommandOutcome(
+            command="integrate",
+            result="failed",
+            error_type="OSError",
+            duration_seconds=0.1,
+        )
+    )
     log.close()
 
     [line] = failed_lines(capsys, harness)

@@ -854,10 +854,10 @@ def test_a_selection_answers_from_a_lines_raw_fields() -> None:
     assert failures.may_admit(line(**{"dashpot.outcome.result": "failed"}))
     assert not failures.may_admit(line(**{"dashpot.outcome.result": "succeeded"}))
     assert failures.may_admit({"event.name": "event_log.write_failed"})
-    # A command that failed is no failed span or hook run, as on the Events tab.
-    assert not failures.may_admit(
-        {"event.name": "command.outcome", "dashpot.outcome.result": "failed"}
-    )
+    command = {"event.name": "command.outcome"}
+    assert failures.may_admit({**command, "dashpot.outcome.result": "failed"})
+    # A management command that refused is not counted as a failure.
+    assert not failures.may_admit({**command, "dashpot.outcome.result": "refused"})
     # An identity matches at the top or among a span's attributes.
     alpha = EventSelection(project="alpha")
     assert alpha.may_admit({**span, "attributes": {"dashpot.project.id": "alpha"}})
