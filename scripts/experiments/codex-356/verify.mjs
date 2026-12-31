@@ -217,9 +217,9 @@ assert.deepEqual(labelled("processes", "after-restart").settlers, []);
 
 // The replacement reloaded every thread with no hook. The runner's own
 // `thread/resume` of R1 runs no hook either, but R1's next turn on the
-// replacement then publishes SessionStart `resume` before its prompt: that
-// SessionStart is the resume's, not the reload's, since without a resume a
-// reloaded thread's next hook is UserPromptSubmit (#380). The turn binds
+// replacement then publishes SessionStart `resume` before its prompt. This run
+// cannot say whether the reload or the resume caused it; codex-942 measured at
+// 0.180.0 that a reloaded thread publishes it without a resume. The turn binds
 // nothing: R1 is listed unbound beside its orphaned run until `work start`
 // recovers Issue 1 there, as a new run.
 const reloaded = one("reload.loaded");

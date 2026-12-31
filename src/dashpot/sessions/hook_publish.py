@@ -19,6 +19,7 @@ from .deferred_end import (
     spawn_settler,
 )
 from .ended_run_notices import (
+    NOTIFIED_HARNESS,
     EndedRunNotice,
     leave_ended_run_notices,
     take_ended_run_notice,
@@ -48,6 +49,7 @@ from .hook_scan import (
     stored_session_records,
 )
 from .liveness import session_liveness
+from .orphaned_runs import OrphanedRun, orphaned_session_run
 from .processes import (
     ProcessIdentity,
     ProcessKey,
@@ -85,7 +87,9 @@ class HookPublication:
     nothing of the event; a deferred end's settler reports ``ended`` without
     writing a record. ``work`` names the Work Store change, with the Issue of
     the run it changed. ``notice`` is the Ended-Run Notice the session's agent
-    is to be told, already taken from its store.
+    is to be told, already taken from its store. ``orphaned`` is the Orphaned
+    Agent Run it is to be told of instead, never beside a notice, and left as
+    it was.
     """
 
     path: Path
@@ -94,6 +98,7 @@ class HookPublication:
     work: WorkStoreChange = "unchanged"
     issue_id: str | None = None
     notice: EndedRunNotice | None = None
+    orphaned: OrphanedRun | None = None
 
 
 def route_record_store(record: HookRecord) -> HookRecordStore:
@@ -140,7 +145,9 @@ def publish_hook_event(
     orphan continuation (ADR 0053). The late end of a turn Claude Code cut
     short reconciles nothing (ADR 0192). A Codex run ended here leaves its
     session an Ended-Run Notice, which the session's next event that can
-    reach its agent takes (ADR 0176). ``directory``, when given, is the one
+    reach its agent takes (ADR 0176). A Codex ``SessionStart`` that takes none
+    looks for the session's Orphaned Agent Run instead, to tell the agent of it
+    (ADR 0255). ``directory``, when given, is the one
     store every record is written to. ``moved_from``, when given, is the
     store of another Project that the session's move left: its records are
     read beside the session's own, so they seed this one with the sub-agents
@@ -341,9 +348,19 @@ def publish_hook_event(
         work, changed = "continued", continued
     else:
         work, changed = "unchanged", None
+    name = event.get("hook_event_name")
     notice = (
         take_ended_run_notice(record.harness, record.session_id, worktrees)
-        if event.get("hook_event_name") in CONTEXT_EVENTS
+        if name in CONTEXT_EVENTS
+        else None
+    )
+    # Read after the notice: a run the settler ends between the two is then
+    # told by its notice at the next event, and by nothing here.
+    orphaned = (
+        orphaned_session_run(record.harness, record.session_id, worktrees, lookup)
+        if notice is None
+        and name == "SessionStart"
+        and record.harness == NOTIFIED_HARNESS
         else None
     )
     return HookPublication(
@@ -353,6 +370,7 @@ def publish_hook_event(
         work=work,
         issue_id=None if changed is None else changed.issue_id,
         notice=notice,
+        orphaned=orphaned,
     )
 
 

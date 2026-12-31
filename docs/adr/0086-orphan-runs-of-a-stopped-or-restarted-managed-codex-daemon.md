@@ -93,6 +93,10 @@ Nothing is continued or adopted. The settler only ends or leaves a run, and a
 reloaded thread's next hook binds nothing. Continuing a run across a restart
 is [#380](https://github.com/ned2/dashpot/issues/380).
 
+**Note, 2027-01-01.** #380 was decided: a run is not continued across a
+restart. The hook tells the reloaded thread that its run is orphaned instead
+([ADR 0255](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
+
 [ADR 0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md)
 changes this for a session that starts again at its run's Worktree while the
 settler watches a live daemon: it keeps the run, which the settler hands to
@@ -126,7 +130,8 @@ narrower question, and the difference is what makes it acceptable:
   those threads continue working on their Issues, unobserved. A restart the
   daemon's updater starts after installing a release would presumably do the
   same, but the measurement turned the updater off and did not see one.
-- **Continue the runs into the replacement daemon.** Deferred to #380. A
+- **Continue the runs into the replacement daemon.** Deferred to #380,
+  and since decided against ([ADR 0255](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)). A
   reloaded thread publishes nothing until its next turn, and continuing a run
   from a shared Host Process is what ADR 0053 and ADR 0072 refuse.
 - **Wait inside the hook.** Rejected. The daemon exits only after its hooks

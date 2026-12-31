@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Domain language
@@ -884,7 +884,9 @@ pending is not orphaned while its old client exits: observation, `work`, and
 Cleanup tell an Orphaned Agent Run by one rule
 ([ADR 0129](adr/0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md)).
 Orphaned is what a person reads about the run, beside its turn state, which
-is then unknown.
+is then unknown. At each `SessionStart` of a Codex session whose run is
+orphaned, a hook tells the agent so and names the `work start` that recovers it
+([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
 _Avoid_: interrupted, crashed, or dead run, which claim a cause Dashpot does
 not observe; orphaned session for a gone unbound session
 
@@ -894,7 +896,8 @@ the session's next turn to take. Its hook then tells the agent once that the
 Issue work ended and that `dashpot work start` starts it again
 ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
 It is kept apart from the Work Store, beneath the Worktree the run was at, and
-is neither an Agent Run nor an Issue Binding: nothing lists it.
+is neither an Agent Run nor an Issue Binding: nothing lists it. An Orphaned
+Agent Run leaves none.
 _Avoid_: ended run or tombstone for the notice; suspended or resumable run
 
 **Work Store**:

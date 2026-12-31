@@ -137,7 +137,7 @@ of date.
 | 0163 | [Name a resumed Codex Lead's directories as writable roots](0163-name-a-resumed-codex-leads-directories-as-writable-roots.md) | accepted | — |
 | 0164 | [Keep the run of a Codex session resumed inside the settler's window](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md) | amended | [0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) |
 | 0175 | [Ask Codex whether it runs the registered hooks](0175-ask-codex-whether-it-runs-the-registered-hooks.md) | amended | [0243](0243-ask-each-harness-on-path-for-its-release.md) |
-| 0176 | [Tell a resumed Codex session that its Agent Run ended](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) | accepted | — |
+| 0176 | [Tell a resumed Codex session that its Agent Run ended](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md) | amended | [0255](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md) |
 | 0186 | [Let an OpenCode worker launch only its own agent](0186-let-an-opencode-worker-launch-only-its-own-agent.md) | amended | [0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md) |
 | 0187 | [Settle a background Claude Code session's end by whether it starts again](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) | accepted | — |
 | 0188 | [Leave a Claude Code Sub-agent unlisted while it waits on its own background work](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md) | amended | [0209](0209-count-a-workers-own-sub-agents-as-its-issues-activity.md), [0213](0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md) |
@@ -188,4 +188,5 @@ of date.
 | 0252 | [List each assigned Worker under its Lead in the Sessions pane](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md) | accepted | — |
 | 0253 | [Refuse a Claude Code sub-agent's Issue work commands in a hook](0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md) | accepted | — |
 | 0254 | [Bind one Issue when one Pull Request closes several](0254-bind-one-issue-when-one-pull-request-closes-several.md) | accepted | — |
+| 0255 | [Tell a restarted Codex session that its Agent Run is orphaned](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md) | accepted | — |
 | 0256 | [Do not run the Claude Code pilot of root-session Workers](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md) | accepted | — |

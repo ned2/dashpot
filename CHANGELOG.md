@@ -494,6 +494,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   comes after that or its own client's exit ended the run. The hook tells the
   agent once, naming the Issue and the `dashpot work start` that starts the
   work again. Dashpot starts nothing itself.
+- Tell a Codex session whose managed daemon restarted, or whose client was
+  killed, that its Agent Run is orphaned. The hook names the Issue and the
+  `dashpot work start` that recovers the run when the session starts again.
+  Dashpot starts nothing itself.
 - Read a Host Process's whole command line when its hooks inherit a narrow
   `COLUMNS`, which had cut a managed Codex daemon's `--managed-daemon` flag
   and could misclassify any Host Process whose adapter reads its arguments.

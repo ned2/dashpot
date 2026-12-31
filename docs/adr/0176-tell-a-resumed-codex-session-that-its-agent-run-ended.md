@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-12-27
+amended-by: 0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md
 ---
 
 # Tell a resumed Codex session that its Agent Run ended
@@ -103,3 +104,6 @@ message, in a session resumed in its own client and in one the daemon hosts.
   may never reach the agent, and is not repeated.
 - A session never resumed leaves one small file in the Worktree's ignored
   state.
+- Note, 2027-01-01: an Orphaned Agent Run still leaves no notice, but
+  [ADR 0255](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)
+  has the hook tell its session of it at `SessionStart`.
