@@ -17,6 +17,7 @@ import pytest
 from dashpot import hook
 from dashpot.core.event_log import EventLogDestination
 from dashpot.core.harness_names import Harness
+from dashpot.sessions import processes
 from dashpot.sessions.deferred_end import Settlement
 from dashpot.sessions.ended_run_notices import (
     EndedRunNotices,
@@ -338,6 +339,8 @@ def test_running_the_command_the_hook_names_recovers_the_run(
     WorkStore(a).replace_current(work, replace(work, workers=assigned))
     here = b if elsewhere else a
     # The hook command asks this machine, where the run's daemon never ran.
+    # In a container it could not tell, as the run names no PID namespace.
+    monkeypatch.setattr(processes, "process_namespace_is_isolated", lambda: False)
     payload = {
         "session_id": CODEX_SESSION,
         "cwd": str(here),
