@@ -397,11 +397,21 @@ as the paragraph below on a session's variables explains.
 
 With HTTPS and with SSH, the worker's `git ls-remote`, first push and
 `--force-with-lease` push succeeded, and its pre-push hook ran inside the
-sandbox. These were not measured:
+sandbox. That HTTPS run had `gh`'s login in `hosts.yml`. A login that is only
+in the system keyring works too under the resume command's sandbox options,
+while network access is on: with an HTTPS remote and a credential helper of
+the form `gh auth setup-git` writes, a worker's `gh` commands,
+`git ls-remote`, first push and `--force-with-lease` push succeeded. They did
+so both in the lead's own client and under Codex's managed daemon with the same
+sandbox set in `config.toml`. With network access off, all of them failed in
+both (measured on 0.180.0 on Linux, with GNOME Keyring and a loopback remote).
+These were not measured:
 
 - GitHub itself, so a token's permission to push workflow changes;
-- a push with a login in the system keyring, though `gh` itself used one
-  with network access on (measured with `codex exec` 0.180.0);
+- a keyring other than GNOME Keyring, and a locked one;
+- a push with a keyring login under the profile launch below, or under a
+  daemon started without the session bus's address
+  (`DBUS_SESSION_BUS_ADDRESS`);
 - automatic review of an escalated push;
 - macOS.
 
@@ -595,8 +605,9 @@ operation. Never switch to other credentials yourself.
 `gh auth status` can also call a sound login's token invalid. In a sandbox
 without network access, or in `read-only`, `gh` cannot reach a login in the
 system keyring, says "The token in default is invalid" and suggests logging in
-again (measured with `codex exec` 0.180.0 and GNOME Keyring). Check that
-network access is on before you ask the user to log in again.
+again (measured on 0.180.0 with GNOME Keyring, `read-only` with
+`codex exec` only). Check that network access is on before you ask the user to
+log in again.
 
 **Permission posture.** Measured on Codex 0.160.0 on Linux, except
 where marked. Your workers run under your approval policy as well as your
@@ -635,8 +646,9 @@ approval policy whether a refused command may ask.
   <APPROVAL_POLICY>'` and exits before starting (seen with Codex 0.162.1,
   not measured), so drop the `-a` option when the user chooses it.
 
-Of the sandbox grant above, these are not measured: `gh` under it, and
-macOS, where Codex sandboxes with Seatbelt rather than bubblewrap.
+Of the sandbox grant above, these are not measured: `gh` under the profile
+file's grant, `gh` against GitHub itself, and macOS, where Codex sandboxes with
+Seatbelt rather than bubblewrap.
 
 The 0.162.0 fixture also measures a strict Guardian stop. Report
 its user-confirmation guidance and wait for explicit confirmation before

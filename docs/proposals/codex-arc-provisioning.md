@@ -392,14 +392,18 @@ as current.
        worked. With `accept-new` and an absent file outside the roots, the
        connection went ahead, but the new key was not recorded.
 - **Unknown**: a real GitHub remote, and so a token's permission to push
-  workflow changes. Also unknown: a push with a login in the system keyring
-  ([#862](https://github.com/ned2/dashpot/issues/862)), automatic review of
-  an escalated push, and macOS.
+  workflow changes. Also unknown: automatic review of an escalated push, and
+  macOS.
 - **Measured** (0.180.0, `codex exec`,
   [#659](../agent-harness-server-client-reference.md#a-keyring-login-in-the-sandbox-at-01800)):
   `gh` uses a keyring login with network access on. With it off, `gh auth
   status` calls the token invalid though the login is sound, and the skill now
   says so.
+- **Measured** (0.180.0, a terminal's Lead and its Worker,
+  [#862](../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800)):
+  with network access on, a Worker also pushes over HTTPS with a login that is
+  only in the keyring, in the Lead's own client and under the managed daemon.
+  With it off, it does so in neither. The skill lists that login as measured.
 
 ### F10: The fixture parent is deliberately not writable
 
@@ -475,7 +479,7 @@ as evidence.
 | `git commit`, `git worktree add` | Write on the main checkout's Git directory (`git rev-parse --path-format=absolute --git-common-dir`), which exposes its hooks and configuration to every agent | measured, 0.160.0: both worked under the grant, and the default refused the Git-directory write |
 | Prepare the environment, run the gates, commit through the hook | Each gate tool's cache both writable and named in every shell, with `UV_CACHE_DIR` and `PRE_COMMIT_HOME` set by `shell_environment_policy.set` and the caches inside the Worktree Root. Each cache keeps to its own directory, not all of `~/.cache` | measured, 0.160.0 |
 | `git ls-remote`, `git push` | Network on, plus a transport that works under the sandbox (F9) | measured over HTTP, 0.160.0; measured from a Worker on 0.166.0 against a loopback remote: SSH through the system configuration fails, and HTTPS with `gh` as the helper, SSH with a user-owned `-F` configuration, or an approved escalation each push |
-| `gh` reads | Network on, plus a token in the commands' environment (F7) | observed |
+| `gh` reads | Network on, plus a token in the commands' environment (F7) or a login that `gh` can read there, in `hosts.yml` or the system keyring (F9) | observed; with a keyring login, measured from a Worker on 0.180.0 against a loopback GitHub (#862) |
 | `gh` Issue and PR writes, merges | A token with those permissions (F8). A merge also needs the operator's merge authority | observed |
 | Run a pinned harness experiment | Outside the Lead's sandbox and ancestry, as the repository's experiment rules require. The runner's own process writes only its fixture under one dedicated parent. That parent stays out of the measured fixture's grants unless the grant is the scenario under test (F10) | source, with the control write measured; launch unknown |
 
@@ -622,7 +626,7 @@ operator's configuration sets a `default_permissions` profile of their own
   roots keep `.git` read-only only when no explicit rule names it
   (`protocol/src/permissions.rs:860-871`).
 - **Unknown**: `approvals_reviewer = "auto_review"` set in the file in
-  place of `--approve-for-me`; macOS; `gh` under the grant.
+  place of `--approve-for-me`; macOS; `gh` under the profile's grant.
 
 The operator writes the file, and neither the skill nor Dashpot writes it.
 
@@ -725,20 +729,20 @@ What remains:
   Lead and a fresh Worker, through `ned2/env#8`.
 - Measure each F9 remedy against a real GitHub remote:
   - the token's workflow permission;
-  - a push with a login in the system keyring, though `gh` itself used one
-    with network access on
-    ([#862](https://github.com/ned2/dashpot/issues/862));
   - automatic review of an escalated push.
 
   [#684](https://github.com/ned2/dashpot/issues/684) measured all three
-  against a loopback remote.
+  remedies against a loopback remote, and
+  [#862](https://github.com/ned2/dashpot/issues/862) the HTTPS one with a login
+  in the system keyring.
 - Decide how a sandboxed Lead launches the pinned runners, and implement
   any runner change with renewed evidence
   ([#685](https://github.com/ned2/dashpot/issues/685)).
 - Document the machine-wide scope of `worktree_root`
   ([#683](https://github.com/ned2/dashpot/issues/683)).
-- Measure `gh` under the sandbox grant, which the 0.160.0 experiment could
-  not.
+- Measure `gh` under the profile file's grant, and against GitHub itself. The
+  #862 run measured it under the resume command's sandbox options, against a
+  loopback GitHub.
 
 These add no prerequisite to the qualification Arc's Issues (#644, #663,
 #664, #665, #666, #668, #399), and none of them is complete.

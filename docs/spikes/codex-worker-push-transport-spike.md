@@ -191,7 +191,9 @@ naming that result to refuse each.
   measured:
   - a token's permission to push changes under `.github/workflows`;
   - GitHub's host key;
-  - `gh` with a keyring-backed store.
+  - `gh` with a keyring-backed store, which the
+    [#862 run](../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800)
+    later measured.
 
   The `gh` store here is the plain `hosts.yml` that insecure storage
   writes. HTTPS used a fixture certificate, trusted through

@@ -159,7 +159,9 @@ user can read while this keyring is unlocked.
 - A locked keyring, writing to the keyring from a sandbox, and a session bus at
   an abstract address.
 - Codex's `network_proxy` feature and its Unix socket rules, and a thread
-  hosted by Codex's daemon: the run used `codex exec`.
+  hosted by Codex's daemon: the run used `codex exec`. The
+  [#862 run](../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800)
+  later measured a daemon's thread.
 - OpenCode with a keyring login, and `gh` renewing a browser login.
 - OpenCode's removal of old `.out` files, and what else might clear the
   database's bytes.

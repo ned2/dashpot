@@ -388,7 +388,8 @@ def test_the_lead_settles_a_permission_posture_before_dispatch() -> None:
     assert "was not measured in the retained 0.160.0 experiments" in codex
     assert "ask the user to run the arc without it" not in codex
     assert (
-        "Of the sandbox grant above, these are not measured: `gh` under it, and macOS"
+        "Of the sandbox grant above, these are not measured: `gh` under the "
+        "profile file's grant, `gh` against GitHub itself, and macOS"
     ) in codex
     assert "macOS, where Codex sandboxes with Seatbelt" in codex
     # Issue #671: the preflight reports every failure with one remedy, and
@@ -1009,6 +1010,25 @@ def test_a_blocked_keyring_is_not_read_as_a_bad_login() -> None:
     assert (
         "Check that network access is on before you ask the user to log in again."
     ) in codex
+
+
+def test_a_keyring_login_pushes_only_with_network_access_on() -> None:
+    # Measured on 0.180.0 (#862).
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    assert (
+        "A login that is only in the system keyring works too under the resume "
+        "command's sandbox options, while network access is on"
+    ) in codex
+    assert (
+        "both in the lead's own client and under Codex's managed daemon with the same "
+        "sandbox set in `config.toml`. With network access off, all of them failed in "
+        "both"
+    ) in codex
+    assert (
+        "a push with a keyring login under the profile launch below, or under a daemon "
+        "started without the session bus's address (`DBUS_SESSION_BUS_ADDRESS`)"
+    ) in codex
+    assert "a push with a login in the system keyring, though" not in codex
 
 
 def test_a_codex_worktree_tool_never_replaces_an_issue_worktree() -> None:
