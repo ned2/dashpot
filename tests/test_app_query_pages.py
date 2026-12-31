@@ -375,6 +375,72 @@ async def test_failing_source_query_reports_its_error_and_keeps_the_app_running(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("content", [b"# r\n", b"---\n\xff\n---\n"])
+async def test_a_bad_local_issue_file_leaves_the_loaded_issues_shown_as_stale(
+    tmp_path, content
+):
+    app = application(tmp_path)
+    app.queries.navigation["issues"].request = QueryRequest()
+    bad = tmp_path / "issues" / "README.md"
+
+    def issue_count_text() -> str:
+        return str(app.query_screen.query_one("#issue-count", Static).render())
+
+    def summary_text() -> str:
+        return str(app.query_screen.query_one("#peer-summary", Static).render())
+
+    def warnings() -> list[str]:
+        return [
+            entry.diagnostic.message
+            for entry in app.shown_diagnostics()
+            if entry.diagnostic.severity != "info"
+        ]
+
+    async with app.run_test(size=(150, 55)) as pilot:
+        await show_query_peer(app, pilot)
+        await wait_until(lambda: app.query_screen.issue_table().row_count == 3)
+        assert not warnings()
+
+        bad.write_bytes(content)
+        await pilot.press("r")
+        await wait_until(lambda: "3 shown · 3 matches · stale" in issue_count_text())
+        await wait_until(lambda: not app.queries.busy)
+        await pilot.pause()
+        assert app.query_screen.issue_table().row_count == 3
+        assert "Open Issues: 3 | ◇" in summary_text()
+        [warning] = warnings()
+        assert "issues/README.md" in warning
+
+        bad.unlink()
+        await pilot.press("r")
+        await wait_until(lambda: "3 shown · 3 matches · fresh" in issue_count_text())
+        await wait_until(lambda: not app.queries.busy)
+        await pilot.pause()
+        assert "Open Issues: 3 | ◆" in summary_text()
+        assert not warnings()
+
+
+@pytest.mark.asyncio
+async def test_a_bad_local_issue_file_at_the_first_load_shows_no_issues(tmp_path):
+    app = application(tmp_path)
+    (tmp_path / "issues" / "README.md").write_text("# r\n")
+
+    async with app.run_test(size=(150, 55)) as pilot:
+        await show_query_peer(app, pilot)
+        await wait_until(
+            lambda: (
+                "0 shown · ? matches · unavailable"
+                in str(app.query_screen.query_one("#issue-count", Static).render())
+            )
+        )
+        assert app.query_screen.issue_table().row_count == 0
+        assert any(
+            "issues/README.md" in entry.diagnostic.message
+            for entry in app.shown_diagnostics()
+        )
+
+
+@pytest.mark.asyncio
 async def test_slow_user_query_outlasting_ticks_is_accepted(tmp_path, monkeypatch):
     app = application(tmp_path)
     source = app.queries.sources["issues"]

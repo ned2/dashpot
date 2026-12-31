@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2026-12-31
+date: 2027-01-01
 ---
 
 # Install and maintain Dashpot
@@ -159,18 +159,19 @@ Issues in files.
 - **Some facts are not kept:** comments, Linked Pull Requests and label
   colours. Issues cannot be ordered by `COMMENTS`, and the row of a Lead's
   Worker names no Pull Request. Put what matters in the Issue's body.
-- **Search is simpler.** It matches text in the title, number, labels, assignees,
-  author, milestone, type and Project label, but not in the body: use `git grep`
-  for that. Of GitHub's qualifiers only `sort:created` and `sort:updated` work.
-  Choose open, Ready or closed Issues with the lifecycle selector, or with
-  `--state`.
+- **Search is simpler.** It matches text in the title, body, number, labels,
+  assignees, author, milestone, type and Project label. Of GitHub's qualifiers
+  only `sort:created` and `sort:updated` work. Choose open, Ready or closed
+  Issues with the lifecycle selector, or with `--state`.
 - **Relationships are written by hand.** For a blocker, either Issue's file is
   enough. A blocker that is not among the Project's Issues counts as open, so the
   Issue naming it is not Ready until you correct the entry.
-- **One bad file stops the whole Issue Source.** Every `.md` file under a source
-  directory must be a Local Issue, so keep a `README.md` somewhere else. Until
-  the file is mended or moved, no Issue is listed, in an open dashboard too. The
-  Diagnostic usually names the file.
+- **One bad file holds up every Issue.** Every `.md` file under a source
+  directory must be a Local Issue, so keep a `README.md` somewhere else. The
+  Diagnostic names the bad file. Until it is mended or moved, an open dashboard
+  keeps the Issues and counts it last loaded, marked stale. A search, lifecycle
+  or ordering it had not loaded before lists nothing, and neither does a
+  dashboard started meanwhile or `dashpot issue list`.
 - **`dashpot-execute-issues` does not run there.** That skill needs GitHub
   Issues, and stops. `dashpot-issue-work` works with both.
 

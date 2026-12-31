@@ -71,7 +71,7 @@ class CachedQuerySource(ABC):
         except QUERY_OBSERVATION_FAILURES as exc:
             known = self._failed_context(context or sent)
             if known is not None:
-                key = (context_fingerprint(known, request), request.cursor)
+                key = _retention_key(known, request)
             previous = self._pages.get(key) if key else None
             diagnostic = self.diagnostic(exc)
             totals = (
@@ -109,7 +109,7 @@ class CachedQuerySource(ABC):
             )
         if not counted:
             raise AssertionError("A source must count Project Totals with its page")
-        key = (context_fingerprint(page.context, request), request.cursor)
+        key = _retention_key(page.context, request)
         self._pages[key] = page
         self._pages.move_to_end(key)
         while len(self._pages) > 16:
@@ -134,7 +134,7 @@ class CachedQuerySource(ABC):
         under; totals counted under another are never shown as stale.
         """
         previous = self._totals.get(kind)
-        if previous and previous.context == known:
+        if previous and _same_origin(previous.context, known):
             return previous.model_copy(
                 update={
                     "status": "stale",
@@ -185,7 +185,7 @@ class CachedQuerySource(ABC):
             if (
                 result.status == "unavailable"
                 and previous
-                and previous.context == known
+                and _same_origin(previous.context, known)
             ):
                 result = previous.model_copy(
                     update={
@@ -264,7 +264,8 @@ class CachedQuerySource(ABC):
         """The context a response most recently answered for, when one has.
 
         A failure proves nothing about the context (ADR 0033), so a failed
-        request finds its last good observation under this context.
+        request finds its last good observation under this context. Its
+        revision is not compared: a failed request observed none.
         """
         return None
 
@@ -290,6 +291,28 @@ class CachedQuerySource(ABC):
 
     @abstractmethod
     def enumerate_source(self, kind: ResourceKind) -> SourceEnumeration: ...
+
+
+def _without_revision(context: SourceContext) -> SourceContext:
+    """The context a last good observation is retained under.
+
+    A revision says what the source held when it answered, not which source
+    answered, and a failed request cannot know it. Only a continuation is
+    bound to it, through ``verify_continuation``.
+    """
+    return context.model_copy(update={"revision": None})
+
+
+def _retention_key(
+    context: SourceContext, request: QueryRequest
+) -> tuple[str, str | None]:
+    """The key a request's last good page is retained and found under."""
+    return context_fingerprint(_without_revision(context), request), request.cursor
+
+
+def _same_origin(observed: SourceContext, known: SourceContext | None) -> bool:
+    """Tell whether an observation came from the source a failure is known under."""
+    return known is not None and _without_revision(observed) == _without_revision(known)
 
 
 class ProjectUnresolvedError(DashpotError):
