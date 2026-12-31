@@ -315,8 +315,10 @@ The conventions the tooling enforces or the code assumes:
   for the geometry Textual lays out after it. A test of the shipped
   dashboard builds it with `dashboard_app` in `tests/app_harness.py`, whose
   `SnapshotQuerySource` serves the snapshot the collector observes, and
-  waits on `first_load_landed` before reading a pane; `settle_screen`
-  there settles every region on a screen, and `footer_showing` waits on
+  waits on `first_load_landed` before reading a pane. A screen the
+  dashboard opens is the current one before it has any widget, so a test
+  that reads it gets it from `await_screen` there. `settle_screen`
+  settles every region on a screen, and `footer_showing` waits on
   the Footer, which recomposes rather than settles. A fixture in
   `tests/conftest.py` makes every `run_test` start tasks eagerly, as the
   `dashpot` command does, so a test sets no task factory itself

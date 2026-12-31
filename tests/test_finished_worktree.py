@@ -23,7 +23,7 @@ from textual.widgets import Button, Static
 
 from app_harness import (
     SequenceCollector,
-    await_cleanup_preview,
+    await_screen,
     dashboard_app,
     first_load_landed,
     settle_screen,
@@ -78,7 +78,7 @@ from dashpot.sessions.working_directories import (
     WorkingDirectories,
 )
 from dashpot.ui import launch
-from dashpot.ui.cleanup_view import FETCH_HINT
+from dashpot.ui.cleanup_view import FETCH_HINT, CleanupScreen
 from dashpot.ui.key_actions import DEFAULT_KEYS
 from factories import completed, git, write_project_config
 from helpers import scan_of, wait_until
@@ -1607,7 +1607,7 @@ async def test_the_dialog_offers_a_finished_worktree_with_the_warning(
             row_key("worktree", PROJECT, str(landed.path)),
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         shown = details(app)
@@ -1664,7 +1664,7 @@ async def test_the_dialog_says_why_the_block_is_kept(
             row_key("worktree", PROJECT, str(landed.path)),
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         said = [

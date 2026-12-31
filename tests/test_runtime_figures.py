@@ -11,7 +11,13 @@ from textual import events
 from textual.pilot import Pilot
 from textual.widgets import Select
 
-from app_harness import current, footer_showing, legend_keys_text, settle_screen
+from app_harness import (
+    await_screen,
+    current,
+    footer_showing,
+    legend_keys_text,
+    settle_screen,
+)
 from dashpot.core.event_filter import (
     FAILED_REFRESHES,
     LAST_REFRESH_REQUESTS,
@@ -177,6 +183,8 @@ async def click_figure(
 ) -> None:
     """Scroll a figure into view and click its row."""
     section = stats_section(app, name)
+    # The screen mounts before it is laid out, and scrolls only once it is.
+    await settle_screen(app, pilot, "the Stats tab")
     app.screen.query_one(RuntimeStatsPane).scroll_to_widget(section, animate=False)
     await settle_screen(app, pilot, "the scrolled Stats tab")
     index = [row.key for row in section.rows].index(row_key)
@@ -418,7 +426,7 @@ async def test_the_stats_rows_take_the_keys_and_offer_enter_only_on_a_figure(
         screen = await open_runtime(app, pilot, "s")
         pane = screen.query_one(RuntimeStatsPane)
         sections = pane.sections
-        assert app.focused is sections[0]
+        await wait_until(lambda: app.focused is sections[0])
         await footer_showing(app, ["e"], without=["enter"])
         await pilot.press("enter")
         assert screen.tab == "stats"
@@ -640,7 +648,7 @@ async def test_the_legend_lists_the_figure_and_filter_keys(tmp_path: Path) -> No
     async with app.run_test(size=(120, 60)) as pilot:
         screen = await open_runtime(app, pilot, "s")
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await await_screen(app, LegendScreen)
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Show Events") for line in lines)
         assert any(line.endswith("Clear Filters") for line in lines)

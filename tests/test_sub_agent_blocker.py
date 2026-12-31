@@ -20,7 +20,7 @@ from textual.widgets import Collapsible, Static
 
 from app_harness import (
     SequenceCollector,
-    await_cleanup_preview,
+    await_screen,
     dashboard_app,
     first_load_landed,
     settle_screen,
@@ -51,7 +51,7 @@ from dashpot.sessions.work_store import (
     WorkerAssignment,
     WorkStore,
 )
-from dashpot.ui.cleanup_view import SubagentBlockerView
+from dashpot.ui.cleanup_view import CleanupScreen, SubagentBlockerView
 from helpers import table_lookup, unobservable, wait_until
 from test_cleanup import (
     PARENT,
@@ -623,7 +623,7 @@ async def test_the_dialog_points_an_ended_sessions_sub_agents_to_the_command(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(finished))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
 
         shown = [
             str(one.render())
@@ -662,7 +662,7 @@ async def test_the_dialog_names_the_lead_and_its_workers_at_any_width(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(finished))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         view = screen.query_one(SubagentBlockerView)

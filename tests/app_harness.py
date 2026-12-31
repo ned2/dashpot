@@ -78,13 +78,11 @@ from dashpot.repository.worktree_launcher import LauncherConfiguration
 from dashpot.sessions.session_panes import PaneShower
 from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen, current_screen
 from dashpot.ui.attendance import Attendance
-from dashpot.ui.cleanup_view import CleanupScreen
 from dashpot.ui.detail_fields import detail_items_text
 from dashpot.ui.issue_view import IssueScreen, issue_metadata_items, selection_title
 from dashpot.ui.key_actions import DEFAULT_KEYS, EffectiveKeys
 from dashpot.ui.list_pane import ListPane, ListRow
 from dashpot.ui.pane_layout import PANE_MARGIN
-from dashpot.ui.runtime_view import RuntimeScreen
 from helpers import required, settled, snapshot_of, wait_until
 
 NOW = "2026-08-25T01:00:00Z"
@@ -751,11 +749,10 @@ async def open_issue_view(app: DashpotApp, pilot: Pilot[None]) -> IssueScreen:
         await show_query_peer(app, pilot)
     app.query_screen.issue_table().focus()
     await pilot.press("enter")
-    await wait_until(
-        lambda: isinstance(current_screen(app), IssueScreen) and not app.queries.busy
-    )
+    screen = await await_screen(app, IssueScreen)
+    await wait_until(lambda: not app.queries.busy)
     await settle_screen(app, pilot, "the Issue view")
-    return current(app, IssueScreen)
+    return screen
 
 
 def current[S: Screen[Any]](app: App[Any], kind: type[S]) -> S:
@@ -765,40 +762,27 @@ def current[S: Screen[Any]](app: App[Any], kind: type[S]) -> S:
     return screen
 
 
-def mounted_cleanup_preview(app: DashpotApp) -> CleanupScreen | None:
-    """The current Cleanup preview once it has mounted, or ``None``.
+def mounted_screen[S: Screen[Any]](app: App[Any], kind: type[S]) -> S | None:
+    """The current screen once it is a ``kind`` and has mounted, or ``None``.
 
-    The dashboard pushes a Cleanup preview without awaiting it, and Textual
-    puts a pushed screen on the stack before it composes its widgets and runs
-    its mount handler, so a test that read the preview as soon as it became
-    the current screen could read it half built.
+    The dashboard pushes a screen without awaiting it, and Textual makes a
+    pushed screen the current one before it composes its widgets and runs its
+    mount handler, so a test that read the screen as soon as it was current
+    could find no widget, or read it half built. Once it has mounted, so has
+    every widget it composes.
     """
     screen = current_screen(app)
-    return screen if isinstance(screen, CleanupScreen) and screen.is_mounted else None
+    return screen if isinstance(screen, kind) and screen.is_mounted else None
 
 
-async def await_cleanup_preview(app: DashpotApp) -> CleanupScreen:
-    """Wait until a Cleanup preview has mounted, and return it."""
-    await wait_until(lambda: mounted_cleanup_preview(app) is not None)
-    return required(mounted_cleanup_preview(app))
+async def await_screen[S: Screen[Any]](app: App[Any], kind: type[S]) -> S:
+    """Wait until a pushed ``kind`` is the current screen and has mounted, and return it.
 
-
-def mounted_runtime_screen(app: DashpotApp) -> RuntimeScreen | None:
-    """The current Runtime screen once it has mounted, or ``None``.
-
-    It is pushed without being awaited, as a Cleanup preview is, so it too is
-    the current screen before it has any widget. Once it has mounted, so has
-    every widget it composes, and it has drawn the tab it opened on. The
-    Footer's keys come later: wait on them with ``footer_showing``.
+    Its focus, its layout and its Footer's keys come later: wait on
+    ``app.focused``, with ``settle_screen`` and with ``footer_showing``.
     """
-    screen = current_screen(app)
-    return screen if isinstance(screen, RuntimeScreen) and screen.is_mounted else None
-
-
-async def await_runtime_screen(app: DashpotApp) -> RuntimeScreen:
-    """Wait until the Runtime screen has mounted, and return it."""
-    await wait_until(lambda: mounted_runtime_screen(app) is not None)
-    return required(mounted_runtime_screen(app))
+    await wait_until(lambda: mounted_screen(app, kind) is not None)
+    return required(mounted_screen(app, kind))
 
 
 async def await_resolved_identities(app: DashpotApp, *issue_ids: str) -> None:

@@ -22,13 +22,13 @@ import factories
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
-    await_cleanup_preview,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
     issue,
     legend_keys_text,
-    mounted_cleanup_preview,
+    mounted_screen,
     settle_screen,
     toast_titles,
     toasts,
@@ -326,7 +326,7 @@ async def focus_row(
 
 
 def cleanup_screen(app: DashpotApp) -> CleanupScreen:
-    return required(mounted_cleanup_preview(app))
+    return required(mounted_screen(app, CleanupScreen))
 
 
 def confirm_button(app: DashpotApp) -> Button:
@@ -378,7 +378,7 @@ async def test_x_on_a_branch_row_previews_selects_performs_and_notifies() -> Non
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
 
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await pilot.pause()
 
         assert cleaner.requests == [BRANCH_REQUEST]
@@ -428,12 +428,12 @@ async def test_a_refused_cleanup_keeps_its_detailed_report() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.press("space")
         await pilot.click("#cleanup-confirm")
-        await wait_until(lambda: isinstance(current_screen(app), CleanupReportScreen))
+        screen = await await_screen(app, CleanupReportScreen)
 
-        report_text = str(app.screen.query_one("#cleanup-report", Static).render())
+        report_text = str(screen.query_one("#cleanup-report", Static).render())
         assert "refused        Local Branch refs/heads/feat" in report_text
         assert "Local Branch moved after the preview" in report_text
         assert toasts(app) == ["Refused Local Branch"]
@@ -459,12 +459,12 @@ async def test_a_report_carrying_git_text_and_bracketed_paths_shows_them_verbati
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.press("space")
         await pilot.click("#cleanup-confirm")
-        await wait_until(lambda: isinstance(current_screen(app), CleanupReportScreen))
+        screen = await await_screen(app, CleanupReportScreen)
 
-        report_text = str(app.screen.query_one("#cleanup-report", Static).render())
+        report_text = str(screen.query_one("#cleanup-report", Static).render())
         assert f"{REJECTED} at {BRACKETED}" in report_text
 
 
@@ -522,7 +522,7 @@ async def test_an_unavailable_target_can_never_stay_selected() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.pause()
 
         targets = choices(app)
@@ -543,7 +543,7 @@ async def test_escape_cancels_and_performs_nothing() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.press("space")
         await pilot.press("escape")
         await pilot.pause()
@@ -580,12 +580,13 @@ async def test_a_changed_preview_reopens_for_another_confirmation() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.press("space")
         await pilot.click("#cleanup-confirm")
         await wait_until(
             lambda: (
-                (screen := mounted_cleanup_preview(app)) is not None and screen.changed
+                (screen := mounted_screen(app, CleanupScreen)) is not None
+                and screen.changed
             )
         )
         await pilot.pause()
@@ -626,7 +627,7 @@ async def test_a_worktree_starts_with_its_branch_and_discloses_ignored_content()
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await pilot.pause()
 
         assert cleaner.requests == [WORKTREE_REQUEST]
@@ -727,7 +728,7 @@ async def test_a_blocked_worktree_holds_its_branch_unavailable() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         targets = choices(app)
@@ -771,7 +772,7 @@ async def test_a_removable_worktree_says_its_processes_went_unchecked() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         scope = screen.query_one("#cleanup-scope", Static)
@@ -806,7 +807,7 @@ async def test_a_process_inside_the_worktree_is_named_beside_it() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         reason = (
@@ -876,7 +877,7 @@ async def test_a_live_sub_agent_blocks_the_worktree_until_a_person_vouches(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target_path))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         shown = details(app)
@@ -959,7 +960,7 @@ async def test_a_removal_is_offered_only_where_the_main_checkout_is_known(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target_path))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         shown = details(app)
@@ -1002,7 +1003,7 @@ async def test_a_removable_worktree_says_which_sub_agents_go_unchecked(
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target_path))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         assert screen.query_one("#cleanup-confirm", Button)
@@ -1035,7 +1036,7 @@ async def test_a_live_session_here_is_named_with_its_way_out(tmp_path: Path) -> 
             app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target_path))
         )
         await pilot.press("x")
-        screen = await await_cleanup_preview(app)
+        screen = await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         # Beside the Worktree, not only in its collapsed Details: the session,
@@ -1123,7 +1124,7 @@ async def test_cleanup_and_fetch_exclude_each_other_per_project() -> None:
             await wait_until(lambda: first_load_landed(app))
             await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
             await pilot.press("x")
-            await await_cleanup_preview(app)
+            await await_screen(app, CleanupScreen)
             await pilot.press("space")
             await pilot.click("#cleanup-confirm")
             await wait_until(lambda: len(cleaner.confirmations) == 1)
@@ -1190,8 +1191,7 @@ async def test_x_is_listed_in_the_footer_and_the_legend() -> None:
         assert shown["x"] == "Delete Branch/Worktree"
 
         await pilot.press("question_mark")
-        await pilot.pause()
-        assert isinstance(current_screen(app), LegendScreen)
+        await await_screen(app, LegendScreen)
         assert "Delete Branch/Worktree" in legend_keys_text(app)
 
 
@@ -1210,7 +1210,7 @@ async def test_the_keyboard_alone_reaches_delete_in_a_small_terminal() -> None:
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "worktrees-pane", WORKTREE_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await settle_screen(app, pilot, "the Cleanup preview")
 
         # The first choice has focus, never the button, so a stray Enter
@@ -1262,7 +1262,7 @@ async def test_pressing_delete_too_early_explains_and_focuses_what_is_missing() 
         await wait_until(lambda: first_load_landed(app))
         await focus_row(app, pilot, "branches-pane", BRANCH_KEY)
         await pilot.press("x")
-        await await_cleanup_preview(app)
+        await await_screen(app, CleanupScreen)
         await pilot.pause()
 
         # No Branch preview starts with anything selected, and the callout

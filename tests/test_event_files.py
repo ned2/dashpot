@@ -15,7 +15,7 @@ from textual.widgets import Checkbox, Select, Static
 
 from app_harness import (
     SequenceCollector,
-    await_runtime_screen,
+    await_screen,
     dashboard_app,
     footer_entries,
     footer_showing,
@@ -609,7 +609,7 @@ async def test_before_any_project_is_observed_the_tab_says_so(tmp_path: Path) ->
     async with app.run_test(size=(140, 40)) as pilot:
         await wait_until(lambda: app.store.has_observations)
         await pilot.press("e")
-        await await_runtime_screen(app)
+        await await_screen(app, RuntimeScreen)
         await wait_until(lambda: "no Project is observed yet" in str(detail(app)))
         assert header(app).endswith("Event Log files")
         # Nothing to reload is not a failure.
@@ -867,7 +867,7 @@ async def test_the_legend_lists_the_reload_key(
     async with app.run_test(size=(120, 60)) as pilot:
         await files_shown(app, pilot)
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await await_screen(app, LegendScreen)
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Reload Files") for line in lines)
 

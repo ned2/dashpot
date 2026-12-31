@@ -23,7 +23,7 @@ import factories
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
-    current,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -200,9 +200,7 @@ async def open_list(
     await wait_until(lambda: first_load_landed(app))
     await focus_row(app, pilot, "worktrees-pane", key)
     await pilot.press("X")
-    await wait_until(lambda: isinstance(current_screen(app), FinishedWorktreesScreen))
-    screen = current(app, FinishedWorktreesScreen)
-    await wait_until(lambda: bool(screen.query("#finished-cancel")))
+    screen = await await_screen(app, FinishedWorktreesScreen)
     await settle_screen(app, pilot, "the finished Worktrees")
     return screen
 
@@ -210,10 +208,7 @@ async def open_list(
 async def confirm(app: DashpotApp, pilot: Pilot[None]) -> FinishedRemovalScreen:
     """Confirm the open list and wait for the removals' own screen."""
     app.screen.query_one("#finished-confirm", Button).press()
-    await wait_until(lambda: isinstance(current_screen(app), FinishedRemovalScreen))
-    screen = current(app, FinishedRemovalScreen)
-    await wait_until(lambda: bool(screen.query("#finished-leave")))
-    return screen
+    return await await_screen(app, FinishedRemovalScreen)
 
 
 def text_of(app: DashpotApp, selector: str = "Static") -> str:
@@ -764,8 +759,8 @@ async def test_the_key_is_in_the_footer_and_the_legend_under_a_stable_id() -> No
         assert binding.id == "worktrees.remove-finished"
 
         await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
-        await wait_until(lambda: "Remove finished" in legend_keys_text(app))
+        await await_screen(app, LegendScreen)
+        assert "Remove finished" in legend_keys_text(app)
 
 
 # --- The mark -----------------------------------------------------------------

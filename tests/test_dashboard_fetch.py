@@ -17,6 +17,7 @@ from textual.widgets import Static
 from app_harness import (
     RELEASE_TIMEOUT,
     SequenceCollector,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -32,7 +33,7 @@ from dashpot.core.commands import CommandError
 from dashpot.core.git import Git
 from dashpot.core.model import Branch, WorkspaceSnapshot
 from dashpot.repository.fetch import FetchReport, RemoteFetch, fetch_remotes
-from dashpot.ui.app import DashpotApp, current_screen
+from dashpot.ui.app import DashpotApp
 from dashpot.ui.legend import LegendScreen
 from factories import SequenceRunner, completed
 from helpers import wait_until
@@ -438,6 +439,5 @@ async def test_f_is_listed_in_the_footer_and_the_legend() -> None:
         assert shown["f"] == "Fetch & prune remotes"
 
         await pilot.press("question_mark")
-        await pilot.pause()
-        assert isinstance(current_screen(app), LegendScreen)
+        await await_screen(app, LegendScreen)
         assert "Fetch & prune remotes" in legend_keys_text(app)
