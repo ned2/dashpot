@@ -188,7 +188,8 @@ def assign(
     Binding and location stay as they are, and ends with it. The Issue
     shows the Worker's activity while this session's hooks list it, or a
     sub-agent known to descend from it, as working; the assignment alone
-    shows nothing.
+    lights no Issue. The Sessions pane lists the Worker under this session
+    until the assignment ends.
     """
     with command_outcome("work assign") as outcome:
         print_lines(

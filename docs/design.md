@@ -80,8 +80,8 @@ displayed page and its totals, and the bound and selected Issues, are repeated b
 the timer of the source that answers them. The local timer, on the local Refresh
 Period, observes every key and repeats the queries that read files. The GitHub
 timer, on the GitHub Refresh Period, repeats the queries that ask GitHub, and
-runs only where one does. An Agent Runs landing resolves the bound Issues only when they
-changed. `r` refreshes every key in the Workspace, which with
+runs only where one does. An Agent Runs landing resolves the bound Issues, and those Workers
+are assigned to, only when they changed. `r` refreshes every key in the Workspace, which with
 one Project per run is the observed Project, and restarts both submitted source queries from page one, refreshing totals
 and relevant identities. It never fetches: `f`
 mutates, a Remote Fetch of the Repository Anchor whose refs
@@ -199,7 +199,9 @@ Runs to targeted identity evidence without changing Work Store Issue Bindings.
 Opening a selected Issue works from the Issues table; relationship titles in
 Issue Detail are resolved one level deep. Relevant identities are
 refreshed directly, including relationship changes without an Issue timestamp
-change. The dashboard keeps the Resolved Issues of the identities it last
+change: the bound Issues, those Workers are assigned to, and the selected Issue
+with its relationships, all in one query of up to 24 Issues a request. The
+dashboard keeps the Resolved Issues of the identities it last
 requested and no others. A page that lists an Issue keeps its row unless the
 Issue's Resolved Issue was observed after the page.
 
@@ -691,11 +693,12 @@ accepted bindings, an `outside Project` marker in place of a target the
 observed Project does not own, an intentional `no active Issue work` value
 when unbound, its working directory relative to its Observation Target, and
 long paths, branches and titles clipped with an ellipsis. Its columns are
-the agent-activity column (`◈`), `HARNESS`, `TARGET`, `BRANCH`, `ISSUE`,
-`DIRECTORY`, and `ACTIVITY`. `TARGET` is dropped
+the agent-activity column (`◈`), `HARNESS`, `ISSUE`, `ACTIVITY`, `TARGET`,
+`BRANCH`, and `DIRECTORY`, so that what a row works on and how it goes stay in
+view on an 80-column terminal. `TARGET` is dropped
 altogether while every listed session shares one Observation Target, which is
 the usual shape of a Project with no linked Worktrees; it returns as soon as a
-session sits in another Worktree or outside the Project. Exactly one column
+session sits in another Worktree or outside the Project, or a Worker is listed. Exactly one column
 names the Target, so while `TARGET` is dropped the working directory is shown
 in full (`~`-abbreviated) rather than relative to a Target the pane no longer
 displays. `ACTIVITY` names the age it is showing rather than leaving one
@@ -707,7 +710,34 @@ Background Command's end will wake, and `started 3d ago` is a run nothing has ob
 Work Store start time is reported as the different fact it is. Activity is
 observed at turn boundaries and, permission asks aside, not within a turn,
 which is a measured decision rather than an omission
-([ADR 0006](adr/0006-observe-agent-activity-at-turn-boundaries.md)). The Worktrees pane
+([ADR 0006](adr/0006-observe-agent-activity-at-turn-boundaries.md)).
+
+Under a Lead's row, each Worker it assigned has a row of its own for as long as
+its Worker Assignment lasts
+([ADR 0252](adr/0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md)):
+
+```text
+╭─ SESSIONS · 3 · 4 Workers · 1 asking, 1 unknown ─────────────────────────────────────────────────╮
+│ ◈  HARNESS      ISSUE                             ACTIVITY         TARGET            BRANCH      │
+│ ▲  OpenCode     #400 Arc: worker safety           asking 3m        ~/p/dash          main        │
+│ ▲  ├ Worker     #436 PR #441 Keep blockers afte…  asking 3m        ⇢ ~/wt/issue-436  -           │
+│ ●  ├ Worker     #458 Carry the listing on /clear  working          ⇢ ~/wt/issue-458  -           │
+│    └ Worker     #427 PR #430 Stale blockers aft…  not listed       ⇢ ~/wt/issue-427  -           │
+│ ●  Claude Code  #500 Arc: release notes           running 2h       ~/p/dash          main        │
+│ ●  └ Worker     #512 Draft the changelog          working, asks ?  ⇢ ~/wt/issue-512  -           │
+│ ◐  Codex        no active Issue work              idle 14m         ~/p/dash          main        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+```
+
+A Worker's row is no session. The title counts the Workers after the sessions,
+then those waiting on a person and those that may be with nothing to say so. The
+row shows the Issue the Worker is assigned to, with the newest open Pull Request
+linked to it, or the newest merged one. `⇢` marks the Worktree its Lead declared,
+which nothing observed, and `asks ?` a harness that does not say which Worker
+asks. The row offers no keys and takes no part in relationship emphasis, and when
+it goes from under the cursor, the cursor moves to its Lead's row.
+
+The Worktrees pane
 is likewise its own read model
 ([`worktree_list.py`](../src/dashpot/observation/worktree_list.py),
 `WorkspaceObservationStore.query_worktrees`, rendered by
@@ -782,11 +812,13 @@ the surface and the column and holding the
 column's Column Description: the Glyphs its cells render, one line each in
 the colour the cell shows, followed by what the column reports. So the
 Sessions family `▲` asking, `●` running, `◐` waiting and `○` unknown appears
-under the Sessions `◈` column, which describes the session's own state, and again
+under the Sessions `◈` column, which describes the session's own state, or a Worker's on its row, and again
 under the Worktrees, Branches, and Issues `◈` columns, which describe the
 liveliest located Agent Session or, for Issues, the liveliest explicitly
 bound Agent Run — one Glyph vocabulary, four facts, each named where it is
-seen. The Branches presence, `UPSTREAM`, and `INTEGRATED` vocabularies, the
+seen. The marks of a Worker's row, `├` and `└` before `Worker` and `⇢` before its
+declared Worktree, sit under the Sessions `HARNESS` and `TARGET` columns. The
+Branches presence, `UPSTREAM`, and `INTEGRATED` vocabularies, the
 Pull Requests `STATE`, `REVIEW`, `CHECKS`, and `MERGE` vocabularies, the
 Issues `◉` Issue state column (`■` in the state colour: open, completed, not
 planned or duplicate) sit under their columns the same way, and the `✖`

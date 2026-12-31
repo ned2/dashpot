@@ -1844,14 +1844,21 @@ the Worker or a sub-agent that descends from it, at any depth
 - **Nothing** otherwise, including once the stops of the Worker and of all
   that descend from it are reported, while its Lead's run is orphaned, or when
   only another Host Process's record lists them. An assignment alone never
-  shows anything.
+  lights an Issue.
 
-The cell's existing precedence combines assigned Workers with any directly
+The Sessions pane lists each assigned Worker under its Lead for as long as its
+assignment lasts, whatever the Worker is doing
+([ADR 0252](adr/0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md)).
+Its `◈` cell shows the same state as above, and `ACTIVITY` reads `asking 3m`,
+`working`, `unknown`, or `not listed` where nothing reports it. Under Claude Code
+and Codex a working Worker reads `working, asks ?`, since no ask would name it.
+
+The Issues pane's existing precedence combines assigned Workers with any directly
 bound runs. When one Worker on an Issue finishes, any other contributor keeps
 the cell lit. No harness reports a Worker's turn state, so a Worker is never
 `waiting`.
 
-What each harness reports bounds what the cell can claim:
+What each harness reports bounds what either pane can claim:
 
 - **Who asks for permission.** Claude Code reports a prompt without saying
   whose it is, so its Lead reads `asking` and every Worker still reads

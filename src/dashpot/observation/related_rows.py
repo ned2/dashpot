@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 from .branch_list import BranchListRow
 from .issue_list import IssueListRow
-from .session_list import SessionListRow
+from .session_list import SessionListRow, WorkerListRow
 from .worktree_list import WorktreeListRow
 
 
@@ -17,7 +17,10 @@ class RelatedRows:
     sessions: frozenset[str]
 
 
-FocusedSource = SessionListRow | WorktreeListRow | BranchListRow | IssueListRow
+# A Worker's row relates to nothing: its Worktree is declared, not observed.
+FocusedSource = (
+    SessionListRow | WorkerListRow | WorktreeListRow | BranchListRow | IssueListRow
+)
 
 
 def query_related_rows(

@@ -404,7 +404,9 @@ async def test_the_sessions_pane_tells_the_two_kinds_of_waiting_apart() -> None:
         ]
 
     assert all("◐" in line for line in lines)
-    assert sorted(line.split("  ")[-1].strip() for line in lines) == [
+    # ACTIVITY follows the Glyph, HARNESS and ISSUE.
+    rows = [[cell for cell in line.split("  ") if cell.strip()] for line in lines]
+    assert sorted(row[3].strip() for row in rows) == [
         "idle <1m",
         "waiting on 2 commands <1m",
         "waiting on command <1m",

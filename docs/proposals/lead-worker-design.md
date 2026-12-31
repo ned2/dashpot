@@ -369,6 +369,11 @@ gives it these requirements, which hold under either mechanism:
 - the Issue and PR leading each Worker's row;
 - the Lead shown as provenance.
 
+Built by [ADR 0252](../adr/0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md)
+on 2026-12-31, for sub-agent Workers, with the asks that
+[ADR 0249](../adr/0249-show-a-worker-that-its-harness-names-as-asking-as-asking.md)
+reads for OpenCode alone. The rest of this section is as it stood before both.
+
 The model has no "needs input" state, and an asking Worker reads `running`
 on Claude Code and OpenCode today. On Claude Code its `Notification` hook
 fires and `claude agents` reports `waitingFor` `permission prompt`; on

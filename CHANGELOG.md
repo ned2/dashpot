@@ -54,6 +54,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   In `dashpot --json`, a Worker in an Agent Run's `workers` can have the state
   `asking`, and gains `askedAt`. A Claude Code or Codex Worker at a prompt
   still reads `running`, since Dashpot is not told who asks.
+- See each Worker of a Lead in the Sessions pane. Every Worker the Lead assigned
+  with `dashpot work assign` has a row under it until the assignment ends, with
+  the Worker's Issue and linked Pull Request, what it is doing, and the Worktree
+  the Lead declared for it. The title counts the Workers and how many wait for
+  you, however short the terminal. A Claude Code or Codex Worker reads
+  `working, asks ?`, since Dashpot is not told whether it is the one asking.
+  `ISSUE` and `ACTIVITY` now come before `TARGET`, so both stay in view at 80
+  columns, and `ISSUE` is clipped at 32 characters.
 - See a session that a goal keeps going as running. A turn a Codex goal starts,
   and a Claude Code turn that goes on because its `/goal` is not met, used to
   read `waiting`. For Codex, run `dashpot integrate codex` again and approve the

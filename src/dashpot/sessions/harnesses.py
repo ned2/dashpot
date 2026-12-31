@@ -206,11 +206,24 @@ class HarnessAdapter:
     # beside the hooks, so it says neither when a turn ended nor where the session
     # is (ADR 0223).
     names_asker: bool = True
+    # Whether Dashpot observes this harness's permission asks at all: a
+    # session whose harness reports none goes on reading ``running`` at one
+    # (ADR 0219).
+    observes_asks: bool = True
     # Whether a process is a daemon this harness keeps to run its shells under.
     # It is never a Host Process and identifies no session, but it may outlive
     # the Host Process that started it, and then it alone says that a shell
     # below it runs in the harness.
     is_shell_daemon: Callable[[ProcessIdentity], bool] = _keeps_no_daemon
+
+    @property
+    def tells_worker_asks(self) -> bool:
+        """Whether a Worker of this harness that waits on an ask reads ``asking``.
+
+        Where it does not, a Worker that reads ``running`` may be waiting for
+        a person (ADR 0249).
+        """
+        return self.observes_asks and self.names_asker
 
 
 def is_codex_host_process(process: ProcessIdentity) -> bool:
@@ -630,6 +643,7 @@ CODEX = HarnessAdapter(
     defers_session_end=is_codex_managed_daemon,
     follows_up=_codex_follows_up,
     serves_clients=is_codex_app_server,
+    observes_asks=False,
 )
 
 # One Claude Code process per session: its sub-agents share the parent's

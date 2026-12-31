@@ -82,11 +82,14 @@ class ListRow:
     """One record in a list pane, keyed by the stable identity it survives by.
 
     ``issue_id`` is the Issue the row navigates to, when it has one.
+    ``parent_key`` is the row it is listed under, where the cursor goes when
+    this row goes from under it.
     """
 
     key: str
     cells: tuple[ListCell, ...]
     issue_id: str | None = None
+    parent_key: str | None = None
 
 
 class ListRecord(Protocol):
@@ -101,17 +104,20 @@ def build_list_rows[Record: ListRecord](
     cells: Callable[[Record], tuple[ListCell, ...]],
     *,
     issue_id: Callable[[Record], str | None] | None = None,
+    parent_key: Callable[[Record], str | None] | None = None,
 ) -> tuple[ListRow, ...]:
     """Render each record as the pane row its identity keys and its cells fill.
 
     ``cells`` is the pane's own rendering of one record, and ``issue_id``
     names the Issue a row navigates to when the pane's records bind one.
+    ``parent_key`` names the row a record is listed under, when one is.
     """
     return tuple(
         ListRow(
             record.key,
             cells(record),
             issue_id=None if issue_id is None else issue_id(record),
+            parent_key=None if parent_key is None else parent_key(record),
         )
         for record in records
     )

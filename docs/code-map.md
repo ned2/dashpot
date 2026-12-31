@@ -105,7 +105,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Pane read models | [`observation/list_result.py`](../src/dashpot/observation/list_result.py) | Carries one list query's rows and summary together. |
 | | [`observation/issue_list.py`](../src/dashpot/observation/issue_list.py) | The Issues pane read model. |
 | | [`observation/pull_request_list.py`](../src/dashpot/observation/pull_request_list.py) | The Pull Requests pane read model. |
-| | [`observation/session_list.py`](../src/dashpot/observation/session_list.py) | The Sessions pane read model: every active Agent Session, once. |
+| | [`observation/session_list.py`](../src/dashpot/observation/session_list.py) | The Sessions pane read model: every active Agent Session, once, with a row for each Worker its run assigned. |
 | | [`observation/worktree_list.py`](../src/dashpot/observation/worktree_list.py) | The Worktrees pane read model: every Observation Target, once. |
 | | [`observation/branch_list.py`](../src/dashpot/observation/branch_list.py) | The Branches pane read model: every Branch, once by name. |
 | | [`observation/related_rows.py`](../src/dashpot/observation/related_rows.py) | Selects the related rows a focused pane emphasises in the others. |
@@ -227,7 +227,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/list_pane.py`](../src/dashpot/ui/list_pane.py) | Presents content-sized, read-only lists in a Peer Screen's pane row. |
 | | [`ui/list_rows.py`](../src/dashpot/ui/list_rows.py) | The widget-free shape of a pane row: its columns, cells and clipping. |
 | | [`ui/pane_layout.py`](../src/dashpot/ui/pane_layout.py) | The height arithmetic that fits list panes within a Peer Screen. |
-| | [`ui/session_cells.py`](../src/dashpot/ui/session_cells.py) | The Sessions pane's columns, state Glyphs and cells. |
+| | [`ui/session_cells.py`](../src/dashpot/ui/session_cells.py) | The Sessions pane's columns, state Glyphs, cells and title. |
 | | [`ui/session_table.py`](../src/dashpot/ui/session_table.py) | Dispatches the Sessions pane's keyboard actions apart from mouse selection. |
 | | [`ui/worktree_cells.py`](../src/dashpot/ui/worktree_cells.py) | The Worktrees pane's columns, colours and cells. |
 | | [`ui/worktree_table.py`](../src/dashpot/ui/worktree_table.py) | Dispatches Worktree keyboard activation apart from mouse selection. |

@@ -197,7 +197,7 @@ def test_accepted_binding_wins_over_the_record_hint_and_unknown_issues_keep_it()
     assert rows["work:two"].issue is None
     assert rows["work:two"].bound_issue_id == "I_alpha#99"
     cells = session_cells(rows["work:two"], dark=True, now=CURRENT)
-    assert cells[4] == "alpha#99"
+    assert cells[2] == "alpha#99"
 
 
 def test_a_session_without_a_project_observation_still_lists() -> None:
@@ -210,7 +210,7 @@ def test_a_session_without_a_project_observation_still_lists() -> None:
     assert result.count == 1
     assert result.rows[0].project is None
     cells = session_cells(result.rows[0], dark=True, now=CURRENT)
-    target_cell = cells[2]
+    target_cell = cells[4]
     assert isinstance(target_cell, Text)
     assert target_cell.plain == OUTSIDE_PROJECT_TEXT
 
@@ -281,9 +281,9 @@ def test_correlated_hook_and_work_records_are_one_session_row() -> None:
         assert "hostProcess" not in row.session.model_dump(by_alias=True)
         assert required(row.issue).number == 7
         cells = session_cells(row, dark=True, now=CURRENT, home=root)
-        assert cells[3] == "feature"
-        assert cells[4] == "#7 Alpha work"
-        assert cells[5] == "src"
+        assert cells[2] == "#7 Alpha work"
+        assert cells[5] == "feature"
+        assert cells[6] == "src"
 
 
 def test_session_cells_carry_every_scan_level_fact_and_truncate_honestly() -> None:
@@ -311,7 +311,7 @@ def test_session_cells_carry_every_scan_level_fact_and_truncate_honestly() -> No
     assert row.key == row_key("session", "work:one")
     assert row.issue_id == "I_alpha#7"
     assert len(row.cells) == len(SESSION_COLUMNS)
-    state, harness, target_cell, branch, issue_cell, directory, age = row.cells
+    state, harness, issue_cell, age, target_cell, branch, directory = row.cells
     assert isinstance(state, Text)
     assert state.plain == "●"
     assert isinstance(target_cell, str)
@@ -323,7 +323,7 @@ def test_session_cells_carry_every_scan_level_fact_and_truncate_honestly() -> No
     assert target_cell.startswith("…") and target_cell.endswith("worktree/checkout")
     assert branch == truncate_end("feature/" + "b" * 40, 24)
     assert branch.endswith("…") and len(branch) == 24
-    assert issue_cell == truncate_end("#7 " + "A" * 60, 36)
+    assert issue_cell == truncate_end("#7 " + "A" * 60, 32)
     assert directory == "/elsewhere/on/disk"
     # A running run has no observed turn start here, so its last activity
     # stands in for one; either way the cell says which age it is showing.
@@ -344,7 +344,7 @@ def test_unbound_detached_and_quiet_sessions_render_intentional_values() -> None
 
     (row,) = session_rows(result, dark=False, home=Path("/nowhere"))
 
-    state, _harness, branch, issue_cell, directory, age = row.cells
+    state, _harness, issue_cell, age, branch, directory = row.cells
     assert isinstance(state, Text)
     assert state.plain == "○"
     assert branch == "detached"
@@ -389,10 +389,10 @@ def test_target_collapses_when_every_session_shares_one_worktree() -> None:
     assert [column.key for column in session_columns(one_worktree)] == [
         "state",
         "harness",
-        "branch",
         "issue",
-        "directory",
         "activity",
+        "branch",
+        "directory",
     ]
     (row,) = session_rows(one_worktree, dark=True)
     assert len(row.cells) == len(SESSION_COLUMNS) - 1
@@ -409,7 +409,7 @@ def test_target_collapses_when_every_session_shares_one_worktree() -> None:
         workspace(alpha, runs=[at_root, deeper])
     ).query_sessions()
     directories = {
-        str(row.cells[4])
+        str(row.cells[5])
         for row in session_rows(collapsed, dark=True, home=Path("/home/example"))
     }
     assert directories == {"~/projects/alpha", "~/projects/alpha/src/dashpot"}
@@ -443,7 +443,7 @@ def test_activity_says_which_age_it_is_showing() -> None:
             workspace(project("project:alpha"), runs=[run])
         ).query_sessions()
         (row,) = session_rows(result, dark=True)
-        return str(row.cells[5])
+        return str(row.cells[3])
 
     running = session(
         "work:running", state="running", last_activity_at=activity
@@ -508,8 +508,8 @@ def test_an_orphaned_run_ranks_after_waiting_and_says_when_it_was_last_seen() ->
         "work:unknown",
     ]
     cells = [row.cells for row in session_rows(result, dark=True)]
-    assert str(cells[1][5]) == "last seen 2h ago, host restarted"
-    assert str(cells[2][5]) == "last seen 2h ago"
+    assert str(cells[1][3]) == "last seen 2h ago, host restarted"
+    assert str(cells[2][3]) == "last seen 2h ago"
     assert str(cells[1][0]) == "◌"
     assert str(cells[1][0]) != str(cells[3][0])
 
@@ -628,7 +628,7 @@ def test_sandboxed_bindings_of_both_harnesses_reach_the_sessions_and_issues_read
         assert by_harness["claude-code"].session.state == "waiting"
         for row in sessions.rows:
             assert required(row.issue).number == 7
-            assert session_cells(row, dark=True, now=CURRENT, home=root)[4] == (
+            assert session_cells(row, dark=True, now=CURRENT, home=root)[2] == (
                 "#7 Alpha work"
             )
         assert len(issues.rows) == 1

@@ -197,6 +197,9 @@ class ListPane(Vertical):
         desired = {row.key: row for row in rows}
         if len(desired) != len(rows):
             raise ValueError(f"Duplicate row identity in the {self.label} pane")
+        if prior_key is not None and prior_key not in desired:
+            gone = self.rows_by_key.get(prior_key)
+            prior_key = None if gone is None else gone.parent_key
         with self.app.batch_update():
             if view.columns is not None and view.columns != self.columns:
                 self.declare_columns(view.columns)

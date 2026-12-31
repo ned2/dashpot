@@ -647,6 +647,8 @@ selected session, switching window or tmux session when needed. Mouse
 selection alone does not. It sends the agent no input. Dashpot finds the pane
 on each press by matching the terminal of the session's Host Process with those
 of the panes ([ADR 0198](adr/0198-show-a-sessions-tmux-pane-on-explicit-key-press.md)).
+A Worker's row under its Lead is no session, so `Enter` does nothing there; use
+the Lead's row.
 
 An OpenCode session's Host Process is a server with no terminal, so Dashpot
 asks the terminals instead. The terminal plugin `dashpot integrate opencode`
@@ -692,6 +694,8 @@ that changed on the row's Worktree since it left the Integration Branch,
 whoever changed it: commits, and staged, unstaged and untracked changes. Mouse
 selection alone does not. A Lead's row reviews the Lead's Worktree, not its
 Workers' ([ADR 0210](adr/0210-review-a-worktrees-changes-on-explicit-key-press.md)).
+On a Worker's own row `d` does nothing, since its Worktree is only declared:
+review that Worktree from the Worktrees pane.
 
 Without a setting, Dashpot needs two things. Otherwise it opens nothing and
 says what is missing:

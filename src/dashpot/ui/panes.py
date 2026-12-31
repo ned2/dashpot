@@ -20,7 +20,12 @@ from ..observation.pull_request_list import (
     PullRequestListRow,
 )
 from ..observation.related_rows import RelatedRows
-from ..observation.session_list import shows_target
+from ..observation.session_list import (
+    SessionListRow,
+    WorkerListRow,
+    listed_rows,
+    shows_target,
+)
 from ..queries.markdown_queries import (
     PULL_REQUESTS_NOT_CONFIGURED,
     pull_requests_not_configured,
@@ -41,7 +46,13 @@ from .list_pane import (
 )
 from .list_rows import build_list_rows
 from .pull_request_cells import PULL_REQUEST_COLUMNS, pull_request_cells
-from .session_cells import SESSION_COLUMNS, session_cells, session_columns
+from .session_cells import (
+    SESSION_COLUMNS,
+    session_cells,
+    session_columns,
+    sessions_summary,
+    worker_cells,
+)
 from .session_table import SessionTable
 from .worktree_cells import WORKTREE_COLUMNS, finished_summary, worktree_cells
 from .worktree_table import WorktreeTable
@@ -102,21 +113,31 @@ class PaneSpec:
 
 
 def session_pane_rows(context: PaneContext) -> PaneRows:
-    """List every active Agent Session, with the columns its result shows."""
+    """List every active Agent Session and, under a Lead, its assigned Workers."""
     sessions = context.store.query_sessions()
+    records = tuple(listed_rows(sessions))
+    target = shows_target(sessions)
+
+    def cells(row: SessionListRow | WorkerListRow) -> tuple[ListCell, ...]:
+        if isinstance(row, WorkerListRow):
+            return worker_cells(row, dark=context.dark, now=context.now)
+        return session_cells(row, dark=context.dark, now=context.now, target=target)
+
     return PaneRows(
         build_list_rows(
-            sessions.rows,
-            partial(
-                session_cells,
-                dark=context.dark,
-                now=context.now,
-                target=shows_target(sessions),
+            records,
+            cells,
+            # A Worker's row claims no Issue Binding, and offers no keys.
+            issue_id=lambda row: (
+                row.bound_issue_id if isinstance(row, SessionListRow) else None
             ),
-            issue_id=lambda row: row.bound_issue_id,
+            parent_key=lambda row: (
+                row.lead_key if isinstance(row, WorkerListRow) else None
+            ),
         ),
         columns=session_columns(sessions),
-        records=sessions.rows,
+        title_summary=sessions_summary(sessions.rows),
+        records=records,
     )
 
 

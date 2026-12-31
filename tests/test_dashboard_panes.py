@@ -339,21 +339,21 @@ async def test_sessions_pane_lists_every_active_session_from_observations() -> N
         assert labels == [
             "◈",
             "HARNESS",
-            "BRANCH",
             "ISSUE",
-            "DIRECTORY",
             "ACTIVITY",
+            "BRANCH",
+            "DIRECTORY",
         ]
         first = [str(cell) for cell in table.get_row_at(0)]
         assert first[:2] == ["●", "Claude Code"]
-        assert first[3] == "no active Issue work"
+        assert first[2] == "no active Issue work"
         # With TARGET dropped, DIRECTORY locates itself in full.
-        assert first[4] == "/repo/src"
+        assert first[5] == "/repo/src"
         second = [str(cell) for cell in table.get_row_at(1)]
         assert second[0] == "◐"
-        assert second[3] == "#2 Second"
+        assert second[2] == "#2 Second"
         assert str(table.get_row_at(2)[0]) == "○"
-        assert str(table.get_row_at(2)[5]) == "-"
+        assert str(table.get_row_at(2)[3]) == "-"
         assert not app.query_one("#sessions-pane .list-pane-empty").display
 
 
@@ -375,7 +375,7 @@ async def test_sessions_target_column_follows_the_worktrees_in_view() -> None:
         table = app.dashboard.sessions_pane().table
         assert "TARGET" in [str(column.label) for column in table.columns.values()]
         assert {
-            str(table.get_row_at(index)[2]) for index in range(table.row_count)
+            str(table.get_row_at(index)[4]) for index in range(table.row_count)
         } == {"/repo", "/repo/wt/issue-42"}
 
         # The linked Worktree's session ends, and the column stops earning
@@ -387,8 +387,8 @@ async def test_sessions_target_column_follows_the_worktrees_in_view() -> None:
         table = app.dashboard.sessions_pane().table
         assert "TARGET" not in [str(column.label) for column in table.columns.values()]
         assert table.row_count == 1
-        assert [str(cell) for cell in table.get_row_at(0)][2] == "main"
-        assert [str(cell) for cell in table.get_row_at(0)][4] == "/repo/src"
+        assert [str(cell) for cell in table.get_row_at(0)][4] == "main"
+        assert [str(cell) for cell in table.get_row_at(0)][5] == "/repo/src"
 
 
 @pytest.mark.asyncio
@@ -431,7 +431,7 @@ async def test_enter_on_a_session_does_not_open_or_select_an_issue() -> None:
         await pilot.pause()
         assert selected_title(app) == "#1: First"
         table = app.dashboard.sessions_pane().table
-        assert str(table.get_row_at(0)[3]) == "#2 Second"
+        assert str(table.get_row_at(0)[2]) == "#2 Second"
 
         # Session activation stays within the Dashboard peer. In particular,
         # it neither opens the bound Issue nor changes the query peer's own

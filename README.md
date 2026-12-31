@@ -376,9 +376,18 @@ Sessions, Worktrees, Branches, and Issues share a fixed first `◈` column:
 and `○` unknown. It stays visible when scrolling horizontally. Worktrees and
 Branches summarize the liveliest located Agent Session and show the total in
 the next `SESSIONS` column (`-` when none).
-Issues summarizes explicitly bound Agent Runs, without a count. An empty
-aggregate has a blank Glyph. The Issue column editor always keeps agent
-activity first and preserves the order of your other choices.
+Issues summarizes explicitly bound Agent Runs and assigned Workers, without a
+count. An empty aggregate has a blank Glyph. The Issue column editor always keeps
+agent activity first and preserves the order of your other choices.
+
+In Sessions, each Worker that a Lead assigned with `dashpot work assign` has a
+row under its Lead until the assignment ends. The row shows the Worker's Issue
+and its Pull Request, what the Lead's hooks report of the Worker, and after `⇢`
+the Worktree the Lead declared for it. The title counts Workers apart from
+sessions, with how many wait for you, and how many might with nothing to say so.
+`asks ?` marks a Worker whose harness does not say which Worker asks; only
+OpenCode does. A Worker's row is no session, so it offers no keys and relates to
+no other row.
 
 While Sessions, Worktrees, or Branches has keyboard focus on Dashboard, the row
 under its cursor emphasizes direct relationships in the other Dashboard panes:
