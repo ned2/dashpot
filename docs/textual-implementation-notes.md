@@ -421,8 +421,18 @@ themes, with or without `NO_COLOR`, and above 5 in every other theme the palette
 offers except the ANSI ones. Those have no muted colours, only the terminal's
 own solid ones, so there the text keeps the severity's colour. `$text` on `$error`
 itself is drawn at 4.47, so the alert line uses `color: auto` there (5.4).
+The removal dialogs' warnings and availability markers follow the same rule,
+with `$success-muted` behind `AVAILABLE`: `$success` text is at 1.6 on the light
+theme's `$surface`.
 [`test_readout_contrast.py`](../tests/test_readout_contrast.py) measures what is
 drawn.
+
+Code that resolves a theme variable itself, as `theme_colors` in
+[`legend.py`](../src/dashpot/ui/legend.py) does, must expect a percentage after
+any colour, which `Color.parse` refuses, and the terminal's own colours in the
+ANSI themes (`ansi_default 50%`). Do not take the red, green and blue of one of
+those: `ansi_default` has zeros there, which is black whatever the terminal
+draws.
 
 `App.notify()` supports information, warning, and error severities and is
 thread-safe, although posting a result message keeps this app's updates in one

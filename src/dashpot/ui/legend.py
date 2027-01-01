@@ -207,7 +207,10 @@ def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
     """Resolve each theme variable a Glyph names to its colour on ``$surface``.
 
     The stylesheet resolves ``auto 60%`` and alpha colours against the box
-    behind them; the Legend's rows sit on that surface.
+    behind them; the Legend's rows sit on that surface. An ANSI theme names the
+    terminal's own colours, such as ``ansi_default 50%``. Only the terminal
+    knows what it draws for one, so that is left unmixed, its percentage
+    dropped.
     """
     surface = Color.parse(variables["surface"])
     resolved: dict[str, str] = {}
@@ -215,13 +218,18 @@ def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
         name = glyph.theme_color
         if name is None or name in resolved:
             continue
-        value = variables[name]
-        if value.startswith("auto"):
-            percent = value.removeprefix("auto").strip().rstrip("%")
-            color = surface.get_contrast_text(float(percent) / 100 if percent else 1)
+        value, opacity = variables[name], 1.0
+        if value.endswith("%"):
+            value, _, percent = value.rpartition(" ")
+            opacity = float(percent.removesuffix("%")) / 100
+        if value == "auto":
+            color = surface.get_contrast_text(opacity)
         else:
-            color = Color.parse(value)
-        resolved[name] = (surface + color).hex6
+            color = Color.parse(value).multiply_alpha(opacity)
+        if color.ansi is None:
+            resolved[name] = (surface + color).hex6
+        else:
+            resolved[name] = color.rich_color.name
     return resolved
 
 

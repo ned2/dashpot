@@ -1,10 +1,11 @@
-"""The alert line, the Diagnostics box and the Legend's severities are readable."""
+"""What warns a person is readable, in every box that draws it, and so is the Legend."""
 
 from __future__ import annotations
 
 import pytest
 from rich.style import Style
 from textual.geometry import Region
+from textual.pilot import Pilot
 from textual.widgets import Static
 
 from app_harness import (
@@ -15,13 +16,125 @@ from app_harness import (
     settle_screen,
     workspace_snapshot,
 )
+from dashpot.repository.cleanup import (
+    CleanupBlocker,
+    CleanupPreview,
+    FinishedWorktreeList,
+    SubagentWarning,
+)
+from dashpot.repository.cleanup.targets import (
+    ListedWorker,
+    SubagentListing,
+    UnlistedWorker,
+)
 from dashpot.ui.alerts import SEVERITY_GLYPH, Alert, AlertItem
-from dashpot.ui.app import paint_readout
+from dashpot.ui.app import DashpotApp, current_screen, paint_readout
+from dashpot.ui.cleanup_view import CleanupChoice, CleanupScreen, CleanupTargetView
+from dashpot.ui.finished_view import FinishedWorktreesScreen
 from dashpot.ui.legend import LEGEND, LegendScreen
 from helpers import contrast, wait_until
+from test_dashboard_cleanup import (
+    BLOCKED_TREE,
+    HELD,
+    PUSHED,
+    TREE,
+    WORKTREE,
+    WORKTREE_REQUEST,
+    preview,
+)
+from test_finished_cleanup import finished_worktree
+
+type RemovalScreen = CleanupScreen | FinishedWorktreesScreen
 
 # WCAG asks for this much of text at an ordinary size.
 READABLE = 4.5
+# WCAG asks for this much of a symbol.
+DISTINCT = 3.0
+# Each Glyph has one colour for every dark theme and one for every light one,
+# which is fainter on the surface of some themes that are not the default.
+VISIBLE = 1.5
+
+LISTING = SubagentListing(
+    worktree="/repo",
+    liveness="live",
+    issue_id="I_470",
+    issue_reference_hint="example/project#470",
+    workers=(
+        ListedWorker(
+            worker_id="a-worker",
+            issue_id="I_471",
+            issue_reference_hint="example/project#471",
+            declared_worktree="/repo.worktrees/other",
+        ),
+    ),
+)
+SUB_AGENTS = SubagentWarning(
+    session_id="s-1",
+    harness="claude-code",
+    agents=("a-worker", "another"),
+    detail="2 sub-agents are listed as working",
+    listing=LISTING,
+)
+HELD_BY_SUB_AGENTS = TREE.model_copy(
+    update={
+        "blockers": (
+            CleanupBlocker(
+                kind="sub-agent",
+                detail=SUB_AGENTS.detail,
+                session_id=SUB_AGENTS.session_id,
+                harness=SUB_AGENTS.harness,
+                agents=SUB_AGENTS.agents,
+                listing=LISTING,
+            ),
+        )
+    }
+)
+# Where a removal dialog warns a person, or marks whether a target is available.
+WARNINGS = frozenset(
+    {
+        "#cleanup-despite-sessions",
+        "#cleanup-problem",
+        ".cleanup-availability",
+        ".cleanup-blocker",
+        ".cleanup-sub-agent-group",
+        ".cleanup-warning",
+        ".finished-note.-warning",
+    }
+)
+# What a removal dialog says without alarm, which is fainter than its other text.
+MUTED = "#cleanup-freshness, #cleanup-scope, .finished-note.-muted"
+
+
+def removal_dialogs() -> tuple[RemovalScreen, ...]:
+    """Removal dialogs that between them show every one of ``WARNINGS``."""
+
+    def cleanup(shown: CleanupPreview) -> CleanupScreen:
+        return CleanupScreen(WORKTREE_REQUEST, shown, changed=True)
+
+    unlisted = UnlistedWorker(
+        worker_id="a-worker",
+        issue_id="I_471",
+        issue_reference_hint="example/project#471",
+        session_id="s-1",
+        harness="claude-code",
+        lead_worktree="/repo",
+    )
+    return (
+        cleanup(preview("worktree", WORKTREE, BLOCKED_TREE, HELD, PUSHED)),
+        cleanup(preview("worktree", WORKTREE, HELD_BY_SUB_AGENTS, PUSHED)),
+        cleanup(
+            preview("worktree", WORKTREE, TREE, PUSHED).model_copy(
+                update={"unlisted_workers": (unlisted,)}
+            )
+        ),
+        FinishedWorktreesScreen(
+            "example/project",
+            FinishedWorktreeList(
+                (finished_worktree("one", warnings=(SUB_AGENTS,)),),
+                notes=("Not every merged Pull Request could be read.",),
+            ),
+        ),
+    )
 
 
 def drawn(widget: Static) -> list[tuple[str, Style]]:
@@ -111,3 +224,150 @@ async def test_every_severity_is_drawn_readable_with_or_without_colour(
         symbols = {glyph.symbol for glyph in SEVERITY_GLYPH.values()}
         assert symbols <= {text for text, _ in pieces}
         assert min(contrast(style) for _, style in pieces) >= READABLE
+
+
+@pytest.mark.asyncio
+async def test_the_legend_opens_with_every_symbol_visible_in_every_theme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        # The command palette offers exactly these.
+        themes = sorted(app.available_themes)
+        assert {"ansi-dark", "ansi-light", "textual-dark", "textual-light"} <= set(
+            themes
+        )
+        for theme in themes:
+            default = theme in ("textual-dark", "textual-light")
+            app.theme = theme
+            await app.run_action("legend")
+            legend = await await_screen(app, LegendScreen)
+            await settle_screen(app, pilot, f"the Legend in {theme}")
+            for index, section in enumerate(LEGEND):
+                pieces = drawn(legend.query_one(f"#legend-section-{index}", Static))
+                for glyph in section.glyphs:
+                    # A symbol without a colour of its own is drawn with its meaning.
+                    styles = [
+                        style for text, style in pieces if text.startswith(glyph.symbol)
+                    ]
+                    assert styles, (theme, section.column, glyph)
+                    for style in styles:
+                        assert style.color is not None and style.bgcolor is not None
+                        if not theme.startswith("ansi-"):
+                            floor = DISTINCT if default else VISIBLE
+                            assert contrast(style) >= floor, (theme, glyph)
+                            continue
+                        # Only the terminal knows its own background, so a
+                        # colour worked out from it could be that background.
+                        assert style.bgcolor.is_default
+                        if glyph.colors is None:
+                            assert style.color.is_default, (theme, glyph)
+            await pilot.press("escape")
+            await wait_until(lambda: current_screen(app) is app.dashboard)
+
+
+async def open_dialog(
+    app: DashpotApp, pilot: Pilot[None], dialog: RemovalScreen
+) -> dict[str, list[tuple[str, Style]]]:
+    """Open a removal dialog, and read what each of ``WARNINGS`` it shows draws."""
+    await app.push_screen(dialog)
+    await settle_screen(app, pilot, "the removal dialog")
+    shown = {
+        rule: [
+            piece
+            for widget in dialog.query(f"{rule}, {rule} Static").results(Static)
+            for piece in drawn(widget)
+        ]
+        for rule in WARNINGS
+    }
+    return {rule: pieces for rule, pieces in shown.items() if pieces}
+
+
+@pytest.mark.parametrize("size", [(80, 24), (160, 50)])
+@pytest.mark.parametrize("theme", ["textual-dark", "textual-light"])
+@pytest.mark.parametrize("no_color", [False, True])
+@pytest.mark.asyncio
+async def test_the_removal_dialogs_warnings_are_drawn_readable(
+    monkeypatch: pytest.MonkeyPatch, theme: str, no_color: bool, size: tuple[int, int]
+) -> None:
+    if no_color:
+        monkeypatch.setenv("NO_COLOR", "1")
+    else:
+        monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=size) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.theme = theme
+        seen: set[str] = set()
+        for dialog in removal_dialogs():
+            warnings = await open_dialog(app, pilot, dialog)
+            seen |= set(warnings)
+            muted = [
+                style
+                for widget in dialog.query(MUTED).results(Static)
+                for _, style in drawn(widget)
+            ]
+            uncoloured = {style.bgcolor for style in muted}
+            for rule, pieces in warnings.items():
+                weakest = min(contrast(style) for _, style in pieces)
+                assert weakest >= READABLE, rule
+                # A warning is no harder to read than the dialog's muted text.
+                assert weakest >= min(map(contrast, muted)), rule
+                # Each has its colour behind it, which a readable text could lack.
+                assert uncoloured.isdisjoint(style.bgcolor for _, style in pieces), rule
+            # The marker's word tells a blocked target where its colour does not.
+            for view in dialog.query(CleanupTargetView):
+                marker = drawn(view.query_one(".cleanup-availability", Static))
+                assert [text for text, _ in marker] == [
+                    "AVAILABLE" if view.target.available else "BLOCKED"
+                ]
+        assert seen == WARNINGS
+
+
+@pytest.mark.parametrize("theme", ["ansi-dark", "ansi-light"])
+@pytest.mark.asyncio
+async def test_an_ansi_theme_draws_the_dialogs_warnings_on_the_terminals_own_background(
+    monkeypatch: pytest.MonkeyPatch, theme: str
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.theme = theme
+        seen: set[str] = set()
+        for dialog in removal_dialogs():
+            warnings = await open_dialog(app, pilot, dialog)
+            seen |= set(warnings)
+            for rule, pieces in warnings.items():
+                for _, style in pieces:
+                    assert style.bgcolor is not None and style.bgcolor.is_default, rule
+                    assert style.color is not None and not style.color.is_default, rule
+        assert seen == WARNINGS
+
+
+@pytest.mark.asyncio
+async def test_the_line_for_a_problem_is_coloured_only_while_there_is_one() -> None:
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        dialog = CleanupScreen(
+            WORKTREE_REQUEST, preview("worktree", WORKTREE, HELD_BY_SUB_AGENTS)
+        )
+        await app.push_screen(dialog)
+        await settle_screen(app, pilot, "the Cleanup preview")
+        problem = dialog.query_one("#cleanup-problem", Static)
+        footer = dialog.query_one("#cleanup-footer")
+        assert problem.background_colors[1] != footer.background_colors[1]
+
+        dialog.query_one("#cleanup-despite-subagents", CleanupChoice).value = True
+        await wait_until(lambda: not str(problem.render()))
+        await settle_screen(app, pilot, "the preview without a problem")
+        # The line stays, so the buttons under it do not move.
+        assert problem.region.height == 1
+        assert problem.background_colors[1] == footer.background_colors[1]
