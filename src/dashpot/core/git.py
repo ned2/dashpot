@@ -28,6 +28,7 @@ from .commands import (
     run_command,
 )
 from .errors import DashpotError
+from .urls import without_credentials
 
 
 # The RuntimeError base predates the DashpotError contract and stays for
@@ -48,13 +49,18 @@ class GitError(DashpotError, RuntimeError):
         self.argv = tuple(argv)
         self.cwd = cwd
         self.returncode = returncode
-        self.stderr = stderr
+        # Git's own words can quote a remote's URL whole, credential included.
+        self.stderr = stderr = without_credentials(stderr)
         # ``detail`` is the one-line reason callers put into Diagnostics and
         # refusal messages; the full message keeps the argv for a person.
         self.detail = (
-            detail if detail is not None else (stderr.strip() or f"exit {returncode}")
+            without_credentials(detail)
+            if detail is not None
+            else (stderr.strip() or f"exit {returncode}")
         )
-        super().__init__(f"git {' '.join(self.argv)} failed: {self.detail}")
+        super().__init__(
+            without_credentials(f"git {' '.join(self.argv)} failed: {self.detail}")
+        )
 
     @property
     def failure(self) -> CommandFailure | None:
@@ -160,9 +166,12 @@ def mutation_timeout(timeout: float) -> float:
 
 
 def last_stderr_line(stderr: str) -> str:
-    """Take Git's last non-empty stderr line: the reason, after any progress noise."""
+    """Take Git's last non-empty stderr line: the reason, after any progress noise.
+
+    The credential of a URL in it is left out.
+    """
     lines = [line.strip() for line in stderr.splitlines() if line.strip()]
-    return lines[-1] if lines else ""
+    return without_credentials(lines[-1]) if lines else ""
 
 
 @dataclass(frozen=True, slots=True)

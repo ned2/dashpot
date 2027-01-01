@@ -23,6 +23,7 @@ from ..refs import (
 )
 from ..worktrees.records import BranchInUse, branch_in_use
 from .assessment import WorktreeAssessment, assess_worktree
+from .destination import destination_note, fetch_url, push_urls, recreate_command
 from .finished import FinishedCheck, finished_line, kept_block_note
 from .obstacles import (
     NO_INTEGRATION_BRANCH,
@@ -219,34 +220,39 @@ def _remote_branch_target(
         # Offered from the Worktrees pane only as part of finishing the
         # Worktree, so it goes no further than a Worktree that cannot go.
         blockers.append(held_by_blocked_worktree(blocked_worktree, remote=True))
-    blockers.extend(_remote_blockers(git, remote))
+    urls = push_urls(git, remote)
+    blockers.extend(_remote_blockers(git, remote, urls))
     blockers.extend(_integration_blockers(fact, tracking))
-    recreate = shell_command(
-        "git", "push", remote, f"{commit}:{LOCAL_REF_PREFIX}{name}"
-    )
-    consequences = [
-        f"deletes {name} at {remote}, leased on {tracking} at {commit[:7]}"
-        f"; recreate with: {recreate}",
-        f"Git drops {tracking} itself once the deletion is accepted",
-    ]
-    consequences.extend(_content_consequence(fact))
-    return CleanupTarget(
+    recreate = recreate_command(remote, name, commit)
+    target = CleanupTarget(
         identity=f"remote:{remote}:{LOCAL_REF_PREFIX}{name}",
         kind="remote-branch",
         label=f"Branch at {remote}",
         expected=commit,
         ref=tracking,
         remote=remote,
+        push_destination=urls[0] if len(urls) == 1 else None,
+        fetched_from=fetch_url(git, remote),
         integration=fact,
         observed_at=fetched.at,
         observed_at_unknown=fetched.unknown,
         requires=requires,
         blockers=tuple(blockers),
-        consequences=tuple(consequences),
     )
+    destination = destination_note(target)
+    consequences = (
+        f"deletes {name} at {remote}, leased on {tracking} at {commit[:7]}"
+        f"; recreate with: {recreate}",
+        *(() if destination is None else (destination,)),
+        f"Git drops {tracking} itself once the deletion is accepted",
+        *_content_consequence(fact),
+    )
+    return target.model_copy(update={"consequences": consequences})
 
 
-def _remote_blockers(git: Git, remote: str) -> list[CleanupBlocker]:
+def _remote_blockers(
+    git: Git, remote: str, urls: Sequence[str]
+) -> list[CleanupBlocker]:
     """The remote's configuration must map the Branch the canonical way."""
     blockers: list[CleanupBlocker] = []
     canonical = CANONICAL_FETCH_REFSPEC.format(remote=remote)
@@ -262,8 +268,6 @@ def _remote_blockers(git: Git, remote: str) -> list[CleanupBlocker]:
                 f"stand for the Branch at the remote",
             )
         )
-    listed = git.maybe("remote", "get-url", "--push", "--all", remote)
-    urls = [line.strip() for line in (listed or "").splitlines() if line.strip()]
     if len(urls) != 1:
         blockers.append(
             CleanupBlocker(

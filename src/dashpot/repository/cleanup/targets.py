@@ -248,6 +248,10 @@ class CleanupTarget(PublishedModel):
     commit, or a Worktree's HEAD — before anything is performed. A target
     with ``requires`` can only be selected together with that other target:
     the attached Branch of a Worktree is deletable once the Worktree is gone.
+    ``push_destination`` is the one URL the deletion of a Branch at a remote
+    is pushed to, and ``fetched_from`` the URL its Remote-Tracking Branch is
+    fetched from. Both are as Git rewrites them and hold no credential, so a
+    changed credential alone changes neither (ADR 0281).
     """
 
     identity: str
@@ -256,6 +260,8 @@ class CleanupTarget(PublishedModel):
     expected: str
     ref: str | None = None
     remote: str | None = None
+    push_destination: str | None = None
+    fetched_from: str | None = None
     path: str | None = None
     integration: IntegrationFact | None = None
     # Repository FETCH_HEAD time does not prove success at any particular remote.
@@ -270,6 +276,18 @@ class CleanupTarget(PublishedModel):
     @property
     def available(self) -> bool:
         return not self.blockers
+
+    @property
+    def pushed_elsewhere(self) -> bool:
+        """Whether the deletion goes to another URL than the Branch is fetched from.
+
+        Two URLs may still name one repository, as HTTPS and SSH ones do.
+        """
+        return (
+            self.push_destination is not None
+            and self.fetched_from is not None
+            and self.push_destination != self.fetched_from
+        )
 
 
 class CleanupPreview(PublishedModel):

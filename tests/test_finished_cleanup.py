@@ -8,6 +8,7 @@ that drives the shipped adapter over a throwaway Repository.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from threading import Event
@@ -67,10 +68,11 @@ from dashpot.repository.cleanup.finished_worktrees import (
 from dashpot.repository.cleanup.targets import FinishedVerdict, SubagentListing
 from dashpot.ui import launch
 from dashpot.ui.app import DashpotApp, current_screen
-from dashpot.ui.cleanup_view import CleanupChoice
+from dashpot.ui.cleanup_view import CleanupChoice, elsewhere_warning
 from dashpot.ui.finished_view import (
     FinishedRemovalScreen,
     FinishedWorktreesScreen,
+    FinishedWorktreeView,
     unfetched_hint,
 )
 from dashpot.ui.legend import LegendScreen
@@ -81,6 +83,7 @@ from helpers import scan_of, wait_until
 from test_dashboard_cleanup import (
     ANCHOR,
     ATTACHED,
+    ELSEWHERE,
     PROJECT,
     REMOTE,
     TIP,
@@ -264,6 +267,43 @@ async def test_one_confirmation_removes_exactly_what_is_left_selected() -> None:
 
         await pilot.press("enter")
         await wait_until(lambda: current_screen(app) is app.dashboard)
+
+
+@pytest.mark.asyncio
+async def test_a_selected_branch_at_a_remote_names_its_push_destination() -> None:
+    worktree = finished_worktree("one")
+    tree, branch, _blocked = worktree.preview.targets
+    shown = worktree.preview.model_copy(update={"targets": (tree, branch, ELSEWHERE)})
+    listed = FinishedWorktreeList(
+        (
+            replace(worktree, preview=shown),
+            replace(
+                worktree,
+                preview=shown,
+                selected=(*worktree.selected, ELSEWHERE.identity),
+            ),
+        )
+    )
+    app = dashboard_app(
+        SequenceCollector(SNAPSHOT),
+        refresh_seconds=0,
+        finished_cleaner=FakeFinishedCleaner(listed),
+    )
+
+    async with app.run_test(size=(80, 50)) as pilot:
+        screen = await open_list(app, pilot)
+        kept, gone = screen.query(FinishedWorktreeView)
+
+        # A Branch that is kept goes nowhere.
+        assert not kept.query(".cleanup-warning")
+        (warning,) = gone.query(".cleanup-warning").results(Static)
+        assert str(warning.render()) == elsewhere_warning(ELSEWHERE)
+        lines = [str(one.render()) for one in gone.query(".cleanup-summary")]
+        destination = f"Push destination: {ELSEWHERE.push_destination}"
+        assert lines[0].endswith(f"\n{destination}")
+        assert destination not in str(
+            kept.query(".cleanup-summary").first(Static).render()
+        )
 
 
 @pytest.mark.asyncio

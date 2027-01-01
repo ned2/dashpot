@@ -1467,10 +1467,20 @@ lease being the Remote-Tracking Branch's tip as of the last fetch, before any
 local deletion; it needs the canonical fetch mapping and exactly one push URL,
 honours the pre-push hook, and never fetches. Git rejects the push with `stale
 info` when the remote moved and when the Branch is already gone there, so that
-rejection is followed by one read-only `git ls-remote` to report `refused`
-(press `f`, or `git fetch --prune`, then confirm again) or `already-absent`
-(the stale Remote-Tracking Branch is pruned the same way); a successful delete
-push drops the Remote-Tracking Branch itself.
+rejection is followed by one `git push --dry-run`, which changes nothing, to
+report `refused` (press `f`, or `git fetch --prune`, then confirm again) or
+`already-absent` (the stale Remote-Tracking Branch is pruned the same way); a
+successful delete push drops the Remote-Tracking Branch itself.
+The preview names the URL that push goes to, the
+[Push Destination](docs/domain-language.md), and warns when it is not the URL
+the Branch was fetched from, as `pushurl` or `pushInsteadOf` can make it:
+check then that both are the same repository. If either URL changed since the
+preview, nothing is deleted and the revised preview is shown. A credential in
+a URL is never shown, and a change to it alone is not noticed. The command
+that recreates the Branch is `git push --no-follow-tags
+--recurse-submodules=no REMOTE <oid>:refs/heads/NAME`, which publishes nothing
+else whatever your Git configuration says
+([ADR 0281](docs/adr/0281-show-and-recheck-where-a-remote-branch-deletion-goes.md)).
 Neither command deletes the Integration Branch, a Branch checked out, being
 rebased (including one `rebase --update-refs` moves), or being bisected in
 any Worktree, as Git tells it, a
@@ -1495,7 +1505,8 @@ report (`kind`, `subject`, `anchor`, `dryRun`, `performed`, `changed`,
 listed when a Finished Worktree was removed, and the `preview`, whose
 `sub-agent` blockers carry `sessionId`, `harness`, `agents` and a
 [`listing`](docs/agent-sessions.md#what-a-sub-agent-blocker-says), and which
-carries `subAgentWarnings`, `finished` and `personDoubt` as `check` does). The exit
+carries `subAgentWarnings`, `finished` and `personDoubt` as `check` does, and
+whose targets at a remote carry `pushDestination` and `fetchedFrom`). The exit
 code is 0 only when every selected target was deleted or already absent.
 
 The created Worktree carries no harness. The installed Issue-work skill moves

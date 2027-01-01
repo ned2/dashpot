@@ -22,6 +22,7 @@ from ..core.model import (
     TargetRole,
 )
 from ..core.timestamps import utc_timestamp
+from ..core.urls import without_credentials
 from ..sessions.processes import ProcessLiveness
 from .refs import (
     LOCAL_REF_PREFIX,
@@ -308,7 +309,9 @@ def _observe_target(
                 code="target-checkout-unknown",
                 elapsed_ms=elapsed_ms,
             )
-        detail = result.stderr.strip() or f"exit {result.returncode}"
+        detail = (
+            without_credentials(result.stderr.strip()) or f"exit {result.returncode}"
+        )
         return _unavailable(
             record,
             role,

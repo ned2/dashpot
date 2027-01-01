@@ -39,6 +39,7 @@ from .cleanup_view import (
     SubagentBlockerView,
     TargetDetails,
     TargetFact,
+    elsewhere_warning,
     ignored_description,
     remote_branch_name,
     target_facts,
@@ -78,6 +79,11 @@ def consequence_lines(worktree: FinishedWorktree) -> list[str]:
     lines: list[str] = []
     if gone:
         lines.append(f"Deletes {' and '.join(map(_branch_label, gone))}.")
+    lines.extend(
+        f"Push destination: {target.push_destination}"
+        for target in gone
+        if target.push_destination is not None
+    )
     for target in kept:
         reason = f": {target.blockers[0].detail}" if target.blockers else "."
         lines.append(f"Keeps {_branch_label(target)}{reason}")
@@ -124,6 +130,11 @@ class FinishedWorktreeView(Vertical):
             markup=False,
             classes="cleanup-summary",
         )
+        for target in self.worktree.preview.targets:
+            if target.identity in self.worktree.selected and (
+                elsewhere := elsewhere_warning(target)
+            ):
+                yield Static(elsewhere, markup=False, classes="cleanup-warning")
         with Collapsible(title="Details"):
             yield TargetDetails(worktree_facts(self.worktree, datetime.now(UTC)))
 

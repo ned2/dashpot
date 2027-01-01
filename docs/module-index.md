@@ -132,6 +132,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Cleanup | [`repository/cleanup/__init__.py`](../src/dashpot/repository/cleanup/__init__.py) | The Cleanup seam the CLI, serialization and dashboard import. |
 | | [`repository/cleanup/targets.py`](../src/dashpot/repository/cleanup/targets.py) | Cleanup requests, targets, blockers and preview evidence. |
 | | [`repository/cleanup/preview.py`](../src/dashpot/repository/cleanup/preview.py) | Inspects Cleanup targets without mutating their Repository. |
+| | [`repository/cleanup/destination.py`](../src/dashpot/repository/cleanup/destination.py) | Tells which repository a push to a remote reaches, and spells pushes of one Branch. |
 | | [`repository/cleanup/obstacles.py`](../src/dashpot/repository/cleanup/obstacles.py) | Assesses each thing that obstructs removing a Worktree or deleting its Branch. |
 | | [`repository/cleanup/assessment.py`](../src/dashpot/repository/cleanup/assessment.py) | Assesses removing one Worktree: the one verdict the preview and `worktree check` share. |
 | | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers with their own sub-agents, and its unassigned ones. |
@@ -302,6 +303,7 @@ holds the design they implement.
 | Interruptible Command | [`core/commands.py`](../src/dashpot/core/commands.py) | Runs one external command to completion through a replaceable runner that a dashboard's exit can interrupt, without the inherited variables that would choose another Repository for Git. |
 | tmux | [`core/tmux.py`](../src/dashpot/core/tmux.py) | Asks the tmux server Dashpot runs inside, finds the client showing the dashboard, and escapes outside text for it. |
 | Git | [`core/git.py`](../src/dashpot/core/git.py) | The one Git adapter for a Repository Anchor, and the runners and timeouts every Git command uses. |
+| URLs a person reads | [`core/urls.py`](../src/dashpot/core/urls.py) | Takes the credential out of a remote's URL before anybody is shown it. |
 | Commands a person reads | [`core/shell.py`](../src/dashpot/core/shell.py) | Spells a command Dashpot shows a person so it survives a paste into a shell. |
 | Validating seams | [`core/pydantic.py`](../src/dashpot/core/pydantic.py) | The Pydantic bases and annotated types for every validating seam. |
 | | [`core/json_records.py`](../src/dashpot/core/json_records.py) | Reads strings out of untrusted hook inputs and records. |

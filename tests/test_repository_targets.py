@@ -322,6 +322,26 @@ def test_an_ordinary_checkout_git_cannot_read_keeps_gits_own_reason(
     assert "index file" in diagnostic.message
 
 
+def test_a_checkouts_diagnostic_never_holds_a_credential(tmp_path: Path) -> None:
+    root = init_repository(tmp_path / "root").resolve()
+
+    def refusing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if args[1] == "status":
+            return CommandResult(
+                list(args), 128, "", "fatal: bad 'https://a:s3cr3t@host/'\n"
+            )
+        return run_command(args, cwd, timeout)
+
+    (main,) = observe_observation_targets(
+        [root], git=Git(root, runner=refusing)
+    ).targets
+
+    (diagnostic,) = main.diagnostics
+    assert diagnostic.message == (
+        "Cannot inspect Observation Target: fatal: bad 'https://host/'"
+    )
+
+
 def test_each_of_two_checkouts_sharing_a_git_directory_is_observed(
     tmp_path: Path,
 ) -> None:

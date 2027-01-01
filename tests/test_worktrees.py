@@ -1175,6 +1175,25 @@ def test_a_branch_the_rollback_cannot_delete_names_a_quoted_command(
     assert branch in local_branches(root)
 
 
+def test_a_failed_creation_never_shows_a_credential(tmp_path: Path) -> None:
+    root = sim(tmp_path)
+
+    def refusing(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        if list(args[:3]) in (["git", "worktree", "add"], ["git", "branch", "-D"]):
+            return CommandResult(
+                list(args), 128, "", f"fatal: {args[1]} 'https://a:s3cr3t@host/'\n"
+            )
+        return run_command(args, cwd, timeout)
+
+    with pytest.raises(WorktreeCreateError) as failure:
+        create(root, branch="feat", git_adapter=Git(root, runner=refusing))
+
+    message = str(failure.value)
+    assert "failed: fatal: worktree 'https://host/'" in message
+    assert "could not be removed: fatal: branch 'https://host/'" in message
+    assert "s3cr3t" not in message
+
+
 def test_an_unplanned_worktree_names_quoted_inspection_and_removal(
     tmp_path: Path,
 ) -> None:

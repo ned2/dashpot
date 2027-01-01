@@ -108,7 +108,7 @@ def test_finished_issue_whose_branch_the_forge_deleted_after_a_squash(
     assert "refs/heads/66-finished" not in refs(root)
 
     # The Remote-Tracking Branch still stands for a Branch that is gone: the
-    # leased delete push is rejected, and one read-only ls-remote says why.
+    # leased delete push is rejected, and one dry-run push says why.
     remote_preview_request = BranchCleanupRequest(root, "66-finished")
     remote_preview = ADAPTER.inspect(remote_preview_request, protected=(root,))
     remote = target(remote_preview, "remote-branch")
