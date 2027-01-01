@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import uuid
 from contextlib import suppress
 from pathlib import Path
@@ -68,8 +69,9 @@ def initialize_project(
         raise InitError("dashpot init must run inside a Git repository") from exc
     adapter = adapter.at(root)
     config_path = root / PROJECT_CONFIG_PATH
-    if config_path.is_file():
-        raise InitError(f"already configured: {config_path}")
+    # Asked again by the write: this one only spares a request to GitHub.
+    if os.path.isfile(config_path):
+        raise _already_configured(config_path)
     declared: dict[str, object] = {}
     issues_checkout = root
     if markdown_path is not None:
@@ -120,17 +122,7 @@ def initialize_project(
     # Only the fields init chose are written: a default the loader supplies,
     # such as the retired ``reconciliationSeconds``, stays out of the file.
     text = config.model_dump_json(by_alias=True, exclude_unset=True, indent=2)
-    try:
-        config_path.parent.mkdir(exist_ok=True)
-        config_path.write_text(text + "\n", encoding="utf-8")
-    except OSError as exc:
-        # A write that failed part-way must not leave a file a second run
-        # would take for a configuration; none was there before it.
-        with suppress(OSError):
-            config_path.unlink(missing_ok=True)
-        raise InitError(
-            f"cannot write Project configuration {config_path}: {failure_text(exc)}"
-        ) from exc
+    _create_configuration(config_path, text + "\n")
     messages = [f"created {config_path}"]
     elsewhere = f" in {issues_checkout}" if issues_checkout != root else ""
     if elsewhere:
@@ -149,6 +141,48 @@ def initialize_project(
     if markdown_path is not None and pull_requests is None:
         messages.append(PULL_REQUEST_SOURCE_HINT)
     return messages
+
+
+def _create_configuration(path: Path, text: str) -> None:
+    """Create the Project configuration, or refuse and leave what is there alone.
+
+    Exclusive creation lets one of two runs at once succeed, and neither
+    replaces a file nor follows a symbolic link. A write that fails part-way
+    removes the file this run created, which a second run would otherwise take
+    for a configuration.
+    """
+    try:
+        path.parent.mkdir(exist_ok=True)
+    except OSError as exc:
+        raise _cannot_write(path, failure_text(exc)) from exc
+    try:
+        stream = path.open("x", encoding="utf-8")
+    except FileExistsError as exc:
+        if os.path.isfile(path):
+            raise _already_configured(path) from exc
+        raise _cannot_write(
+            path,
+            "it is a symbolic link that leads to no readable file"
+            if path.is_symlink()
+            else "what is there is not a file",
+        ) from exc
+    except OSError as exc:
+        raise _cannot_write(path, failure_text(exc)) from exc
+    try:
+        with stream:
+            stream.write(text)
+    except OSError as exc:
+        with suppress(OSError):
+            path.unlink(missing_ok=True)
+        raise _cannot_write(path, failure_text(exc)) from exc
+
+
+def _already_configured(path: Path) -> InitError:
+    return InitError(f"already configured: {path}")
+
+
+def _cannot_write(path: Path, reason: str) -> InitError:
+    return InitError(f"cannot write Project configuration {path}: {reason}")
 
 
 def _check_pull_requests(reference: str, markdown_path: str | None) -> None:

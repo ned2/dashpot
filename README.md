@@ -1128,7 +1128,9 @@ The last also declares the GitHub repository the Project's
 [Pull Requests](#pull-requests-of-a-local-markdown-project) are in. `init` does
 not create the Markdown directory, and says so when it does not exist yet.
 
-`dashpot init` never overwrites an existing configuration, and running
+`dashpot init` never overwrites an existing configuration, not even one that
+another `dashpot init` writes while it runs, and never writes through a symbolic
+link in its place. Running
 `dashpot` in an unconfigured repository never writes anything; it reports how
 to proceed.
 
