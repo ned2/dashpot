@@ -95,6 +95,7 @@ from .messages import (
     FinishedRemovalEnded,
     FinishedWorktreeRemoved,
     FinishedWorktreesFound,
+    HarnessesChecked,
     IdentitiesFinished,
     ObservationFinished,
     ObservationTrigger,
@@ -388,6 +389,7 @@ class DashboardScreen(PeerScreen):
             self.dashpot.queries.navigation,
             dark=self.app.current_theme.dark,
             now=datetime.now(UTC),
+            any_harness_integrated=self.dashpot.any_harness_integrated,
         )
         for spec in DASHBOARD_PANE_SPECS:
             self.list_pane(spec.pane_id).show(spec.rows(context))
@@ -943,6 +945,7 @@ class DashpotApp(App[None]):
         finished_cleaner: FinishedCleanupAdapter | None = None,
         launcher_configuration: LauncherConfiguration | None = None,
         pane_shower: PaneShower | None = None,
+        harness_check: Callable[[], bool | None] | None = None,
         reviewer: ChangeReviewer | None = None,
         event_log: EventLog | None = None,
         rate_limit: LatestRateLimit | None = None,
@@ -988,6 +991,11 @@ class DashpotApp(App[None]):
         # ``event-log-large`` while the Event Log directory is past its size.
         self.event_log_size_diagnostics: tuple[Diagnostic, ...] = ()
         self.measuring_event_log = False
+        # Whether any harness is integrated, as the last check found it; None
+        # until one lands, where it could not be told, or without a check.
+        self.harness_check = harness_check
+        self.any_harness_integrated: bool | None = None
+        self.checking_harnesses = False
         # The loop a pool thread's write failure is reported to, once running.
         self.main_loop: asyncio.AbstractEventLoop | None = None
         self.event_log.on_write_failure = self.event_log_write_failed
@@ -1412,6 +1420,34 @@ class DashpotApp(App[None]):
         if not self.closing:
             self.update_diagnostics()
 
+    def check_harnesses(self) -> None:
+        """Ask off the loop whether any harness is integrated, unless already asking."""
+        if self.harness_check is None or self.checking_harnesses:
+            return
+        self.checking_harnesses = True
+        self.run_off_loop(
+            "check harness integrations",
+            "harness-check",
+            self.harness_check,
+            HarnessesChecked,
+        )
+
+    def on_harnesses_checked(self, message: HarnessesChecked) -> None:
+        self.finish_harness_check(message)
+
+    def finish_harness_check(self, message: HarnessesChecked) -> None:
+        """Keep the check's answer, and re-list the panes when it changed.
+
+        A check that failed could not tell, which the Sessions pane does not
+        report as no harness being integrated.
+        """
+        self.checking_harnesses = False
+        if message.integrated is self.any_harness_integrated:
+            return
+        self.any_harness_integrated = message.integrated
+        if self.store.has_observations and self.dashboard in self.mounted_peers():
+            self.dashboard.reconcile_list_panes()
+
     def forward_runtime_event(self, line: str) -> None:
         """Show a recorded Runtime Event in Textual's console while one is attached."""
         devtools = self.devtools
@@ -1660,6 +1696,10 @@ class DashpotApp(App[None]):
             self.refresh_queries(restart=False, refresh=refresh, keys=local)
         refresh.seal()
         self.measure_event_log()
+        # Until one is integrated, the pane tells the person to do it, so it
+        # notices by itself that they have.
+        if self.any_harness_integrated is False:
+            self.check_harnesses()
         if not self.closing and isinstance(
             screen := current_screen(self), RuntimeScreen
         ):
@@ -1767,6 +1807,7 @@ class DashpotApp(App[None]):
         self.refresh_queries(restart=trigger == "manual", refresh=refresh)
         refresh.seal()
         self.measure_event_log()
+        self.check_harnesses()
 
     def refresh_queries(
         self,

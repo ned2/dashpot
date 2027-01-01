@@ -60,12 +60,17 @@ from .worktree_table import WorktreeTable
 
 @dataclass(frozen=True, slots=True)
 class PaneContext:
-    """Hold what one list-pane refresh reads: store, navigation, theme, time."""
+    """Hold what one list-pane refresh reads: store, navigation, theme, time.
+
+    ``any_harness_integrated`` is the last check's answer, ``None`` when it
+    could not be told or was never asked.
+    """
 
     store: PagedObservationStore
     navigation: Mapping[ResourceKind, PageNavigation]
     dark: bool
     now: datetime
+    any_harness_integrated: bool | None = None
 
 
 class PaneRowsSource(Protocol):
@@ -112,6 +117,13 @@ class PaneSpec:
     related_columns: frozenset[str] = frozenset()
 
 
+# Said of what was found, since the harness may run with a configuration
+# directory the dashboard's own environment does not name.
+NO_INTEGRATED_HARNESS = (
+    "no integrated harness found: run dashpot integrate <harness> to see sessions"
+)
+
+
 def session_pane_rows(context: PaneContext) -> PaneRows:
     """List every active Agent Session and, under a Lead, its assigned Workers."""
     sessions = context.store.query_sessions()
@@ -136,6 +148,10 @@ def session_pane_rows(context: PaneContext) -> PaneRows:
             ),
         ),
         columns=session_columns(sessions),
+        # Shown only while no session is listed.
+        empty_message=(
+            NO_INTEGRATED_HARNESS if context.any_harness_integrated is False else None
+        ),
         title_summary=sessions_summary(sessions.rows),
         records=records,
     )

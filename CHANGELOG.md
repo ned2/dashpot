@@ -36,6 +36,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   for GitHub's rate limit. `dashpot init --markdown` says when the directory
   does not exist yet, and the `dashpot-execute-issues` skill stops when the
   Project's Issues are not on GitHub.
+- Learn from an empty Sessions pane that no harness is integrated. Where it
+  finds none, the pane says `no integrated harness found` and names `dashpot
+  integrate <harness>`, instead of `no active sessions`.
 - Keep a Local Markdown Project's Issues on show when one of its files is bad.
   An open dashboard keeps the Issues and counts it last loaded, marked stale,
   where it used to empty the Issues pane, and the Diagnostic names the file even

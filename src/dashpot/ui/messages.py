@@ -158,6 +158,17 @@ class EventLogMeasured(Message):
 
 
 @dataclass(eq=False)
+class HarnessesChecked(Message):
+    """The harnesses' configuration was read for whether any is integrated.
+
+    ``integrated`` is None when that could not be told.
+    """
+
+    integrated: bool | None = None
+    error: str | None = None
+
+
+@dataclass(eq=False)
 class AttachmentProbed(Message):
     """The dashboard's tmux session was asked whether a client is attached.
 

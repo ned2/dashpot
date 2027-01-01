@@ -134,9 +134,10 @@ def check_dashboard(
     """Start the dashboard, switch to both Peer Screens and quit it.
 
     ``project`` is a Local Markdown Project with one Branch and one Issue. The
-    command gets ``home`` for its home directory, and no credentials.
+    command gets ``home``, with no harness integrated, for its home directory,
+    and no credentials.
     """
-    dashboard = ("BRANCHES · 1", "Fetch")
+    dashboard = ("BRANCHES · 1", "no integrated harness found", "Fetch")
     drive(
         [str(dashpot)],
         [
