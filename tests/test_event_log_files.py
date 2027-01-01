@@ -492,6 +492,41 @@ def test_an_unreadable_since_is_refused_as_usage(
     assert "is not a day" in " ".join(capsys.readouterr().err.split())
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["999999d", "17760000h", "9999999999d", "1" * 4301 + "m"],
+    ids=["days", "hours", "beyond a C int", "beyond Python's digits"],
+)
+def test_an_age_older_than_any_date_is_refused_as_usage(
+    capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    assert cli.main(["events", "--since", value]) == 2
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert output.err.startswith("dashpot: ") and output.err.count("\n") == 1
+    assert f"{value!r} reaches back before the earliest possible date" in output.err
+
+
+@pytest.mark.parametrize(
+    "value", ["0001-01-01T00:00:00+10:00", "9999-12-31T23:00:00-10:00"]
+)
+def test_an_instant_outside_the_utc_dates_is_refused_as_usage(
+    capsys: pytest.CaptureFixture[str], value: str
+) -> None:
+    assert cli.main(["events", "--since", value]) == 2
+
+    output = capsys.readouterr()
+    assert output.err.startswith("dashpot: ") and output.err.count("\n") == 1
+    assert f"{value!r} is outside the possible dates in UTC" in output.err
+
+
+def test_the_oldest_ages_and_instants_still_read_every_event() -> None:
+    assert cli_events.parse_since("99999d", MIDDAY) == MIDDAY - timedelta(days=99999)
+    assert cli_events.parse_since("0001-01-01") == datetime(1, 1, 1, tzinfo=UTC)
+    assert cli_events.parse_since("0001-01-01T00:00:00Z").year == 1
+
+
 def test_a_since_instant_without_an_offset_is_utc() -> None:
     assert cli_events.parse_since("2026-09-27T14:00:00") == datetime(
         2026, 9, 27, 14, tzinfo=UTC

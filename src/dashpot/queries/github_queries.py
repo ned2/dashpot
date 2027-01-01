@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Annotated, Any, override
@@ -141,36 +142,39 @@ def _on_search(error: Mapping[str, Any]) -> bool:
     return isinstance(path, list) and path[:1] == ["search"]
 
 
-def explicit_sort(query: str) -> bool:
-    """Recognize an unquoted sort qualifier without interpreting provider syntax."""
-    import re
+# What Dashpot reads literally in a search: a quoted value, in which a backslash
+# escapes, or an escaped character outside one. An escaped space still ends a
+# word. The quantifier is possessive, so an unclosed quote costs one pass.
+_LITERAL = re.compile(r'"(?:\\.|[^"\\])*+"|\\\S', re.DOTALL)
+# ASCII, since GitHub ends a word at no other whitespace, such as a no-break space.
+_SORT_QUALIFIER = re.compile(r"(?:^|[\s()])sort:", re.IGNORECASE | re.ASCII)
 
-    tokens = re.findall(r'"(?:\\.|[^"\\])*"|[^\s()]+', query)
-    return any(token.casefold().startswith("sort:") for token in tokens)
+
+def _mask_literals(query: str) -> str:
+    """Replace each literal with a word character, leaving the search's structure.
+
+    An unclosed quote or a trailing backslash is no literal, so it is left.
+    """
+    return _LITERAL.sub("_", query)
+
+
+def explicit_sort(query: str) -> bool:
+    """Whether a ``sort:`` starts a word of the search outside quotes."""
+    return _SORT_QUALIFIER.search(_mask_literals(query)) is not None
 
 
 def validate_grouping(text: str) -> None:
     """Keep the submitted expression inside the Repository scope wrapper."""
+    structure = _mask_literals(text)
     depth = 0
-    quote: str | None = None
-    escaped = False
-    for character in text:
-        if escaped:
-            escaped = False
-        elif character == "\\":
-            escaped = True
-        elif quote is not None:
-            if character == quote:
-                quote = None
-        elif character == '"':
-            quote = character
-        elif character == "(":
+    for character in structure:
+        if character == "(":
             depth += 1
         elif character == ")":
             depth -= 1
             if depth < 0:
                 break
-    if depth != 0 or quote is not None or escaped:
+    if depth != 0 or '"' in structure or structure.endswith("\\"):
         raise GitHubRequestError(
             "github-search-syntax",
             "Close every quote and parenthesis before submitting the search",

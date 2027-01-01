@@ -184,6 +184,13 @@ def test_quoted_parentheses_and_apostrophes_stay_literal_in_scope_validation(que
     validate_grouping(query)
 
 
+def test_a_long_unclosed_quote_is_refused_without_backtracking():
+    # A pattern that backtracks over these never finishes.
+    for text in ('"' + "a\\b" * 100_000, '"' + '\\"' * 100_000, '(a "b' * 99_999):
+        with pytest.raises(GitHubRequestError):
+            validate_grouping(text)
+
+
 def test_missing_page_profile_rejects_page_atomically(tmp_path):
     source, _ = github(
         tmp_path, context(), search(hit(1), hit(2)), batch(node(1), None)
@@ -1065,6 +1072,52 @@ def test_column_ordering_becomes_the_search_sort_qualifier(tmp_path):
     refused = source.query_page(QueryRequest(ordering="title:asc")).page
     assert "no exact GitHub source ordering" in refused.diagnostics[0].message
     assert len(runner.calls) == 2
+
+
+# GitHub orders by the first ``sort:`` that starts a word outside quotes, as
+# searches of these forms showed on 2027-01-02.
+@pytest.mark.parametrize(
+    ("query", "sorted_by_query"),
+    [
+        ('label:"needs sort: review"', False),
+        ('label:"a (sort:b)"', False),
+        ('"needs sort: x"', False),
+        (r'label:"a \" sort:created-asc b"', False),
+        ('label:"a"sort:created-asc', False),
+        ("-sort:created-asc", False),
+        ("label:bug\N{NO-BREAK SPACE}sort:created-asc", False),
+        ("", False),
+        ("sort:created-asc", True),
+        ('sort:"created-asc"', True),
+        ('label:"needs review" sort:created-asc', True),
+        ('milestone:"v1 (beta)" sort:created-asc label:"needs review"', True),
+        ('label:"v1 " sort:created-asc label:"needs review"', True),
+        (r'label:"a \" b" sort:created-asc', True),
+        ("(sort:created-asc label:bug)", True),
+        ("(label:bug OR label:docs) sort:created-asc", True),
+        # A backslash outside quotes does not join the next word to this one.
+        ("label:bug\\ sort:created-asc", True),
+    ],
+)
+def test_only_a_sort_that_starts_a_word_outside_quotes_owns_the_ordering(
+    tmp_path, query, sorted_by_query
+):
+    source, runner = github(tmp_path, context(), search())
+    request = QueryRequest(query=query, state="all", ordering="last_action:desc")
+
+    page = source.query_page(request).page
+
+    assert page.status == "fresh", page.diagnostics
+    sent = "searchQuery=repo:ned2/dashpot is:issue"
+    if query:
+        sent += f" ({query})"
+    if not sorted_by_query:
+        sent += " sort:updated-desc"
+    assert sent in runner.calls[1][0]
+    assert page.effective_ordering == (
+        "query" if sorted_by_query else "last_action:desc"
+    )
+    assert source.supports_sort(request, "last_action") is not sorted_by_query
 
 
 def test_ready_searches_open_issues_github_does_not_count_as_blocked(tmp_path):

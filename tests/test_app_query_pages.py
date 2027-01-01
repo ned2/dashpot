@@ -25,6 +25,7 @@ from app_harness import (
     issue,
     legend_keys_text,
     show_query_peer,
+    toasts,
     workspace_snapshot,
 )
 from dashpot.composition import create_query_sources
@@ -42,7 +43,7 @@ from dashpot.ui.legend import LegendScreen
 from factories import agent_run
 from helpers import required, snapshot_of, wait_until
 from test_app_attendance import Clock
-from test_query_pages import markdown
+from test_query_pages import context, github, markdown, search
 
 
 class LocalOnlyCollector:
@@ -712,3 +713,52 @@ async def test_bound_issues_on_github_resolve_on_a_local_tick_only_when_they_cha
         )
         await local_tick(app, observed)
         assert resolved[2:] == [("I_1", "I_2")]
+
+
+@pytest.mark.asyncio
+async def test_headers_keep_sorting_a_github_search_whose_quoted_value_says_sort(
+    tmp_path,
+):
+    app = application(tmp_path)
+    source, runner = github(tmp_path, context(), search(), search(), search())
+    app.queries.sources["issues"] = source
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        screen = await show_query_peer(app, pilot)
+        label = screen.issue_table_controller.column_label
+
+        app.submit_page("issues", query='label:"needs sort: review"', state="all")
+        await wait_until(lambda: not app.queries.busy)
+        screen.order_issues_by("last_action")
+        await wait_until(lambda: not app.queries.busy)
+
+        sent = (
+            "searchQuery=repo:ned2/dashpot is:issue "
+            '(label:"needs sort: review") sort:updated-asc'
+        )
+        assert sent in runner.calls[-1][0]
+        assert label("last_action").plain == "LAST ACTION ↑"
+        assert not toasts(app)
+
+
+@pytest.mark.asyncio
+async def test_headers_leave_the_order_to_a_github_search_with_its_own_sort(tmp_path):
+    query = 'milestone:"v1 (beta)" sort:created-asc label:"needs review"'
+    app = application(tmp_path)
+    source, runner = github(tmp_path, context(), search(), search())
+    app.queries.sources["issues"] = source
+    async with app.run_test(size=(150, 55)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        screen = await show_query_peer(app, pilot)
+
+        app.submit_page("issues", query=query, state="all")
+        await wait_until(lambda: not app.queries.busy)
+        screen.order_issues_by("last_action")
+        await pilot.pause()
+
+        sent = f"searchQuery=repo:ned2/dashpot is:issue ({query})"
+        assert sent in runner.calls[-1][0]
+        assert len(runner.calls) == 3
+        label = screen.issue_table_controller.column_label
+        assert label("last_action").plain == "LAST ACTION"
+        assert toasts(app) == ["This column cannot order the submitted source query"]
