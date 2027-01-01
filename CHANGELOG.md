@@ -832,6 +832,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `true`. `remote never fetched` now means that Git has no record of a fetch.
 - See a shallow clone's `INTEGRATED` answers change as soon as you fetch the
   history it lacked. An open dashboard kept the old ones until a Branch moved.
+- Combine a GitHub search that quotes a value with a column sort. A `sort:`
+  inside the quotes, as in `label:"needs sort: review"`, no longer stops the
+  Issue headers from sorting, and one typed after a value such as
+  `milestone:"v1 (beta)"` is no longer missed, which left a header claiming an
+  order the rows did not have.
+- Read one line, not a traceback, when `dashpot events --since` is given an age
+  or an instant outside the possible dates, or a command is given an Issue Number
+  of thousands of digits. A number of more than 18 digits matches no Issue.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
