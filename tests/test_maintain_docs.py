@@ -488,7 +488,7 @@ def test_a_tracked_python_path_argument_is_checked(
     monkeypatch.setattr(maintain_docs, "tracked_markdown_files", list)
     monkeypatch.setattr(maintain_docs, "tracked_python_files", lambda: [module])
     monkeypatch.setattr(maintain_docs, "check_adr_index", lambda paths: [])
-    monkeypatch.setattr(maintain_docs, "check_code_map", lambda shipped: [])
+    monkeypatch.setattr(maintain_docs, "check_module_index", lambda shipped: [])
     monkeypatch.setattr(maintain_docs, "tracked_package_files", list)
 
     assert maintain_docs.main([str(module)]) == 1
@@ -1363,58 +1363,58 @@ def ship(root: Path, *names: str, body: str = '"""A module."""\n') -> list[str]:
     return [f"src/dashpot/{name}" for name in names]
 
 
-def check_map(
+def check_listing(
     monkeypatch: pytest.MonkeyPatch, root: Path, shipped: list[str], body: str
 ) -> list[str]:
-    """Run the code map gate over a disposable map and package."""
+    """Run the module index gate over a disposable index and package."""
     monkeypatch.setattr(maintain_docs, "PROJECT_ROOT", root)
-    write_document(root, "docs/code-map.md", body)
-    return [problem.render() for problem in maintain_docs.check_code_map(shipped)]
+    write_document(root, "docs/module-index.md", body)
+    return [problem.render() for problem in maintain_docs.check_module_index(shipped)]
 
 
-def test_a_code_map_listing_every_shipped_module_passes(
+def test_a_module_index_listing_every_shipped_module_passes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A link is resolved as the link gate resolves it; links leaving the package do not count."""
     shipped = ship(tmp_path, "hook.py", "core/git.py")
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch,
         tmp_path,
         shipped,
         "| [`hook.py`](../src/dashpot/hook.py) | Publish. |\n"
         "| [`core/git.py`](../src/dashpot/core/../core/git%2Epy?plain=1#L1) | Run Git. |\n"
         "See [the design](design.md) and [AGENTS.md](../AGENTS.md#code-conventions).\n"
-        "[Upstream](https://example.invalid/src/dashpot/gone.py) and [up](#code-map).\n",
+        "[Upstream](https://example.invalid/src/dashpot/gone.py) and [up](#module-index).\n",
     )
 
     assert messages == []
 
 
-def test_a_shipped_module_the_code_map_leaves_out_fails(
+def test_a_shipped_module_the_module_index_leaves_out_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """A new module has to be placed under its concept in the change that adds it."""
     shipped = ship(tmp_path, "hook.py", "core/git.py")
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch, tmp_path, shipped, "[`hook.py`](../src/dashpot/hook.py)\n"
     )
 
     assert messages == [
-        "docs/code-map.md:1: does not list src/dashpot/core/git.py; "
+        "docs/module-index.md:1: does not list src/dashpot/core/git.py; "
         "add it under the concept it serves"
     ]
 
 
-def test_a_code_map_link_to_a_module_not_shipped_fails(
+def test_a_module_index_link_to_a_module_not_shipped_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """A removed module must not linger on the map, even while its file is on disk."""
+    """A removed module must not linger in the index, even while its file is on disk."""
     shipped = ship(tmp_path, "hook.py")
     write_document(tmp_path, "src/dashpot/untracked.py", "")
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch,
         tmp_path,
         shipped,
@@ -1424,9 +1424,9 @@ def test_a_code_map_link_to_a_module_not_shipped_fails(
     )
 
     assert messages == [
-        "docs/code-map.md:3: links src/dashpot/gone.py, "
+        "docs/module-index.md:3: links src/dashpot/gone.py, "
         "which the package does not ship",
-        "docs/code-map.md:4: links src/dashpot/untracked.py, "
+        "docs/module-index.md:4: links src/dashpot/untracked.py, "
         "which the package does not ship",
     ]
 
@@ -1439,10 +1439,10 @@ def test_only_an_initializer_with_content_needs_listing(
         tmp_path, "cleanup/__init__.py", body="from .perform import run as run\n"
     )
 
-    messages = check_map(monkeypatch, tmp_path, shipped, "# Code map\n")
+    messages = check_listing(monkeypatch, tmp_path, shipped, "# Module index\n")
 
     assert messages == [
-        "docs/code-map.md:1: does not list src/dashpot/cleanup/__init__.py; "
+        "docs/module-index.md:1: does not list src/dashpot/cleanup/__init__.py; "
         "add it under the concept it serves"
     ]
 
@@ -1458,7 +1458,7 @@ def test_a_directory_lists_its_assets_but_never_its_modules(
         "sessions/work.py",
     )
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch,
         tmp_path,
         shipped,
@@ -1467,7 +1467,7 @@ def test_a_directory_lists_its_assets_but_never_its_modules(
     )
 
     assert messages == [
-        "docs/code-map.md:1: does not list src/dashpot/sessions/work.py; "
+        "docs/module-index.md:1: does not list src/dashpot/sessions/work.py; "
         "add it under the concept it serves"
     ]
 
@@ -1475,10 +1475,10 @@ def test_a_directory_lists_its_assets_but_never_its_modules(
 def test_links_in_code_do_not_list_a_module(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The map is read the way the link gate reads it, so an example is not an entry."""
+    """The index is read the way the link gate reads it, so an example is not an entry."""
     shipped = ship(tmp_path, "hook.py")
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch,
         tmp_path,
         shipped,
@@ -1486,7 +1486,7 @@ def test_links_in_code_do_not_list_a_module(
     )
 
     assert messages == [
-        "docs/code-map.md:1: does not list src/dashpot/hook.py; "
+        "docs/module-index.md:1: does not list src/dashpot/hook.py; "
         "add it under the concept it serves"
     ]
 
@@ -1497,7 +1497,7 @@ def test_a_commented_out_listing_does_not_list_a_module(
     """A link no reader sees lists nothing, and a stale one in a comment is no failure."""
     shipped = ship(tmp_path, "hook.py")
 
-    messages = check_map(
+    messages = check_listing(
         monkeypatch,
         tmp_path,
         shipped,
@@ -1506,26 +1506,26 @@ def test_a_commented_out_listing_does_not_list_a_module(
     )
 
     assert messages == [
-        "docs/code-map.md:1: does not list src/dashpot/hook.py; "
+        "docs/module-index.md:1: does not list src/dashpot/hook.py; "
         "add it under the concept it serves"
     ]
 
 
-def test_a_missing_code_map_fails(
+def test_a_missing_module_index_fails(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """With no map at all, every shipped module is unlisted; the gate says why once."""
+    """With no module index at all, every shipped module is unlisted; the gate says why once."""
     monkeypatch.setattr(maintain_docs, "PROJECT_ROOT", tmp_path)
 
-    problems = maintain_docs.check_code_map(ship(tmp_path, "hook.py"))
+    problems = maintain_docs.check_module_index(ship(tmp_path, "hook.py"))
 
     assert [problem.render() for problem in problems] == [
-        "docs/code-map.md:1: the code map is missing"
+        "docs/module-index.md:1: the module index is missing"
     ]
 
 
 def test_the_shipped_files_are_what_git_tracks_in_the_package() -> None:
-    """The map covers what the wheel ships, which is every tracked package file."""
+    """The module index covers what the wheel ships, which is every tracked package file."""
     shipped = maintain_docs.tracked_package_files()
 
     assert "src/dashpot/hook.py" in shipped
@@ -1535,5 +1535,5 @@ def test_the_shipped_files_are_what_git_tracks_in_the_package() -> None:
 
 
 def test_the_repository_documents_pass_every_gate() -> None:
-    """Guard the real tree, so a stale link, status, ADR number, index or code map fails here too."""
+    """Guard the real tree, so a stale link, status, ADR number, generated index or module index fails here too."""
     assert maintain_docs.main([]) == 0

@@ -10,7 +10,7 @@ the interface they describe: they target Textual 8.2.8, the pinned version, and
 are updated when the dashboard's shape changes. They are implementation
 guidance, not a claim that Textual is permanently locked in.
 
-The [code map](code-map.md) places all Textual rendering and runners under
+The [module index](module-index.md) places all Textual rendering and runners under
 `ui/`. Query read models and stores live under `observation/`; scheduling
 values live in `observation/keys.py`.
 The UI consumes these modules, never the reverse. `ui/app.py` loads the package

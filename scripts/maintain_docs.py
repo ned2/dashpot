@@ -12,24 +12,24 @@ The frontmatter gate requires every document under `docs/` to declare its
 what replaced or changed it, so a reader can tell a living document from a
 finished research note without reading it. The ADR numbering gate requires
 every ADR to carry a number no other ADR claims, so a bare "ADR NNNN" in
-prose or in a code comment still identifies one document. The index gate
-requires the committed ADR index, and the frontmatter and table of each kind
+prose or in a code comment still identifies one document. The generated
+index gate requires the committed ADR index, and the frontmatter and table of each kind
 index under `docs/` (research, spikes, reviews, proposals), to be what this
 script generates, so a new decision or document cannot be left out of its index and
-a changed title, `status` or `date` cannot leave a row behind. The code map
-gate requires the code map to link every module and asset the package ships,
-and nothing it does not ship, so a new module cannot be left off the map and
-a removed one cannot linger on it.
+a changed title, `status` or `date` cannot leave a row behind. The module index
+gate requires the module index to link every module and asset the package ships,
+and nothing it does not ship, so a new module cannot be left out of it and
+a removed one cannot linger in it.
 
-The indexes are generated rather than hand-maintained, because a
+The ADR index and the kind indexes are generated rather than hand-maintained, because a
 hand-maintained table of every document goes stale the moment someone adds
 one without touching it. A kind index keeps a hand-written introduction
 between its generated frontmatter and its generated table, which marker
 comments bound; the ADR index is generated whole. `--write-indexes`
-rewrites every index, and so does its older name `--write-adr-index`; the
+rewrites every generated index, and so does its older name `--write-adr-index`; the
 gate only reports that one needs rewriting. Because the generated parts are a
 function of the documents, a rebase conflict confined to them is resolved by
-rewriting them. The code map is checked
+rewriting them. The module index is checked
 rather than generated: the concept each module serves and its role are prose
 no script can write.
 
@@ -88,8 +88,8 @@ KIND_TABLE_END = "<!-- End of the generated table. -->"
 # the repository's scripts. Git's `*` matches across directories.
 PYTHON_PATHSPECS = ("src/*.py", "scripts/*.py")
 
-CODE_MAP_PATH = "docs/code-map.md"
-# Everything Git tracks here is in the wheel, so this is what the map covers.
+MODULE_INDEX_PATH = "docs/module-index.md"
+# Everything Git tracks here is in the wheel, so this is what the module index covers.
 PACKAGE_DIRECTORY = "src/dashpot"
 
 # What a `status:` may say. ADRs track a decision's standing; every other
@@ -969,8 +969,8 @@ def tracked_package_files() -> list[str]:
     return [name for name in completed.stdout.split("\0") if name]
 
 
-def code_map_links(text: str, path: Path) -> dict[str, int]:
-    """Map each package path the code map links, relative to the package, to its first line."""
+def module_index_links(text: str, path: Path) -> dict[str, int]:
+    """Map each package path the module index links, relative to the package, to its first line."""
     package = PROJECT_ROOT / PACKAGE_DIRECTORY
     linked: dict[str, int] = {}
     for target, offset in iter_link_targets(mask_code(text)):
@@ -989,7 +989,7 @@ def code_map_links(text: str, path: Path) -> dict[str, int]:
 
 
 def needs_listing(name: str) -> bool:
-    """Report whether the code map must list a shipped file at all.
+    """Report whether the module index must list a shipped file at all.
 
     A package initializer with nothing in it holds no code to find, so only
     one with any content, such as a seam it exports, is listed.
@@ -1001,7 +1001,7 @@ def needs_listing(name: str) -> bool:
 
 
 def is_listed(name: str, links: Collection[str]) -> bool:
-    """Report whether the code map's links cover one shipped file.
+    """Report whether the module index's links cover one shipped file.
 
     A Python module is listed only by its own path, so a link to its package
     never stands in for it. An asset may be listed by a directory holding it,
@@ -1014,18 +1014,18 @@ def is_listed(name: str, links: Collection[str]) -> bool:
     return any(parent.as_posix() in links for parent in PurePosixPath(name).parents)
 
 
-def check_code_map(shipped: Sequence[str]) -> list[Problem]:
-    """Require the code map to list every shipped module and asset, and nothing else.
+def check_module_index(shipped: Sequence[str]) -> list[Problem]:
+    """Require the module index to list every shipped module and asset, and nothing else.
 
     `shipped` holds repository-relative paths, as `git ls-files` prints them.
     A link to a file or directory the package does not ship is reported at
-    its line; a shipped file the map leaves out is reported against the map.
+    its line; a shipped file the index leaves out is reported against the index.
     """
-    path = PROJECT_ROOT / CODE_MAP_PATH
+    path = PROJECT_ROOT / MODULE_INDEX_PATH
     if not path.is_file():
-        return [Problem(CODE_MAP_PATH, 1, "the code map is missing")]
+        return [Problem(MODULE_INDEX_PATH, 1, "the module index is missing")]
     text = path.read_text(encoding="utf-8")
-    linked = code_map_links(text, path)
+    linked = module_index_links(text, path)
     files = {
         PurePosixPath(name).relative_to(PACKAGE_DIRECTORY).as_posix()
         for name in shipped
@@ -1038,7 +1038,7 @@ def check_code_map(shipped: Sequence[str]) -> list[Problem]:
     }
     problems = [
         Problem(
-            CODE_MAP_PATH,
+            MODULE_INDEX_PATH,
             line,
             f"links {PACKAGE_DIRECTORY}/{name}, which the package does not ship",
         )
@@ -1047,7 +1047,7 @@ def check_code_map(shipped: Sequence[str]) -> list[Problem]:
     ]
     problems.extend(
         Problem(
-            CODE_MAP_PATH,
+            MODULE_INDEX_PATH,
             1,
             f"does not list {PACKAGE_DIRECTORY}/{name}; "
             "add it under the concept it serves",
@@ -1122,8 +1122,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(problem.render(), file=sys.stderr)
         return 1 if unwritten else 0
 
-    # The numbering, index and code map gates read the whole tree: a selection
-    # can show neither a collision nor an omission from a file the caller did
+    # The numbering, generated index and module index gates read the whole tree:
+    # a selection can show neither a collision nor an omission from a file the caller did
     # not name.
     problems = (
         check_frontmatter(paths)
@@ -1131,7 +1131,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         + check_adr_numbers(tracked)
         + check_adr_index(tracked)
         + check_kind_indexes(tracked)
-        + check_code_map(tracked_package_files())
+        + check_module_index(tracked_package_files())
     )
     for problem in sorted(
         problems, key=lambda item: (item.path, item.line, item.message)

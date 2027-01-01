@@ -343,7 +343,7 @@ same in a file and in the command's output.
   reads, measures and removes the files afterwards, and
   [`core/event_log_index.py`](../src/dashpot/core/event_log_index.py) holds
   what it read for the Events tab to filter. The
-  [code map](code-map.md#runtime) lists them with the event models, the
+  [module index](module-index.md#runtime) lists them with the event models, the
   dashboard's recorders and the Runtime screen.
 - **No logging library.** Events are closed Pydantic models rendered to one
   line, so a small appender in Dashpot's own code writes them: no new

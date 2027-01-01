@@ -722,10 +722,10 @@ checkout:
   [documentation map](#documentation-map), requires each ADR's number to
   be its own, requires the [ADR index](docs/adr/README.md) and each `docs/`
   kind index to be what the script generates, and requires the
-  [code map](docs/code-map.md) to link every module and asset the package
-  ships; it always reads the whole document set, because a link resolves
+  [module index](docs/module-index.md) to link every module and asset the
+  package ships; it always reads the whole document set, because a link resolves
   against files the commit need not touch, and neither an ADR's number nor
-  the indexes' or the map's completeness is a property of one document.
+  an index's completeness is a property of one document.
   Then [`scripts/check_local_paths.py`](scripts/check_local_paths.py) refuses
   an absolute local path in the text files and gzipped traces committed: one
   under a home directory, unless that has a placeholder's name, or in a Claude
@@ -1590,7 +1590,7 @@ These `living` documents carry the detail this README points at:
   identity, and lifecycle, with source and experiment boundaries.
 - [`docs/design.md`](docs/design.md) describes how the pieces fit — the
   observation pipeline, the read model, and the seams beneath the interface.
-- [`docs/code-map.md`](docs/code-map.md) names the module that owns each
+- [`docs/module-index.md`](docs/module-index.md) names the module that owns each
   domain concept, with a line on each module's role, and lists every module
   and asset the package ships.
 - [`docs/observability-design.md`](docs/observability-design.md) records how
@@ -1705,8 +1705,8 @@ it also resolves a rebase conflict confined to them. `--write-adr-index` is
 its older name and does the same.
 
 `uv run python scripts/maintain_docs.py` enforces the frontmatter, every
-in-repo Markdown link, ADR numbering, the indexes' freshness, and the
-[code map](docs/code-map.md)'s coverage of every shipped module and asset,
+in-repo Markdown link, ADR numbering, the generated indexes' freshness, and the
+[module index](docs/module-index.md)'s coverage of every shipped module and asset,
 and runs as part of the [quality gates](#quality-gates).
 
 ## License

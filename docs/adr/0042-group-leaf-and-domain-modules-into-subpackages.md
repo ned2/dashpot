@@ -149,7 +149,7 @@ the application, and `serialization.py` owns published output.
 
 This ADR's module ownership table, which listed each package's modules, has
 been replaced by the living
-[code map](../code-map.md). The map places every shipped module and asset
+[module index](../module-index.md). The index places every shipped module and asset
 under the domain concept it serves, and `scripts/maintain_docs.py` fails while
 it leaves one out ([#560](https://github.com/ned2/dashpot/issues/560)); the
 table had drifted 23 modules behind the code with nothing to notice it.
