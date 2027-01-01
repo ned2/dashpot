@@ -8,8 +8,11 @@
 // it loads and the moves and turn ends it finds it missed, to the installed
 // Dashpot helper, one bounded subprocess per publication, and prepares every
 // shell so that only OpenCode's own step for a model's shell can give it a
-// session identity. Every decision about what a publication means is the
-// helper's. A failed publication never fails an OpenCode tool or prompt.
+// session identity. It also asks the helper, once for each session a server
+// takes up, whether the session's Agent Run was orphaned, and adds what the
+// helper answers to the session for its model to read. Every decision about
+// what a publication means is the helper's. A failed publication never fails an
+// OpenCode tool or prompt.
 //
 // One server sets up one instance of this plugin per OpenCode location, and
 // every instance receives every event of the whole server. The instances of
@@ -30,6 +33,9 @@ const METADATA_DEADLINE_MS = 500;
 const ROOT_QUEUE_WAIT_MS = 10000;
 // The admitted publications the last instance's cleanup lets finish first.
 const CLEANUP_DRAIN_MS = 1000;
+// How long a session's first prompt or tool call here waits to learn whether
+// its Agent Run was orphaned.
+const ORPHAN_WAIT_MS = 2000;
 const QUEUE_LIMIT = 16;
 const HELPER_LIMIT = 8;
 const PARENT_DEPTH_LIMIT = 8;
@@ -103,6 +109,11 @@ const registry = () => {
   // Each permission ask published and not known to be over, by its id: the
   // session that asks and the location whose asks it is one of.
   shared.asks ??= new Map();
+  // The question whether a session's run is orphaned, by the session it was
+  // asked about; null for a session seen to begin here, which needs none.
+  shared.orphanQuestions ??= new Map();
+  // When this server's process started, by the clock that dates its sessions.
+  shared.startedAt ??= Date.now() - process.uptime() * 1000;
   return shared;
 };
 
@@ -188,6 +199,13 @@ const invoke = async (shared, generation, request) => {
   });
 };
 
+// Whether no earlier process can have run a session: it was created after this
+// server started, and has no execution recorded. Another server with the same
+// database may have created it and run it since, and a clock set back may date
+// an older session so; but then OpenCode has recorded an execution of it.
+const beganHere = (shared, { time } = {}) =>
+  typeof time?.created === "number" && time.created >= shared.startedAt && time.busy == null && time.idle == null;
+
 // Read one session from OpenCode through any live instance, bounded: its
 // location and parent, `{missing: true}` only when OpenCode answers that it
 // has no such session, and null for anything else.
@@ -200,7 +218,8 @@ const read = async (shared, sessionID, milliseconds) => {
     const info = answer?.data ?? answer ?? null;
     if (info?.id !== sessionID) return null;
     const location = directoryOf(info.location);
-    return location ? { location, parentID: info.parentID ?? null } : null;
+    if (!location) return null;
+    return { location, parentID: info.parentID ?? null, reverting: Boolean(info.revert), fresh: beganHere(shared, info) };
   } catch (error) {
     return NOT_FOUND.has(error?._tag) || NOT_FOUND.has(error?.name) ? { missing: true } : null;
   }
@@ -225,6 +244,12 @@ const routeKnown = (shared, sessionID) => {
     known = shared.sessions.get(current);
   }
   return known && !known.parentID ? { root: current, known, location: known.doubted ? null : known.location } : null;
+};
+
+// Keep `tellOrphaned` from asking about a session again.
+const noteQuestion = (shared, sessionID, question) => {
+  shared.orphanQuestions.set(sessionID, question);
+  bounded(shared.orphanQuestions, SESSION_LIMIT);
 };
 
 // Publish a root's move that no live instance received, so that nothing
@@ -423,6 +448,8 @@ const admit = (shared, generation, event) => {
   let from = null;
   let to = null;
   let doubted = null;
+  // No earlier process ran a session that begins here.
+  if (event.type === "session.created" || event.type === "session.forked") noteQuestion(shared, sessionID, null);
   if (event.type === "session.created") {
     const location = directoryOf(event.location) ?? directoryOf(data.location);
     if (location) remember(shared, sessionID, location, data.parentID);
@@ -642,6 +669,51 @@ const settleAsks = async (shared, ctx, generation, location) => {
   await Promise.all(asked.map(settleOne));
 };
 
+// Tell a session that another server ran that its Agent Run is orphaned, where
+// the helper says so (ADR 0265). OpenCode awaits both hooks that call this: a
+// prompt's before it admits the prompt, and a finished tool call's before the
+// next model request. A turn that a restarted server resumed reaches only the
+// second. So the message is in the next request, and adding it starts none.
+// Each session is asked about once in this server, whatever comes of it, and
+// a failure leaves the session as it was. A hook that runs meanwhile waits for
+// the same question. An answer that comes too late is dropped: the session may
+// have taken its work up again by then.
+const tellOrphaned = (shared, ctx, generation, sessionID) => {
+  if (typeof ctx.session.synthetic !== "function") return null;
+  if (typeof sessionID !== "string" || !SESSION.test(sessionID)) return null;
+  if (shared.orphanQuestions.has(sessionID)) return shared.orphanQuestions.get(sessionID);
+  let waiting = true;
+  const tell = async () => {
+    const info = await read(shared, sessionID, METADATA_DEADLINE_MS);
+    if (info?.reverting) {
+      // OpenCode commits the undo once this hook is done, and would delete the
+      // message with what it undoes. A later prompt or tool call asks.
+      shared.orphanQuestions.delete(sessionID);
+      return;
+    }
+    // A child session is a Sub-agent, which holds no run of its own.
+    if (!info?.location || info.parentID || info.fresh || !waiting) return;
+    const session = { id: sessionID, root: sessionID, location: info.location };
+    const text = (await invoke(shared, generation, { kind: "orphaned", session }))?.context;
+    if (!waiting || typeof text !== "string" || !text) return;
+    await ctx.session.synthetic({ sessionID, text, description: "Dashpot: Agent Run orphaned", resume: false });
+  };
+  const question = Promise.race([tell().catch(() => {}), sleep(ORPHAN_WAIT_MS)]).then(() => {
+    waiting = false;
+  });
+  noteQuestion(shared, sessionID, question);
+  return question;
+};
+
+// A queued prompt asks nothing: OpenCode takes it alone, after all else that
+// waits, so the message would get a model request of its own before it. But it
+// is the last moment to see that a session began here, before its first turn.
+const settleFresh = async (shared, sessionID) => {
+  if (typeof sessionID !== "string" || !SESSION.test(sessionID) || shared.orphanQuestions.has(sessionID)) return;
+  const info = await read(shared, sessionID, METADATA_DEADLINE_MS);
+  if (info?.fresh && !shared.orphanQuestions.has(sessionID)) noteQuestion(shared, sessionID, null);
+};
+
 const majorVersion = (version) => Number.parseInt(String(version ?? "").split(".")[0], 10);
 
 // Why a shell OpenCode v1 prepared cannot opt in: Dashpot observes v2 only.
@@ -733,6 +805,22 @@ export default {
       // A session's first command finds the session's record.
       await Promise.race([Promise.allSettled([...shared.pending]), sleep(SHELL_WAIT_MS)]);
     });
+
+    // A release without one of these hooks tells nothing there.
+    const telling = async (event) => {
+      try {
+        await tellOrphaned(shared, ctx, generation, event?.sessionID);
+      } catch {}
+    };
+    try {
+      await ctx.session.hook("prompt", async (event) => {
+        if (event?.delivery === "queue") await settleFresh(shared, event.sessionID).catch(() => {});
+        else await telling(event);
+      });
+    } catch {}
+    try {
+      await ctx.tool.hook("execute.after", telling);
+    } catch {}
 
     return async () => {
       controller.abort();

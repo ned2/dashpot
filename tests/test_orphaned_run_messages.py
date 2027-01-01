@@ -1,8 +1,10 @@
-"""A restarted Codex session is told that its Agent Run is orphaned (#942, ADR 0255).
+"""A restarted session is told that its Agent Run is orphaned (ADR 0255, ADR 0265).
 
-Each test replays what the pinned release publishes once its managed daemon
-has been restarted: the first turn of a reloaded thread begins with a
-``SessionStart``, from a daemon that is not the run's Host Process.
+Each Codex test replays what the pinned release publishes once its managed
+daemon has been restarted (#942): the first turn of a reloaded thread begins
+with a ``SessionStart``, from a daemon that is not the run's Host Process. Each
+Claude Code test resumes a session whose process is gone away from its run's
+Worktree (#1014). OpenCode's are in ``test_opencode.py``.
 """
 
 from __future__ import annotations
@@ -189,28 +191,170 @@ def test_another_session_is_not_told(tmp_path: Path) -> None:
     assert event(root, session_id=SIBLING).orphaned is None
 
 
-def test_a_claude_code_session_is_not_told(tmp_path: Path) -> None:
-    """Resumed away from its run's Worktree, it does not continue the run."""
+# A Claude Code session's process after a crash, and the one before it.
+RESUMED = ProcessIdentity(7575, 1, "claude", "Thu Oct 01 09:30:00 2026")
+CRASHED = table_lookup({RESUMED.pid: RESUMED})
+CLAUDE_ENVIRON = {"CLAUDE_CODE_SESSION_ID": CLAUDE_SESSION, "CLAUDECODE": "1"}
+
+
+def left_orphaned(tmp_path: Path) -> tuple[Path, Path, ActiveWork]:
+    """The Worktree of a Claude Code run whose process is gone, and another."""
     root, elsewhere = two_worktrees(tmp_path)
     hook_record(root, CLAUDE_SESSION, "claude-code", CLAUDE)
     start_issue_work(
-        root,
-        "build-observer",
-        lookup=present(CLAUDE),
-        environ={"CLAUDE_CODE_SESSION_ID": CLAUDE_SESSION, "CLAUDECODE": "1"},
+        root, "build-observer", lookup=present(CLAUDE), environ=CLAUDE_ENVIRON
     )
-    resumed = ProcessIdentity(7575, 1, "claude", "Thu Oct 01 09:30:00 2026")
+    (work,) = WorkStore(root).active()[0]
+    return root, elsewhere, work
 
-    publication = event(
-        elsewhere,
-        host=resumed,
-        lookup=table_lookup({resumed.pid: resumed}),
+
+def claude(
+    at: Path,
+    name: str = "UserPromptSubmit",
+    *,
+    host: ProcessIdentity = RESUMED,
+    lookup: ProcessLookup = CRASHED,
+    **fields: object,
+) -> HookPublication:
+    """Publish one hook event of the resumed Claude Code session."""
+    return event(
+        at,
+        name,
+        host=host,
+        lookup=lookup,
         session_id=CLAUDE_SESSION,
         harness="claude-code",
+        **fields,
     )
 
-    assert (publication.work, publication.orphaned) == ("unchanged", None)
-    assert len(WorkStore(root).active()[0]) == 1
+
+def test_a_claude_code_session_resumed_elsewhere_is_told_at_its_first_prompt(
+    tmp_path: Path,
+) -> None:
+    root, elsewhere, work = left_orphaned(tmp_path)
+
+    started = claude(elsewhere, "SessionStart")
+    prompted = claude(elsewhere)
+
+    # Its start may name the directory a background session was dispatched from.
+    assert (started.work, started.orphaned) == ("unchanged", None)
+    assert prompted.orphaned == OrphanedRun(root, work)
+    assert (prompted.work, prompted.continued) == ("unchanged", None)
+    assert WorkStore(root).active() == ([work], [])
+    assert WorkStore(elsewhere).active() == ([], [])
+
+
+def test_a_claude_code_session_is_told_once_each_time_it_starts_again(
+    tmp_path: Path,
+) -> None:
+    _root, elsewhere, _work = left_orphaned(tmp_path)
+    claude(elsewhere, "SessionStart")
+    assert claude(elsewhere).orphaned is not None
+
+    for name in ("PostToolUse", "Stop", "UserPromptSubmit"):
+        assert claude(elsewhere, name).orphaned is None
+    # A compaction starts the session in the same process.
+    claude(elsewhere, "SessionStart", source="compact")
+    assert claude(elsewhere).orphaned is None
+
+    again = ProcessIdentity(7676, 1, "claude", "Thu Oct 01 10:30:00 2026")
+    lookup = table_lookup({again.pid: again})
+    claude(elsewhere, "SessionStart", host=again, lookup=lookup)
+    assert claude(elsewhere, host=again, lookup=lookup).orphaned is not None
+
+
+def test_a_claude_code_session_that_works_again_is_not_told(tmp_path: Path) -> None:
+    root, elsewhere, work = left_orphaned(tmp_path)
+    claude(elsewhere, "SessionStart")
+    start_issue_work(
+        elsewhere, work.issue_reference, lookup=CRASHED, environ=CLAUDE_ENVIRON
+    )
+
+    assert claude(elsewhere).orphaned is None
+    assert WorkStore(root).active() == ([], [])
+
+
+def test_a_replaced_background_session_that_continues_its_run_is_not_told(
+    tmp_path: Path,
+) -> None:
+    """Its process starts where it was dispatched, and prompts where its run is (ADR 0075)."""
+    root, dispatched_from, work = left_orphaned(tmp_path)
+
+    started = claude(dispatched_from, "SessionStart")
+    prompted = claude(root)
+
+    assert (started.work, started.orphaned) == ("unchanged", None)
+    assert (prompted.work, prompted.orphaned) == ("continued", None)
+    assert prompted.continued is not None
+    assert prompted.continued.issue_id == work.issue_id
+    assert claude(root).orphaned is None
+
+
+def test_a_prompt_whose_start_was_another_processs_tells_nothing(
+    tmp_path: Path,
+) -> None:
+    """Without the process's own start, nothing shows that the prompt is its first."""
+    _root, elsewhere, _work = left_orphaned(tmp_path)
+    assert claude(elsewhere).orphaned is None
+
+    older = ProcessIdentity(7474, 1, "claude", "Thu Oct 01 09:20:00 2026")
+    claude(elsewhere, "SessionStart", host=older)
+    assert claude(elsewhere).orphaned is None
+
+
+def test_a_claude_code_run_whose_process_may_be_running_is_not_told(
+    tmp_path: Path,
+) -> None:
+    _root, elsewhere, _work = left_orphaned(tmp_path)
+
+    def lookup(pid: int) -> ProcessObservation:
+        if pid == CLAUDE.pid:
+            return ProcessUnobservable(pid, "denied")
+        return CRASHED(pid)
+
+    claude(elsewhere, "SessionStart", lookup=lookup)
+    assert claude(elsewhere, lookup=lookup).orphaned is None
+
+
+def test_a_claude_code_run_whose_worktree_is_taken_over_is_not_told(
+    tmp_path: Path,
+) -> None:
+    root, elsewhere, _work = left_orphaned(tmp_path)
+    bind(root, SIBLING, REPLACEMENT, "build-observer")
+    lookup = table_lookup({RESUMED.pid: RESUMED, REPLACEMENT.pid: REPLACEMENT})
+
+    claude(elsewhere, "SessionStart", lookup=lookup)
+    assert claude(elsewhere, lookup=lookup).orphaned is None
+
+
+def test_a_claude_code_sub_agents_own_event_tells_nothing(tmp_path: Path) -> None:
+    _root, elsewhere, _work = left_orphaned(tmp_path)
+
+    claude(elsewhere, "SessionStart")
+    assert claude(elsewhere, agent_id="a0123456789abcdef").orphaned is None
+
+
+def test_the_claude_code_hook_names_the_command_that_recovers_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root, elsewhere, work = left_orphaned(tmp_path)
+    claude(elsewhere, "SessionStart")
+    published = claude(elsewhere)
+    monkeypatch.setattr(hook, "publish_hook_event", lambda *_a, **_k: published)
+
+    output = hook.publish_event({"hook_event_name": "UserPromptSubmit"}, "claude-code")
+
+    assert output is not None
+    told = json.loads(output)["hookSpecificOutput"]
+    assert told["hookEventName"] == "UserPromptSubmit"
+    context = told["additionalContext"]
+    assert "the Claude Code process that ran it is gone" in context
+    assert f"at {root}, is still listed" in context
+    command = context.split("run 'dashpot work start ")[1].split("'")[0]
+    start_issue_work(elsewhere, command, lookup=CRASHED, environ=CLAUDE_ENVIRON)
+    (recovered,) = WorkStore(elsewhere).active()[0]
+    assert recovered.issue_id == work.issue_id
+    assert WorkStore(root).active() == ([], [])
 
 
 @pytest.mark.parametrize(

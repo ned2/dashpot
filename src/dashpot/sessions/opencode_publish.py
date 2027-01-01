@@ -26,7 +26,9 @@ last cleanup; this module decides what they mean (ADR 0090):
   is written as a move, and as saying nothing of the session's turn (ADR 0244);
 - an execution's end that no plugin instance received, a root's or a child's,
   is written as a received one is, where the record still has it running
-  (ADR 0251).
+  (ADR 0251);
+- a question whether a root's Agent Run is orphaned writes nothing, and its
+  answer is what the plugin is to tell the session's agent (ADR 0265).
 
 A publication is written to the hook store of the Worktree holding its root
 session's OpenCode location, under that store's Publisher Record lock, so
@@ -41,7 +43,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Any, Literal, Self
@@ -70,6 +72,7 @@ from .opencode_publisher_records import (
     PublisherStore,
     SessionEntry,
 )
+from .orphaned_runs import OrphanedRun, orphaned_session_run
 from .processes import (
     ProcessIdentity,
     ProcessLookup,
@@ -81,7 +84,14 @@ from .session_matching import session_storage_key
 
 PLUGIN_PROTOCOL = 2
 RequestKind = Literal[
-    "register", "event", "busy", "ended", "moved", "gone", "unobserved"
+    "register",
+    "event",
+    "busy",
+    "ended",
+    "moved",
+    "gone",
+    "unobserved",
+    "orphaned",
 ]
 EventType = Literal[
     "session.created",
@@ -186,15 +196,17 @@ class PluginRequest(PublishedModel):
     def _complete(self) -> Self:
         if self.kind == "register" and self.location is None:
             raise ValueError("a registration names its instance's location")
-        about_session = {"event", "busy", "ended", "moved", "gone"}
+        about_session = {"event", "busy", "ended", "moved", "gone", "orphaned"}
         if self.kind in about_session and self.session is None:
-            raise ValueError(f"a {self.kind} publication names its session")
+            raise ValueError(f"a publication of kind {self.kind!r} names its session")
         if (
-            self.kind in {"busy", "moved"}
+            self.kind in {"busy", "moved", "orphaned"}
             and self.session is not None
             and self.session.id != self.session.root
         ):
-            raise ValueError(f"only a root session is caught up as {self.kind}")
+            raise ValueError(
+                f"a publication of kind {self.kind!r} names a root session"
+            )
         if (self.kind == "moved") != (self.to is not None):
             raise ValueError("only a missed move names where it took its session")
         if (self.kind == "event") != (self.event is not None):
@@ -229,6 +241,8 @@ class PluginAcknowledgment(PublishedModel):
     result: AcknowledgmentResult
     reason: str | None = None
     sessions: list[RecoveredSession] | None = None
+    # What the plugin is to tell the session's agent, as OpenCode's own input.
+    context: str | None = None
 
     def wire(self) -> str:
         """The acknowledgment as the plugin reads it: only the fields it was given."""
@@ -240,11 +254,14 @@ class OpenCodeOutcome:
     """What one plugin request did: its acknowledgment and hook publications.
 
     ``written`` names the shared hook events in the order they were written.
+    ``orphaned`` is the Orphaned Agent Run the session's agent is to be told
+    of, left as it was.
     """
 
     acknowledgment: PluginAcknowledgment
     publications: tuple[HookPublication, ...] = ()
     written: tuple[str, ...] = ()
+    orphaned: OrphanedRun | None = None
 
     @property
     def result(self) -> AcknowledgmentResult:
@@ -296,6 +313,8 @@ def publish_opencode(
         return _unobserved(request, host)
     if request.kind == "moved":
         return _missed_move(request, host, lookup)
+    if request.kind == "orphaned":
+        return _find_orphaned(request, lookup)
     return _publish(request, host, lookup)
 
 
@@ -351,6 +370,22 @@ def _register(request: PluginRequest, host: ProcessIdentity) -> OpenCodeOutcome:
         if subagents or (process is not None and process.identity.key == host.key):
             sessions.append(RecoveredSession(id=record.session_id, subagents=subagents))
     return _acknowledge("accepted", sessions=sessions[:RECOVERY_LIMIT])
+
+
+def _find_orphaned(request: PluginRequest, lookup: ProcessLookup) -> OpenCodeOutcome:
+    """Find the Orphaned Agent Run a root is to be told of, writing nothing (ADR 0265)."""
+    if request.session is None:
+        # Unreachable past validation, which requires it here.
+        return _acknowledge("rejected", "incomplete-publication")
+    place = place_of(_location(request.session.location))
+    if place is None:
+        return _acknowledge("refused", "outside-project")
+    try:
+        worktrees = repository_worktrees(place.worktree, timeout=2)
+    except (GitError, OSError):
+        return _acknowledge("accepted")
+    orphaned = orphaned_session_run("opencode", request.session.root, worktrees, lookup)
+    return replace(_acknowledge("accepted"), orphaned=orphaned)
 
 
 def _opencode_roots(store: Path) -> Iterator[HookRecord]:

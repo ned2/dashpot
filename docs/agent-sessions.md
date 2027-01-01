@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Agent sessions
@@ -1186,6 +1186,16 @@ ends the run
 Replacing the supervisor with `claude daemon stop --keep-workers` changes
 nothing: workers keep their processes and runs.
 
+A session resumed at another Worktree than its orphaned run's does not continue
+the run. At its first prompt after the resume, Dashpot's hook tells the agent
+that the process that ran it is gone, which Issue the run was on, and which
+`dashpot work start` takes the work up again in the Worktree the session is in.
+It says so once each time the session is resumed, and binds nothing itself. It
+says nothing where the run may still be held, where another session works at the
+run's Worktree, or to a background session whose run is about to continue
+([ADR 0265](adr/0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md),
+[measured at 2.1.358](agent-harness-server-client-reference.md#resuming-away-from-an-orphaned-run-at-21358)).
+
 A supervised worker's `SessionEnd` does not say whether its session is over:
 one sent SIGTERM publishes the same end as one stopped with `claude stop`, and
 its supervisor starts the session again within about 15 s. So its run ends only
@@ -1465,6 +1475,23 @@ its server and orphans the run. A measurement of either flow on a
 `--standalone` session ([#467](https://github.com/ned2/dashpot/issues/467),
 or [#455](https://github.com/ned2/dashpot/issues/455) for the servers it
 adds) can lift its restriction.
+
+When another server takes up a session whose run is orphaned, Dashpot's plugin
+tells the session's agent so, with the `dashpot work start` that recovers the
+run
+([ADR 0265](adr/0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md),
+[measured at 2.7.0](agent-harness-server-client-reference.md#telling-a-session-that-its-run-is-orphaned-at-270)).
+An idle session is told with its next prompt, unless that prompt is queued or
+follows an undo: it is then told at its next tool call or prompt. A turn the new
+server resumed by itself is told after its first tool call, or, if it makes
+none, with the next prompt. The message appears in the conversation as
+`Dashpot: Agent Run orphaned`, says that it is not from the user, starts no turn
+and adds no model request. It is added once on each server, by the same rules as
+for the other harnesses. To find out, the plugin runs Dashpot's helper once for
+each session the server takes up, and that one prompt or tool call waits for it.
+This added about 0.2 s where it was measured, and adds 2 s at most. After 2 s the
+prompt goes on, and the session is not told on that server. A session that began
+on the server is not asked about.
 
 To recover an orphaned run, have its session run `dashpot work start <issue>`
 on a running server: it reports that it restarted the run, and binds a new
@@ -1943,7 +1970,10 @@ What each harness reports bounds what either pane can claim:
   ([ADR 0176](adr/0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md)).
   One whose daemon restarted is told that its run is orphaned, and to make the
   assignments again after `work start`
-  ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
+  ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)),
+  as is an OpenCode Lead on a new server, and a Claude Code one resumed away
+  from its run's Worktree
+  ([ADR 0265](adr/0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)).
 - **A followed-up Codex Worker** reads as working only when its Lead
   addressed the follow-up by the Worker's thread ID: a follow-up turn
   publishes no start, and one addressed by path is not observed

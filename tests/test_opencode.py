@@ -53,12 +53,14 @@ from dashpot.sessions.opencode_publish import (
     publish_opencode,
 )
 from dashpot.sessions.opencode_publisher_records import PublisherStore
+from dashpot.sessions.orphaned_runs import OrphanedRun
 from dashpot.sessions.processes import (
     ProcessAbsent,
     ProcessIdentity,
     ProcessLookup,
     ProcessObservation,
     ProcessPresent,
+    ProcessUnobservable,
 )
 from dashpot.sessions.session_identity import IssueWorkError
 from dashpot.sessions.work import (
@@ -276,6 +278,12 @@ class Server:
             to=str(to),
         )
 
+    def orphaned(self, at: Path, session: str = ROOT) -> OpenCodeOutcome:
+        """Ask whether a root this server takes up has an Orphaned Agent Run."""
+        return self.send(
+            "orphaned", session={"id": session, "root": session, "location": str(at)}
+        )
+
     def unobserved(self, *locations: Path) -> str:
         return self.send(
             "unobserved", locations=[str(location) for location in locations]
@@ -388,6 +396,14 @@ def test_the_server_opencode_desktop_starts_is_the_host_process(
         pytest.param(
             {"kind": "busy", "session": {"id": CHILD, "root": ROOT, "location": "/"}},
             id="busy-child",
+        ),
+        pytest.param({"kind": "orphaned"}, id="orphaned-without-session"),
+        pytest.param(
+            {
+                "kind": "orphaned",
+                "session": {"id": CHILD, "root": ROOT, "location": "/"},
+            },
+            id="orphaned-child",
         ),
         # As an older helper reads a request of a kind only a newer plugin knows.
         pytest.param({"kind": "later-kind"}, id="unknown-kind"),
@@ -610,6 +626,161 @@ def test_a_session_resumed_by_another_server_begins_an_incarnation_there(
         lookup=replacement.lookup,
         environ=replacement.claim(),
     )
+    (held,) = WorkStore(project).active()[0]
+    assert held.session_process is not None
+    assert held.session_process.pid == REPLACEMENT.pid
+
+
+# --- Telling a session that its run is orphaned (ADR 0265) --------------------
+
+
+@pytest.fixture
+def replaced(
+    project: Path, server: Server, below: Callable[..., ProcessLookup]
+) -> Server:
+    """The server that replaced the one a bound session's run was on."""
+    server.turn(project)
+    start_issue_work(
+        project, "build-observer", lookup=server.lookup, environ=server.claim()
+    )
+    replacement = Server(below(REPLACEMENT), host=REPLACEMENT)
+    replacement.sequences = dict(server.sequences)
+    return replacement
+
+
+def hook_files(project: Path) -> dict[Path, bytes]:
+    """Every file of the Project's ignored state, and of the global hook store."""
+    return {
+        path: path.read_bytes()
+        for base in (project / ".dashpot", state_directory())
+        for path in base.rglob("*")
+        if path.is_file()
+    }
+
+
+def test_a_session_whose_server_exited_has_an_orphaned_run_to_be_told_of(
+    project: Path, replaced: Server
+) -> None:
+    (work,) = WorkStore(project).active()[0]
+    before = hook_files(project)
+
+    outcome = replaced.orphaned(project)
+
+    assert outcome.result == "accepted"
+    assert outcome.orphaned == OrphanedRun(project, work)
+    # Asking binds and records nothing.
+    assert hook_files(project) == before
+
+
+def test_a_session_that_has_bound_again_is_not_told(
+    project: Path, replaced: Server
+) -> None:
+    replaced.turn(project)
+    assert replaced.orphaned(project).orphaned is not None
+    start_issue_work(
+        project, "build-observer", lookup=replaced.lookup, environ=replaced.claim()
+    )
+
+    assert replaced.orphaned(project).orphaned is None
+
+
+def test_a_session_still_on_its_server_is_not_told(
+    project: Path, server: Server
+) -> None:
+    server.turn(project)
+    start_issue_work(
+        project, "build-observer", lookup=server.lookup, environ=server.claim()
+    )
+
+    assert server.orphaned(project).orphaned is None
+    assert server.orphaned(project, FORK).orphaned is None
+
+
+def test_a_server_that_may_be_running_gives_no_message(
+    project: Path, replaced: Server
+) -> None:
+    lookup = replaced.lookup
+
+    def hidden(pid: int) -> ProcessObservation:
+        if pid == SERVER.pid:
+            return ProcessUnobservable(pid, "denied")
+        return lookup(pid)
+
+    replaced.lookup = hidden
+
+    assert replaced.orphaned(project).orphaned is None
+
+
+def test_a_worktree_another_session_has_taken_over_gives_no_message(
+    project: Path, replaced: Server
+) -> None:
+    replaced.turn(project, FORK)
+    start_issue_work(
+        project, "build-observer", lookup=replaced.lookup, environ=replaced.claim(FORK)
+    )
+
+    assert replaced.orphaned(project).orphaned is None
+
+
+def test_an_orphaned_run_is_looked_for_only_in_a_readable_project(
+    tmp_path: Path, project: Path, replaced: Server, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert answer(replaced.orphaned(tmp_path / "removed")) == {
+        "result": "refused",
+        "reason": "outside-project",
+    }
+
+    def refuse(*_args: object, **_kwargs: object) -> list[Path]:
+        raise OSError("denied")
+
+    monkeypatch.setattr(opencode_publish, "repository_worktrees", refuse)
+    assert answer(replaced.orphaned(project)) == {"result": "accepted"}
+    assert replaced.orphaned(project).orphaned is None
+
+
+def test_the_helper_answers_with_the_message_for_the_sessions_model(
+    project: Path,
+    replaced: Server,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        opencode_publish,
+        "publish_opencode",
+        functools.partial(publish_opencode, lookup=replaced.lookup),
+    )
+    (work,) = WorkStore(project).active()[0]
+    request = {
+        "protocol": 2,
+        "kind": "orphaned",
+        "generation": GENERATION,
+        "pid": REPLACEMENT.pid,
+        "deadlineMs": 3000,
+        "session": {"id": ROOT, "root": ROOT, "location": str(project)},
+    }
+
+    code, out, _err = run_helper(
+        monkeypatch,
+        capsys,
+        EventLogDestination(tmp_path / "events"),
+        json.dumps(request),
+    )
+
+    reply = json.loads(out)
+    context = reply.pop("context")
+    assert (code, reply) == (0, {"result": "accepted"})
+    # The model reads it as user input, so it says at once who wrote it.
+    assert context.startswith(
+        "This is an automatic message from Dashpot, not from the user. "
+    )
+    assert "the OpenCode process that ran it is gone" in context
+    assert f"on {work.issue_reference}, started {work.started_at} at {project}" in (
+        context
+    )
+    command = context.split("run 'dashpot work start ")[1].split("'")[0]
+    replaced.turn(project)
+    start_issue_work(project, command, lookup=replaced.lookup, environ=replaced.claim())
     (held,) = WorkStore(project).active()[0]
     assert held.session_process is not None
     assert held.session_process.pid == REPLACEMENT.pid

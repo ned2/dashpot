@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Domain language
@@ -896,6 +896,10 @@ Orphaned is what a person reads about the run, beside its turn state, which
 is then unknown. At each `SessionStart` of a Codex session whose run is
 orphaned, a hook tells the agent so and names the `work start` that recovers it
 ([ADR 0255](adr/0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md)).
+An OpenCode session is told once by each server that takes it up, and a Claude
+Code session at its first prompt after it is resumed away from the run's
+Worktree
+([ADR 0265](adr/0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)).
 _Avoid_: interrupted, crashed, or dead run, which claim a cause Dashpot does
 not observe; orphaned session for a gone unbound session
 

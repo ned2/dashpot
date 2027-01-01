@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md, 0245-expect-newer-harness-releases-to-work.md, 0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md
+amended-by: 0094-let-a-root-opencode-session-move-itself-for-issue-work.md, 0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md, 0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md, 0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md, 0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md, 0245-expect-newer-harness-releases-to-work.md, 0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md, 0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md
 ---
 
 # Observe OpenCode v2 through its own session identity and event order
@@ -420,6 +420,10 @@ it.
 - Amended by [ADR 0251](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md)
   ([#936](https://github.com/ned2/dashpot/issues/936)): the end of a turn that
   reached no live instance is published, with no sequence, once one finds it.
+- Amended by [ADR 0265](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)
+  ([#1014](https://github.com/ned2/dashpot/issues/1014)): the plugin also asks
+  the helper whether a session's Agent Run is orphaned, which publishes nothing,
+  and adds the answer to the session for its agent.
 - **Supersessions.** This ADR supersedes ADR 0078 and ADR 0081, and amends:
   - ADR 0077: generations no longer fence publication; OpenCode's sequence
     orders it; the Publisher Record is per hook store; the translation

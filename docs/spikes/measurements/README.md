@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Measurements
@@ -192,6 +192,8 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-989-claude-2.1.358-trace.jsonl.gz`](issue-989-claude-2.1.358-trace.jsonl.gz) | Gzipped JSONL trace, Claude Code 2.1.358 | [#937](https://github.com/ned2/dashpot/issues/937), repeated for [#989](https://github.com/ned2/dashpot/issues/989) | [`claude-162`](../../../scripts/experiments/claude-162/) with `SPIKE_BACKGROUND_LEAD_MINUTES`, the background-Lead run | [Harness reference: background Leads and their sub-agents at 2.1.358](../../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358) |
 | [`issue-862-codex-trace.jsonl`](issue-862-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#862](https://github.com/ned2/dashpot/issues/862) | [`codex-862`](../../../scripts/experiments/codex-862/), whose fixture GitHub has a name without a port, behind a loopback proxy | [Harness reference: a Worker's push with a keyring login at 0.180.0](../../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800) |
 | [`issue-685-trace.jsonl`](issue-685-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 and Claude Code 2.1.358 | [#685](https://github.com/ned2/dashpot/issues/685) | [`start-guard-685`](../../../scripts/experiments/start-guard-685/) | [Codex Arc provisioning, F10](../../proposals/codex-arc-provisioning.md#f10-the-fixture-parent-is-deliberately-not-writable) |
+| [`issue-1014-claude-trace.jsonl`](issue-1014-claude-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#1014](https://github.com/ned2/dashpot/issues/1014) | [`claude-1014`](../../../scripts/experiments/claude-1014/) | [Harness reference: resuming away from an orphaned run at 2.1.358](../../agent-harness-server-client-reference.md#resuming-away-from-an-orphaned-run-at-21358) |
+| [`issue-1014-opencode-trace.jsonl`](issue-1014-opencode-trace.jsonl) | JSONL trace, OpenCode 2.7.0 | [#1014](https://github.com/ned2/dashpot/issues/1014) | [`opencode-1014`](../../../scripts/experiments/opencode-1014/) | [Harness reference: telling a session that its run is orphaned at 2.7.0](../../agent-harness-server-client-reference.md#telling-a-session-that-its-run-is-orphaned-at-270) |
 
 Where a row's `Recorded in` cell names the harness reference, agent sessions or
 a proposal, the trace's writeup is not a spike: its findings went straight into

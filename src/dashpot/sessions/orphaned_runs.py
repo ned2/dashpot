@@ -50,13 +50,13 @@ def orphaned_session_run(
 ) -> OrphanedRun | None:
     """The Orphaned Agent Run a session that has started again is to be told of.
 
-    ``None`` unless ``work start`` is what the session needs (ADR 0255). A run
-    of the session's that is not orphaned means it holds work, may hold it, or
-    is relocating. A record that cannot be read, and a legacy run that names no
-    session, may each be such a run, and ``work start`` refuses beside one.
-    Another session's run at the same Worktree, unless that session's Host
-    Process is gone, means the Worktree has been taken over. Nothing is
-    written.
+    ``None`` unless ``work start`` is what the session needs (ADR 0255, ADR
+    0265). A run of the session's that is not orphaned means it holds work, may
+    hold it, or is relocating. A record that cannot be read, and a legacy run
+    that names no session, may each be such a run, and ``work start`` refuses
+    beside one. Another session's run at the same Worktree, unless that
+    session's Host Process is gone, means the Worktree has been taken over.
+    Nothing is written.
     """
     probe = LivenessProbe(lookup)
 

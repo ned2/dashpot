@@ -541,6 +541,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   killed, that its Agent Run is orphaned. The hook names the Issue and the
   `dashpot work start` that recovers the run when the session starts again.
   Dashpot starts nothing itself.
+- Tell an OpenCode session that its Agent Run is orphaned, once another server
+  takes the session up after its own exited. Tell a Claude Code session the
+  same at its first prompt when it is resumed at another Worktree than its
+  run's. For OpenCode, run `dashpot integrate opencode` again to update the
+  plugin.
 - Read a Host Process's whole command line when its hooks inherit a narrow
   `COLUMNS`, which had cut a managed Codex daemon's `--managed-daemon` flag
   and could misclassify any Host Process whose adapter reads its arguments.
