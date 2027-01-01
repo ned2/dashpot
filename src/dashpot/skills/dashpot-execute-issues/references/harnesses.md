@@ -657,6 +657,33 @@ does not clear the missing `SubagentStop`: Dashpot can still show that Worker
 running and block Cleanup. Workspace-write permission restoration across
 reconnect remains unqualified by that experiment's protocol control.
 
+**An experiment that must run outside your sandbox.** A repository that
+measures a harness may have a runner that its instructions say to start
+outside every harness session and sandbox. Started from your shell, it runs
+inside your sandbox with your writable directories, and a check of the
+processes above it does not see Codex, since a sandboxed command has a process
+namespace of its own (measured on Codex 0.180.0 on Linux). So:
+
+- Launch it yourself. A worker never launches one: say so in its brief, and
+  have it give you the exact command instead.
+- Ask to run that one command outside the sandbox, with only the variables the
+  runner needs. Ask for this command alone, never for a standing approval. Put
+  no credential in it, since the process list shows it. `setsid -f` detaches
+  the runner from your session, and `env -i` keeps your session's variables
+  from it:
+
+  ```bash
+  env -i PATH="$PATH" <NAME>=<value> setsid -f <runner> > <log> 2>&1
+  ```
+
+- Under `-a never`, Codex rejects that request too: give the user the exact
+  command to run in a terminal of their own.
+- Never ask for the directory the runner creates its fixture in to be made
+  writable for your session. The runner could then start inside your sandbox,
+  and the fixture would not have the permissions it is there to measure.
+
+Such an escalation, asked for by a lead and approved, was not measured.
+
 **Stay in your turn, and set a goal.** Without a goal, Codex never starts a
 turn for an idle lead, neither for a worker's message nor for its
 completion. Before you launch the first worker, call `create_goal` with the

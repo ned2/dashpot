@@ -1754,3 +1754,21 @@ def test_the_claude_code_section_follows_its_documentation() -> None:
     assert posture.index("Measured on Claude Code 2.1.291") < posture.index(
         "Never count on the classifier"
     )
+
+
+def test_a_codex_lead_alone_launches_an_experiment_outside_its_sandbox() -> None:
+    # Issue #685: started from the lead's shell, a runner would measure a
+    # harness under the lead's own sandbox and grants.
+    codex = section(shipped("references/harnesses.md"), "Codex")
+    launch = codex.split("**An experiment that must run outside your sandbox.**", 1)[
+        1
+    ].split("**Stay in your turn", 1)[0]
+
+    assert "A worker never launches one: say so in its brief" in launch
+    assert "Ask for this command alone, never for a standing approval." in launch
+    assert (
+        'env -i PATH="$PATH" <NAME>=<value> setsid -f <runner> > <log> 2>&1' in launch
+    )
+    assert "Under `-a never`, Codex rejects that request too" in launch
+    assert "give the user the exact command to run" in launch
+    assert "Never ask for the directory the runner creates its fixture in" in launch

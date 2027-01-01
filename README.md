@@ -866,11 +866,13 @@ Name each executable by its absolute path, in the directory its own installer
 gives it: `~/.codex/packages/standalone/releases/<release>-<platform>/bin/codex`
 or `~/.local/share/claude/versions/<release>`. An OpenCode executable can be
 anywhere. Start a runner from a checkout whose environment is installed,
-detached so that no harness session is above it, with `TMPDIR` naming a private
-directory:
+detached so that no harness session is above it, outside any harness's sandbox,
+and with only the variables it needs: `PATH`, `TMPDIR` naming a private
+directory, and any `SPIKE_*` variable the run takes.
+[Who launches it](AGENTS.md#leading-parallel-issue-work) is an agent rule:
 
 ```bash
-TMPDIR=<private dir> setsid -f node scripts/experiments/codex-161/run.mjs <codex> <release> > <log> 2>&1
+env -i PATH="$PATH" TMPDIR=<private dir> setsid -f node scripts/experiments/codex-161/run.mjs <codex> <release> > <log> 2>&1
 node scripts/experiments/codex-161/verify.mjs <trace> <release>
 ```
 

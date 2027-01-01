@@ -41,7 +41,8 @@ Each claim carries one:
   0.180.0 refuses the resume command these claims name, which gave the
   directories as `--add-dir`, so
   [ADR 0163](../adr/0163-name-a-resumed-codex-leads-directories-as-writable-roots.md)
-  gives them as `writable_roots`.
+  gives them as `writable_roots`. F10's start guard probe ran codex-cli
+  **0.180.0** and Claude Code **2.1.358** (#685).
 - **observed**: a Lead's or another session's preflight saw it, as recorded
   on Issue #671 between 2026-10-10 and 2026-10-12. Nothing was retained,
   and nobody verified it independently. These are session observations and
@@ -407,8 +408,8 @@ as current.
 
 ### F10: The fixture parent is deliberately not writable
 
-- **When**: observed on 2026-10-10 and 2026-10-12, and probed on
-  2026-10-13 and 2026-10-16.
+- **When**: observed on 2026-10-10 and 2026-10-12, probed on 2026-10-13,
+  2026-10-16 and 2027-01-01, and measured on 2027-01-01.
 - **Result** (observed): the baseline `codex-639` runner creates its
   fixture directly under `/var/tmp`, which refused the Lead's write probe.
   A dedicated parent, `/var/tmp/dashpot-codex-0162-qualification`, was
@@ -427,18 +428,74 @@ as current.
   `codex sandbox -c 'sandbox_mode="workspace-write"'`, the command runs as
   pid 2 with parent pid 1, so a runner's ancestry walk ends at once and
   sees no harness.
-- **Consequence** (inference): in a real Lead session, whose sandbox the
-  probe suggests uses the same PID namespace, the runner's
-  harness-ancestry refusal would not stop it. Granting the fixture parent
+- **Recorded, not verified** (0.180.0): a real session's sandbox is the
+  same. In every sandboxed session of the retained
+  [launch qualification trace](../spikes/measurements/issue-678-codex-0.180.0-trace.jsonl),
+  with network access on or off, a command ran as pid 2 with parent pid 1,
+  `NoNewPrivs` 1 and `Seccomp` 2. That trace's verifier does not check these
+  fields: they were read from its records.
+- **Consequence** (inference): in a real Lead session, a runner's
+  harness-ancestry refusal does not stop it. Granting the fixture parent
   to the Lead would then let a runner start inside the Lead's sandbox,
   with the Lead's grants. And a fixture parent writable for the fixture's
   own Codex would change the permissions being measured.
-- **Unknown**: how a qualification Lead launches a pinned runner at all,
-  whether by escalation outside the sandbox, by the operator, or by a
-  runner option for a validated parent. Also unknown: whether a dedicated
-  parent leaves the fixture's denied-write controls intact. Any runner
-  change is a source change, which needs renewed evidence under the Arc's
-  source-hash rules.
+- **Decided** (2026-11-03,
+  [#685](https://github.com/ned2/dashpot/issues/685)), and now in
+  [AGENTS.md](../../AGENTS.md#leading-parallel-issue-work) and the skill's
+  Codex reference:
+  - The Lead launches each runner by one approved, command-scoped
+    escalation, `env -i … setsid -f <runner>`, with only the variables the
+    runner needs. Under approval policy `never` it gives the operator the
+    exact command.
+  - A Worker never launches a runner.
+  - The fixture parent is never granted to the Lead, nor to the fixture's own
+    Codex beyond what the scenario under test needs.
+  - A new runner refuses to start inside a sandbox. Retained runners stay as
+    they are, since their traces record their hashes.
+- **The guard**:
+  [`start-guard.mjs`](../../scripts/experiments/start-guard.mjs) refuses on
+  a harness process above the runner, on `NoNewPrivs` or `Seccomp` other than
+  0, and on a `CODEX_SANDBOX*` or `CODEX_THREAD_ID` variable.
+- **Measured** (Linux, codex-cli 0.180.0 under `codex sandbox`, Claude Code
+  2.1.358 in a session,
+  [trace](../spikes/measurements/issue-685-trace.jsonl)): what the guard
+  answers to a launch attached to its launcher, and to
+  `env -i … setsid -f`:
+
+  | Where | `NoNewPrivs`, `Seccomp` | Attached | Detached |
+  | --- | --- | --- | --- |
+  | Outside every harness and sandbox | 0, 0 | Starts | Starts |
+  | Codex `workspace-write` or `read-only`, network off | 1, 2 | Refused | Refused |
+  | Codex `workspace-write`, network on | 1, 2 | Refused | Refused |
+  | Codex `danger-full-access`, so no sandbox | 0, 0 | Refused by ancestry | Starts |
+  | Claude Code, its sandbox on | 1, 0 | Refused | Refused |
+  | Claude Code, its sandbox off | 0, 0 | Refused by ancestry | Starts |
+
+  - Under `setsid -f`, which left the runner below the user's systemd, the
+    ancestry check catches nothing: it stops only a launch that was not
+    detached. Inside either sandbox it sees no harness even when attached. It
+    also ends without a refusal at a process it cannot read, so it is the
+    weaker check.
+  - Only the kernel's two signals survive `env -i` inside the sandbox.
+    `codex sandbox` sets one variable, and only with network access off. A
+    real session's commands have `CODEX_THREAD_ID` as well, with network
+    access on or off (recorded in the launch qualification trace).
+  - A sandboxed Claude Code shell is refused too, by `NoNewPrivs` alone. That
+    sandbox ran with `network.allowAllUnixSockets`.
+  - Check the trace with
+    `node scripts/experiments/start-guard-685/verify.mjs docs/spikes/measurements/issue-685-trace.jsonl`.
+- **Probed** (2027-01-01, Claude Code 2.1.358): the same runner without that
+  `network.allowAllUnixSockets` setting. No command ran in Claude Code's
+  sandbox on this machine: `apply-seccomp`, which adds Claude Code's own
+  seccomp filter, was refused a nested user namespace. So the guard's answer
+  under that filter is unknown.
+- **Not a signal**: an ancestry that ends at pid 1. The prescribed
+  `setsid -f` leaves the runner under pid 1 or the nearest subreaper, so that
+  signal would refuse the launch this policy requires.
+- **Unknown**: an escalated launch that a real Codex Lead asked for and had
+  approved, and whether a dedicated parent leaves the fixture's denied-write
+  controls intact. On macOS the guard always refuses, since it cannot read
+  these signals.
 
 ### F11: tmux handoff needed escalation
 
@@ -463,8 +520,8 @@ as current.
 | API permission | F8 |
 | Git transport | F9 |
 | Fixture placement | F10 |
-| Settled policy | F5 |
-| Unresolved decisions | `worktree_root`, transport, fixture launch (see [Maintainer choices](#maintainer-choices)) |
+| Settled policy | F5, F10's launch |
+| Unresolved decisions | `worktree_root`, transport (see [Maintainer choices](#maintainer-choices)) |
 
 ## Minimum capabilities by operation
 
@@ -481,7 +538,7 @@ as evidence.
 | `git ls-remote`, `git push` | Network on, plus a transport that works under the sandbox (F9) | measured over HTTP, 0.160.0; measured from a Worker on 0.166.0 against a loopback remote: SSH through the system configuration fails, and HTTPS with `gh` as the helper, SSH with a user-owned `-F` configuration, or an approved escalation each push |
 | `gh` reads | Network on, plus a token in the commands' environment (F7) or a login that `gh` can read there, in `hosts.yml` or the system keyring (F9) | observed; with a keyring login, measured from a Worker on 0.180.0 against a loopback GitHub (#862) |
 | `gh` Issue and PR writes, merges | A token with those permissions (F8). A merge also needs the operator's merge authority | observed |
-| Run a pinned harness experiment | Outside the Lead's sandbox and ancestry, as the repository's experiment rules require. The runner's own process writes only its fixture under one dedicated parent. That parent stays out of the measured fixture's grants unless the grant is the scenario under test (F10) | source, with the control write measured; launch unknown |
+| Run a pinned harness experiment | Outside the Lead's sandbox and ancestry, as the repository's experiment rules require, by one approved escalation of the Lead's, never a Worker's. The runner's own process writes only its fixture under one dedicated parent. That parent stays out of the measured fixture's grants unless the grant is the scenario under test (F10) | source, with the control write and the start guard measured; an approved escalated launch is not |
 
 ## Proposal
 
@@ -695,8 +752,12 @@ escalated push.
      runs the pre-push hook outside the sandbox.
 
    There is no machine-wide default.
-6. How a qualification Lead runs pinned experiment runners (F10,
-   [#685](https://github.com/ned2/dashpot/issues/685)).
+6. How a qualification Lead runs pinned experiment runners (F10).
+   **Decided** (2026-11-03): by one approved, command-scoped escalation of the
+   Lead's, or by the operator under approval policy `never`, with the rest of
+   the policy in F10. **Done**
+   ([#685](https://github.com/ned2/dashpot/issues/685)): AGENTS.md, the
+   skill's Codex reference and the shared start guard.
 7. Whether a `default_permissions` profile counts as a supported Lead
    configuration. **Decided** (2026-11-03): extending it is supported and
    preferred, but not required. #678 measured the interaction: the resume
@@ -735,9 +796,8 @@ What remains:
   remedies against a loopback remote, and
   [#862](https://github.com/ned2/dashpot/issues/862) the HTTPS one with a login
   in the system keyring.
-- Decide how a sandboxed Lead launches the pinned runners, and implement
-  any runner change with renewed evidence
-  ([#685](https://github.com/ned2/dashpot/issues/685)).
+- Measure an approved, escalated launch of a pinned runner from a real Codex
+  Lead (F10).
 - Document the machine-wide scope of `worktree_root`
   ([#683](https://github.com/ned2/dashpot/issues/683)).
 - Measure `gh` under the profile file's grant, and against GitHub itself. The

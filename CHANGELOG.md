@@ -386,6 +386,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `GH_CONFIG_DIR` elsewhere or runs `gh auth login` for you. Any arrangement
   you set up, or mechanism the repository's agent instructions name, still
   applies.
+- The `dashpot-execute-issues` skill says how a sandboxed Codex lead launches
+  an experiment that a repository wants run outside every harness session and
+  sandbox: by one approved command that leaves the sandbox, or by giving you the
+  command where approvals are off. Its workers never launch one.
 - The bundled skills tell a Claude Code session, and each worker of a lead,
   to load `EnterWorktree`, `ExitWorktree` and `SendMessage` with `ToolSearch`
   when Claude Code lists only their names, so a tool that is not loaded yet
