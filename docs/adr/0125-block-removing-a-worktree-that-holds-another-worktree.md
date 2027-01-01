@@ -1,9 +1,15 @@
 ---
-status: accepted
+status: amended
 date: 2026-10-05
+amended-by: 0283-block-removing-a-worktree-that-holds-a-protected-checkout.md
 ---
 
 # Block removing a Worktree that holds another Worktree
+
+Amended by [ADR 0283](0283-block-removing-a-worktree-that-holds-a-protected-checkout.md):
+an independent clone inside the Worktree, which Git's registry never lists, blocks
+the removal as `protected` when it is the checkout Dashpot runs from or a
+configured Repository Anchor.
 
 A Cleanup removes a Worktree with an unforced `git worktree remove`, after
 its preview has shown every blocker and the ignored content that goes with

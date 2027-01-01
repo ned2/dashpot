@@ -60,7 +60,15 @@ from factories import (
     write_project_config,
 )
 from helpers import scan_of
-from test_cleanup import branch, commit, publish_subagent, repo, serve, track
+from test_cleanup import (
+    branch,
+    clone_inside,
+    commit,
+    publish_subagent,
+    repo,
+    serve,
+    track,
+)
 from test_cleanup_scenarios import refs, squash_merge, worktree_paths
 from test_finished_worktree import (
     AGENT,
@@ -410,6 +418,51 @@ def test_a_protected_checkout_is_never_listed(three: Finished) -> None:
 
     assert listed(found) == ["one", "zed"]
     assert left_out(found)["two"][0].startswith("protected: ")
+
+
+def test_a_worktree_holding_a_protected_checkout_is_left_out(
+    three: Finished, tmp_path: Path
+) -> None:
+    with (three.root / ".git" / "info" / "exclude").open("a") as rules:
+        rules.write(".venv/\n")
+    clone = clone_inside(tmp_path, three.path("two"))
+
+    found = three.list(protected=[clone])
+
+    assert listed(found) == ["one", "zed"]
+    assert left_out(found)["two"][0].startswith(
+        f"protected: {clone} is inside this Worktree"
+    )
+    assert three.github.together[0][0].branch == "one"
+    assert "two" not in [one.branch for one in three.github.together[0]]
+
+
+def test_a_checkout_protected_inside_since_the_list_leaves_its_worktree_in_place(
+    three: Finished, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "dashpot.sessions.working_directories.host_working_directories", scan_of()
+    )
+    with (three.root / ".git" / "info" / "exclude").open("a") as rules:
+        rules.write(".venv/\n")
+    clone = clone_inside(tmp_path, three.path("two"))
+    dashboard = GitFinishedCleanupAdapter(10, three.check)
+    found = dashboard.list([three.root], protected=[])
+
+    removals = dashboard.remove(
+        found.worktrees,
+        protected=[clone],
+        stopping=lambda: False,
+        progress=lambda _removal: None,
+    )
+
+    assert came_to(removals) == [
+        ("one", "removed"),
+        ("two", "skipped"),
+        ("zed", "removed"),
+    ]
+    assert removals[1].detail.startswith(f"protected: {clone} is inside")
+    assert (clone / "uncommitted.txt").exists()
 
 
 def test_a_terminal_inside_keeps_a_worktree_out(three: Finished) -> None:

@@ -7,6 +7,7 @@ are written with ``update-ref`` so nothing talks to the network.
 
 from __future__ import annotations
 
+import os
 import shutil
 from collections.abc import Sequence
 from contextvars import copy_context
@@ -39,10 +40,12 @@ from dashpot.repository.cleanup import (
     describe_cleanup_report,
     inspect_cleanup,
     perform_cleanup,
+    protected_checkouts,
 )
 from dashpot.repository.cleanup.adapter import GitCleanupAdapter
 from dashpot.repository.cleanup.obstacles import (
     NO_INTEGRATION_BRANCH,
+    PROTECTED_DETAIL,
     assess_worktree_occupancy,
 )
 from dashpot.repository.cleanup.sub_agents import OVERRIDE_POINTER
@@ -1377,6 +1380,192 @@ def test_protected_and_main_worktrees_are_never_removable(tmp_path: Path) -> Non
     assert kinds(main.targets[0]) == {"main-worktree"}
     assert main.targets[1].identity == "local:refs/heads/main"
     assert kinds(main.targets[1]) == {"integration-branch", "checked-out"}
+
+
+def clone_inside(tmp_path: Path, worktree: Path, name: str = "other") -> Path:
+    """An independent clone in an ignored directory of ``worktree``, with work in it."""
+    source = tmp_path / "source"
+    if not source.exists():
+        source.mkdir()
+        git(source, "init", "-q", "-b", "main")
+        (source / "README.md").write_text("Other\n")
+        git(source, "add", "-A")
+        git(source, "commit", "-q", "-m", "base")
+    clone = worktree / ".venv" / name
+    git(tmp_path, "clone", "-q", str(source), str(clone))
+    (clone / "uncommitted.txt").write_text("work no commit holds\n")
+    return clone.resolve()
+
+
+def protected_inside(path: Path) -> CleanupBlocker:
+    return CleanupBlocker(
+        kind="protected",
+        detail=f"{path} is inside this Worktree, and removing this Worktree would "
+        f"delete it: it is the checkout Dashpot runs from or a configured "
+        f"Repository Anchor, so move it out first",
+    )
+
+
+def integrated_worktree(tmp_path: Path) -> tuple[Path, Path]:
+    root = repo(tmp_path)
+    branch(root, "feat")
+    integrate(root, "feat")
+    return root, linked(tmp_path, root, "feat")
+
+
+def test_a_worktree_holding_a_protected_checkout_is_never_removable(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    second = clone_inside(tmp_path, worktree, "second")
+    (clone / "src").mkdir()
+    request = WorktreeCleanupRequest(root, worktree)
+    # An anchor named from beneath its checkout is taken at its Worktree root.
+    protected = protected_checkouts([second, clone / "src"])
+
+    unaware = inspect_cleanup(request)
+    preview = inspect_cleanup(request, protected=protected)
+    tree, local = preview.targets
+    report = perform_cleanup(
+        confirm(request, preview, tree.identity, local.identity, delete_ignored=True),
+        protected=protected,
+    )
+
+    # The Worktree's own checks see the clones only as an ignored path.
+    assert unaware.targets[0].available is True
+    assert unaware.ignored == (".venv/",)
+    assert tree.blockers == (protected_inside(clone), protected_inside(second))
+    assert kinds(local) == {"checked-out"}
+    assert report.performed is False
+    assert (clone / "uncommitted.txt").exists()
+    checked = check_worktree(root, worktree, protected=protected)
+    assert checked.removable is False
+    assert checked.obstacles == tree.blockers
+
+
+def test_an_anchor_configured_inside_after_the_preview_refuses_the_removal(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    request = WorktreeCleanupRequest(root, worktree)
+    preview = inspect_cleanup(request, protected=protected_checkouts([root]))
+    (tree, _local) = preview.targets
+
+    report = perform_cleanup(
+        confirm(request, preview, tree.identity, delete_ignored=True),
+        protected=protected_checkouts([root, clone]),
+    )
+
+    assert tree.available is True
+    assert report.changed is True
+    assert report.refusals == (CHANGED_SINCE_PREVIEW,)
+    assert report.preview.targets[0].blockers == (protected_inside(clone),)
+    assert (clone / "uncommitted.txt").exists()
+
+
+def test_a_protected_checkout_is_found_where_it_really_is(tmp_path: Path) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    into = tmp_path / "into"
+    into.symlink_to(clone)
+    # A link inside the Worktree goes with it; the checkout it names does not.
+    out = worktree / ".venv" / "out"
+    out.symlink_to(tmp_path / "source")
+
+    for given in ([into], protected_checkouts([into])):
+        blocked = preview_worktree(root, worktree, protected=given)
+        assert blocked.targets[0].blockers == (protected_inside(clone),)
+    for given in ([out], protected_checkouts([out])):
+        free = preview_worktree(root, worktree, protected=given)
+        assert free.targets[0].available is True
+
+
+def test_a_protected_sibling_sharing_a_text_prefix_does_not_block(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    sibling = tmp_path / f"{worktree.name}-2"
+    git(tmp_path, "clone", "-q", str(root), str(sibling))
+
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([sibling, tmp_path])
+    )
+
+    assert preview.targets[0].available is True
+
+
+def test_only_the_outermost_protected_checkout_is_named(tmp_path: Path) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    (clone / "src").mkdir()
+
+    # Dashpot runs in a directory of a checkout, and protects both.
+    within = preview_worktree(root, worktree, protected=[clone / "src", clone])
+    itself = preview_worktree(root, worktree, protected=[clone, worktree])
+
+    assert within.targets[0].blockers == (protected_inside(clone),)
+    (blocker,) = itself.targets[0].blockers
+    assert blocker.detail == PROTECTED_DETAIL
+
+
+def test_a_protected_checkout_inside_that_is_gone_does_not_block(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    shutil.rmtree(clone)
+    beneath_a_file = worktree / ".venv" / "bin" / "clone"
+
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([clone, beneath_a_file])
+    )
+
+    assert preview.targets[0].available is True
+
+
+def test_a_protected_checkout_git_cannot_resolve_still_blocks(tmp_path: Path) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    shutil.rmtree(clone / ".git")
+    (clone / ".git").write_text("gitdir: /nowhere/at/all\n")
+
+    preview = preview_worktree(root, worktree, protected=protected_checkouts([clone]))
+
+    assert preview.targets[0].blockers == (protected_inside(clone),)
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads any directory"
+)
+def test_a_protected_checkout_that_cannot_be_looked_for_still_blocks(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    protected = protected_checkouts([clone])
+    clone.parent.chmod(0o600)
+    try:
+        preview = preview_worktree(root, worktree, protected=protected)
+    finally:
+        clone.parent.chmod(0o755)
+
+    assert protected_inside(clone) in preview.targets[0].blockers
+
+
+def test_the_main_worktree_names_no_protected_checkout_inside_it(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    (root / ".venv").mkdir()
+    clone = clone_inside(tmp_path, root)
+
+    holding = preview_worktree(root, root, protected=[clone])
+    itself = preview_worktree(root, root, protected=[root])
+
+    assert kinds(holding.targets[0]) == {"main-worktree"}
+    assert kinds(itself.targets[0]) == {"main-worktree", "protected"}
 
 
 def test_detached_worktree_needs_a_durable_ref(tmp_path: Path) -> None:

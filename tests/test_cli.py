@@ -90,6 +90,8 @@ from test_cleanup import (
     CLAUDE_CODE_STEPS,
     PARENT,
     SESSION,
+    clone_inside,
+    integrated_worktree,
     occupied_worktree,
     publish_subagent,
     sub_agent_worktrees,
@@ -1948,6 +1950,33 @@ def test_worktree_remove_refusal_says_how_to_free_it_of_a_live_session(
     assert f"Refused         {refusal}" in captured.out.splitlines()
     assert captured.err == f"dashpot: refused: {refusal}\n"
     assert worktree.exists()
+
+
+def test_an_anchor_inside_a_worktree_keeps_it_from_being_removed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """An anchor of any Project in the Workspace inventory counts (ADR 0283)."""
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    inventory = tmp_path / "xdg" / "dashpot" / "workspaces.json"
+    inventory.parent.mkdir(parents=True)
+    inventory.write_text(
+        json.dumps({"workspaces": [{"name": "other", "anchors": [str(clone)]}]})
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(root)
+
+    cli.main(["worktree", "check", str(worktree)])
+    checked = capsys.readouterr().out
+    code = cli.main(["worktree", "remove", "--delete-ignored", str(worktree)])
+    refused = capsys.readouterr().out
+
+    assert f"  - protected: {clone} is inside this Worktree" in checked
+    assert code == 2
+    assert f"{clone} is inside this Worktree" in refused
+    assert (clone / "uncommitted.txt").exists()
 
 
 @pytest.mark.parametrize("parent_in_repository", [False, True])

@@ -7,12 +7,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ...core.shell import shell_command
-from ...core.worktree_paths import same_path
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
 from .finished import FinishedCheck, assess_finished
 from .obstacles import (
-    PROTECTED_DETAIL,
     LocatedWorktree,
     assess_detached_head_preservation,
     assess_nested_worktrees,
@@ -22,6 +20,7 @@ from .obstacles import (
     assess_worktree_safety,
     ignored_content,
 )
+from .protection import assess_protected_checkouts
 from .sub_agents import sub_agent_warning
 from .targets import (
     CleanupBlocker,
@@ -69,7 +68,7 @@ def assess_worktree(
     unreachable detached HEAD, the checkouts a Cleanup never removes, a record
     Git reports prunable or whose directory is gone, and its ignored content,
     whose inventory blocks only when Git refuses it. ``protected`` names the
-    checkouts never removable.
+    checkouts never removable, which block a Worktree that holds one too.
 
     Where sub-agents are listed, ``finished`` lets them warn a person rather
     than block, if the Worktree is a Finished Worktree. Without it, for an
@@ -85,8 +84,7 @@ def assess_worktree(
     blockers.extend(assess_nested_worktrees(located))
     if located.detached:
         blockers.extend(assess_detached_head_preservation(located.git, located.head))
-    if any(same_path(path, candidate.expanduser()) for candidate in protected):
-        blockers.append(CleanupBlocker(kind="protected", detail=PROTECTED_DETAIL))
+    blockers.extend(assess_protected_checkouts(located, protected))
     prunable = located.record.get("prunable")
     if prunable is not None or not path.is_dir():
         blockers.append(
