@@ -610,7 +610,10 @@ def test_a_preview_target_carries_every_field_the_fingerprint_reads(
     facts = disclosed_facts(target)
 
     assert target.blockers
-    assert set(facts) == set(target.model_dump()) - {"observed_at"}
+    assert set(facts) == set(target.model_dump()) - {
+        "observed_at",
+        "observed_at_unknown",
+    }
     assert [set(blocker) for blocker in facts["blockers"]] == [{"kind"}] * len(
         target.blockers
     )

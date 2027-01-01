@@ -36,7 +36,7 @@ from app_harness import (
     with_first_project_snapshot,
     workspace_snapshot,
 )
-from dashpot.core.model import Branch, WorkspaceSnapshot
+from dashpot.core.model import Branch, LastFetch, WorkspaceSnapshot
 from dashpot.core.runtime_events import SubagentsAcknowledged
 from dashpot.observation.issue_list import row_key
 from dashpot.repository.cleanup import (
@@ -1663,7 +1663,9 @@ def test_the_freshness_line_shows_only_where_the_preview_rests_on_remote_facts()
         content_integrated=None,
     )
     local_only = LOCAL.model_copy(update={"integration": local_fact})
-    assert freshness_line(preview("branch", "feat", local_only), None, now) is None
+    assert (
+        freshness_line(preview("branch", "feat", local_only), LastFetch(), now) is None
+    )
 
     # A remote Branch rests on the last fetch, dated by the preview's own
     # timestamp, else by the first target observed with one.
@@ -1672,22 +1674,37 @@ def test_the_freshness_line_shows_only_where_the_preview_rests_on_remote_facts()
         update={"observed_at": (now - timedelta(hours=5)).isoformat()}
     )
     shown = preview("branch", "feat", local_only, observed)
-    line = freshness_line(shown, fetched_at, now)
+    line = freshness_line(shown, LastFetch(fetched_at), now)
     assert line is not None
     assert str(line.render()) == "Remote last fetched 3h ago"
     assert str(line.tooltip) == (
         f"Repository fetch timestamp: {fetched_at} (not per-remote verification)"
     )
-    fallback = freshness_line(shown, None, now)
+    fallback = freshness_line(shown, LastFetch(unknown=True), now)
     assert fallback is not None
     assert str(fallback.render()) == "Remote last fetched 5h ago"
 
     # A local Branch judged against a Remote-Tracking Branch rests on it too;
     # never fetched, it says so without a timestamp to hover.
-    tracked = freshness_line(preview("branch", "feat", LOCAL), None, now)
+    tracked = freshness_line(preview("branch", "feat", LOCAL), LastFetch(), now)
     assert tracked is not None
     assert str(tracked.render()) == "Remote never fetched"
     assert tracked.tooltip is None
+
+    # A time no record gives is said to be unknown, whether the Project's
+    # observation or only a target found it so.
+    undated = REMOTE.model_copy(update={"observed_at_unknown": True})
+    for target, last_fetch in (
+        (REMOTE, LastFetch(unknown=True)),
+        (undated, LastFetch()),
+    ):
+        line = freshness_line(preview("branch", "feat", target), last_fetch, now)
+        assert line is not None
+        assert str(line.render()) == "Remote fetch time unknown"
+        assert str(line.tooltip) == (
+            "Repository fetch timestamp: unknown "
+            "(a fetch that fails clears the time of the one before it)"
+        )
 
 
 @pytest.mark.parametrize(

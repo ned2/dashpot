@@ -186,6 +186,17 @@ as of the last `git fetch`. Observation reads it and reports its age; only a
 Remote Fetch brings it up to date.
 _Avoid_: remote branch for the local copy, which may be behind the remote
 
+**Fetch Age**:
+How long ago the Repository last fetched, whoever ran the fetch and in whichever
+of its checkouts, and so how old its Remote-Tracking Branches may be. It is the
+time of the newest `FETCH_HEAD` that names a source other than `.`, the
+Repository itself. A fetch that could not reach its remote never makes it newer,
+nor does `git fetch .`, though one from another local path does. It is unknown
+when Git's records exist but give no time, and the Repository never fetched only
+when there is no record. It is not a verification of any one remote
+([ADR 0284](adr/0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md)).
+_Avoid_: never fetched for an unknown time
+
 **Remote Branch**:
 A branch as it exists at a remote. Observation never sees it directly: its
 Remote-Tracking Branch is the last-fetched copy, and only a Remote Fetch or

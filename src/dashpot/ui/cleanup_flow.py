@@ -21,6 +21,7 @@ from textual.notifications import Notification, Notify
 from textual.worker import get_current_worker
 
 from ..core.errors import DashpotError, failure_text
+from ..core.model import LastFetch
 from ..observation.keys import ObservationKey
 from ..observation.paged_store import PagedObservationStore
 from ..repository.cleanup import (
@@ -305,9 +306,9 @@ class CleanupFlow:
             request,
             preview,
             changed=changed,
-            fetched_at=project.snapshot.fetched_at
+            last_fetch=project.snapshot.last_fetch
             if project and project.snapshot
-            else None,
+            else LastFetch(unknown=True),
             previous=previous.screen if previous is not None else None,
         )
         anchor = (
@@ -364,7 +365,7 @@ class CleanupFlow:
         preview = None
         report = None
         error = None
-        fetched_at = screen.fetched_at
+        last_fetch = screen.last_fetch
         try:
             try:
                 report = await self.host.off_loop(partial(fetcher, anchor))
@@ -386,10 +387,10 @@ class CleanupFlow:
             try:
                 await self.observe_fetch(project_id)
                 project = self.store.project(project_id)
-                fetched_at = (
-                    project.snapshot.fetched_at
+                last_fetch = (
+                    project.snapshot.last_fetch
                     if project and project.snapshot
-                    else None
+                    else LastFetch(unknown=True)
                 )
                 if self.holds(project_id, screen):
                     preview = await self.host.off_loop(
@@ -413,7 +414,7 @@ class CleanupFlow:
                 status += f"\nCould not refresh the preview: {reason}"
             if self.holds(project_id, screen) and screen in self.host.screen_stack:
                 await screen.finish_fetch(
-                    preview, status, verified_remotes=verified, fetched_at=fetched_at
+                    preview, status, verified_remotes=verified, last_fetch=last_fetch
                 )
         finally:
             self.fetches.release(project_id)

@@ -17,9 +17,11 @@ from ..core.event_log import carry_current_span
 from ..core.git import Git
 from ..core.issue_profile import IssueProfile
 from ..core.model import (
+    NEVER_FETCHED,
     AgentRun,
     Branch,
     IssueActivity,
+    LastFetch,
     ObservationTarget,
     ProjectObservation,
     ProjectSnapshot,
@@ -154,7 +156,8 @@ class ProjectCollector:
             targets=inventory.targets,
             diagnostics=[*inventory.diagnostics, *branches.diagnostics],
             branches=branches.branches,
-            fetched_at=branches.fetched_at,
+            fetched_at=branches.last_fetch.at,
+            fetched_at_unknown=branches.last_fetch.unknown,
             integration_ref=branches.integration_ref,
             branch_anchor=branches.anchor,
         )
@@ -218,7 +221,7 @@ class _SourceObservation:
     label_colors: Mapping[str, str] = field(default_factory=dict)
     issue_activity: Mapping[str, IssueActivity] = field(default_factory=dict)
     branches: tuple[Branch, ...] = ()
-    fetched_at: str | None = None
+    last_fetch: LastFetch = NEVER_FETCHED
     integration_ref: str | None = None
     branch_anchor: str | None = None
 
@@ -284,7 +287,7 @@ def _target_half(
         elapsed_ms=0,
         targets=tuple(inventory.targets),
         branches=tuple(inventory.branches),
-        fetched_at=inventory.fetched_at,
+        last_fetch=LastFetch(inventory.fetched_at, inventory.fetched_at_unknown),
         integration_ref=inventory.integration_ref,
         branch_anchor=inventory.branch_anchor,
     )
@@ -309,6 +312,8 @@ def _failed_half(
         diagnostics=() if project_failure else (diagnostic,),
         project_diagnostics=(diagnostic,) if project_failure else (),
         elapsed_ms=0,
+        # Nothing was read, so no one can say the Repository never fetched.
+        last_fetch=LastFetch(unknown=True),
     )
 
 
@@ -350,7 +355,8 @@ def _project_snapshot(
         target_attempted_at=targets.attempted_at,
         target_last_good_at=targets.last_good_at,
         branches=targets.branches,
-        fetched_at=targets.fetched_at,
+        fetched_at=targets.last_fetch.at,
+        fetched_at_unknown=targets.last_fetch.unknown,
         integration_ref=targets.integration_ref,
         branch_anchor=targets.branch_anchor,
     )

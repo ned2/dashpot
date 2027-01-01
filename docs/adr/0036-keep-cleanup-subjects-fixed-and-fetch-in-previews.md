@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-12
-amended-by: 0054-finish-a-worktree-with-its-branch-by-default.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md
+amended-by: 0054-finish-a-worktree-with-its-branch-by-default.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md, 0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md
 ---
 
 # Keep Cleanup subjects fixed and fetch inside their previews
@@ -15,6 +15,11 @@ Amended by [ADR 0214](0214-remove-finished-worktrees-together-after-one-confirma
 the Cleanup of Finished Worktrees has no fixed primary target. It lists several
 Worktrees, each selected and each free to be unticked, and does not fetch: it
 is closed and opened again after `f`.
+
+Amended by [ADR 0284](0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md)
+on 2027-01-02: `FETCH_HEAD` is not repository-wide, as the decision below says.
+Each checkout has its own, and the time shown is that of the newest one with
+content. It is still never a verification of each remote.
 
 A person pressing `x` has already selected a Worktree or Branch row. Requiring
 another checkbox for that same concrete target adds no useful choice. Remote

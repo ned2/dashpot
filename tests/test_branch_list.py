@@ -6,7 +6,12 @@ from functools import partial
 from rich.text import Text
 
 import factories
-from dashpot.core.model import Branch, ObservationTarget, ProjectObservation
+from dashpot.core.model import (
+    Branch,
+    LastFetch,
+    ObservationTarget,
+    ProjectObservation,
+)
 from dashpot.observation.branch_list import integration_summary
 from dashpot.observation.issue_list import row_key
 from dashpot.observation.observation_store import WorkspaceObservationStore
@@ -78,6 +83,7 @@ def branchy_project(
     project_id: str,
     *branches: Branch,
     fetched_at: str | None = NOW,
+    fetched_at_unknown: bool = False,
     integration_ref: str | None = "refs/remotes/origin/main",
     targets: list[ObservationTarget] | None = None,
 ) -> ProjectObservation:
@@ -89,7 +95,11 @@ def branchy_project(
         branches=branches,
     )
     snapshot = snapshot_of(observation).model_copy(
-        update={"fetched_at": fetched_at, "integration_ref": integration_ref}
+        update={
+            "fetched_at": fetched_at,
+            "fetched_at_unknown": fetched_at_unknown,
+            "integration_ref": integration_ref,
+        }
     )
     return observation.model_copy(update={"snapshot": snapshot})
 
@@ -109,7 +119,7 @@ def test_local_and_remote_refs_of_one_name_are_one_row() -> None:
     result = WorkspaceObservationStore(workspace(observation)).query_branches()
 
     assert result.count == 4
-    assert result.summary.fetched_at == NOW
+    assert result.summary.last_fetch == LastFetch(NOW)
     assert result.summary.integration_refs == ("refs/remotes/origin/main",)
     by_name = {row.name: row for row in result.rows}
     assert set(by_name) == {"main", "feature", "scratch", "elsewhere"}
@@ -461,13 +471,32 @@ def test_fetch_age_is_honest() -> None:
 
     result = WorkspaceObservationStore(workspace(observation)).query_branches()
 
-    assert result.summary.fetched_at is None
-    assert fetch_age_text(None, CLOCK) == "remote never fetched"
-    assert fetch_age_text("2026-08-27T00:00:00Z", CLOCK) == "remote last fetched 3h ago"
-    assert branch_note((), None, CLOCK) == (
+    assert result.summary.last_fetch == LastFetch()
+    assert fetch_age_text(LastFetch(), CLOCK) == "remote never fetched"
+    fetched = LastFetch("2026-08-27T00:00:00Z")
+    assert fetch_age_text(fetched, CLOCK) == "remote last fetched 3h ago"
+    assert branch_note((), LastFetch(), CLOCK) == (
         "integration unavailable · remote never fetched"
     )
     assert (
-        branch_note(("refs/remotes/origin/main",), "2026-08-27T00:00:00Z", CLOCK)
+        branch_note(("refs/remotes/origin/main",), fetched, CLOCK)
         == "integration origin/main · remote last fetched 3h ago"
     )
+
+
+def test_a_fetch_whose_time_is_unknown_is_not_read_as_never() -> None:
+    unknown = branchy_project(
+        "project:one", local("main"), fetched_at=None, fetched_at_unknown=True
+    )
+    never = branchy_project("project:two", local("main"), fetched_at=None)
+    dated = branchy_project("project:three", local("main"))
+
+    def last_fetch(*projects: ProjectObservation) -> LastFetch:
+        store = WorkspaceObservationStore(workspace(*projects))
+        return store.query_branches().summary.last_fetch
+
+    assert fetch_age_text(last_fetch(unknown), CLOCK) == "remote fetch time unknown"
+    assert fetch_age_text(last_fetch(unknown, never), CLOCK) == (
+        "remote fetch time unknown"
+    )
+    assert last_fetch(unknown, never, dated).at == NOW

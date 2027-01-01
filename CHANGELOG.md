@@ -815,6 +815,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   claude-code` adds the `PreToolUse` hook that does it, as does `dashpot integrate
   --installed` where no hook is missing. It is a safety net: it reads the common
   ways to write such a command and lets any other run.
+- Trust the age of the last fetch in the Branches pane and the Cleanup preview. A
+  fetch in any Worktree now counts, whichever one Dashpot runs in. A fetch that
+  could not reach its remote no longer reads `just now`, nor does `git fetch .`.
+  Where Git has kept no time the pane says `remote fetch time unknown`, and
+  `dashpot --json` gives `fetchedAt` as `null` with the new `fetchedAtUnknown` as
+  `true`. `remote never fetched` now means that Git has no record of a fetch.
+- See a shallow clone's `INTEGRATED` answers change as soon as you fetch the
+  history it lacked. An open dashboard kept the old ones until a Branch moved.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

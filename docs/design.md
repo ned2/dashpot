@@ -90,13 +90,15 @@ supplied the Branch observation ([`fetch.py`](../src/dashpot/repository/fetch.py
 [ADR 0014](adr/0014-fetch-remotes-on-explicit-key-press.md)). It runs
 off the event loop, once per Project at a time, and once any remote has been
 fetched it schedules the passive Git observation of that Project, so the
-Branches pane, the Integration Branch facts, and the fetch age reflect the
+Branches pane, the Integration Branch facts, and the Fetch Age reflect the
 result without anything being inferred from the fetch itself.
 
 Each configured collector retains up to 512 complete Branch integration
 answers in memory, least recently used first for eviction, scoped to the
 answering Repository Anchor and keyed by the Branch head and Integration
-Branch commit IDs ([#317](https://github.com/ned2/dashpot/issues/317)). Analysis
+Branch commit IDs ([#317](https://github.com/ned2/dashpot/issues/317)), and by
+where a shallow clone's history stops, since fetching more of it changes the
+answers ([#1032](https://github.com/ned2/dashpot/issues/1032)). Analysis
 uses those captured IDs, not moving refnames. Ref metadata and the merged-ref
 listing stay fresh on every observation; a failed or incomplete analysis is
 retried on the next. Nothing is persisted, and Cleanup still assesses its
@@ -776,7 +778,7 @@ never listed twice and never needs a second pane. `LOCAL` and `REMOTE` show
 `✓` when a ref exists in that namespace: `LOCAL` is a ref under `refs/heads`,
 and `REMOTE` is a Remote-Tracking Branch as of the last fetch, which can
 outlive the Branch at the remote until a fetch prunes it, so the Legend
-qualifies the check with the fetch age the border carries and the `f` key
+qualifies the check with the Fetch Age the border carries and the `f` key
 that prunes. A ref under `refs/remotes/` that lies under no configured remote,
 as an improvised fetch can leave, is not a Remote-Tracking Branch and has no
 row; where configured remote names overlap, the longest one names the remote
@@ -808,9 +810,12 @@ description and the Glyphs its cells render, from which both its header
 tooltip and its Legend section are built. The
 refs are read with `git for-each-ref` from the first answering Repository
 Anchor; observation never runs `git fetch`, so the lower-right pane border
-carries the age of the last fetch (`remote last fetched 3h ago`, or
-`remote never fetched`) as the honest freshness of everything remote
-([ADR 0005](adr/0005-observe-branches-without-fetching.md)), and `f`
+carries the Fetch Age (`remote last fetched 3h ago`,
+`remote fetch time unknown`, or `remote never fetched`) as the honest freshness
+of everything remote
+([ADR 0005](adr/0005-observe-branches-without-fetching.md),
+[ADR 0284](adr/0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md)),
+and `f`
 fetches and prunes that anchor's remotes on request
 ([ADR 0014](adr/0014-fetch-remotes-on-explicit-key-press.md)).
 

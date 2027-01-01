@@ -149,6 +149,7 @@
           }
         ],
         "fetchedAt": null,
+        "fetchedAtUnknown": false,
         "integrationRef": null,
         "branchAnchor": null
       },

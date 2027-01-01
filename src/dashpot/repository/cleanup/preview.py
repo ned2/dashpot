@@ -7,13 +7,13 @@ from pathlib import Path
 from typing import Literal
 
 from ...core.git import Git
-from ...core.model import IntegrationState
+from ...core.model import IntegrationState, LastFetch
 from ...core.shell import shell_command
 from ...core.text import counted
 from ...core.worktree_paths import worktree_root
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
-from ..observe import last_fetched_at
+from ..observe import git_common_dir, last_fetch
 from ..refs import (
     LOCAL_REF_PREFIX,
     REMOTE_REF_PREFIX,
@@ -109,7 +109,7 @@ def _inspect_branch(
                 ),
             )
         )
-    fetched = last_fetched_at(anchor, scoped)
+    fetched = last_fetch(git_common_dir(anchor, scoped))
     targets.extend(
         _remote_branch_target(
             scoped, name, tracked.remote, refs, integration_ref, fetched
@@ -204,7 +204,7 @@ def _remote_branch_target(
     remote: str,
     refs: RefIndex,
     integration_ref: str | None,
-    fetched: str | None,
+    fetched: LastFetch,
     *,
     requires: str | None = None,
     blocked_worktree: Path | None = None,
@@ -238,7 +238,8 @@ def _remote_branch_target(
         ref=tracking,
         remote=remote,
         integration=fact,
-        observed_at=fetched,
+        observed_at=fetched.at,
+        observed_at_unknown=fetched.unknown,
         requires=requires,
         blockers=tuple(blockers),
         consequences=tuple(consequences),
@@ -476,7 +477,7 @@ def _attached_branch_targets(
                 remote,
                 refs,
                 integration_ref,
-                last_fetched_at(located.anchor, git),
+                last_fetch(git_common_dir(located.anchor, git)),
                 requires=worktree,
                 blocked_worktree=located.path if blocked else None,
             )
@@ -647,6 +648,8 @@ def describe_cleanup_preview(preview: CleanupPreview) -> list[str]:
             lines.append(
                 f"      repository fetch timestamp: {target.observed_at} (not per-remote verification)"
             )
+        elif target.observed_at_unknown:
+            lines.append("      repository fetch timestamp: unknown")
         for blocker in target.blockers:
             lines.extend(
                 blocker_lines(

@@ -20,6 +20,7 @@ from textual.widgets import Button, Checkbox, Collapsible, Footer, Static
 
 from ..core.ages import relative_age
 from ..core.harness_names import HARNESS_DISPLAY
+from ..core.model import NEVER_FETCHED, LastFetch
 from ..core.text import counted
 from ..repository.cleanup import (
     CHANGED_SINCE_PREVIEW,
@@ -118,25 +119,33 @@ def rests_on_remote_facts(preview: CleanupPreview) -> bool:
 
 
 def freshness_line(
-    preview: CleanupPreview, fetched_at: str | None, now: datetime
+    preview: CleanupPreview, last_fetch: LastFetch, now: datetime
 ) -> Static | None:
     """Say when the remotes were last fetched, where the preview rests on them.
 
-    ``fetched_at`` is the Repository's last fetch as the preview knows it,
+    ``last_fetch`` is the Repository's last fetch as the preview knows it,
     else the first target observed with one; the hover says it is the
     Repository's, not a verification of each remote.
     """
     if not rests_on_remote_facts(preview):
         return None
-    fetched_at = fetched_at or next(
+    fetched_at = last_fetch.at or next(
         (target.observed_at for target in preview.targets if target.observed_at),
         None,
     )
-    age = fetch_age_text(fetched_at, now)
+    unknown = last_fetch.unknown or any(
+        target.observed_at_unknown for target in preview.targets
+    )
+    age = fetch_age_text(LastFetch(fetched_at, unknown), now)
     line = Static(age[:1].upper() + age[1:], markup=False, id="cleanup-freshness")
     if fetched_at:
         line.tooltip = Content(
             f"Repository fetch timestamp: {fetched_at} (not per-remote verification)"
+        )
+    elif unknown:
+        line.tooltip = Content(
+            "Repository fetch timestamp: unknown "
+            "(a fetch that fails clears the time of the one before it)"
         )
     return line
 
@@ -630,7 +639,7 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
         preview: CleanupPreview,
         *,
         changed: bool = False,
-        fetched_at: str | None = None,
+        last_fetch: LastFetch = NEVER_FETCHED,
         previous: CleanupScreen | None = None,
     ) -> None:
         """Show a preview, keeping the subject of the ``previous`` one it revises."""
@@ -638,7 +647,7 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
         self.request = request
         self.preview = preview
         self.changed = changed
-        self.fetched_at = fetched_at
+        self.last_fetch = last_fetch
         self.verified_remotes: frozenset[str] | None = None
         if previous is not None:
             # The subject stays the one the person opened (ADR 0036).
@@ -728,7 +737,7 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
                     yield Static(
                         f"Blocked: {refusal}", markup=False, classes="cleanup-blocker"
                     )
-                freshness = freshness_line(preview, self.fetched_at, datetime.now(UTC))
+                freshness = freshness_line(preview, self.last_fetch, datetime.now(UTC))
                 if freshness is not None:
                     yield freshness
                 scope = sub_agent_scope(preview)
@@ -935,7 +944,7 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
         status: str,
         *,
         verified_remotes: frozenset[str],
-        fetched_at: str | None,
+        last_fetch: LastFetch,
     ) -> None:
         """Take a fetch's outcome: the remotes it verified, then the rebuilt preview.
 
@@ -943,7 +952,7 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
         leaves this preview invalid with ``status`` saying why.
         """
         self.verified_remotes = verified_remotes
-        self.fetched_at = fetched_at
+        self.last_fetch = last_fetch
         await self.replace_preview(preview, status)
 
     async def replace_preview(

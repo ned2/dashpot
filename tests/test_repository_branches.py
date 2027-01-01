@@ -14,6 +14,7 @@ from dashpot.core.commands import (
     run_command,
 )
 from dashpot.core.git import Git
+from dashpot.core.model import LastFetch
 from dashpot.observation.collect import create_project_collector
 from dashpot.project.workspace import ResolvedProject
 from dashpot.repository.observe import (
@@ -58,7 +59,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     anchor = tmp_path / "repo"
     common_dir = anchor / ".git"
     common_dir.mkdir(parents=True)
-    (common_dir / "FETCH_HEAD").write_text("")
+    (common_dir / "FETCH_HEAD").write_text("aaa\t\tbranch 'main' of origin\n")
     listing = ref_stream(
         ref("refs/heads/main", "aaa", "origin/main", "", worktree=str(anchor)),
         ref("refs/heads/feature", "bbb", "origin/feature", "[ahead 2, behind 1]"),
@@ -73,6 +74,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     runner = SequenceRunner(
         completed(listing),
         completed("origin\nupstream\n"),
+        completed(".git\n"),
         completed(
             ref_stream(
                 ("aaa",),
@@ -101,7 +103,6 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         completed("tree-conflict\n", returncode=1),
         completed("src/orphan.py\0"),
         completed("/" + "c" * 40 + "\0\nsrc/other.py\0"),
-        completed(".git\n"),
     )
 
     observation = observe_branches([anchor], git=over(runner))
@@ -113,6 +114,7 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     assert [call[0][1] for call in runner.calls] == [
         "for-each-ref",
         "remote",
+        "rev-parse",
         "for-each-ref",
         "rev-list",
         "rev-parse",
@@ -128,17 +130,16 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
         "merge-tree",
         "diff",
         "log",
-        "rev-parse",
     ]
     assert runner.calls[0][0][-2:] == ["refs/heads", "refs/remotes"]
-    assert runner.calls[2][0][-2:] == ["refs/heads", "refs/remotes"]
-    assert "--merged=aaa" in runner.calls[2][0]
-    assert "aaa..bbb" in runner.calls[3][0]
-    assert runner.calls[5][0][-2:] == ["aaa", "bbb"]
-    assert "aaa..ddd" in runner.calls[11][0]
-    assert runner.calls[16][0][1:3] == ["log", "--first-parent"]
-    assert "base..aaa" in runner.calls[16][0]
-    assert "--git-common-dir" in runner.calls[17][0]
+    assert runner.calls[3][0][-2:] == ["refs/heads", "refs/remotes"]
+    assert "--merged=aaa" in runner.calls[3][0]
+    assert "aaa..bbb" in runner.calls[4][0]
+    assert runner.calls[6][0][-2:] == ["aaa", "bbb"]
+    assert "aaa..ddd" in runner.calls[12][0]
+    assert runner.calls[17][0][1:3] == ["log", "--first-parent"]
+    assert "base..aaa" in runner.calls[17][0]
+    assert "--git-common-dir" in runner.calls[2][0]
     # Every git call that is made is a listing: nothing fetches.
     assert not any("fetch" in call[0] for call in runner.calls)
     by_ref = {branch.refname: branch for branch in observation.branches}
@@ -179,8 +180,8 @@ def test_observes_local_and_remote_tracking_branches_without_fetching(
     assert upstream_main.unintegrated_commits == 0
     assert by_ref["refs/remotes/origin/feature"].unintegrated_commits == 0
     assert observation.integration_ref == "refs/remotes/origin/main"
-    assert observation.fetched_at is not None
-    assert observation.fetched_at.endswith("Z")
+    assert observation.last_fetch.at is not None
+    assert observation.last_fetch.at.endswith("Z")
 
 
 def test_first_answering_anchor_is_authoritative_and_failures_are_diagnosed(
@@ -191,8 +192,8 @@ def test_first_answering_anchor_is_authoritative_and_failures_are_diagnosed(
     runner = SequenceRunner(
         completed("", stderr="fatal: not a git repository", returncode=128),
         completed(ref_stream(ref("refs/heads/main", "aaa"))),
-        completed(ref_stream(("aaa",))),
         OSError("git missing"),
+        completed(ref_stream(("aaa",))),
     )
 
     observation = observe_branches([broken, working], git=over(runner))
@@ -200,9 +201,9 @@ def test_first_answering_anchor_is_authoritative_and_failures_are_diagnosed(
     assert [branch.refname for branch in observation.branches] == ["refs/heads/main"]
     # The clone that answered is the one an explicit fetch may mutate.
     assert observation.anchor == str(working)
-    # A repository that never fetched has no FETCH_HEAD; a failed lookup of
-    # the common directory is the same honest answer.
-    assert observation.fetched_at is None
+    # Without the common directory no fetch record can be read, which is not
+    # the same as a Repository that never fetched.
+    assert observation.last_fetch == LastFetch(unknown=True)
     assert observation.integration_ref == "refs/heads/main"
     assert observation.branches[0].unintegrated_commits == 0
     # The answering anchor stays authoritative, but the broken one is still
@@ -224,7 +225,7 @@ def test_every_anchor_failing_reports_each_one() -> None:
     observation = observe_branches([Path("/a"), Path("/b")], git=over(runner))
 
     assert observation.branches == []
-    assert observation.fetched_at is None
+    assert observation.last_fetch == LastFetch(unknown=True)
     assert observation.integration_ref is None
     assert observation.anchor is None
     assert [(item.source, item.code) for item in observation.diagnostics] == [
@@ -254,8 +255,8 @@ def test_a_failing_integration_listing_is_a_diagnostic_not_an_absence() -> None:
     runner = SequenceRunner(
         completed(listing),
         completed("origin\n"),
-        completed("", stderr="fatal: bad object", returncode=128),
         completed(".git\n"),
+        completed("", stderr="fatal: bad object", returncode=128),
     )
 
     observation = observe_branches([Path("/repo")], git=over(runner))
@@ -279,9 +280,9 @@ def test_a_failing_commit_count_is_a_diagnostic_not_an_absence() -> None:
     runner = SequenceRunner(
         completed(listing),
         completed("origin\n"),
+        completed(".git\n"),
         completed(ref_stream(("aaa",), ("aaa",))),
         completed("", stderr="fatal: bad revision", returncode=128),
-        completed(".git\n"),
     )
 
     observation = observe_branches([Path("/repo")], git=over(runner))
@@ -391,8 +392,8 @@ def test_an_unreadable_remote_list_is_a_failed_observation_not_an_absence() -> N
         completed("", stderr="fatal: bad config line 1", returncode=128),
         completed(listing),
         completed("origin\n"),
-        completed(ref_stream(("aaa",), ("aaa",))),
         completed(".git\n"),
+        completed(ref_stream(("aaa",), ("aaa",))),
     )
 
     observation = observe_branches([Path("/a"), Path("/b")], git=over(runner))
@@ -829,7 +830,7 @@ def test_cached_observation_tracks_squash_rebase_and_force_push(tmp_path: Path) 
     assert observe_again()["refs/heads/done"] == (2, True)
     cold_count = len(calls)
     observe_again()
-    assert [call[1] for call in calls] == ["for-each-ref", "for-each-ref", "rev-parse"]
+    assert [call[1] for call in calls] == ["for-each-ref", "rev-parse", "for-each-ref"]
     assert cold_count > len(calls)
 
     # Advancing main invalidates every pair, including an older squash whose
@@ -891,7 +892,7 @@ def test_a_branch_with_unrelated_history_changes_nothing_and_is_cached(
     second = observe_branches([root], git=adapter, cache=cache)
     assert second.diagnostics == []
     assert second.branches == first.branches
-    assert calls == ["for-each-ref", "remote", "for-each-ref", "rev-parse"]
+    assert calls == ["for-each-ref", "remote", "rev-parse", "for-each-ref"]
 
 
 def test_cache_keeps_live_ref_metadata_and_captured_commit_operands() -> None:
@@ -902,15 +903,15 @@ def test_cache_keeps_live_ref_metadata_and_captured_commit_operands() -> None:
     )
     runner = SequenceRunner(
         completed(listing),
+        completed(".git"),
         completed(ref_stream(("aaa",))),
         completed("1"),
         completed("tree-a"),
         completed("base"),
         completed("tree-b"),
-        completed(".git"),
         completed(moved_metadata),
-        completed(ref_stream(("aaa",))),
         completed(".git"),
+        completed(ref_stream(("aaa",))),
     )
     cache = IntegrationCache()
     first = observe_branches([Path("/repo")], git=over(runner), cache=cache)
@@ -919,8 +920,8 @@ def test_cache_keeps_live_ref_metadata_and_captured_commit_operands() -> None:
     assert second.branches[1].content_integrated is False
     assert second.branches[1].upstream_gone
     assert second.branches[1].checked_out_at == "/linked"
-    assert runner.calls[2][0][-1] == "aaa..bbb"
-    assert runner.calls[4][0][-2:] == ["aaa", "bbb"]
+    assert runner.calls[3][0][-1] == "aaa..bbb"
+    assert runner.calls[5][0][-2:] == ["aaa", "bbb"]
     assert len(runner.calls) == 10
 
 
@@ -947,7 +948,7 @@ def test_configured_collector_owns_the_cache_across_local_refreshes(
     second = collector.observe_targets()
     assert second.branches == first.branches
     assert not second.diagnostics
-    assert calls == ["worktree", "status", "for-each-ref", "for-each-ref", "rev-parse"]
+    assert calls == ["worktree", "status", "for-each-ref", "rev-parse", "for-each-ref"]
     # A new collector (or process) starts cold; there is no persisted cache.
     replacement = create_project_collector(project, git=Git(root, runner=recording))
     calls.clear()
@@ -973,15 +974,15 @@ def test_failures_are_retried_on_the_next_refresh(failure: str) -> None:
     }[failure]
     runner = SequenceRunner(
         listing,
-        *failing_analysis,
         completed(".git"),
+        *failing_analysis,
         listing,
+        completed(".git"),
         merged,
         completed("1"),
         completed("tree-a"),
         completed("base"),
         completed("tree-b"),
-        completed(".git"),
     )
     cache = IntegrationCache()
     first = observe_branches([Path("/repo")], git=over(runner), cache=cache)
@@ -993,7 +994,7 @@ def test_failures_are_retried_on_the_next_refresh(failure: str) -> None:
 
 
 def test_cache_is_bounded_and_scoped_to_the_answering_anchor() -> None:
-    cache = IntegrationCache(max_entries=2)
+    cache = IntegrationCache(max_entries=1)
     listing = completed(
         ref_stream(ref("refs/heads/main", "aaa"), ref("refs/heads/feat", "bbb"))
     )
@@ -1010,7 +1011,7 @@ def test_cache_is_bounded_and_scoped_to_the_answering_anchor() -> None:
                 completed("tree-b"),
             ]
         )
-        runner = SequenceRunner(listing, merged, *analysis, completed(".git"))
+        runner = SequenceRunner(listing, completed(".git"), merged, *analysis)
         result = observe_branches([anchor], git=over(runner), cache=cache)
         assert not result.diagnostics
         assert result.branches[1].content_integrated is False
@@ -1046,16 +1047,16 @@ def test_ref_moving_between_listings_cannot_poison_the_captured_head() -> None:
     runner = SequenceRunner(
         before_move,
         remotes,
+        completed(".git"),
         merged,
         completed("1"),
         completed("tree-a"),
         completed("base"),
         completed("tree-b"),
-        completed(".git"),
         after_move,
         remotes,
-        merged,
         completed(".git"),
+        merged,
     )
     cache = IntegrationCache()
     first = observe_branches([Path("/repo")], git=over(runner), cache=cache)
@@ -1069,7 +1070,7 @@ def test_ref_moving_between_listings_cannot_poison_the_captured_head() -> None:
         (branch.unintegrated_commits, branch.content_integrated)
         for branch in second.branches
     ] == [(0, None), (0, None), (1, False)]
-    assert runner.calls[3][0][-1] == "aaa..bbb"
+    assert runner.calls[4][0][-1] == "aaa..bbb"
     assert len(runner.calls) == 12
 
 
@@ -1090,18 +1091,18 @@ def test_failed_squash_candidate_tree_is_diagnosed_and_retried() -> None:
     ]
     runner = SequenceRunner(
         listing,
+        completed(".git"),
         merged,
         *analysis,
         completed("", "fatal: temporary failure", 128),
-        completed(".git"),
         listing,
+        completed(".git"),
         merged,
         *analysis,
         completed("tree-squash"),
-        completed(".git"),
         listing,
-        merged,
         completed(".git"),
+        merged,
     )
     cache = IntegrationCache()
     first = observe_branches([Path("/repo")], git=over(runner), cache=cache)
@@ -1133,6 +1134,163 @@ def test_a_new_squash_replaces_a_cached_unintegrated_answer(tmp_path: Path) -> N
         after["kept"].unintegrated_commits == before["kept"].unintegrated_commits == 1
     )
     assert after["kept"].content_integrated is True
+
+
+# --- A shallow clone's history can change under its commits (#1032) ----------
+
+
+Answers = dict[str, tuple[int | None, bool | None]]
+
+
+def shallow_origin(tmp_path: Path) -> Path:
+    """An origin whose three Branches all part from ``main`` below its newest commits.
+
+    ``topic`` is merged, ``squashed`` is squash-merged, and ``open`` holds three
+    commits that never landed.
+    """
+    root = tmp_path / "origin"
+    root.mkdir()
+    git(root, "init", "-q", "-b", "main")
+    _commit(root, "app.py", "one\n", "seed")
+    for name, commits in (("topic", 2), ("squashed", 2), ("open", 3)):
+        git(root, "checkout", "-q", "-b", name, "main")
+        for number in range(commits):
+            _commit(root, f"{name}{number}.py", name, f"{name} {number}")
+    git(root, "checkout", "-q", "main")
+    git(root, "merge", "-q", "--no-ff", "--no-edit", "topic")
+    git(root, "merge", "--squash", "-q", "squashed")
+    git(root, "commit", "-q", "-m", "squash squashed (#1)")
+    for number in range(4):
+        _commit(root, "app.py", f"{number}\n", f"move main {number}")
+    return root
+
+
+def shallow_clone(tmp_path: Path, *options: str) -> Path:
+    """Clone :func:`shallow_origin` over a transport that honours a depth."""
+    origin = shallow_origin(tmp_path)
+    git(
+        tmp_path, "clone", "-q", "--no-single-branch", *options, origin.as_uri(), "repo"
+    )
+    return tmp_path / "repo"
+
+
+def integration_answers(root: Path, cache: IntegrationCache | None = None) -> Answers:
+    observation = observe_branches([root], cache=cache)
+    assert observation.diagnostics == []
+    return {
+        branch.name: (branch.unintegrated_commits, branch.content_integrated)
+        for branch in observation.branches
+        if branch.remote == "origin" and branch.name != "main"
+    }
+
+
+FULL_ANSWERS: Answers = {"topic": (0, None), "squashed": (2, True), "open": (3, False)}
+
+
+def test_cached_answers_follow_a_shallow_clone_as_it_deepens(tmp_path: Path) -> None:
+    root = shallow_clone(tmp_path, "--depth", "1")
+    cache = IntegrationCache()
+    tips = git(root, "for-each-ref")
+
+    shallow = integration_answers(root, cache)
+    assert shallow == integration_answers(root)
+    assert shallow == dict.fromkeys(FULL_ANSWERS, (1, False))
+
+    git(root, "fetch", "-q", "--depth", "3")
+    deeper = integration_answers(root, cache)
+    assert deeper == integration_answers(root)
+    assert deeper != shallow
+
+    git(root, "fetch", "-q", "--unshallow")
+    assert integration_answers(root, cache) == integration_answers(root) == FULL_ANSWERS
+    assert git(root, "for-each-ref") == tips
+
+
+def test_cached_answers_follow_a_full_clone_made_shallow(tmp_path: Path) -> None:
+    root = shallow_clone(tmp_path)
+    cache = IntegrationCache()
+    tips = git(root, "for-each-ref")
+    assert integration_answers(root, cache) == FULL_ANSWERS
+
+    git(root, "fetch", "-q", "--depth", "1")
+
+    shallow = integration_answers(root, cache)
+    assert shallow == integration_answers(root)
+    assert shallow == dict.fromkeys(FULL_ANSWERS, (1, False))
+    assert git(root, "for-each-ref") == tips
+
+
+def test_an_unchanged_history_reuses_its_answers_shallow_or_full(
+    tmp_path: Path,
+) -> None:
+    root = shallow_clone(tmp_path, "--depth", "1")
+    cache = IntegrationCache()
+    calls: list[str] = []
+
+    def recording(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        calls.append(args[1])
+        return run_command(args, cwd, timeout)
+
+    for history in ("shallow", "full"):
+        if history == "full":
+            git(root, "fetch", "-q", "--unshallow")
+        adapter = Git(root, runner=recording)
+        first = observe_branches([root], git=adapter, cache=cache)
+        calls.clear()
+        again = observe_branches([root], git=adapter, cache=cache)
+        assert again.branches == first.branches
+        # The four commands a warm refresh ran before the boundary was read.
+        assert calls == ["for-each-ref", "remote", "rev-parse", "for-each-ref"]
+
+
+def test_an_answer_computed_while_the_history_changed_is_not_kept(
+    tmp_path: Path,
+) -> None:
+    root = shallow_clone(tmp_path)
+    cache = IntegrationCache()
+    boundary = root / ".git" / "shallow"
+
+    def made_shallow_meanwhile(
+        args: Sequence[str], cwd: Path, timeout: float
+    ) -> CommandResult:
+        if args[1] == "rev-list" and not boundary.exists():
+            git(root, "fetch", "-q", "--depth", "1")
+        return run_command(args, cwd, timeout)
+
+    adapter = Git(root, runner=made_shallow_meanwhile)
+    observe_branches([root], git=adapter, cache=cache)
+    assert boundary.exists()
+
+    git(root, "fetch", "-q", "--unshallow")
+    assert integration_answers(root, cache) == FULL_ANSWERS
+
+
+@pytest.mark.parametrize("unknown", ["common directory", "boundary"])
+def test_an_unknown_boundary_neither_reads_nor_writes_the_cache(
+    tmp_path: Path, unknown: str
+) -> None:
+    root = squash_repository(tmp_path)
+    cache = IntegrationCache()
+    calls: list[str] = []
+
+    def unreadable(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        calls.append(args[1])
+        if args[1:] == ["rev-parse", "--git-common-dir"]:
+            if unknown == "common directory":
+                return CommandResult(list(args), 128, "", "fatal: broken")
+            return CommandResult(list(args), 0, f"{apart}\n", "")
+        return run_command(args, cwd, timeout)
+
+    # A link to itself cannot be read, whoever runs the suite.
+    apart = tmp_path / "apart"
+    apart.mkdir()
+    (apart / "shallow").symlink_to("shallow")
+    adapter = Git(root, runner=unreadable)
+    first = observe_branches([root], git=adapter, cache=cache)
+    assert first.diagnostics == []
+    calls.clear()
+    assert observe_branches([root], git=adapter, cache=cache).branches == first.branches
+    assert "merge-tree" in calls
 
 
 # --- Where a Branch is checked out, when Git names a Git directory (#872, #873)

@@ -14,7 +14,7 @@ from datetime import datetime
 from rich.text import Text
 
 from ..core.ages import relative_age
-from ..core.model import Branch, IntegrationState
+from ..core.model import Branch, IntegrationState, LastFetch
 from ..observation.branch_list import (
     BranchListRow,
     integration_summary,
@@ -219,14 +219,16 @@ def integration_cell(summary: IntegrationState, *, dark: bool) -> ListCell:
     return Text(glyph.symbol, style=style) if style else glyph.symbol
 
 
-def fetch_age_text(fetched_at: str | None, now: datetime) -> str:
-    """``remote last fetched 3h ago``, or that it was never fetched."""
-    age = relative_age(fetched_at, now)
-    return f"remote last fetched {age}" if age else "remote never fetched"
+def fetch_age_text(last_fetch: LastFetch, now: datetime) -> str:
+    """``remote last fetched 3h ago``, that the time is unknown, or never fetched."""
+    age = relative_age(last_fetch.at, now)
+    if age:
+        return f"remote last fetched {age}"
+    return "remote fetch time unknown" if last_fetch.unknown else "remote never fetched"
 
 
 def branch_note(
-    integration_refs: Sequence[str], fetched_at: str | None, now: datetime
+    integration_refs: Sequence[str], last_fetch: LastFetch, now: datetime
 ) -> str:
     """Name the Integration Branch and the freshness of remote facts."""
     if not integration_refs:
@@ -237,4 +239,4 @@ def branch_note(
         ref = integration_refs[0]
         short = ref.removeprefix("refs/remotes/").removeprefix("refs/heads/")
         integration = f"integration {short}"
-    return f"{integration} · {fetch_age_text(fetched_at, now)}"
+    return f"{integration} · {fetch_age_text(last_fetch, now)}"
