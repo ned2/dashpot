@@ -1,7 +1,11 @@
-"""Install, refresh and report several harnesses' integrations in one command (ADR 0111)."""
+"""Install, refresh and report several harnesses' integrations in one command (ADR 0111).
+
+It also tells whether any harness is integrated, for the dashboard.
+"""
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,7 +22,7 @@ from .harness import (
 )
 from .publisher import linked_worktree_binding, linked_worktree_consequence
 from .registry import configuration_directory, integration, resolve_hook_command
-from .writes import IncompleteIntegrationError, IntegrationError
+from .writes import IncompleteIntegrationError, IntegrationError, file_mode
 
 # Several harnesses in one command run in this order, whatever order they
 # are named in: OpenCode also discovers Claude Code's and Codex's skill
@@ -75,6 +79,46 @@ class _PlannedInstall:
 
     harness: Harness
     command: Path
+
+
+def any_harness_integrated(
+    environment: IntegrationEnvironment = PROCESS_ENVIRONMENT,
+) -> bool | None:
+    """Whether any harness is integrated, by the rule ``--installed`` refreshes by.
+
+    ``None`` when none was found integrated but one is partial, or what holds
+    its hooks could not be read. It only reads files: it starts no harness
+    and writes nothing.
+    """
+    none_integrated = True
+    for harness in INTEGRATION_ORDER:
+        try:
+            state = integration_presence(harness, environment=environment).state
+            if state == "integrated":
+                return True
+            if state == "partial" or not _hooks_inspected(harness, environment):
+                none_integrated = False
+        except (IntegrationError, OSError):
+            none_integrated = False
+    return False if none_integrated else None
+
+
+def _hooks_inspected(harness: Harness, environment: IntegrationEnvironment) -> bool:
+    """Whether what holds a harness's hooks is absent or a file, not something unreadable.
+
+    ``integration_presence`` asks ``Path.is_file``, which answers the same for
+    a file that is absent, one behind a directory it may not search and one
+    behind a link that leads to nothing. Raises ``OSError`` for the second.
+    """
+    spec = integration(harness)
+    home = configuration_directory(spec, environment.environ).path
+    path = home / spec.hooks_file
+    mode = file_mode(path)
+    if mode is None:
+        return not any(
+            step.is_symlink() and not step.exists() for step in (path, *path.parents)
+        )
+    return stat.S_ISREG(mode)
 
 
 def install_integrations(

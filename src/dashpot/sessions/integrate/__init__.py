@@ -16,6 +16,7 @@ from .across import INTEGRATION_ORDER as INTEGRATION_ORDER
 from .across import CombinedStatus as CombinedStatus
 from .across import HarnessOutcome as HarnessOutcome
 from .across import HarnessReport as HarnessReport
+from .across import any_harness_integrated as any_harness_integrated
 from .across import in_integration_order as in_integration_order
 from .across import install_integrations as install_integrations
 from .across import integrations_status as integrations_status

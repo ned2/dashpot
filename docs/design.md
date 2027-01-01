@@ -651,6 +651,15 @@ height. Both query pane titles show Project Totals, whatever the page's query.
 In a Local Markdown Project without a Pull Request Source, the Pull Requests
 pane instead says that Pull Requests are not configured, in its title, its count
 and its table, and its search box is disabled.
+Dashpot sees a session only through a harness's integration, so an empty
+Sessions pane says `no integrated harness found` and names the command where
+none is, and `no active sessions` otherwise. That covers a harness integrated in
+part, and hooks that could not be read: neither shows that no session could be
+seen. The dashboard asks `any_harness_integrated` in
+[`across.py`](../src/dashpot/sessions/integrate/across.py) off the event loop,
+when it opens and on `r`, and with each local refresh while the answer is no. It
+only reads files, as its own environment locates them, so the message says what
+was found rather than what is integrated.
 Lifecycle selection, Ready Issues included, constrains source results before
 pagination. Draft filtering uses `draft:true` or `draft:false` in the query.
 A search box

@@ -25,6 +25,14 @@ from .key_actions import DEFAULT_KEYS
 from .key_settings import configure_keys
 
 
+def harness_check() -> bool | None:
+    """Whether any harness is integrated; ``None`` when that could not be told."""
+    # Loaded by the pool thread that asks, so the dashboard opens without it.
+    from ..sessions.integrate import any_harness_integrated
+
+    return any_harness_integrated()
+
+
 def run_dashboard(
     collector: ObservationScheduler,
     sources: Mapping[str, QuerySource],
@@ -74,6 +82,7 @@ def run_dashboard(
         reviewer=configure_change_reviewer(os.environ, timeout),
         effective_keys=(DEFAULT_KEYS if default_keys else configure_keys()),
         pane_shower=tmux_pane_switcher(os.environ, timeout),
+        harness_check=harness_check,
     )
     try:
         dashboard.run()
