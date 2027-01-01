@@ -126,6 +126,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `status.showUntrackedFiles`, so `no` cannot hide it and drop the
   `--delete-ignored` gate, and an inventory Git refuses is an
   `ignored-content` blocker rather than no ignored content.
+- Refuse to remove a Worktree that holds a configured Repository Anchor or the
+  checkout Dashpot runs from, such as an independent clone in an ignored
+  directory, which went with the Worktree, uncommitted work included. The
+  `protected` blocker names it. An anchor whose directory is gone does not
+  block.
 - Remove a Worktree despite the sub-agents its preview lists as working,
   as a person's Sub-agent Override for exactly that set:
   `dashpot worktree remove PATH --despite-subagents SESSION_ID:AGENT_ID,…`,
