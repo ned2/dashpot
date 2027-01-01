@@ -39,6 +39,19 @@ def local_document(
     )
 
 
+def linked_checkout(parent: Path) -> tuple[Path, Path]:
+    """An empty checkout's path through a link, and its resolved path.
+
+    macOS links ``/var``, where its temporary directories are. The link here
+    makes the two paths differ on every platform.
+    """
+    resolved = parent.resolve() / "repository"
+    resolved.mkdir()
+    link = parent / "link"
+    link.symlink_to(resolved, target_is_directory=True)
+    return link, resolved
+
+
 class LocalMarkdownIssuesSourceTests(unittest.TestCase):
     def test_refresh_matches_the_conformance_fixture(self) -> None:
         source = LocalMarkdownIssuesSource(
@@ -167,8 +180,7 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
     def test_configured_path_cannot_escape_the_repository_anchor(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             parent = Path(temporary_directory)
-            root = parent / "repository"
-            root.mkdir()
+            root, resolved_root = linked_checkout(parent)
             outside = parent / "outside.md"
             outside.write_text(
                 local_document(
@@ -188,17 +200,17 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
         self.assertEqual((), observation.issues)
         self.assertEqual("markdown-path", observation.diagnostics[0].code)
         self.assertEqual(
-            f"Configured Local Issue path must stay inside the checkout {root}: "
-            "../outside.md",
+            "Configured Local Issue path must stay inside the checkout "
+            f"{resolved_root}: ../outside.md",
             observation.diagnostics[0].message,
         )
 
     def test_discovered_file_symlink_cannot_escape_the_repository_anchor(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             parent = Path(temporary_directory)
-            root = parent / "repository"
+            root, resolved_root = linked_checkout(parent)
             issues = root / "issues"
-            issues.mkdir(parents=True)
+            issues.mkdir()
             outside = parent / "outside.md"
             outside.write_text(
                 local_document(
@@ -218,8 +230,8 @@ class LocalMarkdownIssuesSourceTests(unittest.TestCase):
         self.assertEqual("unavailable", observation.status)
         self.assertEqual("markdown-path", observation.diagnostics[0].code)
         self.assertEqual(
-            f"{issues / 'linked.md'}: Local Issue files must stay inside the "
-            f"checkout {root}",
+            f"{resolved_root / 'issues' / 'linked.md'}: Local Issue files must stay "
+            f"inside the checkout {resolved_root}",
             observation.diagnostics[0].message,
         )
 
