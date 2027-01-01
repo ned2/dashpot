@@ -483,13 +483,34 @@ In this Repository:
   `updater.autoUpdateEnabled=false`, Claude Code `DISABLE_AUTOUPDATER=1`).
   Its runner is detached with `setsid -f` and refuses to start under a
   harness process, whose ancestry would attach the fixture's hook records to
-  the Lead's session. Run a retained release read-only, through a
-  fixture-local `PATH` symlink: Codex's under
+  the Lead's session. A new runner does so by calling `refuseInsideHarness`
+  from [`start-guard.mjs`](scripts/experiments/start-guard.mjs) before it
+  creates anything, which refuses inside a sandbox too; a retained runner
+  keeps the check it was recorded with. Run a retained release read-only,
+  through a fixture-local `PATH` symlink: Codex's under
   `~/.codex/packages/standalone/releases/`, Claude Code's under
   `~/.local/share/claude/versions/`. Codex's `/tmp/codex-daemon-<uid>/` and
   Claude Code's `/tmp/cc-daemon-<uid>/` are shared with the user's own
   sessions, so never delete either wholesale. Read process arguments with
   `ps -ww`.
+- A Worker never launches a pinned experiment runner: it commits the runner
+  and gives the Lead the exact command. The Lead, or a session working without
+  one, launches each with only the variables the runner needs, and never a
+  credential, which the process list would show:
+
+  ```bash
+  env -i PATH="$PATH" <NAME>=<value> setsid -f node <runner> <arguments> > <log> 2>&1
+  ```
+
+  From a sandboxed Codex session, that command is one escalation outside the
+  sandbox, approved for that command alone. Under approval policy `never` Codex
+  rejects it, so the Lead gives the operator the command to run. Never launch a
+  runner inside a sandbox, Claude Code's included: a retained runner's
+  ancestry check does not see the harness from there. Never grant the
+  directory that holds the fixture to the Lead's session, nor to the fixture's
+  own harness beyond what the scenario under test needs, since either changes
+  the permissions being measured
+  ([why](docs/proposals/codex-arc-provisioning.md#f10-the-fixture-parent-is-deliberately-not-writable)).
 - A measurement runs once the code it measures has settled, and is re-run
   when a review fix changes a source its trace hashes. Check the hashes of
   each trace a PR commits against the PR head before requesting review, again

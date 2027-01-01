@@ -65,7 +65,7 @@ check("there the ancestry check alone sees no harness, though Codex is pid 1", (
     }
   }
 });
-check("the Codex variable is a signal only with network access off, and `env -i` strips it", () => {
+check("`codex sandbox` sets its variable only with network access off, and `env -i` strips it", () => {
   const variable = "CODEX_SANDBOX_NETWORK_DISABLED";
   for (const place of CODEX_SANDBOXES) {
     const expected = place === "codex-network" ? [] : [variable];

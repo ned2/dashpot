@@ -19,9 +19,10 @@ from pathlib import Path
 
 import pytest
 
-GUARD = (
-    Path(__file__).resolve().parents[1] / "scripts" / "experiments" / "start-guard.mjs"
-)
+CHECKOUT = Path(__file__).resolve().parents[1]
+GUARD = CHECKOUT / "scripts" / "experiments" / "start-guard.mjs"
+VERIFIER = CHECKOUT / "scripts" / "experiments" / "start-guard-685" / "verify.mjs"
+TRACE = CHECKOUT / "docs" / "spikes" / "measurements" / "issue-685-trace.jsonl"
 NODE = shutil.which("node")
 UNCONFINED = "Name:\tnode\nNoNewPrivs:\t0\nSeccomp:\t0\nSeccomp_filters:\t0\n"
 SHELL = {"pid": 40, "comm": "bash", "cmdline": "bash"}
@@ -181,6 +182,26 @@ def test_the_guard_refuses_a_real_process_under_no_new_privileges() -> None:
     assert "NoNewPrivs is 1" in result.stderr
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="needs Linux's /proc")
+def test_the_guard_refuses_a_real_launch_below_a_harness(tmp_path: Path) -> None:
+    # A script's process is named after the script. It waits for the guard
+    # rather than becoming it, so it is still there when the guard looks.
+    harness = tmp_path / "codex"
+    harness.write_text('#!/bin/sh\n"$@"\nexit $?\n')
+    harness.chmod(0o755)
+
+    result = subprocess.run(
+        [str(harness), str(NODE), str(GUARD)],
+        env={},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 1
+    assert re.search(r"pid \d+ above it is codex\b", result.stderr)
+
+
 def test_the_guard_exits_1_when_it_refuses() -> None:
     result = subprocess.run(
         [str(NODE), str(GUARD)],
@@ -192,3 +213,47 @@ def test_the_guard_exits_1_when_it_refuses() -> None:
 
     assert result.returncode == 1
     assert "CODEX_THREAD_ID is set" in result.stderr
+
+
+def verify(trace: Path) -> subprocess.CompletedProcess[str]:
+    """Run the retained probe's verifier in its documented form."""
+    return subprocess.run(
+        [str(NODE), str(VERIFIER), str(trace)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+def test_the_retained_probe_under_the_real_sandboxes_verifies() -> None:
+    result = verify(TRACE)
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.endswith("verified\n")
+
+
+@pytest.mark.parametrize(
+    ("place", "launch", "claim"),
+    [
+        ("codex-network", "detached", "the kernel's signals refuse every launch"),
+        ("claude-sandbox", "attached", "a sandboxed Claude Code shell is refused"),
+        ("codex-full", "attached", "below an unsandboxed harness"),
+    ],
+)
+def test_the_verifier_rejects_a_probe_the_guard_let_through(
+    place: str, launch: str, claim: str, tmp_path: Path
+) -> None:
+    records = [json.loads(line) for line in TRACE.read_text().splitlines()]
+    (probe,) = [
+        record
+        for record in records
+        if (record.get("place"), record.get("launch")) == (place, launch)
+    ]
+    probe["report"]["refusal"] = None
+    trace = tmp_path / "trace.jsonl"
+    trace.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    result = verify(trace)
+
+    assert result.returncode != 0
+    assert claim in result.stderr

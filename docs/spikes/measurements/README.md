@@ -191,10 +191,11 @@ later date. A rebase with only such conflicts stays content-preserving
 | [`issue-697-claude-2.1.358-trace.jsonl`](issue-697-claude-2.1.358-trace.jsonl) | JSONL trace, Claude Code 2.1.358 | [#697](https://github.com/ned2/dashpot/issues/697) | [`claude-162`](../../../scripts/experiments/claude-162/) with `SPIKE_LANGUAGE_SERVER`, the language-server run | [Harness reference: where a language server runs at 2.1.358](../../agent-harness-server-client-reference.md#where-a-language-server-runs-at-21358) |
 | [`issue-989-claude-2.1.358-trace.jsonl.gz`](issue-989-claude-2.1.358-trace.jsonl.gz) | Gzipped JSONL trace, Claude Code 2.1.358 | [#937](https://github.com/ned2/dashpot/issues/937), repeated for [#989](https://github.com/ned2/dashpot/issues/989) | [`claude-162`](../../../scripts/experiments/claude-162/) with `SPIKE_BACKGROUND_LEAD_MINUTES`, the background-Lead run | [Harness reference: background Leads and their sub-agents at 2.1.358](../../agent-harness-server-client-reference.md#background-leads-and-their-sub-agents-at-21358) |
 | [`issue-862-codex-trace.jsonl`](issue-862-codex-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 | [#862](https://github.com/ned2/dashpot/issues/862) | [`codex-862`](../../../scripts/experiments/codex-862/), whose fixture GitHub has a name without a port, behind a loopback proxy | [Harness reference: a Worker's push with a keyring login at 0.180.0](../../agent-harness-server-client-reference.md#a-workers-push-with-a-keyring-login-at-01800) |
+| [`issue-685-trace.jsonl`](issue-685-trace.jsonl) | JSONL trace, Codex CLI 0.180.0 and Claude Code 2.1.358 | [#685](https://github.com/ned2/dashpot/issues/685) | [`start-guard-685`](../../../scripts/experiments/start-guard-685/) | [Codex Arc provisioning, F10](../../proposals/codex-arc-provisioning.md#f10-the-fixture-parent-is-deliberately-not-writable) |
 
-Where a row's `Recorded in` cell names the harness reference or agent sessions,
-the trace's writeup is not a spike: its findings went straight into that living
-document. The acceptance traces, those of #161, #162, #163 and #356,
+Where a row's `Recorded in` cell names the harness reference, agent sessions or
+a proposal, the trace's writeup is not a spike: its findings went straight into
+that living document. The acceptance traces, those of #161, #162, #163 and #356,
 are regenerated whenever the pinned Codex, Claude Code or OpenCode release, or
 the lifecycle code they exercise, changes. Since [#701](https://github.com/ned2/dashpot/issues/701), a
 rerun on a new release keeps the previous release's trace beside the new one,
