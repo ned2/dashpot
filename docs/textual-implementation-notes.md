@@ -423,7 +423,20 @@ own solid ones, so there the text keeps the severity's colour. `$text` on `$erro
 itself is drawn at 4.47, so the alert line uses `color: auto` there (5.4).
 The removal dialogs' warnings and availability markers follow the same rule,
 with `$success-muted` behind `AVAILABLE`: `$success` text is at 1.6 on the light
-theme's `$surface`.
+theme's `$surface`. An ANSI theme also draws a faint colour such as
+`$error 15%` as the solid one, so the "Confirming will" box has a rule of its
+own there, which leaves its border to set it apart.
+
+A Glyph has one colour for every dark theme and one for every light one, so
+choose the pair for the lightest dark `$surface` (`catppuccin-frappe`) and the
+darkest light one (`textual-light`, where a focused table is slightly darker
+still). The colours in [`glyphs.py`](../src/dashpot/ui/glyphs.py) are at 3.08 or
+more on both surfaces. They are GitHub Primer's foreground colours, except the
+dark red: Primer's own, `#f85149`, is at 2.8 on `catppuccin-frappe`, so Glyphs
+use the next lighter red of its palette. Primer's emphasis colours, made to have
+white text on them, are at 1.8 to 2.1 there: keep those for the Issue's state
+chip and the ISSUE pane's border.
+
 [`test_readout_contrast.py`](../tests/test_readout_contrast.py) measures what is
 drawn.
 

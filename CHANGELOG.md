@@ -272,6 +272,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   which was nearly invisible there.
 - Open the Legend (`?`) in the `ansi-dark` and `ansi-light` themes, where it
   ended the dashboard.
+- Tell the coloured symbols of the panes and the Legend from their background in
+  every theme that sets one. An Issue's state block now has the same green,
+  purple or grey as a Pull Request's, and red is lighter in dark themes. In the
+  `ansi-dark` and `ansi-light` themes, the "Confirming will" box of a removal is
+  no longer solid red behind its text.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, harness, Issue, Project, kind of
   event, failure, time or level, with or without what ran outside every

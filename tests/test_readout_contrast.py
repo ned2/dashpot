@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from typing import override
+
 import pytest
 from rich.style import Style
+from rich.text import Text
+from textual.app import ComposeResult
+from textual.containers import Vertical
 from textual.geometry import Region
 from textual.pilot import Pilot
+from textual.screen import Screen
+from textual.widget import Widget
 from textual.widgets import Static
 
 from app_harness import (
@@ -31,7 +38,9 @@ from dashpot.ui.alerts import SEVERITY_GLYPH, Alert, AlertItem
 from dashpot.ui.app import DashpotApp, current_screen, paint_readout
 from dashpot.ui.cleanup_view import CleanupChoice, CleanupScreen, CleanupTargetView
 from dashpot.ui.finished_view import FinishedWorktreesScreen
-from dashpot.ui.legend import LEGEND, LegendScreen
+from dashpot.ui.focus_table import FocusCursorTable
+from dashpot.ui.glyphs import Glyph
+from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs
 from helpers import contrast, wait_until
 from test_dashboard_cleanup import (
     BLOCKED_TREE,
@@ -50,9 +59,6 @@ type RemovalScreen = CleanupScreen | FinishedWorktreesScreen
 READABLE = 4.5
 # WCAG asks for this much of a symbol.
 DISTINCT = 3.0
-# Each Glyph has one colour for every dark theme and one for every light one,
-# which is fainter on the surface of some themes that are not the default.
-VISIBLE = 1.5
 
 LISTING = SubagentListing(
     worktree="/repo",
@@ -137,7 +143,7 @@ def removal_dialogs() -> tuple[RemovalScreen, ...]:
     )
 
 
-def drawn(widget: Static) -> list[tuple[str, Style]]:
+def drawn(widget: Widget) -> list[tuple[str, Style]]:
     """Each piece of text ``widget`` draws, once ``NO_COLOR`` has been applied."""
     return [
         (segment.text.strip(), segment.style)
@@ -227,7 +233,7 @@ async def test_every_severity_is_drawn_readable_with_or_without_colour(
 
 
 @pytest.mark.asyncio
-async def test_the_legend_opens_with_every_symbol_visible_in_every_theme(
+async def test_the_legend_opens_with_every_symbol_distinct_in_every_theme(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
@@ -241,7 +247,6 @@ async def test_the_legend_opens_with_every_symbol_visible_in_every_theme(
             themes
         )
         for theme in themes:
-            default = theme in ("textual-dark", "textual-light")
             app.theme = theme
             await app.run_action("legend")
             legend = await await_screen(app, LegendScreen)
@@ -257,8 +262,7 @@ async def test_the_legend_opens_with_every_symbol_visible_in_every_theme(
                     for style in styles:
                         assert style.color is not None and style.bgcolor is not None
                         if not theme.startswith("ansi-"):
-                            floor = DISTINCT if default else VISIBLE
-                            assert contrast(style) >= floor, (theme, glyph)
+                            assert contrast(style) >= DISTINCT, (theme, glyph)
                             continue
                         # Only the terminal knows its own background, so a
                         # colour worked out from it could be that background.
@@ -267,6 +271,62 @@ async def test_the_legend_opens_with_every_symbol_visible_in_every_theme(
                             assert style.color.is_default, (theme, glyph)
             await pilot.press("escape")
             await wait_until(lambda: current_screen(app) is app.dashboard)
+
+
+class GlyphTable(Screen[None]):
+    """A list table, styled as the dashboard's, with a row for each Glyph colour."""
+
+    def __init__(self, colored: tuple[Glyph, ...], *, dark: bool) -> None:
+        super().__init__()
+        self.cells = [Text(one.symbol, style=one.style(dark=dark)) for one in colored]
+
+    @override
+    def compose(self) -> ComposeResult:
+        yield FocusCursorTable[Text](id="issues", cursor_type="row", show_header=False)
+
+    def on_mount(self) -> None:
+        table = self.query_one(FocusCursorTable)
+        table.add_column("GLYPH")
+        for cell in self.cells:
+            table.add_row(cell)
+
+
+@pytest.mark.asyncio
+async def test_every_glyph_colour_is_distinct_on_a_table_row_in_every_theme(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+    by_colors = {glyph.colors: glyph for glyph in legend_glyphs() if glyph.colors}
+    colored = tuple(by_colors.values())
+    assert len(colored) > 1
+
+    async with app.run_test(size=(100, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        for theme in sorted(app.available_themes):
+            if theme.startswith("ansi-"):
+                continue  # Only the terminal knows its own background.
+            app.theme = theme
+            screen = GlyphTable(colored, dark=app.current_theme.dark)
+            await app.push_screen(screen)
+            table = screen.query_one(FocusCursorTable)
+            # Without focus no cursor is drawn; with it, two places show every row.
+            for cursor in (None, 0, 1):
+                screen.set_focus(None if cursor is None else table)
+                table.move_cursor(row=cursor or 0)
+                await settle_screen(app, pilot, f"the table in {theme}")
+                rows = drawn(table)
+                assert [text for text, _ in rows] == [glyph.symbol for glyph in colored]
+                for index, (glyph, (_, style)) in enumerate(
+                    zip(colored, rows, strict=True)
+                ):
+                    if index == cursor:
+                        # The cursor's text colour is the theme's, not the Glyph's.
+                        own = Style.parse(glyph.style(dark=app.current_theme.dark))
+                        assert style.color != own.color, (theme, glyph)
+                    else:
+                        assert contrast(style) >= DISTINCT, (theme, glyph)
+            await app.pop_screen()
 
 
 async def open_dialog(
@@ -348,6 +408,45 @@ async def test_an_ansi_theme_draws_the_dialogs_warnings_on_the_terminals_own_bac
                     assert style.bgcolor is not None and style.bgcolor.is_default, rule
                     assert style.color is not None and not style.color.is_default, rule
         assert seen == WARNINGS
+
+
+@pytest.mark.parametrize(
+    "theme", ["ansi-dark", "ansi-light", "textual-dark", "textual-light"]
+)
+@pytest.mark.asyncio
+async def test_the_confirmation_callout_stands_out_and_is_readable(
+    monkeypatch: pytest.MonkeyPatch, theme: str
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    app = dashboard_app(SequenceCollector(workspace_snapshot()))
+
+    async with app.run_test(size=(80, 40)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        app.theme = theme
+        dialog = CleanupScreen(
+            WORKTREE_REQUEST, preview("worktree", WORKTREE, TREE, PUSHED)
+        )
+        await app.push_screen(dialog)
+        await settle_screen(app, pilot, "the Cleanup preview")
+        callout = dialog.query_one("#cleanup-callout", Vertical)
+        assert callout.display
+        text = [piece for one in callout.query(Static) for piece in drawn(one)]
+        assert text[0][0] == "Confirming will:"
+        # The box itself draws only its border.
+        border = [style for _, style in drawn(callout)]
+        assert border
+
+        if theme.startswith("ansi-"):
+            for style in (*border, *(style for _, style in text)):
+                assert style.bgcolor is not None and style.bgcolor.is_default
+            for style in border:
+                assert style.color is not None and not style.color.is_default
+        else:
+            assert min(contrast(style) for _, style in text) >= READABLE
+            title = drawn(dialog.query_one("#cleanup-title", Static))
+            beside = {style.bgcolor for _, style in title}
+            # A faint red behind the text sets the box apart from the dialog.
+            assert beside.isdisjoint(style.bgcolor for _, style in text)
 
 
 @pytest.mark.asyncio
