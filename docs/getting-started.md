@@ -76,7 +76,12 @@ For each new Issue, copy the file and change `id`, `number`, `reference`,
 
 Commit `.dashpot/config.json`, which `init` wrote.
 
-**If it fails:** look for
+**If it fails:** `dashpot init must run inside a Git repository` means that you
+are in another directory, or have not run `git init`. `already configured` means
+that the Project has its configuration, so carry on after `init`. If that file
+keeps the Issues in the other place, [edit it](../README.md#project-configuration):
+change `issueSource`, and for GitHub also set `repositoryId` to what
+`gh api repos/OWNER/NAME --jq .node_id` prints. Otherwise look for
 [GitHub collection fails, or an Issue Source is unavailable](installation.md#diagnose-an-installation).
 See also [GitHub authentication](../README.md#github-authentication) and
 [how a Local Markdown Project differs](installation.md#how-a-local-markdown-project-differs).
@@ -115,10 +120,12 @@ send it any message. Trust the directory if the harness asks. Within 15 seconds,
 or when you press `r` on the dashboard, the session has a row in the pane. Its
 `ISSUE` column says `no active Issue work`.
 
-**If it fails:** look for
+**If it fails:** `workspace config not found`, or a message that the repository
+has no `.dashpot/config.json`, means that you are not in the Project's directory,
+or that step 2 is not done there. Otherwise look for
 [the Sessions pane says `no integrated harness found`, or sessions are missing](installation.md#diagnose-an-installation).
-The first means that step 3 is not done for any harness, or that the harness
-uses another configuration directory. The full message is
+The Sessions pane message means that step 3 is not done for any harness, or that
+the harness uses another configuration directory. The full message is
 `no integrated harness found: run dashpot integrate <harness> to see sessions`.
 
 ## 5. See an Issue being worked on
