@@ -64,6 +64,13 @@ one confirmation in the dashboard may cover every Finished Worktree of a
 Project that its preview lists. Each is still removed as a Cleanup of its own,
 inspected again just before.
 
+Amended in place on 2027-01-02 for
+[#1027](https://github.com/ned2/dashpot/issues/1027): the push that deletes a
+Branch at a remote passes `--no-follow-tags` and `--recurse-submodules=no`. A
+person's `push.followTags` made it publish tags they had not selected, and
+`push.recurseSubmodules=only` made it delete nothing and still exit 0. The rule
+that a Cleanup mutates only the selected targets is unchanged.
+
 Dashpot reports whether a Branch is integrated
 ([ADR 0012](0012-observe-branch-integration-by-reachability.md),
 [ADR 0017](0017-observe-branch-integration-by-content-when-commits-are-unreachable.md),
@@ -102,14 +109,14 @@ and it mutates only the targets the person selected:
   `git worktree list` at inspection and again at confirmation. The
   Integration Branch is never a target.
 - **Remote deletion is leased.** A Branch at a remote is deleted with
-  `git push --force-with-lease=refs/heads/NAME:<oid> <remote>
-  :refs/heads/NAME`, the lease being the Remote-Tracking Branch's tip as of
-  the last Remote Fetch. Git rejects the push with
-  `[rejected] (delete) -> NAME (stale info)` both when the remote advanced
-  and when the ref is already gone there (verified on Git 2.53), so the
-  rejection is followed by one read-only `git ls-remote --exit-code --heads`
-  to tell them apart: a ref still present is `refused`, one that is gone is
-  `already-absent`, and a remote that does not answer leaves the refusal as
+  `git push --no-follow-tags --recurse-submodules=no
+  --force-with-lease=refs/heads/NAME:<oid> <remote> :refs/heads/NAME`, the
+  lease being the Remote-Tracking Branch's tip as of the last Remote Fetch. Git
+  rejects the push with `[rejected] (delete) -> NAME (stale info)` both when
+  the remote advanced and when the ref is already gone there (verified on Git
+  2.53), so the rejection is followed by one read-only `git ls-remote
+  --exit-code --heads` to tell them apart: a ref still present is `refused`,
+  one that is gone is `already-absent`, and a remote that does not answer leaves the refusal as
   Git stated it. Either way the hint says to press `f`. Only the canonical
   fetch mapping `+refs/heads/*:refs/remotes/<remote>/*` and a remote with
   exactly one effective push URL are supported, so the Remote-Tracking

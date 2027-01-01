@@ -1451,15 +1451,16 @@ never apply to the command line. `branch delete --local` deletes
 the local Branch with `git update-ref -d` guarded by the previewed commit, so a
 Branch that moved is refused rather than deleted, and drops its `branch.NAME.*`
 configuration. `branch delete --remote REMOTE` (repeatable) deletes the Branch
-at that remote with `git push --force-with-lease=refs/heads/NAME:<oid> REMOTE
-:refs/heads/NAME`, the lease being the Remote-Tracking Branch's tip as of the
-last fetch, before any local deletion; it needs the canonical fetch mapping
-and exactly one push URL, honours the pre-push hook, and never fetches. Git
-rejects the push with `stale info` when the remote moved and when the Branch
-is already gone there, so that rejection is followed by one read-only
-`git ls-remote` to report `refused` (press `f`, or `git fetch --prune`, then
-confirm again) or `already-absent` (the stale Remote-Tracking Branch is pruned
-the same way); a successful delete push drops the Remote-Tracking Branch itself.
+at that remote with `git push --no-follow-tags --recurse-submodules=no
+--force-with-lease=refs/heads/NAME:<oid> REMOTE :refs/heads/NAME`, the
+lease being the Remote-Tracking Branch's tip as of the last fetch, before any
+local deletion; it needs the canonical fetch mapping and exactly one push URL,
+honours the pre-push hook, and never fetches. Git rejects the push with `stale
+info` when the remote moved and when the Branch is already gone there, so that
+rejection is followed by one read-only `git ls-remote` to report `refused`
+(press `f`, or `git fetch --prune`, then confirm again) or `already-absent`
+(the stale Remote-Tracking Branch is pruned the same way); a successful delete
+push drops the Remote-Tracking Branch itself.
 Neither command deletes the Integration Branch, a Branch checked out, being
 rebased (including one `rebase --update-refs` moves), or being bisected in
 any Worktree, as Git tells it, a

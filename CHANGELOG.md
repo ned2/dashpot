@@ -94,6 +94,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Cleanup cannot delete, is never the Integration Branch, and does not keep a
   detached Worktree's commit. A Cleanup that still names it is refused because
   the ref belongs to no configured remote, not as an unknown Branch.
+- Delete a Branch at a remote without publishing your tags. With Git's
+  `push.followTags` set, the deletion also pushed annotated tags you had not
+  selected, and a remote that refused one made the deleted Branch read as
+  refused. With `push.recurseSubmodules=only`, the deletion was skipped yet
+  reported as done; it now happens.
 - Refuse to remove a Worktree while a process the person can see has its
   working directory inside it, such as a sub-agent's command, a background
   command, or a shell. The `process` blocker names each process. The host

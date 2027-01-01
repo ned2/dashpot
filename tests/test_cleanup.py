@@ -2042,6 +2042,15 @@ def served_feature(tmp_path: Path) -> tuple[Path, Path, str]:
     return root, bare, tip
 
 
+def install_hook(root: Path, name: str, body: str) -> None:
+    """Give ``root`` a Git hook, past the suite's empty ``core.hooksPath``."""
+    hooks = root / "test-hooks"
+    hooks.mkdir()
+    (hooks / name).write_text(f"#!/bin/sh\n{body}")
+    (hooks / name).chmod(0o755)
+    git(root, "config", "core.hooksPath", str(hooks))
+
+
 def test_deleting_at_the_remote_is_leased_and_drops_the_tracking_ref(
     tmp_path: Path,
 ) -> None:
@@ -2103,6 +2112,8 @@ def test_the_delete_push_carries_the_lease_and_nothing_touches_the_tracking_ref(
     assert mutations == [
         (
             "push",
+            "--no-follow-tags",
+            "--recurse-submodules=no",
             f"--force-with-lease=refs/heads/feat:{tip}",
             "origin",
             ":refs/heads/feat",
@@ -2110,6 +2121,82 @@ def test_the_delete_push_carries_the_lease_and_nothing_touches_the_tracking_ref(
         ("update-ref", "-d", "refs/heads/feat", tip),
         ("config", "--remove-section", "branch.feat"),
     ]
+
+
+@pytest.mark.parametrize("follow_tags", ["true", "false"])
+def test_deleting_at_the_remote_publishes_no_tag(
+    tmp_path: Path, follow_tags: str
+) -> None:
+    root, bare, tip = served_feature(tmp_path)
+    git(root, "config", "push.followTags", follow_tags)
+    git(root, "tag", "-a", "v1", "-m", "v1", "main")
+    before = git(bare, "for-each-ref").splitlines()
+    request = BranchCleanupRequest(root, "feat")
+    preview = inspect_cleanup(request)
+
+    report = perform_cleanup(confirm(request, preview, "remote:origin:refs/heads/feat"))
+
+    assert [result.outcome for result in report.results] == ["deleted"]
+    feature = f"{tip} commit\trefs/heads/feat"
+    assert feature in before
+    assert git(bare, "for-each-ref").splitlines() == [
+        line for line in before if line != feature
+    ]
+
+
+def test_a_remote_that_refuses_tags_does_not_make_the_deletion_read_refused(
+    tmp_path: Path,
+) -> None:
+    root, bare, _tip = served_feature(tmp_path)
+    git(root, "config", "push.followTags", "true")
+    git(root, "tag", "-a", "v1", "-m", "v1", "main")
+    install_hook(bare, "update", 'case "$1" in refs/tags/*) exit 1 ;; esac\n')
+    request = BranchCleanupRequest(root, "feat")
+    preview = inspect_cleanup(request)
+
+    report = perform_cleanup(
+        confirm(
+            request, preview, "local:refs/heads/feat", "remote:origin:refs/heads/feat"
+        )
+    )
+
+    assert [(result.kind, result.outcome) for result in report.results] == [
+        ("remote-branch", "deleted"),
+        ("local-branch", "deleted"),
+    ]
+    assert git(bare, "for-each-ref", "refs/heads/feat") == ""
+
+
+def test_a_submodules_only_push_setting_does_not_skip_the_deletion(
+    tmp_path: Path,
+) -> None:
+    root, bare, _tip = served_feature(tmp_path)
+    git(root, "config", "push.recurseSubmodules", "only")
+    request = BranchCleanupRequest(root, "feat")
+    preview = inspect_cleanup(request)
+
+    report = perform_cleanup(confirm(request, preview, "remote:origin:refs/heads/feat"))
+
+    assert [result.outcome for result in report.results] == ["deleted"]
+    assert git(bare, "for-each-ref", "refs/heads/feat") == ""
+    assert git(root, "for-each-ref", "refs/remotes/origin/feat") == ""
+
+
+@pytest.mark.parametrize(("status", "outcome"), [(0, "deleted"), (1, "refused")])
+def test_the_delete_push_runs_the_persons_pre_push_hook(
+    tmp_path: Path, status: int, outcome: str
+) -> None:
+    root, bare, tip = served_feature(tmp_path)
+    pushed = tmp_path / "pushed"
+    install_hook(root, "pre-push", f"cat > '{pushed}'\nexit {status}\n")
+    request = BranchCleanupRequest(root, "feat")
+    preview = inspect_cleanup(request)
+
+    report = perform_cleanup(confirm(request, preview, "remote:origin:refs/heads/feat"))
+
+    assert [result.outcome for result in report.results] == [outcome]
+    assert pushed.read_text() == f"(delete) {'0' * 40} refs/heads/feat {tip}\n"
+    assert (git(bare, "for-each-ref", "refs/heads/feat") == "") is (status == 0)
 
 
 def test_a_remote_that_moved_refuses_the_lease_and_halts_the_local(
