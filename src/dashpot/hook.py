@@ -21,7 +21,7 @@ from .core.event_log import (
     use_event_log,
     working_directory,
 )
-from .core.harness_names import Harness
+from .core.harness_names import HARNESS_DISPLAY, Harness
 from .core.json_records import HookRecordError
 from .core.runtime_events import HookOutcome, OutcomeResult, fitting
 from .core.text import counted
@@ -76,7 +76,7 @@ def _publish(event: object, harness: Harness) -> tuple[HookPublication, str | No
         raise HookRecordError("hook input must be a JSON object")
     publication = publish_hook_event(event, harness=harness)
     name = event.get("hook_event_name")
-    context = _agent_context(publication)
+    context = _agent_context(publication, harness)
     if context is None or name not in CONTEXT_EVENTS:
         return publication, None
     return publication, json.dumps(
@@ -89,20 +89,20 @@ def _publish(event: object, harness: Harness) -> tuple[HookPublication, str | No
     )
 
 
-def _agent_context(publication: HookPublication) -> str | None:
+def _agent_context(publication: HookPublication, harness: Harness) -> str | None:
     """What this hook run has to tell the session's agent, if anything.
 
-    A hook continues only a Claude Code run (ADR 0053), and only a Codex
-    session is left a notice (ADR 0176) or told of its orphaned run (ADR
-    0255), which the publisher looks for only without a notice. So one hook
-    run never has two of them.
+    A hook continues only a Claude Code run (ADR 0053), which is then no longer
+    orphaned, and only a Codex session is left a notice (ADR 0176). The
+    publisher looks for an orphaned run only without a notice (ADR 0255, ADR
+    0265). So one hook run never has two of them.
     """
     if publication.continued is not None:
         return continued_work_context(publication.continued)
     if publication.notice is not None:
         return ended_work_context(publication.notice)
     if publication.orphaned is not None:
-        return orphaned_work_context(publication.orphaned)
+        return orphaned_work_context(publication.orphaned, harness)
     return None
 
 
@@ -138,7 +138,15 @@ def ended_work_context(notice: EndedRunNotice) -> str:
     )
 
 
-def orphaned_work_context(run: OrphanedRun) -> str:
+# How each harness's process ordinarily goes and leaves its session behind.
+PROCESS_GONE: dict[Harness, str] = {
+    "codex": "as after a daemon restart",
+    "claude-code": "as after a crash",
+    "opencode": "as after its server exits",
+}
+
+
+def orphaned_work_context(run: OrphanedRun, harness: Harness) -> str:
     """Tell a restarted session that its Agent Run is orphaned, and how to recover it."""
     work = run.work
     workers = (
@@ -148,14 +156,23 @@ def orphaned_work_context(run: OrphanedRun) -> str:
         else ""
     )
     return (
-        f"Dashpot: this Agent Session's Issue work is orphaned: the Codex "
-        f"process that ran it is gone, as after a daemon restart. Its Agent Run "
+        f"Dashpot: this Agent Session's Issue work is orphaned: the "
+        f"{HARNESS_DISPLAY[harness]} process that ran it is gone, "
+        f"{PROCESS_GONE[harness]}. Its Agent Run "
         f"on {work.issue_reference}, started {work.started_at} at "
         f"{run.worktree}, is still listed, but this session no longer holds it. "
         f"If this conversation is still working on that Issue, run 'dashpot work "
         f"start {work.issue_reference}' in the Worktree this session is in now "
         f"before going on, and confirm it with 'dashpot work show'.{workers} "
         f"Otherwise leave it as it is."
+    )
+
+
+def opencode_orphaned_work_context(run: OrphanedRun) -> str:
+    """The same message for an OpenCode session, whose model reads it as user input."""
+    return (
+        "This is an automatic message from Dashpot, not from the user. "
+        + orphaned_work_context(run, "opencode")
     )
 
 
@@ -354,7 +371,11 @@ def _run_opencode(*, event_log: EventLogDestination | None = None) -> int:
             if outcome.publications:
                 run.publication = outcome.publications[-1]
             run.reason = outcome.acknowledgment.reason
-            print(outcome.acknowledgment.wire())
+            acknowledgment = outcome.acknowledgment
+            if outcome.orphaned is not None:
+                context = opencode_orphaned_work_context(outcome.orphaned)
+                acknowledgment = acknowledgment.model_copy(update={"context": context})
+            print(acknowledgment.wire())
         finally:
             signal.setitimer(signal.ITIMER_REAL, 0)
             signal.signal(signal.SIGALRM, previous)

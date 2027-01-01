@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Agent harness server and client reference
@@ -286,6 +286,10 @@ and keeping both sides' entries resolves it
   outlives the session.
 - The #937 run [repeated](#background-leads-and-their-sub-agents-at-21358) on
   `2.1.358` for #989 (2027-01-01), under a stricter verifier.
+- The [#1014 run](#resuming-away-from-an-orphaned-run-at-21358) on `2.1.358`
+  (2027-01-02), through Dashpot's real publisher: what the model is told when a
+  killed session is resumed at another Worktree, and when a killed `--bg`
+  session's process is replaced.
 
 ### OpenCode evidence
 
@@ -344,6 +348,9 @@ and keeping both sides' entries resolves it
   service, a terminal and a `--standalone` one load
   [with `OPENCODE_CONFIG_DIR`](#configuration-and-connection-ownership) unset,
   empty, absolute, relative, or set on one of the two.
+- The [#1014 run](#telling-a-session-that-its-run-is-orphaned-at-270) on `2.7.0`
+  (2027-01-02), through Dashpot's real plugin and helper: which model request
+  first carries a message the plugin adds to a session that another server ran.
 
 ## Shared concepts
 
@@ -3562,6 +3569,39 @@ isolated configuration, no login, a local model server and Dashpot's hooks
 node scripts/experiments/claude-944/verify.mjs docs/spikes/measurements/issue-944-claude-2.1.358-trace.jsonl
 ```
 
+### Resuming away from an orphaned run at 2.1.358
+
+The [#1014 run](../scripts/experiments/claude-1014/run.mjs) asks what a session
+is told when its process is gone and it is resumed at another Worktree than its
+Agent Run's. It ran on Linux on 2027-01-02 with an isolated configuration, no
+login, a local model server and Dashpot's real hooks
+([trace](spikes/measurements/issue-1014-claude-trace.jsonl),
+[verifier](../scripts/experiments/claude-1014/verify.mjs)). Measured:
+
+- **Resumed at another Worktree.** The `SessionStart` hook said nothing, and the
+  first prompt's `UserPromptSubmit` hook gave the message as
+  `additionalContext`. The turn's first model request carried it. The next
+  prompt's hook said nothing, and its request held the first message alone.
+- **Killed and resumed once more.** The first prompt was told again. The
+  `dashpot work start` that the message names then moved the run to the Worktree
+  the session was in, and the next prompt was told nothing.
+- **No Issue work.** A session that held none was killed and resumed in the same
+  way, and was told nothing.
+- **A replaced `--bg` session.** Its process was killed while it was in a
+  Worktree it had entered. The replacement's `SessionStart` named the directory
+  the session was dispatched from, with source `resume`. The next prompt, typed
+  through `claude attach`, came from the Worktree it had entered. Dashpot
+  continued the run there and said so, and never said that it was orphaned.
+
+**Unknown:** the interactive terminal, and a `--bg` session resumed at another
+Worktree by a person. An earlier attempt at this run, whose trace was not kept,
+stopped because `claude agents --json` listed the new `--bg` session before it
+gave the session a `pid`.
+
+```bash
+node scripts/experiments/claude-1014/verify.mjs docs/spikes/measurements/issue-1014-claude-trace.jsonl
+```
+
 ### Waiting on a background command at 2.1.358
 
 The [#517 run](../scripts/experiments/claude-517/run.mjs) asks which session a
@@ -4076,6 +4116,57 @@ What a plugin can learn of the resumed turns:
 Before ADR 0218, a resumed session read unknown under the service that had
 exited, and its `dashpot work start` was refused as stale until a fresh
 prompt. After it, the session read running and the same command exited 0.
+
+### Telling a session that its run is orphaned at 2.7.0
+
+The [#1014 run](../scripts/experiments/opencode-1014/run.mjs) asks which model
+request first carries a message that Dashpot's plugin adds to a session whose
+server is gone. It killed the shared service while two turns each held a shell
+and three sessions were idle, and then started it twice more. It ran on Linux on
+2027-01-02 with an isolated configuration, a local model server and Dashpot
+installed outside every Worktree
+([trace](spikes/measurements/issue-1014-opencode-trace.jsonl),
+[verifier](../scripts/experiments/opencode-1014/verify.mjs)). Measured:
+
+- **A prompt to an idle session.** The message, a `user` message just before the
+  prompt, was in the turn's first request. That was the turn's only request.
+- **A turn the new service resumed by itself.** Its first request lacked the
+  message. The request after its first tool call carried it, and the
+  `dashpot work start` it names took the work up again in that turn.
+- **A resumed turn with no tool call.** It ended after one request without the
+  message, and no request was added. The session's next prompt was told.
+- **A queued prompt.** It reached the model alone, in one request, and the
+  plugin asked nothing. The next prompt, steered, was told.
+- **Once on each server.** Later prompts on the same server carried the first
+  message alone. A third server told a session that was still orphaned again.
+- **Sessions that need none.** The plugin asked about none of the six sessions on
+  the server it began on. It asked about the one that held no Issue, once
+  another server took it up, and told it nothing.
+
+How long a prompt took to reach the model, in ms:
+
+| Prompt | Asked about | Not asked about |
+| --- | --- | --- |
+| The first turn in its Worktree on that server | 412, 811 | 541, 280, 256, 281, 367 |
+| Any other | 178, 185, 192 | 22, 24, 18, 31, 22, 23, 22, 27 |
+
+So the question added about 160 ms on this machine. The first turn in a Worktree
+took longer either way. The plugin's look at a session that it then does not ask
+about is unlikely to be the reason: a session's first prompt in a Worktree that
+already had a turn took 22 ms. But the trace does not time that look. A plugin
+instance registered with Dashpot's helper within 0.7 s of each such first
+prompt, so OpenCode was loading the Worktree's plugins about then. The trace
+does not say how much of the time that took.
+
+**By the source, not measured:** OpenCode commits an undo at the next prompt and
+deletes what came after it, the message included, so the plugin asks nothing
+then.
+
+**Unknown:** two servers with one database, and an imported session.
+
+```bash
+node scripts/experiments/opencode-1014/verify.mjs docs/spikes/measurements/issue-1014-opencode-trace.jsonl
+```
 
 ### Permission asks at 2.6.7
 

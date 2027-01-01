@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-01
+amended-by: 0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md
 ---
 
 # Tell a restarted Codex session that its Agent Run is orphaned
@@ -92,9 +93,15 @@ request carried the message.
   ([ADR 0053](0053-continue-an-orphaned-agent-run-when-its-session-resumes.md)).
   One that resumes at another Worktree, and an OpenCode session, are still told
   nothing. #942 is about Codex.
+  [ADR 0265](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)
+  now tells both.
 
 ## Consequences
 
+- Amended by [ADR 0265](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)
+  ([#1014](https://github.com/ned2/dashpot/issues/1014)): an OpenCode session
+  that another server takes up, and a Claude Code session resumed away from its
+  run's Worktree, are told the same.
 - Amends ADR 0176: an Orphaned Agent Run still leaves no notice, and its session
   is now told of it another way.
 - A Codex client that was killed, and whose session is resumed later, gets the

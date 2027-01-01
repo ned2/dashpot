@@ -147,7 +147,8 @@ def publish_hook_event(
     session an Ended-Run Notice, which the session's next event that can
     reach its agent takes (ADR 0176). A Codex ``SessionStart`` that takes none
     looks for the session's Orphaned Agent Run instead, to tell the agent of it
-    (ADR 0255). ``directory``, when given, is the one
+    (ADR 0255), and so does the first prompt after a Claude Code session's
+    start (ADR 0265). ``directory``, when given, is the one
     store every record is written to. ``moved_from``, when given, is the
     store of another Project that the session's move left: its records are
     read beside the session's own, so they seed this one with the sub-agents
@@ -358,9 +359,7 @@ def publish_hook_event(
     # told by its notice at the next event, and by nothing here.
     orphaned = (
         orphaned_session_run(record.harness, record.session_id, worktrees, lookup)
-        if notice is None
-        and name == "SessionStart"
-        and record.harness == NOTIFIED_HARNESS
+        if notice is None and _tells_of_orphan(record, session_records)
         else None
     )
     return HookPublication(
@@ -371,6 +370,32 @@ def publish_hook_event(
         issue_id=None if changed is None else changed.issue_id,
         notice=notice,
         orphaned=orphaned,
+    )
+
+
+def _tells_of_orphan(record: HookRecord, before: Iterable[StoredSessionRecord]) -> bool:
+    """Whether this event of a session is one that tells it of its orphaned run.
+
+    A Codex session's every ``SessionStart`` is (ADR 0255). A Claude Code
+    session's is not: where a supervisor replaced a background session's process,
+    it names the directory the session was dispatched from, and the run
+    continues at the next prompt, in its own Worktree (ADR 0075). So the first
+    prompt after the start tells it, which ``before``, the session's records
+    from before this event, shows: the freshest is its own Host Process's
+    ``SessionStart``. A compaction's starts nothing again (ADR 0265).
+    OpenCode's plugin asks for itself.
+    """
+    if record.harness == NOTIFIED_HARNESS:
+        return record.event == "SessionStart"
+    if record.harness != "claude-code" or record.event != "UserPromptSubmit":
+        return False
+    freshest = freshest_stored_record(before)
+    return (
+        freshest is not None
+        and freshest.record.event == "SessionStart"
+        and session_start_kind(freshest.record) != "compaction"
+        and freshest.process_key is not None
+        and freshest.process_key == record.process_key
     )
 
 

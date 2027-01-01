@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Design
@@ -287,6 +287,10 @@ A turn whose start is known and that ended while no instance was loaded, a
 Sub-agent's too, is published as ended once OpenCode's times and its `wait` both
 say that it is over
 ([ADR 0251](adr/0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md)).
+The plugin also asks the helper, once for each session a server takes up,
+whether the session's Agent Run is orphaned. The question publishes nothing, and
+the plugin adds the answer to the session for its agent
+([ADR 0265](adr/0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md)).
 A permission ask and its answer are published as well. The record keeps the
 open asks beside the state it stores, and the session reads `asking` while
 there is one

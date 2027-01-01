@@ -8,8 +8,9 @@ shell, marks the server unobserved when its last instance goes, recovers a
 deletion no instance received, and bounds its queues and helpers; and to
 what ADR 0218 adds, the catch-up of the turns already running when it loads;
 to what ADR 0219 adds, the permission asks it publishes and settles; to what
-ADR 0244 adds, the moves made while no instance was loaded; and to what ADR 0251
-adds, the turns that ended in that time.
+ADR 0244 adds, the moves made while no instance was loaded; to what ADR 0251
+adds, the turns that ended in that time; and to what ADR 0265 adds, the message
+that tells a session its Agent Run is orphaned.
 The fake server's events, sessions and errors take the shapes the #405 trace
 recorded at OpenCode 2.0.22; a missing session's error is also given the tag
 OpenCode 2.6.0 renamed it to (#759), and a session's execution times and
@@ -43,8 +44,10 @@ pytestmark = pytest.mark.skipif(shutil.which("node") is None, reason="needs Node
 # STUB_SLOW_TYPE, when that is set), save that it never answers the first
 # publication of an event of STUB_LOSE_FIRST, or the first request of that
 # kind, nor any request of STUB_REFUSED_KIND. It answers a missed end with
-# STUB_ENDED_RESULT, when that is set. Each invocation is logged with when it
-# started, so a test can read what the plugin sent and when.
+# STUB_ENDED_RESULT, when that is set, and a question whether a run is orphaned
+# with the message in STUB_CONTEXT. STUB_SLOW_TYPE may name a kind too. Each
+# invocation is logged with when it started, so a test can read what the plugin
+# sent and when.
 STUB = """#!/usr/bin/env node
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const started = Date.now();
@@ -63,9 +66,10 @@ process.stdin.on("end", () => {
     request.kind === "register"
       ? { result: "accepted", sessions: JSON.parse(process.env.STUB_SESSIONS ?? "[]") }
       : { result: (request.kind === "ended" && process.env.STUB_ENDED_RESULT) || "accepted" };
+  if (request.kind === "orphaned" && process.env.STUB_CONTEXT) answer.context = process.env.STUB_CONTEXT;
   if (lost) process.exit(1);
   const slow = process.env.STUB_SLOW_TYPE;
-  const delay = slow && request.event?.type !== slow ? 0 : Number(process.env.STUB_DELAY_MS ?? 0);
+  const delay = slow && (request.event?.type ?? request.kind) !== slow ? 0 : Number(process.env.STUB_DELAY_MS ?? 0);
   setTimeout(() => console.log(JSON.stringify(answer)), delay);
 });
 """
@@ -91,6 +95,18 @@ const slow = new Set();
 let reading = null;
 const subscribers = new Set();
 const shellHooks = [];
+// What a plugin added for a session's model to read, and the hooks that
+// OpenCode awaits before it admits a prompt and after each tool call.
+const synthetics = [];
+const sessionHooks = [];
+const toolHooks = [];
+const awaited = async (hooks, name, sessionID, input = {}) => {
+  const started = Date.now();
+  for (const hook of hooks) if (hook.name === name) await hook.run({ sessionID, ...input });
+  return Date.now() - started;
+};
+const prompt = (sessionID, delivery = "steer") => awaited(sessionHooks, "prompt", sessionID, { delivery });
+const toolDone = (sessionID) => awaited(toolHooks, "execute.after", sessionID);
 const stream = (signal) => {
   const buffer = [];
   let wake = null;
@@ -120,13 +136,24 @@ const stream = (signal) => {
 const waits = new Set();
 let aborted = 0;
 const infoOf = (id) => {
-  const { location, parentID, busy, idle } = sessions.get(id);
-  return { id, location: at(location), ...(parentID ? { parentID } : {}), time: { created: 1, updated: 1, busy, idle } };
+  const { location, parentID, created = 1, busy, idle, revert } = sessions.get(id);
+  return { id, location: at(location), ...(parentID ? { parentID } : {}), ...(revert ? { revert } : {}), time: { created, updated: created, busy, idle } };
 };
 const context = (directory, version = "2.0.22") => ({
   app: version === null ? undefined : { name: "cli", version, channel: "latest" },
   location: at(directory),
   session: {
+    ...(process.env.STUB_NO_SYNTHETIC
+      ? {}
+      : {
+          // Added only once it has answered, as a stored message is.
+          synthetic: async (message) => {
+            await sleep(50);
+            synthetics.push(message);
+            if (process.env.STUB_SYNTHETIC_FAILS) throw new Error("connection reset");
+          },
+        }),
+    ...(process.env.STUB_NO_SESSION_HOOK ? {} : { hook: async (name, run) => sessionHooks.push({ name, run }) }),
     ...(process.env.STUB_NO_LISTING
       ? {}
       : {
@@ -159,6 +186,7 @@ const context = (directory, version = "2.0.22") => ({
   },
   event: { subscribe: ({ signal }) => stream(signal) },
   shell: { hook: async (name, run) => shellHooks.push({ name, run }) },
+  ...(process.env.STUB_NO_SESSION_HOOK ? {} : { tool: { hook: async (name, run) => toolHooks.push({ name, run }) } }),
 });
 let events = 0;
 const sequences = new Map();
@@ -254,6 +282,77 @@ if (scenario === "guard") {
   result.user = await shell({ PATH: "/bin" });
   result.pid = process.pid;
   result.hooks = shellHooks.map((hook) => hook.name);
+  await cleanup();
+} else if (scenario === "orphaned") {
+  // Two instances of one server, each of whose hooks OpenCode may run.
+  const cleanups = [await plugin.setup(context("/repo")), await plugin.setup(context("/repo"))];
+  sessions.set("ses_resumed", { location: "/repo/wt" });
+  sessions.set("ses_child", { location: "/repo", parentID: "ses_root" });
+  for (const id of ["ses_new", "ses_fork"]) sessions.set(id, { location: "/repo" });
+  emit("session.created", "ses_new", { location: "/repo", data: { location: at("/repo") } });
+  emit("session.forked", "ses_fork", { location: "/repo", data: { parentID: "ses_root" } });
+  await until((requests) => count("event")(requests) >= 2);
+  result.first = await prompt("ses_root");
+  result.again = await prompt("ses_root");
+  await toolDone("ses_root");
+  // A turn a restarted server resumed has no prompt, only tool calls.
+  await toolDone("ses_resumed");
+  await prompt("ses_resumed");
+  for (const id of ["ses_child", "ses_new", "ses_fork", "ses_unknown", undefined, "not a session"]) {
+    await prompt(id);
+    await toolDone(id);
+  }
+  // Past a late answer, and then the session's own events.
+  await sleep(Number(process.env.STUB_DELAY_MS ?? 0));
+  emit("session.execution.started", "ses_root");
+  await until((requests) => count("event")(requests) >= 3);
+  result.synthetics = synthetics;
+  for (const cleanup of cleanups) await cleanup();
+} else if (scenario === "orphaned-at-once") {
+  // Two prompts and a tool call of one session while the question is open.
+  // Each answers what had been added when OpenCode would go on.
+  const cleanups = [await plugin.setup(context("/repo")), await plugin.setup(context("/repo"))];
+  sessions.set("ses_resumed", { location: "/repo" });
+  const added = async (hook) => {
+    await hook;
+    return synthetics.length;
+  };
+  result.added = await Promise.all([prompt("ses_root"), prompt("ses_root"), toolDone("ses_root")].map(added));
+  result.resumed = await added(toolDone("ses_resumed"));
+  for (const cleanup of cleanups) await cleanup();
+} else if (scenario === "orphaned-later") {
+  // A prompt whose message would be lost or answered by itself asks nothing,
+  // and leaves the question to the next hook.
+  const cleanup = await plugin.setup(context("/repo"));
+  sessions.set("ses_undone", { location: "/repo", revert: { messageID: "msg_1" } });
+  result.added = [];
+  const after = async (hook) => {
+    await hook;
+    result.added.push(synthetics.length);
+  };
+  await after(prompt("ses_root", "queue"));
+  await after(toolDone("ses_root"));
+  await after(prompt("ses_undone"));
+  delete sessions.get("ses_undone").revert;
+  await after(toolDone("ses_undone"));
+  await cleanup();
+} else if (scenario === "orphaned-begun") {
+  // No instance was loaded as these sessions were created, so their events
+  // were missed. Each takes its first prompt, and a tool call in that turn.
+  const cleanup = await plugin.setup(context("/repo"));
+  const now = Date.now();
+  sessions.set("ses_begun", { location: "/repo", created: now });
+  sessions.set("ses_begun_queued", { location: "/repo", created: now });
+  // Another server sharing the database ran these since this one started.
+  sessions.set("ses_running", { location: "/repo", created: now, busy: now });
+  sessions.set("ses_ended", { location: "/repo", created: now, idle: now });
+  // This one was created before the server started, and never ran.
+  sessions.set("ses_older", { location: "/repo", created: now - 3600000 });
+  for (const id of ["ses_begun", "ses_begun_queued", "ses_running", "ses_ended", "ses_older"]) {
+    await prompt(id, id === "ses_begun_queued" ? "queue" : "steer");
+    sessions.get(id).busy = Date.now();
+    await toolDone(id);
+  }
   await cleanup();
 } else if (scenario === "shell-wait") {
   const cleanup = await plugin.setup(context("/repo"));
@@ -1164,6 +1263,121 @@ def test_at_most_eight_helpers_run_at_once(tmp_path: Path) -> None:
     assert len(started) == 10
     # The ninth waits for a slot an earlier helper releases.
     assert started[8] - started[0] >= 400
+
+
+MESSAGE = "Dashpot: this Agent Session's Issue work is orphaned"
+
+
+def asked(requests: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    """The sessions the plugin asked about, and where it placed each."""
+    return [
+        (request["session"]["id"], request["session"]["location"])
+        for request in requests
+        if request["kind"] == "orphaned"
+    ]
+
+
+def test_a_session_another_server_ran_is_told_once_that_its_run_is_orphaned(
+    tmp_path: Path,
+) -> None:
+    """Before its first prompt is admitted, or after its resumed turn's first tool call."""
+    result, requests = drive(tmp_path, "orphaned", STUB_CONTEXT=MESSAGE)
+
+    assert asked(requests) == [("ses_root", "/repo"), ("ses_resumed", "/repo/wt")]
+    assert result["synthetics"] == [
+        {
+            "sessionID": session,
+            "text": MESSAGE,
+            "description": "Dashpot: Agent Run orphaned",
+            # It never starts the agent by itself.
+            "resume": False,
+        }
+        for session in ("ses_root", "ses_resumed")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("stub", "asks", "adds"),
+    [
+        ({}, 2, 0),
+        ({"STUB_CONTEXT": MESSAGE, "STUB_REFUSED_KIND": "orphaned"}, 2, 0),
+        ({"STUB_CONTEXT": MESSAGE, "STUB_SYNTHETIC_FAILS": "1"}, 2, 2),
+        ({"STUB_CONTEXT": MESSAGE, "STUB_NO_SYNTHETIC": "1"}, 0, 0),
+        ({"STUB_CONTEXT": MESSAGE, "STUB_NO_SESSION_HOOK": "1"}, 0, 0),
+    ],
+    ids=["no-message", "older-helper", "call-fails", "no-synthetic", "no-hooks"],
+)
+def test_a_session_that_cannot_be_told_is_left_as_it_was(
+    tmp_path: Path, stub: dict[str, str], asks: int, adds: int
+) -> None:
+    """No hook fails, nothing is tried again, and its events are still published."""
+    result, requests = drive(tmp_path, "orphaned", **stub)
+
+    assert len(asked(requests)) == asks
+    assert len(result["synthetics"]) == adds
+    assert published(requests)[-1][:4] == (
+        "ses_root",
+        "ses_root",
+        "/repo",
+        "session.execution.started",
+    )
+
+
+def test_hooks_that_run_while_the_question_is_open_wait_for_its_answer(
+    tmp_path: Path,
+) -> None:
+    """Each goes on with the message in place, which is asked for and added once."""
+    result, requests = drive(
+        tmp_path,
+        "orphaned-at-once",
+        STUB_CONTEXT=MESSAGE,
+        STUB_SLOW_TYPE="orphaned",
+        STUB_DELAY_MS="300",
+    )
+
+    assert result["added"] == [1, 1, 1]
+    assert result["resumed"] == 2
+    assert [session for session, _ in asked(requests)] == ["ses_root", "ses_resumed"]
+
+
+def test_a_queued_prompt_and_one_after_an_undo_leave_the_message_to_the_next_hook(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "orphaned-later", STUB_CONTEXT=MESSAGE)
+
+    assert result["added"] == [0, 1, 1, 2]
+    assert [session for session, _ in asked(requests)] == ["ses_root", "ses_undone"]
+
+
+def test_a_session_that_began_on_this_server_is_not_asked_about(
+    tmp_path: Path,
+) -> None:
+    """Known by its own times, where its creation reached no plugin instance."""
+    _result, requests = drive(tmp_path, "orphaned-begun", STUB_CONTEXT=MESSAGE)
+
+    assert [session for session, _ in asked(requests)] == [
+        "ses_running",
+        "ses_ended",
+        "ses_older",
+    ]
+
+
+def test_a_prompt_waits_two_seconds_at_most_and_a_late_answer_is_dropped(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(
+        tmp_path,
+        "orphaned",
+        STUB_CONTEXT=MESSAGE,
+        STUB_SLOW_TYPE="orphaned",
+        STUB_DELAY_MS="2400",
+    )
+
+    assert 1900 <= result["first"] < 2400
+    # Nor is the session asked about again.
+    assert result["again"] < 500
+    assert len(asked(requests)) == 2
+    assert result["synthetics"] == []
 
 
 def caught_up(requests: list[dict[str, Any]]) -> list[dict[str, str]]:

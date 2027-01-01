@@ -27,8 +27,8 @@ from .session_matching import SessionEvidence, session_storage_key
 from .work_store import SESSION_KEY, ActiveWork, WorkStore
 
 # The harness whose sessions are left notices, and told of an Orphaned Agent
-# Run (ADR 0255). Its client's exit and its daemon's unload both end a session
-# that is ordinarily resumed later.
+# Run at their ``SessionStart`` (ADR 0255). Its client's exit and its daemon's
+# unload both end a session that is ordinarily resumed later.
 NOTIFIED_HARNESS: Harness = "codex"
 
 

@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Architecture decision records
@@ -94,7 +94,7 @@ of date.
 | 0085 | [Return a Claude Code session before entering another Issue Worktree](0085-return-a-claude-code-session-before-entering-another-issue-worktree.md) | accepted | — |
 | 0086 | [Orphan the runs of a stopped or restarted managed Codex daemon](0086-orphan-runs-of-a-stopped-or-restarted-managed-codex-daemon.md) | amended | [0164](0164-keep-the-run-of-a-codex-session-resumed-inside-the-settlers-window.md), [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) |
 | 0089 | [Leave the PR merge to the operator](0089-leave-the-pr-merge-to-the-operator.md) | accepted | — |
-| 0090 | [Observe OpenCode v2 through its own session identity and event order](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) | amended | [0094](0094-let-a-root-opencode-session-move-itself-for-issue-work.md), [0109](0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md), [0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md), [0219](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md), [0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md), [0245](0245-expect-newer-harness-releases-to-work.md), [0251](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md) |
+| 0090 | [Observe OpenCode v2 through its own session identity and event order](0090-observe-opencode-v2-through-its-own-session-identity-and-event-order.md) | amended | [0094](0094-let-a-root-opencode-session-move-itself-for-issue-work.md), [0109](0109-move-an-opencode-roots-working-sub-agents-with-it-to-another-project.md), [0218](0218-catch-up-on-the-turns-opencode-is-running-when-the-plugin-loads.md), [0219](0219-show-an-opencode-session-waiting-on-a-permission-ask-as-asking.md), [0244](0244-publish-the-move-of-an-opencode-session-that-no-plugin-instance-received.md), [0245](0245-expect-newer-harness-releases-to-work.md), [0251](0251-publish-the-end-of-an-opencode-turn-that-no-plugin-instance-received.md), [0265](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md) |
 | 0092 | [Ship a user-invoked execute-issues skill for every harness](0092-ship-a-user-invoked-execute-issues-skill-for-every-harness.md) | amended | [0096](0096-attribute-a-leads-workers-to-their-issues-by-explicit-assignment.md), [0108](0108-keep-opencode-self-move-and-leading-workers-on-the-shared-service.md), [0124](0124-keep-sub-agent-workers-and-qualify-root-session-workers-per-harness.md), [0147](0147-keep-an-arcs-working-record-in-a-local-arc-ledger.md), [0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md) |
 | 0093 | [Install an OpenCode worker agent that cannot move sessions](0093-install-an-opencode-worker-agent-that-cannot-move-sessions.md) | amended | [0186](0186-let-an-opencode-worker-launch-only-its-own-agent.md), [0241](0241-deny-an-opencode-worker-questions-and-report-other-definitions-of-its-agent.md), [0247](0247-deny-an-opencode-worker-scripted-requests-to-opencodes-api.md), [0253](0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md) |
 | 0094 | [Let a root OpenCode session move itself for Issue work](0094-let-a-root-opencode-session-move-itself-for-issue-work.md) | accepted | — |
@@ -188,10 +188,11 @@ of date.
 | 0252 | [List each assigned Worker under its Lead in the Sessions pane](0252-list-each-assigned-worker-under-its-lead-in-the-sessions-pane.md) | accepted | — |
 | 0253 | [Refuse a Claude Code sub-agent's Issue work commands in a hook](0253-refuse-a-claude-code-sub-agents-issue-work-commands-in-a-hook.md) | accepted | — |
 | 0254 | [Bind one Issue when one Pull Request closes several](0254-bind-one-issue-when-one-pull-request-closes-several.md) | accepted | — |
-| 0255 | [Tell a restarted Codex session that its Agent Run is orphaned](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md) | accepted | — |
+| 0255 | [Tell a restarted Codex session that its Agent Run is orphaned](0255-tell-a-restarted-codex-session-that-its-agent-run-is-orphaned.md) | amended | [0265](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md) |
 | 0256 | [Do not run the Claude Code pilot of root-session Workers](0256-do-not-run-the-claude-code-pilot-of-root-session-workers.md) | accepted | — |
 | 0257 | [Warn when a Codex launch drops the user's own permissions profile](0257-warn-when-a-codex-launch-drops-the-users-own-permissions-profile.md) | accepted | — |
 | 0259 | [Read Local Issues from the main working tree](0259-read-local-issues-from-the-main-working-tree.md) | accepted | — |
 | 0261 | [Warn when a Codex shell snapshot exposes a credential](0261-warn-when-a-codex-shell-snapshot-exposes-a-credential.md) | accepted | — |
 | 0262 | [Read every Sub-agent as unknown where its record's Host Process tags are unreadable](0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md) | accepted | — |
 | 0264 | [Record a partly done integration as failed](0264-record-a-partly-done-integration-as-failed.md) | accepted | — |
+| 0265 | [Tell OpenCode and Claude Code sessions that their Agent Run is orphaned](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md) | accepted | — |
