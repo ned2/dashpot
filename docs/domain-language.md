@@ -205,6 +205,15 @@ Cleanup target is a Branch at one named remote, never the Remote-Tracking
 Branch that stands for it.
 _Avoid_: Remote-Tracking Branch for the branch at the remote
 
+**Push Destination**:
+The URL a push to a remote goes to, after Git's `pushurl`, `insteadOf` and
+`pushInsteadOf`, without any credential in it. It can be another repository
+than the one the remote's Remote-Tracking Branches were fetched from, so a
+Cleanup shows it for every Branch at a remote, warns where the two URLs
+differ, and is refused when either changed since the preview
+([ADR 0281](adr/0281-show-and-recheck-where-a-remote-branch-deletion-goes.md)).
+_Avoid_: remote for the destination, since a remote can have two
+
 **Remote Fetch**:
 A named mutation the dashboard performs, on the `f` key: `git fetch --prune`
 of every configured remote, one remote at a time, at the single Repository

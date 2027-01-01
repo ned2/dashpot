@@ -27,11 +27,18 @@ from ...core.runtime_events import (
 )
 from ...core.shell import shell_command
 from ...core.text import counted
+from ...core.urls import without_credentials
 from ...sessions.processes import ProcessLookup, host_process_lookup
 from ...sessions.working_directories import ProcessScan
 from ..refs import LOCAL_REF_PREFIX, REMOTE_REF_PREFIX
 from ..worktrees.records import registered_at
 from .assessment import assess_worktree
+from .destination import (
+    ONE_BRANCH_ONLY,
+    check_command,
+    destination_note,
+    recreate_command,
+)
 from .finished import FinishedCheck, assess_finished, holding, unmet_reasons
 from .obstacles import (
     assess_processes_inside,
@@ -594,25 +601,21 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
     The lease is the Remote-Tracking Branch's tip as of the last fetch. Git
     rejects the push with ``stale info`` both when the remote advanced and
     when the Branch is already gone there, so that rejection is followed by
-    one read-only ``ls-remote`` to tell the two apart; nothing is fetched,
-    and a stale Remote-Tracking Branch is left for the next Remote Fetch to
-    prune. A successful delete push drops the Remote-Tracking Branch itself
-    under the canonical mapping the preview required.
+    one question that writes nothing to tell the two apart; nothing is
+    fetched, and a stale Remote-Tracking Branch is left for the next Remote
+    Fetch to prune. A successful delete push drops the Remote-Tracking Branch
+    itself under the canonical mapping the preview required, also where the
+    deletion was pushed elsewhere than the Branch is fetched from.
     """
     remote = target.remote or ""
     tracking = target.ref or ""
     name = tracking.removeprefix(f"{REMOTE_REF_PREFIX}{remote}/")
     refname = f"{LOCAL_REF_PREFIX}{name}"
-    recovery = shell_command("git", "push", remote, f"{target.expected}:{refname}")
+    recovery = recreate_command(remote, name, target.expected)
     try:
         result = git.run(
             "push",
-            # ``push.followTags`` would publish tags nobody selected, and a
-            # remote refusing one would make the deletion read as refused.
-            "--no-follow-tags",
-            # ``push.recurseSubmodules=only`` would skip the deletion and
-            # still exit 0, which reads as deleted.
-            "--recurse-submodules=no",
+            *ONE_BRANCH_ONLY,
             f"--force-with-lease={refname}:{target.expected}",
             remote,
             f":{refname}",
@@ -624,7 +627,7 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
             target,
             "unknown",
             f"git push did not complete: {exc.detail}; check with: "
-            f"{shell_command('git', 'ls-remote', '--heads', remote, refname)}; "
+            f"{check_command(target, refname)}; "
             f"a surviving "
             f"{_prune_hint(remote, tracking)}",
             recovery,
@@ -634,13 +637,21 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
             target,
             "deleted",
             f"deleted {name} at {remote}, which was at {target.expected[:7]}; "
-            f"Git dropped {tracking}",
+            f"Git dropped {tracking}"
+            + (
+                f", which the next Remote Fetch brings back if {target.fetched_from} still has "
+                f"the Branch"
+                if target.pushed_elsewhere
+                else ""
+            ),
             recovery,
         )
     reason = _push_reason(result.stderr)
     if "stale info" not in result.stderr:
         return _result(target, "refused", reason)
     presence = _remote_ref_presence(git, remote, refname)
+    if target.pushed_elsewhere and presence != "unknown":
+        return _rejected_elsewhere(target, name, presence, refname)
     if presence == "absent":
         return _result(
             target,
@@ -660,6 +671,38 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
     return _result(target, "refused", reason)
 
 
+def _rejected_elsewhere(
+    target: CleanupTarget,
+    name: str,
+    presence: Literal["present", "absent"],
+    refname: str,
+) -> TargetResult:
+    """Explain a refused lease where the Branch is fetched from another URL.
+
+    What a fetch would show is then true of the destination only if both URLs
+    name one repository, which Dashpot cannot tell.
+    """
+    destination, source = target.push_destination, target.fetched_from
+    if presence == "absent":
+        return _result(
+            target,
+            "already-absent",
+            f"{destination} does not have {name}; {target.ref} is fetched from "
+            f"{source}, and the next Remote Fetch prunes it only if the Branch is "
+            f"gone there",
+        )
+    return _result(
+        target,
+        "refused",
+        f"{destination} does not have {name} at the leased {target.expected[:7]}, "
+        f"the commit last fetched from {source}; see what it has with: "
+        f"{check_command(target, refname)}; if both are the same repository, fetch "
+        f"in the dashboard (or "
+        f"{shell_command('git', 'fetch', '--prune', target.remote or '')}), then "
+        f"confirm against the revised preview",
+    )
+
+
 def _prune_hint(remote: str, tracking: str) -> str:
     """How a stale Remote-Tracking Branch goes: the next Remote Fetch, never Cleanup."""
     return (
@@ -669,7 +712,12 @@ def _prune_hint(remote: str, tracking: str) -> str:
 
 
 def _push_reason(stderr: str) -> str:
-    """Git's first rejection or fatal line: a push failure ends in advice."""
+    """Git's first rejection or fatal line: a push failure ends in advice.
+
+    Git leaves the credential of most URLs out of its own words, but not of
+    each, and a pre-push hook is given the whole URL.
+    """
+    stderr = without_credentials(stderr)
     for line in stderr.splitlines():
         if line.strip().startswith(("! [", "error:", "fatal:")):
             return line.strip()
@@ -679,16 +727,31 @@ def _push_reason(stderr: str) -> str:
 def _remote_ref_presence(
     git: Git, remote: str, refname: str
 ) -> Literal["present", "absent", "unknown"]:
-    """Ask the remote, read-only, whether it still has ``refname``."""
+    """Ask where ``remote`` pushes, changing nothing, whether it has ``refname``.
+
+    ``git ls-remote`` asks the URL a remote is fetched from, and giving it the
+    push URL would put an embedded credential on a command line. A dry-run
+    push asks the destination itself. Its lease expects no such ref, so Git
+    accepts it only where there is none, and rejects it as stale where there
+    is one.
+    """
     try:
-        result = git.run("ls-remote", "--exit-code", "--heads", remote, refname)
+        result = git.run(
+            "push",
+            "--dry-run",
+            # The person's hook has already run, for the push itself.
+            "--no-verify",
+            *ONE_BRANCH_ONLY,
+            f"--force-with-lease={refname}:",
+            remote,
+            f":{refname}",
+        )
     except GitError:
         return "unknown"
     if result.returncode == 0:
-        return "present"
-    # ``--exit-code`` makes 2 the answer "no matching ref"; anything else is
-    # the remote not answering, which must not be read as absence.
-    return "absent" if result.returncode == 2 else "unknown"
+        return "absent"
+    # Any other failure is the remote not answering, which is no presence.
+    return "present" if "stale info" in result.stderr else "unknown"
 
 
 def _remove_worktree(git: Git, target: CleanupTarget) -> TargetResult:
@@ -777,6 +840,8 @@ def describe_cleanup_report(report: CleanupReport) -> list[str]:
             target = report.preview.target(identity)
             label = target.label if target is not None else identity
             lines.append(f"  {index}. {label} {_where(target)}".rstrip())
+            if target is not None and (note := destination_note(target)):
+                lines.append(f"     {note}")
             if (
                 target is not None
                 and target.kind == "worktree"
@@ -803,6 +868,8 @@ def result_lines(report: CleanupReport) -> list[str]:
             f"  {result.outcome:<15}{result.label} {_where(target)} "
             f"@ {result.expected[:7]}"
         )
+        if target is not None and (note := destination_note(target)):
+            lines.append(f"      {note}")
         lines.append(f"      {result.detail}")
         if result.recovery and result.outcome == "deleted":
             lines.append(f"      recover: {result.recovery}")

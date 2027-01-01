@@ -15,6 +15,7 @@ from threading import Event
 from typing import Literal
 
 import pytest
+from textual.containers import VerticalScroll
 from textual.pilot import Pilot
 from textual.widgets import Button, Collapsible, Static
 
@@ -69,6 +70,8 @@ from dashpot.ui.cleanup_view import (
     CleanupScreen,
     CleanupTargetView,
     blocker_summary,
+    confirmation_lines,
+    elsewhere_warning,
     freshness_line,
     target_facts,
     target_summary,
@@ -1642,6 +1645,68 @@ def test_details_identify_each_target_and_blocker_without_recovery():
         "Blocked",
         "main is the Integration Branch",
     )
+
+
+SOURCE = "https://github.com/example/project.git"
+ELSEWHERE = PUSHED.model_copy(
+    update={
+        "push_destination": "ssh://git@mirror.example.com:2222/a-long-team/project.git",
+        "fetched_from": SOURCE,
+    }
+)
+
+
+def test_a_push_destination_is_named_and_warned_of_only_where_it_is_elsewhere():
+    now = datetime(2026, 9, 26, 12, tzinfo=UTC)
+    shown = preview("worktree", WORKTREE, TREE, ATTACHED, ELSEWHERE)
+    elsewhere = ELSEWHERE.push_destination
+    assert target_summary(shown, ELSEWHERE).endswith(f"\nPush destination: {elsewhere}")
+    assert target_facts(ELSEWHERE, now)[-2:] == [
+        ("Push to", elsewhere),
+        ("Fetched", f"from {SOURCE}"),
+    ]
+    assert elsewhere_warning(ELSEWHERE) is not None
+    assert confirmation_lines(shown, (ELSEWHERE.identity,)) == [
+        "delete Branch feat at origin",
+        f"  pushed to {elsewhere}",
+    ]
+
+    same = ELSEWHERE.model_copy(update={"push_destination": SOURCE})
+    assert target_summary(shown, same).endswith(f"\nPush destination: {SOURCE}")
+    assert target_facts(same, now)[-1] == ("Push to", SOURCE)
+    assert elsewhere_warning(same) is None
+    at_source = preview("worktree", WORKTREE, TREE, ATTACHED, same)
+    assert confirmation_lines(at_source, (same.identity,)) == [
+        "delete Branch feat at origin"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_dialog_shows_the_whole_push_destination_at_80_columns():
+    shown = preview("worktree", WORKTREE, TREE, ATTACHED, ELSEWHERE)
+    app = dashboard_app(SequenceCollector(BEFORE))
+    async with app.run_test(size=(80, 24)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await app.push_screen(CleanupScreen(WORKTREE_REQUEST, shown))
+        screen = await await_screen(app, CleanupScreen)
+        await settle_screen(app, pilot, "the Cleanup preview")
+
+        body = screen.query_one("#cleanup-body", VerticalScroll)
+        assert body.max_scroll_x == 0
+        (warning,) = screen.query(".cleanup-warning").results(Static)
+        summary = list(screen.query(".cleanup-summary").results(Static))[-1]
+        for view, said in ((warning, SOURCE), (summary, ELSEWHERE.push_destination)):
+            view.scroll_visible(animate=False)
+            await settle_screen(app, pilot, "the scrolled preview")
+            assert view.region.right <= body.region.right
+            assert view.region.height == view.virtual_size.height
+            drawn = "".join(
+                "".join(segment.text for segment in view.render_line(row)).strip()
+                for row in range(view.region.height)
+            )
+            # A URL wraps, so its lines are joined as they are drawn.
+            assert said is not None and said in drawn.replace(" ", "")
+        assert str(ELSEWHERE.push_destination) in callout_text(app)
 
 
 def test_a_single_commit_reads_in_the_singular():

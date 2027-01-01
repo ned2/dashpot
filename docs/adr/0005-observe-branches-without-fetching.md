@@ -68,7 +68,8 @@ screen.
   developer's view; `f` answers the live question on demand with bounded
   timeouts, non-interactive credentials, and per-remote reporting; and a
   live fact would need its own freshness and last-good state beside the
-  fetch age. The one `ls-remote` Dashpot runs follows a rejected delete push
-  ([ADR 0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md))
+  fetch age. The one question Dashpot asks a remote, a dry-run push, follows a
+  rejected delete push
+  ([ADR 0281](0281-show-and-recheck-where-a-remote-branch-deletion-goes.md))
   and is not observation. The validation matrix for live facts stays with
   the Issue for whoever reopens it.

@@ -22,6 +22,7 @@ from ...core.given_paths import resolve_given_path
 from ...core.issue_profile import IssueProfile
 from ...core.pydantic import LaxSequence, PublishedModel
 from ...core.shell import shell_command, then
+from ...core.urls import without_credentials
 from ...core.worktree_paths import (
     is_within,
     main_worktree,
@@ -437,7 +438,10 @@ def _add_worktree(git: Git, plan: WorktreePlan) -> None:
         failure = f"{operation} did not complete: {exc.detail}"
     else:
         if result.returncode != 0:
-            detail = result.stderr.strip() or f"exit {result.returncode}"
+            detail = (
+                without_credentials(result.stderr.strip())
+                or f"exit {result.returncode}"
+            )
             failure = f"{operation} failed: {detail}"
     if failure is not None:
         leftovers = _roll_back(git, plan, created_directories, branch_created)
@@ -562,7 +566,7 @@ def _remove_what_this_created(
             else:
                 messages.append(
                     f"Branch {plan.branch} was created but could not be removed: "
-                    f"{deleted.stderr.strip()}; run: "
+                    f"{without_credentials(deleted.stderr.strip())}; run: "
                     f"{shell_command('git', 'branch', '-D', plan.branch)}"
                 )
         else:

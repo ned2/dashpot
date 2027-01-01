@@ -177,8 +177,12 @@ def test_integrated_local_and_remote_targets_are_available(tmp_path: Path) -> No
     assert remote.observed_at is None
     assert remote.consequences[0] == (
         f"deletes feat at origin, leased on refs/remotes/origin/feat at {tip[:7]}; "
-        f"recreate with: git push origin {tip}:refs/heads/feat"
+        f"recreate with: git push --no-follow-tags --recurse-submodules=no "
+        f"origin {tip}:refs/heads/feat"
     )
+    assert remote.consequences[1] == f"push destination: {remote.push_destination}"
+    assert remote.push_destination == str(tmp_path / "never-fetched.git")
+    assert remote.fetched_from == remote.push_destination
     assert preview.selectable == (local, remote)
     assert len(preview.fingerprint) == 16
 
@@ -1737,6 +1741,8 @@ def test_json_document_key_sets_are_stable(tmp_path: Path) -> None:
         "expected",
         "ref",
         "remote",
+        "pushDestination",
+        "fetchedFrom",
         "path",
         "integration",
         "observedAt",
@@ -2262,7 +2268,10 @@ def test_deleting_at_the_remote_is_leased_and_drops_the_tracking_ref(
         f"deleted feat at origin, which was at {tip[:7]}; Git dropped "
         f"refs/remotes/origin/feat"
     )
-    assert remote.recovery == f"git push origin {tip}:refs/heads/feat"
+    assert remote.recovery == (
+        f"git push --no-follow-tags --recurse-submodules=no "
+        f"origin {tip}:refs/heads/feat"
+    )
     assert (local.kind, local.outcome) == ("local-branch", "deleted")
     assert git(bare, "for-each-ref", "refs/heads/feat") == ""
     assert git(bare, "rev-parse", "main") == tip
@@ -2491,7 +2500,10 @@ def test_a_push_that_does_not_answer_is_unknown(tmp_path: Path) -> None:
         "refs/remotes/origin/feat is pruned by the next Remote Fetch, in the dashboard or by "
         "git fetch --prune origin"
     )
-    assert remote.recovery == f"git push origin {tip}:refs/heads/feat"
+    assert remote.recovery == (
+        f"git push --no-follow-tags --recurse-submodules=no "
+        f"origin {tip}:refs/heads/feat"
+    )
     assert local.detail == "not attempted: Branch at origin was unknown"
     assert git(root, "rev-parse", "refs/heads/feat") == tip
 
@@ -2530,7 +2542,7 @@ def test_a_stale_lease_whose_remote_does_not_answer_stays_refused(
     request = BranchCleanupRequest(root, "feat")
 
     def deaf(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
-        if args[1] == "ls-remote":
+        if args[1] == "push" and "--dry-run" in args:
             raise OSError("no route")
         return run_command(args, cwd, timeout)
 

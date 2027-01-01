@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md, 0054-finish-a-worktree-with-its-branch-by-default.md, 0066-block-worktree-removal-while-a-sub-agent-is-working.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0125-block-removing-a-worktree-that-holds-another-worktree.md, 0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md, 0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md, 0283-block-removing-a-worktree-that-holds-a-protected-checkout.md
+amended-by: 0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md, 0054-finish-a-worktree-with-its-branch-by-default.md, 0066-block-worktree-removal-while-a-sub-agent-is-working.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0125-block-removing-a-worktree-that-holds-another-worktree.md, 0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md, 0281-show-and-recheck-where-a-remote-branch-deletion-goes.md, 0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md, 0283-block-removing-a-worktree-that-holds-a-protected-checkout.md
 ---
 
 # Remove Branches and Worktrees on explicit confirmation
@@ -71,6 +71,13 @@ person's `push.followTags` made it publish tags they had not selected, and
 `push.recurseSubmodules=only` made it delete nothing and still exit 0. The rule
 that a Cleanup mutates only the selected targets is unchanged.
 
+Amended by [ADR 0281](0281-show-and-recheck-where-a-remote-branch-deletion-goes.md)
+on 2027-01-02: a preview names the Push Destination of a Branch at a remote, a
+confirmation is refused when that changed, and the check after `stale info` is
+a dry-run push to that destination instead of `git ls-remote`. The command that
+recreates a deleted Branch at a remote carries `--no-follow-tags` and
+`--recurse-submodules=no` too.
+
 Amended by [ADR 0282](0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md):
 a Work Store or hook store that exists and cannot be listed refuses the
 removal, rather than reading as empty.
@@ -122,10 +129,11 @@ and it mutates only the targets the person selected:
   lease being the Remote-Tracking Branch's tip as of the last Remote Fetch. Git
   rejects the push with `[rejected] (delete) -> NAME (stale info)` both when
   the remote advanced and when the ref is already gone there (verified on Git
-  2.53), so the rejection is followed by one read-only `git ls-remote
-  --exit-code --heads` to tell them apart: a ref still present is `refused`,
-  one that is gone is `already-absent`, and a remote that does not answer leaves the refusal as
-  Git stated it. Either way the hint says to press `f`. Only the canonical
+  2.53), so the rejection is followed by one `git push --dry-run` to the same
+  destination to tell them apart: a ref still present is `refused`, one that
+  is gone is `already-absent`, and a remote that does not answer leaves the
+  refusal as Git stated it. Where the push destination is the URL fetched
+  from, the hint says to press `f`. Only the canonical
   fetch mapping `+refs/heads/*:refs/remotes/<remote>/*` and a remote with
   exactly one effective push URL are supported, so the Remote-Tracking
   Branch whose fact is shown is the ref the push acts on, and Git itself
@@ -210,7 +218,7 @@ and it mutates only the targets the person selected:
   command a person could run, and Dashpot runs none of them.
 - **Live remote observation before deletion** (`git ls-remote`): rejected
   under [ADR 0005](0005-observe-branches-without-fetching.md); the lease
-  answers the same question at the moment it matters. The one `ls-remote`
+  answers the same question at the moment it matters. The one dry-run push
   Dashpot runs follows a `stale info` rejection, to name the outcome of a
   push Git has already refused; it observes nothing for the panes and writes
   nothing.

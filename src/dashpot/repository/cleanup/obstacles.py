@@ -14,6 +14,7 @@ from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.record_store import describe_unlistable
 from ...core.shell import in_directory, shell_command, then
 from ...core.text import counted
+from ...core.urls import without_credentials
 from ...core.worktree_paths import is_within, same_path, worktree_paths, worktree_root
 from ...sessions.hook_scan import (
     HookRecordClassification,
@@ -160,7 +161,7 @@ def assess_worktree_safety(
                 CleanupBlocker(
                     kind="dirty",
                     detail=f"cannot inspect: "
-                    f"{status.stderr.strip() or 'git status failed'}",
+                    f"{without_credentials(status.stderr.strip()) or 'git status failed'}",
                     command=shell_command("git", "-C", path, "status"),
                 )
             )
@@ -839,7 +840,7 @@ def ignored_content(git: Git, path: Path) -> tuple[list[str], list[CleanupBlocke
             CleanupBlocker(
                 kind="ignored-content",
                 detail=f"cannot list the ignored content removing this Worktree "
-                f"would delete: {listing.stderr.strip() or 'git status failed'}",
+                f"would delete: {without_credentials(listing.stderr.strip()) or 'git status failed'}",
                 command=shell_command(
                     "git", "-C", path, "status", "--ignored", "--untracked-files=normal"
                 ),

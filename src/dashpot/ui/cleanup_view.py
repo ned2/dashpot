@@ -235,7 +235,19 @@ def target_summary(preview: CleanupPreview, target: CleanupTarget) -> str:
             lines.append(
                 f"Deletes the Branch on {target.remote}; refuses if its tip changed."
             )
+            if target.push_destination is not None:
+                lines.append(f"Push destination: {target.push_destination}")
     return "\n".join(lines)
+
+
+def elsewhere_warning(target: CleanupTarget) -> str | None:
+    """Warn that a Branch is deleted at another URL than it is fetched from."""
+    if not target.pushed_elsewhere:
+        return None
+    return (
+        f"Deletes at another URL than the Branch is fetched from, "
+        f"{target.fetched_from}. Check that both are the same repository."
+    )
 
 
 # A labelled line of a target's details, or None for the gap before its blockers.
@@ -267,6 +279,10 @@ def target_facts(
             ),
             ("Lease", f"Refuses unless {target.remote} still has {commit}."),
         ]
+        if target.push_destination is not None:
+            facts.append(("Push to", target.push_destination))
+        if target.pushed_elsewhere:
+            facts.append(("Fetched", f"from {target.fetched_from}"))
     if target.blockers:
         facts.append(None)
     for blocker in target.blockers:
@@ -408,6 +424,8 @@ def confirmation_lines(
             lines.append(
                 f"delete Branch {remote_branch_name(target)} at {target.remote}"
             )
+            if target.pushed_elsewhere:
+                lines.append(f"  pushed to {target.push_destination}")
     return lines
 
 
@@ -569,6 +587,8 @@ class CleanupTargetView(Horizontal):
                 markup=False,
                 classes="cleanup-blocker",
             )
+        if (elsewhere := elsewhere_warning(target)) is not None:
+            yield Static(elsewhere, markup=False, classes="cleanup-warning")
         summary = target_summary(self.preview, target)
         if summary:
             yield Static(summary, markup=False, classes="cleanup-summary")

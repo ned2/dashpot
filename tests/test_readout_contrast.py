@@ -44,6 +44,7 @@ from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs
 from helpers import contrast, wait_until
 from test_dashboard_cleanup import (
     BLOCKED_TREE,
+    ELSEWHERE,
     HELD,
     PUSHED,
     TREE,
@@ -128,6 +129,7 @@ def removal_dialogs() -> tuple[RemovalScreen, ...]:
     return (
         cleanup(preview("worktree", WORKTREE, BLOCKED_TREE, HELD, PUSHED)),
         cleanup(preview("worktree", WORKTREE, HELD_BY_SUB_AGENTS, PUSHED)),
+        cleanup(preview("worktree", WORKTREE, TREE, ELSEWHERE)),
         cleanup(
             preview("worktree", WORKTREE, TREE, PUSHED).model_copy(
                 update={"unlisted_workers": (unlisted,)}

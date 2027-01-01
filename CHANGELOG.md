@@ -116,6 +116,17 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   selected, and a remote that refused one made the deleted Branch read as
   refused. With `push.recurseSubmodules=only`, the deletion was skipped yet
   reported as done; it now happens.
+- See where the deletion of a Branch at a remote is pushed before you confirm
+  it. A remote's `pushurl`, or an `insteadOf` or `pushInsteadOf` rule, can send
+  it to another repository than the one the Branch was fetched from. The Cleanup
+  preview, its `--json` (`pushDestination`, `fetchedFrom`) and the dialogs name
+  the URL and warn when it differs, and a confirmation is refused when either
+  URL changed since the preview. When the remote refuses the deletion, the
+  reason now comes from the repository it was pushed to. A password or token in
+  a URL is no longer shown in a preview, a report or Git's error text.
+- Restore a deleted Branch with the printed recovery command and publish nothing
+  else. With `push.followTags` set it also pushed tags, and with
+  `push.recurseSubmodules=only` it restored nothing.
 - Refuse to remove a Worktree while a process the person can see has its
   working directory inside it, such as a sub-agent's command, a background
   command, or a shell. The `process` blocker names each process. The host
