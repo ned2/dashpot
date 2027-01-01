@@ -8,7 +8,7 @@ from contextlib import ExitStack, contextmanager
 from dataclasses import replace
 from pathlib import Path
 
-from ..core.git import GitError
+from ..core.git import Git, GitError
 from ..core.record_store import RecordKeyError
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import repository_worktrees, same_path
@@ -51,7 +51,7 @@ def event_worktrees(record: HookRecord) -> list[Path]:
     if root is None:
         return []
     try:
-        return repository_worktrees(Path(root), timeout=2)
+        return repository_worktrees(Path(root), Git(Path(root), 2))
     except (GitError, OSError):
         return []
 
@@ -223,7 +223,7 @@ def complete_session_work_relocation(
         return None
     if worktrees is None:
         try:
-            worktrees = repository_worktrees(target, timeout=2)
+            worktrees = repository_worktrees(target, Git(target, 2))
         except (GitError, OSError):
             return None
     session_id = record.session_id

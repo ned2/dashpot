@@ -113,11 +113,11 @@ def create_issue_worktree(
     creates nothing. With ``dry_run`` the plan is reported and Git is not
     called.
     """
-    anchor = worktree_root(current, git)
     if git is None:
         # A partial clone lacks files the new Worktree checks out, and may lack
         # the base's Project configuration (ADR 0237).
-        git = Git(anchor, timeout, git_runner(fetches_missing=True))
+        git = Git(current, timeout, git_runner(fetches_missing=True))
+    anchor = worktree_root(current, git)
     git = git.at(anchor)
     config = load_project_config(anchor)
     issue = resolve_issue(anchor, hint, timeout)

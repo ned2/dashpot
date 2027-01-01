@@ -61,6 +61,7 @@ class FakeHost(FetchHost):
     """The fetch host with the screens and workers a Cleanup asks for."""
 
     NOTIFICATION_TIMEOUT: ClassVar[float] = 5
+    git_timeout: float = 10
     screen: Any = None
     screen_stack: list[Any] = field(default_factory=list)
     pushed: list[Any] = field(default_factory=list)

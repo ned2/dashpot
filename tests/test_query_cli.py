@@ -56,7 +56,7 @@ def test_a_github_source_the_cli_builds_itself_reaches_the_gh_guard(
     tmp_path, monkeypatch, capsys, gh_record
 ):
     github(tmp_path)  # Only for the GitHub configuration it writes.
-    monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
+    monkeypatch.setattr(composition, "worktree_root", lambda current, git: tmp_path)
     assert cli.main(["issue", "list", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["page"]["status"] == "unavailable"
     # Unpatched, the CLI's own Query Source starts gh, which the guard records.
@@ -66,7 +66,7 @@ def test_a_github_source_the_cli_builds_itself_reaches_the_gh_guard(
 
 def test_list_json_keys_and_cross_invocation_cursor(tmp_path, monkeypatch, capsys):
     source = markdown(tmp_path)
-    monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
+    monkeypatch.setattr(composition, "worktree_root", lambda current, git: tmp_path)
     monkeypatch.setattr(
         composition, "configured_query_source", lambda *args, **kwargs: source
     )
@@ -128,7 +128,7 @@ def test_invalid_list_arguments_stderr_and_exit_two(
     tmp_path, monkeypatch, capsys, args
 ):
     source = markdown(tmp_path)
-    monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
+    monkeypatch.setattr(composition, "worktree_root", lambda current, git: tmp_path)
     monkeypatch.setattr(
         composition, "configured_query_source", lambda *args, **kwargs: source
     )
@@ -148,7 +148,7 @@ def test_ready_lists_the_open_issues_no_open_blocker_holds(
     markdown_issue(directory, 2, blocked_by=["I_1"])
     # Only the file of Issue 1 says that Issue 3 waits.
     markdown_issue(directory, 3)
-    monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
+    monkeypatch.setattr(composition, "worktree_root", lambda current, git: tmp_path)
     monkeypatch.setattr(
         composition, "configured_query_source", lambda *args, **kwargs: source
     )
@@ -185,7 +185,7 @@ def test_list_reports_a_low_rate_limit_beside_the_page(
         }
         answers = (context(), reading(search(pull), 400))
     source, _ = github(tmp_path, *answers)
-    monkeypatch.setattr(composition, "worktree_root", lambda current: tmp_path)
+    monkeypatch.setattr(composition, "worktree_root", lambda current, git: tmp_path)
     monkeypatch.setattr(
         composition, "configured_query_source", lambda *args, **kwargs: source
     )

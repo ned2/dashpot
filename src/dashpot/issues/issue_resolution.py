@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..core.errors import DashpotError
+from ..core.git import Git
 from ..core.issue_profile import IssueProfile, issue_location
 from ..core.worktree_paths import worktree_root
 from ..project.project_config import load_project_config
@@ -45,7 +46,7 @@ def resolve_issue(root: Path, hint: str, timeout: float = 10) -> IssueProfile:
 
 def show_issue(current: Path, hint: str, *, timeout: float = 10) -> IssueProfile:
     """Resolve an Issue Hint from any directory of a configured Worktree."""
-    return resolve_issue(worktree_root(current), hint, timeout)
+    return resolve_issue(worktree_root(current, Git(current, timeout)), hint, timeout)
 
 
 def describe_issue(issue: IssueProfile) -> list[str]:

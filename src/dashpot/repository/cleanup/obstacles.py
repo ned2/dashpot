@@ -101,11 +101,12 @@ def locate_worktree(
     that may work in any Worktree, is found only when it is named.
     """
     path = resolve_given_path(target, "Worktree path", error=CleanupError)
+    adapter = git if git is not None else Git(current, timeout)
     try:
-        anchor = worktree_root(current, git)
+        anchor = worktree_root(current, adapter)
     except GitError:
-        anchor = worktree_root(path, git)
-    scoped = (git if git is not None else Git(anchor, timeout)).at(anchor)
+        anchor = worktree_root(path, adapter)
+    scoped = adapter.at(anchor)
     records = scoped.worktree_records(path, anchor, *checkouts)
     registered = registered_at(records, path)
     if registered is None:

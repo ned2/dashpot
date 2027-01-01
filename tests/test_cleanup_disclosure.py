@@ -560,7 +560,7 @@ def test_worktree_check_protects_what_a_cleanup_protects(tmp_path: Path) -> None
     integrate(root, "feat")
     worktree = linked(tmp_path, root, "feat")
     # A configured anchor named from inside the Worktree is taken at its root.
-    protected = protected_checkouts([worktree / ".venv"])
+    protected = protected_checkouts([worktree / ".venv"], timeout=10)
 
     report = check_worktree(root, worktree, protected=protected)
     preview = preview_worktree(root, worktree, protected=protected)
@@ -594,7 +594,7 @@ def test_worktree_check_says_its_remove_commands_delete_ignored_paths(
 def test_a_gone_anchor_is_still_protected_where_it_was(tmp_path: Path) -> None:
     gone = tmp_path / "gone"
 
-    protected = protected_checkouts([gone])
+    protected = protected_checkouts([gone], timeout=10)
 
     assert protected[0] == Path.cwd().resolve()
     assert gone.resolve() in protected

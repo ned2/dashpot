@@ -165,6 +165,12 @@ def mutation_timeout(timeout: float) -> float:
     return max(timeout, MUTATION_TIMEOUT)
 
 
+# The limit of each Git command in a command that takes no ``--timeout``, such as
+# ``work stop`` or ``integrate --status``. Such a command names it where it
+# builds its adapter; one that takes the option passes the option's value.
+LOCAL_GIT_TIMEOUT = 5.0
+
+
 def last_stderr_line(stderr: str) -> str:
     """Take Git's last non-empty stderr line: the reason, after any progress noise.
 
@@ -179,7 +185,7 @@ class Git:
     """Run ``git`` at one Worktree with one timeout and an injectable runner."""
 
     root: Path
-    timeout: float = 5
+    timeout: float = LOCAL_GIT_TIMEOUT
     runner: CommandRunner = _OBSERVATION_RUNNER
 
     def at(self, root: Path, *, timeout: float | None = None) -> Git:

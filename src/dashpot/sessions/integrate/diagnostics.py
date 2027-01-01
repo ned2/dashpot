@@ -24,7 +24,7 @@ from ...core.event_log_files import (
     files_from_day,
     read_event_lines,
 )
-from ...core.git import GitError
+from ...core.git import LOCAL_GIT_TIMEOUT, Git, GitError
 from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.runtime_events import HookOutcome
 from ...core.state_paths import is_configured_checkout, project_state_directory
@@ -97,7 +97,8 @@ def failed_hook_runs(current: Path | None) -> tuple[FailedHookRun, ...]:
     if log is None or log.level == "off":
         return ()
     try:
-        worktrees = repository_worktrees(worktree_root(current or current_directory()))
+        git = Git(current or current_directory(), LOCAL_GIT_TIMEOUT)
+        worktrees = repository_worktrees(worktree_root(git.root, git), git)
     except GitError:
         return ()
     selection = EventSelection(
@@ -173,8 +174,9 @@ def record_store_status(
     diagnosed here rather than on the workspace Diagnostics surface.
     """
     messages: list[str] = []
+    git = Git(current or current_directory(), LOCAL_GIT_TIMEOUT)
     try:
-        root = worktree_root(current or current_directory())
+        root = worktree_root(git.root, git)
     except GitError:
         root = None
     directory = state_dir or state_directory()
@@ -182,7 +184,7 @@ def record_store_status(
     if root is not None:
         # Unlisted Worktrees leave the other stores unknown.
         with contextlib.suppress(GitError):
-            stores = reachable_hook_stores(repository_worktrees(root), directory)
+            stores = reachable_hook_stores(repository_worktrees(root, git), directory)
     if root is not None and is_configured_checkout(root):
         local = session_directory(root)
         messages.extend(
@@ -267,8 +269,9 @@ def _claimed_identity_status(
         f"Agent Session identity claimed here: {spec.display} session "
         f"{claim.session_id} (from {claim.source})"
     )
+    git = Git(current or current_directory(), LOCAL_GIT_TIMEOUT)
     try:
-        root = worktree_root(current or current_directory())
+        root = worktree_root(git.root, git)
     except GitError:
         return [f"{prefix}, not validated: not inside a Git worktree"]
     judged = judge_session_claims(claims, root, lookup)

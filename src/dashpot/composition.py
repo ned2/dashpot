@@ -9,12 +9,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .core.diagnostics import Diagnostic
-from .core.git import GitError
+from .core.git import Git, GitError
 from .core.given_paths import expand_given_path
 from .core.pydantic import build_deferred_models
 from .core.state_paths import is_configured_checkout
 from .core.working_directory import current_directory
-from .core.worktree_paths import worktree_root
+from .core.worktree_paths import enclosing_worktree, worktree_root
 from .github.github import LatestRateLimit
 from .project.anchors import RepositoryAnchor, Workspace
 from .project.project_config import PROJECT_CONFIG_NAME, ProjectConfigError
@@ -141,7 +141,7 @@ def run_cleanup(
 
     ``starting`` is given the preview just before the first step.
     """
-    protected = cleanup_protection()
+    protected = cleanup_protection(timeout)
     git = cleanup_git(request, timeout)
     finished = FinishedCheck.asking_github(timeout)
     preview = inspect_cleanup(
@@ -168,7 +168,7 @@ def run_cleanup(
     )
 
 
-def cleanup_protection() -> list[Path]:
+def cleanup_protection(timeout: float) -> list[Path]:
     """The checkouts a Cleanup command never removes, by the rule the dashboard applies.
 
     A command observes no Project, so the Repository Anchors it protects
@@ -190,7 +190,7 @@ def cleanup_protection() -> list[Path]:
         raise CleanupError(
             f"cannot tell which Repository Anchors to protect: {exc}"
         ) from exc
-    return protected_checkouts(anchors)
+    return protected_checkouts(anchors, timeout=timeout)
 
 
 def create_collector(
@@ -220,12 +220,13 @@ def create_collector(
         inventory_diagnostics = inventory.diagnostics
     else:
         current = current_directory()
+        root: Path | None = None
+        failure: GitError | None = None
         try:
-            project_root = worktree_root(current)
-            in_repository = True
-        except GitError:
-            project_root = current
-            in_repository = False
+            root = enclosing_worktree(current, Git(current, options.timeout))
+        except GitError as exc:
+            failure = exc
+        project_root = root if root is not None else current
         if is_configured_checkout(project_root):
             workspaces = [
                 Workspace(
@@ -233,9 +234,13 @@ def create_collector(
                     (RepositoryAnchor(str(project_root)),),
                 )
             ]
+        elif failure is not None:
+            # This may be a subdirectory of a configured checkout, so nothing
+            # else is observed in its place (ADR 0286).
+            raise failure
         else:
             inventory = default_workspace_config()
-            if in_repository and not inventory.is_file():
+            if root is not None and not inventory.is_file():
                 raise ProjectConfigError(
                     f"this repository has no {PROJECT_CONFIG_NAME}; run "
                     f"'dashpot init' to configure it, or define Workspaces "
@@ -261,7 +266,8 @@ def command_query_source(
     directory: Path, kind: ResourceKind, *, timeout: float
 ) -> QuerySource:
     """The Query Source of one kind for the Worktree ``directory`` lies in, for one command."""
-    return configured_query_source(worktree_root(directory), kind, timeout=timeout)
+    root = worktree_root(directory, Git(directory, timeout))
+    return configured_query_source(root, kind, timeout=timeout)
 
 
 def create_query_sources(

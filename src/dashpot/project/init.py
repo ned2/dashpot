@@ -11,10 +11,10 @@ from pydantic import ValidationError
 
 from ..core.commands import CommandRunner
 from ..core.errors import DashpotError, failure_text
-from ..core.git import Git, GitError
+from ..core.git import Git
 from ..core.pydantic import describe_validation_error
 from ..core.state_paths import PROJECT_CONFIG_PATH
-from ..core.worktree_paths import worktree_root
+from ..core.worktree_paths import enclosing_worktree
 from ..github.github import run_gh
 from ..github.github_repository import (
     github_repo_from_remote,
@@ -63,10 +63,9 @@ def initialize_project(
     if pull_requests is not None:
         _check_pull_requests(pull_requests, markdown_path)
     adapter = git if git is not None else Git(current, timeout)
-    try:
-        root = worktree_root(current, adapter)
-    except GitError as exc:
-        raise InitError("dashpot init must run inside a Git repository") from exc
+    root = enclosing_worktree(current, adapter)
+    if root is None:
+        raise InitError("dashpot init must run inside a Git repository")
     adapter = adapter.at(root)
     config_path = root / PROJECT_CONFIG_PATH
     # Asked again by the write: this one only spares a request to GitHub.

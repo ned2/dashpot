@@ -35,6 +35,7 @@ from .event_log import (
     EventLogError,
     event_log_file_day,
 )
+from .git import Git
 from .given_paths import GivenPathError
 from .harness_names import Harness
 from .pydantic import LaxSequence, PublishedModel
@@ -156,7 +157,7 @@ def event_log_directories(
 
 
 def repository_event_log_directories(
-    current: Path, *, timeout: float = 5, fallback: bool = True
+    current: Path, *, timeout: float, fallback: bool = True
 ) -> tuple[Path, ...]:
     """Every Event Log directory of the Repository enclosing ``current``, and the fallback.
 
@@ -169,7 +170,7 @@ def repository_event_log_directories(
     if checkout is None:
         return event_log_directories((), fallback=fallback)
     return event_log_directories(
-        repository_worktrees(checkout, timeout=timeout), fallback=fallback
+        repository_worktrees(checkout, Git(checkout, timeout)), fallback=fallback
     )
 
 

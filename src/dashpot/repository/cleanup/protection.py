@@ -6,14 +6,14 @@ import contextlib
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from ...core.git import GitError
+from ...core.git import Git, GitError
 from ...core.working_directory import current_directory
 from ...core.worktree_paths import is_within, worktree_root
 from .obstacles import PROTECTED_DETAIL, LocatedWorktree
 from .targets import CleanupBlocker
 
 
-def protected_checkouts(anchors: Iterable[Path]) -> list[Path]:
+def protected_checkouts(anchors: Iterable[Path], *, timeout: float) -> list[Path]:
     """The checkout Dashpot runs from, its Worktree root, and each Repository Anchor.
 
     ``anchors`` are the Repository Anchors the caller knows of: the
@@ -23,15 +23,17 @@ def protected_checkouts(anchors: Iterable[Path]) -> list[Path]:
     touch. Removing any of them takes the observer's own ground away, so
     the preview blocks it, and a Worktree it lies inside, as ``protected``
     (``assess_protected_checkouts``). Every call asks Git, so the
-    dashboard calls it off the event loop.
+    dashboard calls it off the event loop; ``timeout`` bounds each command, a
+    read also where a Cleanup is performed.
     """
     current = current_directory()
+    git = Git(current, timeout)
     protected = [current]
     with contextlib.suppress(GitError):
-        protected.append(worktree_root(current))
+        protected.append(worktree_root(current, git))
     for anchor in anchors:
         try:
-            protected.append(worktree_root(anchor))
+            protected.append(worktree_root(anchor, git))
         except (OSError, GitError):
             protected.append(anchor.resolve())
     return list(dict.fromkeys(protected))

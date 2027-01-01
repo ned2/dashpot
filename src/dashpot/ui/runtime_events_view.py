@@ -582,6 +582,8 @@ class EventsSubject(Protocol):
     runtime_event_source: EventSource
     # The Event Log files the tab has read, by path.
     runtime_event_files: dict[Path, IndexedFile]
+    # The run's ``--timeout``, for each Git command the tab needs.
+    git_timeout: float
 
     def event_projects(self) -> tuple[EventProject, ...]:
         """Every observed Project, whose Event Log files the tab can read."""
@@ -762,7 +764,8 @@ class EventsPane(Vertical):
             settled = settle_file_filter(
                 self.subject.runtime_event_filter, level=self.subject.event_log.level
             )
-            files.show(EventFilesScope(project.anchor, days), settled)
+            scope = EventFilesScope(project.anchor, days, self.subject.git_timeout)
+            files.show(scope, settled)
             message = (
                 "no events match these filters"
                 if files.newest is not None and files.newest.total

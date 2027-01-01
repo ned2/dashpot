@@ -144,7 +144,11 @@ Without arguments, Dashpot observes the current directory when it contains
 `.dashpot/config.json`. Outside a configured Project it loads explicit Repository
 Anchors from Dashpot's `~/.config/dashpot/workspaces.json`
 (`$XDG_CONFIG_HOME/dashpot/workspaces.json` when that variable, with `~`
-expanded, is an absolute path). Explicit `--workspace` arguments each name one
+expanded, is an absolute path). Where Git cannot say whether the directory is in
+a Repository, because it is missing, timed out or refuses the checkout, Dashpot
+reports that instead
+([ADR 0286](docs/adr/0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md)).
+Explicit `--workspace` arguments each name one
 anchor and take precedence; repeat the same Workspace name to include
 independent clones of the same Project. Anchors that resolve to more than one
 Project are refused with a message naming them
@@ -171,6 +175,8 @@ disables the idle pause. Any key resumes them at once
 seconds); a named mutation's Git commands — a Remote Fetch, a confirmed
 Cleanup, `worktree create`'s `git worktree add` — get at least five minutes
 ([ADR 0014](docs/adr/0014-fetch-remotes-on-explicit-key-press.md)).
+A command without the option, such as `work stop`, gives each Git command five
+seconds or less.
 Dashpot never kills a `gh` that outlives it, which may be
 [renewing your login](docs/installation.md#a-github-login-that-expires).
 `--state-dir` overrides where session records land outside a

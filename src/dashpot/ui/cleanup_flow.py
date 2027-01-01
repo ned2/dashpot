@@ -55,6 +55,8 @@ class CleanupHost(FlowHost, Protocol):
     """What the Cleanup flow asks of the app: its screens and its workers."""
 
     NOTIFICATION_TIMEOUT: ClassVar[float]
+    # The run's ``--timeout``, for the Git reads made outside the cleaner.
+    git_timeout: float
 
     @property
     def screen(self) -> Screen[Any]: ...
@@ -97,17 +99,27 @@ class CleanupPreviewHold:
 
 
 def protected_inspection(
-    cleaner: CleanupAdapter, request: CleanupRequest, anchors: Sequence[Path]
+    cleaner: CleanupAdapter,
+    request: CleanupRequest,
+    anchors: Sequence[Path],
+    timeout: float,
 ) -> CleanupPreview:
     """Inspect a Cleanup off the event loop, protecting the checkouts it never removes."""
-    return cleaner.inspect(request, protected=protected_checkouts(anchors))
+    return cleaner.inspect(
+        request, protected=protected_checkouts(anchors, timeout=timeout)
+    )
 
 
 def protected_performance(
-    cleaner: CleanupAdapter, confirmation: CleanupConfirmation, anchors: Sequence[Path]
+    cleaner: CleanupAdapter,
+    confirmation: CleanupConfirmation,
+    anchors: Sequence[Path],
+    timeout: float,
 ) -> CleanupReport:
     """Perform a confirmed Cleanup off the event loop, under the same protection."""
-    return cleaner.perform(confirmation, protected=protected_checkouts(anchors))
+    return cleaner.perform(
+        confirmation, protected=protected_checkouts(anchors, timeout=timeout)
+    )
 
 
 def cleanup_subject(request: CleanupRequest) -> str:
@@ -203,7 +215,13 @@ class CleanupFlow:
         self.host.run_off_loop(
             f"inspect cleanup {project_id}",
             f"cleanup:{project_id}",
-            partial(protected_inspection, cleaner, request, self.anchors(project_id)),
+            partial(
+                protected_inspection,
+                cleaner,
+                request,
+                self.anchors(project_id),
+                self.host.git_timeout,
+            ),
             partial(CleanupInspected, project_id, request),
         )
 
@@ -399,6 +417,7 @@ class CleanupFlow:
                             cleaner,
                             screen.request,
                             self.anchors(project_id),
+                            self.host.git_timeout,
                         )
                     )
             except TimeoutError:
@@ -486,7 +505,11 @@ class CleanupFlow:
             f"perform cleanup {project_id}",
             f"cleanup:{project_id}",
             partial(
-                protected_performance, cleaner, confirmation, self.anchors(project_id)
+                protected_performance,
+                cleaner,
+                confirmation,
+                self.anchors(project_id),
+                self.host.git_timeout,
             ),
             partial(CleanupFinished, project_id, confirmation),
         )

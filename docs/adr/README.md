@@ -202,3 +202,4 @@ of date.
 | 0283 | [Block removing a Worktree that holds a protected checkout](0283-block-removing-a-worktree-that-holds-a-protected-checkout.md) | accepted | — |
 | 0284 | [Date the last fetch by the newest record with content in any checkout](0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md) | accepted | — |
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
+| 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
