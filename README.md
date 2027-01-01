@@ -1386,6 +1386,9 @@ another linked Worktree registered inside it, named with the
 named with the `git worktree prune` that drops it (preceded by
 `git worktree unlock` for a locked record, which prune leaves alone)
 ([ADR 0125](docs/adr/0125-block-removing-a-worktree-that-holds-another-worktree.md)),
+a Work Store (`work-store`) or a store of hook records (`hook-store`) that
+could not be listed, which may hold an occupant unseen
+([how to repair it](docs/agent-sessions.md#a-store-that-cannot-be-listed)),
 a main checkout Git does not record, whose records could not be read
 (`checkout-unknown`:
 [a main checkout Dashpot does not know](docs/agent-sessions.md#a-main-checkout-dashpot-does-not-know)),
@@ -1474,7 +1477,8 @@ is the main one, dirty, locked, occupied by an Agent Session or Agent Run,
 possibly occupied by a live sub-agent of a session in the
 Repository (unless a person removes a Finished Worktree or gives the
 override), one a process is running inside, one that holds another
-registered Worktree, one whose ignored content Git could not list, one of a
+registered Worktree, one whose ignored content Git could not list, one whose
+Work Store or a hook store that serves it could not be listed, one of a
 Repository whose main checkout Dashpot does not know, the
 checkout the command runs from or its Worktree root, or a configured
 Repository Anchor (every anchor of the Workspace config; the dashboard

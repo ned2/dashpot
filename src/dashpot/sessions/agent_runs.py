@@ -13,6 +13,7 @@ from ..core.assigned_worker import AssignedWorker
 from ..core.diagnostics import Diagnostic
 from ..core.harness_names import Harness
 from ..core.model import AgentRun, ObservationTarget, RecordedHostProcess, RunState
+from ..core.record_store import describe_unlistable
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import is_within, same_path
 from .hook_records import HookRecordStore
@@ -35,7 +36,12 @@ from .processes import (
 )
 from .session_matching import SessionEvidence
 from .subagent_parents import NO_SUBAGENTS, SubagentLineage
-from .work_store import ActiveWork, SessionProcess, WorkStore
+from .work_store import (
+    ActiveWork,
+    SessionProcess,
+    WorkStore,
+    unlistable_work_store,
+)
 from .worker_evidence import (
     NO_WORKER_EVIDENCE,
     SessionIdentityKey,
@@ -98,6 +104,13 @@ class LastSeenIndex:
 
     records: Sequence[GoneHookRecord]
     _claimed: set[int] = field(default_factory=set)
+    # The Worktrees whose Work Store could not be listed, so that a run there
+    # may need a record it did not claim.
+    _unlistable: set[Path] = field(default_factory=set)
+
+    def unlistable_at(self, worktree: Path) -> None:
+        """Hear that no run at ``worktree`` can claim its record in this pass."""
+        self._unlistable.add(worktree)
 
     def claim(self, work: ActiveWork) -> str | None:
         """The last activity of the gone session that recorded this run."""
@@ -124,7 +137,8 @@ class LastSeenIndex:
         kept for such a sub-agent (ADR 0230). A record at a Worktree this pass
         did not observe is kept only while that Worktree's Work Store holds an
         active run of the same session, which an observation of it would
-        claim; the records of unconfigured checkouts and removed Worktrees
+        claim, and so is one at a Worktree whose Work Store cannot be listed;
+        the records of unconfigured checkouts and removed Worktrees
         have no such run and are pruned.
         """
         pruned: dict[Path, HookRecordStore] = {}
@@ -139,7 +153,7 @@ class LastSeenIndex:
             root = gone.raw.get("repositoryRoot")
             if (
                 isinstance(root, str)
-                and Path(root) not in observed
+                and Path(root) not in observed - self._unlistable
                 and holds_run_of(Path(root), gone.record)
             ):
                 continue
@@ -154,15 +168,11 @@ class LastSeenIndex:
 
 
 def holds_run_of(root: Path, record: HookRecordClassification) -> bool:
-    """Whether the Work Store at ``root`` holds an active run of this session."""
+    """Whether the Work Store at ``root`` holds, or may hold, an active run of this session."""
     native_key = record.evidence.native_key
-    store = WorkStore(root)
-    try:
-        if not store.directory.is_dir():
-            return False
-        active, _diagnostics = store.active()
-    except OSError:
-        # An unreadable Work Store may still hold the run; keep its evidence.
+    active, diagnostics = WorkStore(root).active()
+    if unlistable_work_store(diagnostics) is not None:
+        # It may still hold the run; keep its evidence.
         return True
     return native_key is not None and any(
         work.evidence.native_key == native_key for work in active
@@ -292,6 +302,8 @@ def observe_work_runs(
             work.evidence.process_key for work in active if work.relocation is None
         )
         diagnostics.extend(store_diagnostics)
+        if unlistable_work_store(store_diagnostics) is not None:
+            seen.unlistable_at(Path(target.path))
         store.sweep()
         for work in active:
             process_key = work.evidence.process_key
@@ -621,10 +633,26 @@ def observe_hook_sessions(
             )
         )
 
-    roots = [root for candidate in stores if (root := candidate.resolve()).exists()]
+    def report_unlistable(store: Path, exc: OSError) -> None:
+        diagnostics.append(
+            Diagnostic(
+                source=SESSION_DIAGNOSTIC_SOURCE,
+                severity="warning",
+                message=f"{describe_unlistable('hook store', store, exc)}. Agent "
+                "Sessions and sub-agents recorded there are not shown",
+                code="agent-session-store-unlistable",
+            )
+        )
+
+    roots = [candidate.resolve() for candidate in stores]
     handles = {root: HookRecordStore(root) for root in roots}
     scanned_records = list(
-        scan_hook_stores(roots, probe, on_unreadable=report_unreadable)
+        scan_hook_stores(
+            roots,
+            probe,
+            on_unreadable=report_unreadable,
+            on_unlistable=report_unlistable,
+        )
     )
     histories = group_histories(scanned_records)
     kept_for_superseded = frozenset[Path]().union(

@@ -11,6 +11,7 @@ from typing import Literal
 from ...core.git import Git, GitError
 from ...core.given_paths import resolve_given_path
 from ...core.harness_names import HARNESS_DISPLAY, Harness
+from ...core.record_store import describe_unlistable
 from ...core.shell import in_directory, shell_command, then
 from ...core.text import counted
 from ...core.worktree_paths import is_within, same_path, worktree_paths, worktree_root
@@ -30,8 +31,9 @@ from ...sessions.processes import (
     host_process_lookup,
     lock_holder_probe,
 )
+from ...sessions.record_places import state_directory
 from ...sessions.session_exits import session_exit
-from ...sessions.work_store import ActiveWork, WorkStore
+from ...sessions.work_store import ActiveWork, WorkStore, unlistable_work_store
 from ...sessions.working_directories import (
     ProcessDirectory,
     ProcessScan,
@@ -265,6 +267,34 @@ def session_blocker(record: HookRecordClassification) -> CleanupBlocker:
     )
 
 
+# How a store that cannot be listed is repaired, whatever stopped it.
+REPAIR_STORE = (
+    "To repair it, give your user read, write and search permission on that "
+    "directory and search permission on each directory above it, or move away "
+    "whatever stands there if it is not a directory. Then check again."
+)
+
+
+def _hook_store_blocker(store: Path, exc: OSError) -> CleanupBlocker:
+    """The ``hook-store`` blocker of a store whose records could not be listed.
+
+    Any of them may place an Agent Session in the Worktree, or list a
+    sub-agent that works there (ADR 0282).
+    """
+    reach = (
+        " Every Repository on this machine shares this store, so no Worktree "
+        "can be removed until it is repaired."
+        if same_path(store, state_directory())
+        else ""
+    )
+    return CleanupBlocker(
+        kind="hook-store",
+        detail=f"{describe_unlistable('hook store', store, exc)}. An Agent "
+        f"Session or a sub-agent recorded there may work in this "
+        f"Worktree.{reach} {REPAIR_STORE}",
+    )
+
+
 def assess_worktree_occupancy(
     path: Path,
     worktrees: Sequence[Path],
@@ -272,7 +302,8 @@ def assess_worktree_occupancy(
 ) -> list[CleanupBlocker]:
     """The Agent Sessions, sub-agents, and Agent Runs that may occupy a Worktree.
 
-    An unreadable Work Store record obstructs too, as a possible Agent Run.
+    An unreadable Work Store record obstructs too, as a possible Agent Run,
+    and so does a Work Store or a reachable hook store that cannot be listed.
     A live sub-agent obstructs every Worktree of the Repository: its hooks
     carry its session's location, never its own, so Dashpot cannot prove it
     is not working here (ADR 0066).
@@ -280,16 +311,24 @@ def assess_worktree_occupancy(
     obstacles: list[CleanupBlocker] = []
     stores = reachable_hook_stores(worktrees)
     occupants: set[tuple[str, str]] = set()
-    for location in sessions_at_worktree(path, stores, lookup):
+    unlistable: dict[Path, OSError] = {}
+    for location in sessions_at_worktree(
+        path, stores, lookup, on_unlistable=unlistable.__setitem__
+    ):
         record = location.record
         occupants.add((record.harness, record.session_id))
         obstacles.append(session_blocker(record))
     # A session here already blocks removal, its sub-agents with it.
     delegating = [
         location
-        for location in sessions_with_live_subagents(worktrees, stores, lookup)
+        for location in sessions_with_live_subagents(
+            worktrees, stores, lookup, on_unlistable=unlistable.__setitem__
+        )
         if (location.record.harness, location.record.session_id) not in occupants
     ]
+    obstacles.extend(
+        _hook_store_blocker(store, exc) for store, exc in unlistable.items()
+    )
     if delegating:
         recorded = RecordedRuns.read(worktrees)
         obstacles.extend(
@@ -298,8 +337,15 @@ def assess_worktree_occupancy(
     active, work_diagnostics = WorkStore(path).active()
     # A record that cannot be read may still be a live Agent Run; removable
     # is never claimed on evidence that could not be examined.
+    unlisted = unlistable_work_store(work_diagnostics)
     obstacles.extend(
-        CleanupBlocker(kind="work-store", detail=diagnostic.message)
+        CleanupBlocker(
+            kind="work-store",
+            detail=diagnostic.message
+            if diagnostic is not unlisted
+            else f"{diagnostic.message}. An Agent Run recorded there may be "
+            f"active. {REPAIR_STORE}",
+        )
         for diagnostic in work_diagnostics
     )
     probe = LivenessProbe(lookup)

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import contextlib
-import os
 from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import ExitStack, contextmanager
 from dataclasses import replace
@@ -17,6 +16,7 @@ from .harnesses import HookEvent, adapter, locates_session
 from .hook_records import HookRecord, HookRecordStore, session_directory
 from .hook_scan import (
     StoredSessionRecord,
+    existing_hook_stores,
     freshest_stored_record,
     group_histories,
     reachable_hook_stores,
@@ -146,14 +146,9 @@ def continue_session_work(
     if root is None:
         return None
     store = WorkStore(Path(root))
-    # Most hooks come from a session with no run here; they stop at this
-    # check rather than paying for a process probe or Git.
-    if not store.directory.is_dir():
-        return None
-    try:
-        active, _diagnostics = store.active()
-    except OSError:
-        return None
+    # Most hooks come from a session with no run here; they stop after this
+    # read rather than paying for a process probe or Git.
+    active, _diagnostics = store.active()
     session_id = record.session_id
     identity = SessionEvidence(harness, session_id)
     for work in active:
@@ -237,23 +232,20 @@ def complete_session_work_relocation(
     # of the Repository. Everything is read again under the locks.
     if not _declares_relocation_to(worktrees, session_id, target):
         return None
-    # Locking a store creates it, so a store that does not exist, which holds
-    # no record to check, is left uncreated.
-    stores = [
-        store
-        for store in reachable_hook_stores(worktrees, global_store)
-        if store.is_dir()
-    ]
+    # A store that cannot be listed may place a client of this session
+    # elsewhere, so the run stays until it can (ADR 0282).
+    stores, complete = existing_hook_stores(
+        reachable_hook_stores(worktrees, global_store)
+    )
+    if not complete:
+        return None
     with locked_session_stores(stores, worktrees, session_id, "codex", create=False):
         if not _sequential_target_is_confirmed(stores, session_id, target, lookup):
             return None
         matching: list[tuple[Path, WorkStore, ActiveWork]] = []
         for worktree in worktrees:
             store = WorkStore(worktree)
-            try:
-                active, diagnostics = store.active()
-            except OSError:
-                return None
+            active, diagnostics = store.active()
             if diagnostics:
                 return None
             for candidate in active:
@@ -341,21 +333,8 @@ def _holds_run(
     cannot be read.
     """
     for worktree in worktrees:
-        store = WorkStore(worktree)
-        try:
-            # Listed here because ``active`` reads a directory it cannot list
-            # as an empty one.
-            if not any(name.endswith(".json") for name in os.listdir(store.directory)):
-                continue
-            active, diagnostics = store.active()
-        except FileNotFoundError:
-            continue
-        except OSError:
-            if unreadable:
-                return True
-            continue
-        # A record listed but not read went, or its directory failed, between.
-        if unreadable and (diagnostics or not active):
+        active, diagnostics = WorkStore(worktree).active()
+        if unreadable and diagnostics:
             return True
         if any(
             identity.match(work.evidence) == "same" and wanted(work) for work in active
@@ -379,13 +358,15 @@ def _sequential_target_is_confirmed(
     """Whether no same-identity client may still run elsewhere.
 
     That is, no current record of the session's ``SessionHistory`` places it
-    anywhere but ``target``, and every record of the identity was readable.
+    anywhere but ``target``, every record of the identity was readable, and
+    every store could be listed.
     """
     unreadable = False
 
     def named(path: Path) -> bool:
         return session_record_named(path, session_id, "codex")
 
+    # Called for a record, and for a store that may hold one.
     def reject_unreadable(_path: Path, _exc: Exception) -> None:
         nonlocal unreadable
         unreadable = True
@@ -398,6 +379,7 @@ def _sequential_target_is_confirmed(
             LivenessProbe(lookup),
             select=named,
             on_unreadable=reject_unreadable,
+            on_unlistable=reject_unreadable,
         )
         if identity.match(scanned.record.evidence) == "same"
     )
@@ -476,12 +458,13 @@ def carry_live_session_work(
     ):
         return None
     # The store H was written to is one of these: the publisher routes only to
-    # a reachable store.
-    stores = [
-        store
-        for store in reachable_hook_stores(worktrees, global_store)
-        if store.is_dir()
-    ]
+    # a reachable store. One that cannot be listed may hold a fresher record
+    # of the session, so nothing moves on it (ADR 0282).
+    stores, complete = existing_hook_stores(
+        reachable_hook_stores(worktrees, global_store)
+    )
+    if not complete:
+        return None
     with locked_session_stores(stores, worktrees, session_id, harness):
         origin = _live_origin(record, process, stores, written, target)
         if origin is None:
@@ -542,10 +525,7 @@ def _carry_run(
     elsewhere: list[tuple[Path, WorkStore, ActiveWork]] = []
     for worktree in worktrees:
         store = WorkStore(worktree)
-        try:
-            active, diagnostics = store.active()
-        except OSError:
-            return None
+        active, diagnostics = store.active()
         if worktree == target:
             # An unreadable or unresolved record at B may be a competing run
             # (ADR 0070).
@@ -661,11 +641,12 @@ def remove_ended_session_records(
         return
     harness = record.harness
     session_id = record.session_id
-    stores = [
-        store
-        for store in reachable_hook_stores(worktrees, global_store)
-        if store.is_dir() and not same_path(store, written)
-    ]
+    # A store that cannot be listed keeps its record, as one that cannot be
+    # removed is kept.
+    existing, _complete = existing_hook_stores(
+        reachable_hook_stores(worktrees, global_store)
+    )
+    stores = [store for store in existing if not same_path(store, written)]
     with locked_session_stores(stores, worktrees, session_id, harness, create=False):
         records, _unreadable = stored_session_records(stores, harness, session_id)
         for item in records:

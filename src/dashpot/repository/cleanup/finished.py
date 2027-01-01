@@ -11,7 +11,6 @@ is a condition that fails.
 
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -36,7 +35,6 @@ from ...sessions.hook_scan import reachable_hook_stores, scan_hook_stores
 from ...sessions.liveness import LivenessProbe
 from ...sessions.person import person_doubt
 from ...sessions.processes import ProcessObservation, ProcessUnobservable
-from ...sessions.work_store import WorkStore
 from ..refs import LOCAL_REF_PREFIX, RefIndex, short_ref
 from .obstacles import NO_INTEGRATION_BRANCH, LocatedWorktree, integration_fact
 from .sub_agents import RecordedRuns
@@ -258,7 +256,11 @@ def _assess_assignments(located: LocatedWorktree, fail: _Fail) -> None:
             "the Lead's dashpot work unassign, or its Agent Run's end, clears it",
             everywhere=True,
         )
-    unread = _unread_stores(located)
+    unread = [
+        worktree
+        for worktree in located.worktrees
+        if worktree in recorded.unlistable or _locked_away(located, worktree)
+    ]
     if unread or not recorded.complete:
         where = f" at {', '.join(map(str, unread))}" if unread else ""
         fail(
@@ -275,30 +277,25 @@ def _assess_sessions(located: LocatedWorktree, fail: _Fail) -> None:
     Observation skips a record it cannot read, and drops a malformed field.
     Either may hide a session in this Worktree, or a sub-agent it lists.
     """
+    unlistable: list[str] = []
     unread: list[Path] = []
-    stores: list[Path] = []
-    for store in reachable_hook_stores(located.worktrees):
-        try:
-            with os.scandir(store):
-                stores.append(store)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            unread.append(store)
     # Only what a record says matters here, so no process is probed.
     unread.extend(
         scanned.path
         for scanned in scan_hook_stores(
-            stores,
+            reachable_hook_stores(located.worktrees),
             LivenessProbe(_not_probed),
             on_unreadable=lambda path, _exc: unread.append(path),
+            on_unlistable=lambda store, exc: unlistable.append(
+                f"{store} ({exc.strerror or exc})"
+            ),
         )
         if scanned.record.degraded
     )
-    if unread:
+    if unlistable or unread:
         fail(
             "sessions-read",
-            f"{', '.join(map(str, unread))} could not be read in full, and may place "
+            f"{', '.join([*unlistable, *map(str, unread)])} could not be read in full, and may place "
             "an Agent Session in this Worktree",
             everywhere=True,
         )
@@ -309,28 +306,16 @@ def _not_probed(pid: int) -> ProcessObservation:
     return ProcessUnobservable(pid, "not-probed")
 
 
-def _unread_stores(located: LocatedWorktree) -> list[Path]:
-    """The Worktrees whose Work Store cannot be listed, which reads as an empty one.
+def _locked_away(located: LocatedWorktree, worktree: Path) -> bool:
+    """Whether ``worktree`` is locked while its directory is away.
 
-    A Worktree locked while its directory is away, as on a disk that is not
-    mounted, may still have records there. One simply gone has none.
+    One on a disk that is not mounted may still have records there, though
+    its Work Store reads as absent. One simply gone has none.
     """
-    locked = [
-        Path(record["worktree"]) for record in located.records if "locked" in record
-    ]
-    unread: list[Path] = []
-    for worktree in located.worktrees:
-        try:
-            with os.scandir(WorkStore(worktree).directory):
-                pass
-        except FileNotFoundError:
-            if not worktree.is_dir() and any(
-                same_path(worktree, path) for path in locked
-            ):
-                unread.append(worktree)
-        except OSError:
-            unread.append(worktree)
-    return unread
+    return not worktree.is_dir() and any(
+        "locked" in record and same_path(worktree, Path(record["worktree"]))
+        for record in located.records
+    )
 
 
 def _not_integrated(

@@ -776,6 +776,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   Cleanup refuses to remove a linked Worktree, since it cannot read the
   sub-agents and Worker Assignments recorded there. The `checkout-unknown`
   blocker says to run it from the main checkout or to list that as an anchor.
+- Refuse to remove a Worktree when a store Dashpot reads for its occupants
+  cannot be listed, as when its permissions were changed. It used to read as
+  empty, so an occupied Worktree could be removed. The `work-store` blocker, or
+  the new `hook-store` one, names the store, the reason and how to repair it.
+  While the machine's global hook store cannot be listed, no Worktree can be
+  removed. The dashboard and `dashpot work show` say which store they could not
+  read.
 - Name the checkout, not the Git directory, in a Branch's `checkedOutAt` in
   `dashpot --json`, for a Git submodule and for a Repository made with
   `git init --separate-git-dir`.

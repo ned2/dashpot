@@ -322,8 +322,16 @@ class _Listing:
                 ] = None
         self.leave_out(
             path,
-            # An unknown main checkout is the Repository's, and is said above.
-            *_obstacles([one for one in blockers if one.kind != "checkout-unknown"]),
+            # An unknown main checkout, or a hook store that cannot be listed,
+            # holds the whole Repository, and is said above. The Worktree's
+            # own check gives the repair.
+            *_obstacles(
+                [
+                    one
+                    for one in blockers
+                    if one.kind not in {"checkout-unknown", "hook-store"}
+                ]
+            ),
             # Its reason only names the kinds of the obstacles above.
             *(
                 one.reason

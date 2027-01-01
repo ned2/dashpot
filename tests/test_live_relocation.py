@@ -334,9 +334,8 @@ def test_a_run_at_a_worktree_the_session_did_not_leave_is_not_carried(
     assert WorkStore(c).active()[0] == [before]
 
 
-@pytest.mark.parametrize("method", ["active", "complete_relocation"])
 def test_an_unusable_work_store_never_breaks_the_hook(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a, b = two_worktrees(tmp_path)
     codex_run(a)
@@ -346,7 +345,7 @@ def test_an_unusable_work_store_never_breaks_the_hook(
         raise OSError("read-only file system")
 
     with monkeypatch.context() as patched:
-        patched.setattr(WorkStore, method, refuse)
+        patched.setattr(WorkStore, "complete_relocation", refuse)
         publication = publish(b, "UserPromptSubmit")
 
     assert publication.work == "unchanged"
@@ -572,26 +571,6 @@ def test_a_run_whose_work_store_was_unlistable_before_the_locks_is_still_carried
         publication = publish(b, "UserPromptSubmit")
     finally:
         directory.chmod(mode)
-
-    assert publication.work == "relocated"
-    assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]
-
-
-def test_a_run_listed_but_not_read_before_the_locks_is_still_carried(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # A's Work Store is listed, then reads as empty, as one whose directory
-    # fails in between does.
-    a, b = two_worktrees(tmp_path)
-    codex_run(a)
-    (run,) = WorkStore(a).active()[0]
-    active = WorkStore.active
-    with monkeypatch.context() as patched:
-        patched.setattr(WorkStore, "active", lambda _store: ([], []))
-        before_the_carry_locks(
-            patched, lambda: patched.setattr(WorkStore, "active", active)
-        )
-        publication = publish(b, "UserPromptSubmit")
 
     assert publication.work == "relocated"
     assert [work.run_id for work in WorkStore(b).active()[0]] == [run.run_id]

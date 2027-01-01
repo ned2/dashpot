@@ -60,6 +60,37 @@ def replace_atomically(
             temporary.unlink()
 
 
+def list_records(directory: Path) -> list[Path]:
+    """Every record file in a store's ``directory``, in path order; none where it is absent.
+
+    An ``OSError`` says that the directory exists, or may, and its records
+    cannot be reached, so a caller never takes them for none. ``Path.glob``
+    swallows that error, and ``Path.is_dir`` raises for an inaccessible parent
+    on some Python versions and answers false on others. A path the system
+    cannot hold, or one below a file, names no directory, so its store is
+    absent; a file at ``directory`` itself is an error.
+    """
+    try:
+        names = sorted(name for name in os.listdir(directory) if name.endswith(".json"))
+        if names:
+            # Listing needs read permission alone, and reading what it lists
+            # search permission too, which looking up the directory's own
+            # ``.`` tests. ``Path`` would drop that component.
+            os.stat(os.path.join(directory, "."))
+    except (FileNotFoundError, ValueError):
+        return []
+    except NotADirectoryError:
+        if not os.path.lexists(directory):
+            return []
+        raise
+    return [directory / name for name in names]
+
+
+def describe_unlistable(kind: str, directory: Path, exc: OSError) -> str:
+    """Name a store whose records ``list_records`` could not reach, and why."""
+    return f"Cannot list the {kind} at {directory}: {exc.strerror or exc}"
+
+
 class LockedRecordStore:
     """Keep keyed JSON records in one directory, replaced atomically under a lock.
 
@@ -136,9 +167,11 @@ class LockedRecordStore:
         locks behind; sweep those that guard nothing, and the temporary files
         a crashed writer never renamed into place.
         """
-        for key in self.orphaned_locks():
-            with contextlib.suppress(OSError):
-                self.prune_lock(key)
+        # Looking for them fails too where the store cannot be listed.
+        with contextlib.suppress(OSError):
+            for key in self.orphaned_locks():
+                with contextlib.suppress(OSError):
+                    self.prune_lock(key)
         with contextlib.suppress(OSError):
             self.sweep_temporaries()
 

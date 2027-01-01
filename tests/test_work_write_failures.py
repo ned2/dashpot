@@ -334,7 +334,7 @@ def test_the_command_line_states_a_failed_write_in_one_line_and_ends_its_process
     assert ended_with(events) == [2]
 
 
-def test_a_first_start_refuses_when_the_store_directory_cannot_be_created(
+def test_a_first_start_refuses_when_a_file_is_where_the_store_belongs(
     tmp_path: Path,
 ) -> None:
     main, _first, _second = arc(tmp_path)
@@ -343,7 +343,7 @@ def test_a_first_start_refuses_when_the_store_directory_cannot_be_created(
     blocked = project_state_directory(main) / "work"
     blocked.write_text("")
 
-    with pytest.raises(IssueWorkError, match=re.escape(f"record {blocked}/")):
+    with pytest.raises(IssueWorkError, match=re.escape(f"Work Store at {blocked}: ")):
         COMMANDS["start"](main, main)
 
     assert blocked.read_text() == ""
