@@ -1084,7 +1084,7 @@ def test_failed_squash_candidate_tree_is_diagnosed_and_retried() -> None:
         completed("1"),
         completed("tree-main"),
         completed("base"),
-        completed("", returncode=1),
+        completed("tree-conflict", returncode=1),
         completed("app\0"),
         completed(f"/{candidate}\0\napp\0"),
         completed("tree-squash"),
@@ -1287,10 +1287,16 @@ def test_an_unknown_boundary_neither_reads_nor_writes_the_cache(
     (apart / "shallow").symlink_to("shallow")
     adapter = Git(root, runner=unreadable)
     first = observe_branches([root], git=adapter, cache=cache)
-    assert first.diagnostics == []
+    # A merge reads its objects through the common directory, so without one
+    # there is no comparison either.
+    compared = unknown == "boundary"
+    assert {item.code for item in first.diagnostics} == (
+        set() if compared else {"branch-integration"}
+    )
     calls.clear()
     assert observe_branches([root], git=adapter, cache=cache).branches == first.branches
-    assert "merge-tree" in calls
+    assert "rev-list" in calls
+    assert ("merge-tree" in calls) is compared
 
 
 # --- Where a Branch is checked out, when Git names a Git directory (#872, #873)

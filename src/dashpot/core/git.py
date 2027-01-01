@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -85,6 +86,14 @@ _REMOTE_COMMANDS = frozenset({"fetch", "ls-remote", "push"})
 _NO_TRANSPORT: Mapping[str, str] = MappingProxyType({"GIT_ALLOW_PROTOCOL": ""})
 
 
+# What :meth:`Git.run` adds to the environment of the one command it is running,
+# for a runner from :func:`git_runner` to read. A runner takes a command, a
+# directory and a timeout, so it travels beside the call.
+_own_environment: ContextVar[Mapping[str, str]] = ContextVar(
+    "dashpot_git_command_environment", default=MappingProxyType({})
+)
+
+
 def git_runner(
     environment: Mapping[str, str] | None = None,
     *,
@@ -98,27 +107,30 @@ def git_runner(
     value, so no observation Dashpot runs competes with a writer for
     ``index.lock``. Any other value in ``environment`` reaches Git, also one of
     :data:`~dashpot.core.commands.REPOSITORY_VARIABLES`, which are removed only
-    where they are inherited. ``non_interactive`` and ``interruptible`` are
-    :func:`~dashpot.core.commands.run_command`'s: an observation stays
-    interruptible, a named mutation opts out and runs to completion. A command
-    that reaches a remote is run as one that may renew a GitHub login, so it
-    is never killed.
+    where they are inherited. What :meth:`Git.run` is given for one command is
+    added to ``environment`` for that command alone. ``non_interactive`` and
+    ``interruptible`` are :func:`~dashpot.core.commands.run_command`'s: an
+    observation stays interruptible, a named mutation opts out and runs to
+    completion. A command that reaches a remote is run as one that may renew a
+    GitHub login, so it is never killed.
 
     Under any other command Git itself reaches no remote: in a partial clone,
     one that needs an object Git left there fails rather than fetching it.
     ``fetches_missing`` lets it fetch, for the one mutation that has to:
     creating a Worktree, which checks files out.
     """
-    settled = {**(environment or {}), **_NO_OPTIONAL_LOCKS}
-    local = settled if fetches_missing else {**settled, **_NO_TRANSPORT}
+    shared = dict(environment or {})
 
     def run(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
         remote = len(args) > 1 and args[1] in _REMOTE_COMMANDS
+        settled = {**shared, **_own_environment.get(), **_NO_OPTIONAL_LOCKS}
+        if not remote and not fetches_missing:
+            settled |= _NO_TRANSPORT
         return run_command(
             args,
             cwd,
             timeout,
-            environment=settled if remote else local,
+            environment=settled,
             non_interactive=non_interactive,
             interruptible=interruptible,
             may_renew_login=remote,
@@ -165,16 +177,24 @@ class Git:
         """Retarget this adapter at another Worktree, keeping its runner."""
         return Git(root, self.timeout if timeout is None else timeout, self.runner)
 
-    def run(self, *args: str) -> CommandResult:
+    def run(
+        self, *args: str, environment: Mapping[str, str] | None = None
+    ) -> CommandResult:
         """Run git and return the result; a non-zero exit is the caller's to read.
+
+        ``environment`` is added for this command alone, by a runner from
+        :func:`git_runner`; an injected runner of another kind never sees it.
 
         A runner failure — the binary missing, a timeout — is a
         :class:`GitError`; it can never be mistaken for Git answering.
         """
+        token = _own_environment.set(environment or {})
         try:
             return self.runner(["git", *args], self.root, self.timeout)
         except (OSError, CommandError) as exc:
             raise GitError(args, self.root, detail=str(exc)) from exc
+        finally:
+            _own_environment.reset(token)
 
     def text(self, *args: str) -> str:
         """Stripped stdout of a git command that must succeed."""

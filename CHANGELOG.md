@@ -94,6 +94,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   uncommitted work. The directory now decides. A `GIT_DIR` you set on purpose no
   longer selects a Repository. Git settings and credentials in the environment
   still apply.
+- Observe Branches without adding objects to your Repository. The merges that
+  tell whether a Branch's work has landed left unreachable objects in it each
+  time a Branch moved. They now write to a temporary directory that Dashpot
+  deletes. A Repository whose object database you can only read now gets an
+  answer in `INTEGRATED`, where it read `⊘`.
 - Read a squash-merged Branch as unintegrated once a later commit undoes some
   of what landed, so the Branches pane shows `↑`, `worktree check` lists the
   commits as unmerged, and Cleanup does not offer to delete them. This needs

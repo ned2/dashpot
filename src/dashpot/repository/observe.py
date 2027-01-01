@@ -30,6 +30,7 @@ from .refs import (
     remotes_for,
     tracked_branch,
 )
+from .scratch_objects import scratch_objects
 
 # The fields `git for-each-ref` reports per ref; the Git adapter's records()
 # separates them with NUL so a value can never be mistaken for a separator.
@@ -640,7 +641,11 @@ def _observe_integration(
         if count:
             try:
                 content = assess_content_integration(
-                    git, integration_head, branch.head, branch.committed_at
+                    git,
+                    integration_head,
+                    branch.head,
+                    branch.committed_at,
+                    common_dir=common_dir,
                 )
             except GitError as exc:
                 diagnostics.append(
@@ -675,7 +680,12 @@ SQUASH_SCAN_SLACK = timedelta(days=1)
 
 
 def assess_content_integration(
-    git: Git, integration_ref: str, branch_ref: str, committed_at: str | None
+    git: Git,
+    integration_ref: str,
+    branch_ref: str,
+    committed_at: str | None,
+    *,
+    common_dir: Path | None = None,
 ) -> bool:
     """Tell whether the Integration Branch already holds the Branch's content.
 
@@ -695,6 +705,9 @@ def assess_content_integration(
     ``gh-pages``, has no content to find and is ``False``, as is content these
     facts cannot find; none of them means it is absent from history. Where Git
     cannot answer, as when a partial clone lacks an object, this raises.
+
+    ``common_dir`` is the Repository's :func:`git_common_dir`. Git is asked for
+    it where the caller does not know it.
     """
     integration_tree = git.text("rev-parse", f"{integration_ref}^{{tree}}")
     # Asked first because ``merge-tree`` refuses unrelated histories, which
@@ -702,7 +715,9 @@ def assess_content_integration(
     base = merge_base(git, integration_ref, branch_ref)
     if base is None:
         return False
-    merged_tree = _merge_tree(git, integration_ref, branch_ref)
+    if common_dir is None:
+        common_dir = git.root / git.text("rev-parse", "--git-common-dir")
+    merged_tree = _merge_tree(git, common_dir, integration_ref, branch_ref)
     if merged_tree is not None and merged_tree != integration_tree:
         return False
     # Not ``text``, which would strip a space that starts the first path.
@@ -720,12 +735,14 @@ def assess_content_integration(
     if not paths:
         return False
     if _squash_commit_exists(
-        git, integration_ref, branch_ref, base, paths, committed_at
+        git, common_dir, integration_ref, branch_ref, base, paths, committed_at
     ):
         return True
     if merged_tree is None:
         return False
-    return _replays_unchanged(git, integration_ref, branch_ref, integration_tree)
+    return _replays_unchanged(
+        git, common_dir, integration_ref, branch_ref, integration_tree
+    )
 
 
 def merge_base(git: Git, integration_ref: str, branch_ref: str) -> str | None:
@@ -750,24 +767,36 @@ _USAGE_ERROR = 129
 
 
 def _merge_tree(
-    git: Git, onto: str, branch_ref: str, *, base: str | None = None
+    git: Git, common_dir: Path, onto: str, branch_ref: str, *, base: str | None = None
 ) -> str | None:
     """The tree merging ``branch_ref`` onto ``onto`` yields; None on conflict.
 
-    ``merge-tree`` answers a conflict with exit 1, which is Git answering; any
-    other non-zero exit raises. ``base`` replaces the merge base Git would
-    find, which needs Git 2.40. An older one refuses the option with a usage
-    error, which raises too, for the caller to tell apart by its exit, but is
-    not counted as a failed command.
+    The tree itself is not kept: Git writes the merge's objects to a temporary
+    directory, never to the Repository, and a merge that has nowhere else to
+    write them raises
+    ([ADR 0285](../../../docs/adr/0285-write-a-comparison-merges-objects-to-a-temporary-directory.md)).
+
+    ``merge-tree`` answers a conflict with exit 1 and the tree it got to. It
+    also exits 1, with no tree, where it cannot read a commit it was given.
+    That and any other non-zero exit raises, though the command's span, which
+    sees only the exit, takes every 1 for an answer. ``base`` replaces the merge base
+    Git would find, which needs Git 2.40. An older one refuses the option with a
+    usage error, which raises too, for the caller to tell apart by its exit, but
+    is not counted as a failed command.
     """
     named = () if base is None else (f"--merge-base={base}",)
     args = ("merge-tree", "--write-tree", "--no-messages", *named, onto, branch_ref)
     answers = (1,) if base is None else (1, _USAGE_ERROR)
     with nonzero_exit_fails(GitError, answers=answers):
-        result = git.run(*args)
-    if result.returncode == 0:
-        return result.stdout.split("\n", 1)[0].strip()
-    if result.returncode == 1:
+        try:
+            with scratch_objects(common_dir) as environment:
+                result = git.run(*args, environment=environment)
+        except OSError as exc:
+            raise GitError(args, git.root, detail=str(exc)) from exc
+    tree = result.stdout.split("\n", 1)[0].strip()
+    if tree and result.returncode == 0:
+        return tree
+    if tree and result.returncode == 1:
         return None
     raise GitError(
         args,
@@ -778,7 +807,11 @@ def _merge_tree(
 
 
 def _replays_unchanged(
-    git: Git, integration_ref: str, branch_ref: str, integration_tree: str
+    git: Git,
+    common_dir: Path,
+    integration_ref: str,
+    branch_ref: str,
+    integration_tree: str,
 ) -> bool:
     """Whether what the Branch did after each of its own commits has landed.
 
@@ -794,7 +827,9 @@ def _replays_unchanged(
     # The tip is listed first, and replays nothing.
     for commit in listed.split()[1:]:
         try:
-            replayed = _merge_tree(git, integration_ref, branch_ref, base=commit)
+            replayed = _merge_tree(
+                git, common_dir, integration_ref, branch_ref, base=commit
+            )
         except GitError as exc:
             if exc.returncode == _USAGE_ERROR:
                 return True
@@ -806,6 +841,7 @@ def _replays_unchanged(
 
 def _squash_commit_exists(
     git: Git,
+    common_dir: Path,
     integration_ref: str,
     branch_ref: str,
     base: str,
@@ -816,6 +852,9 @@ def _squash_commit_exists(
     listing = git.text(
         "log",
         "--first-parent",
+        # A squash commit has a parent to merge onto. A root commit, or one
+        # where a shallow clone's history stops, has none.
+        "--min-parents=1",
         # ``log.showSignature`` would print a line before a signed commit's.
         "--no-show-signature",
         # A path never starts with "/", so that marks a commit.
@@ -829,7 +868,7 @@ def _squash_commit_exists(
     for commit, touched in _commits_with_paths(listing):
         if not paths <= touched:
             continue
-        squashed = _merge_tree(git, f"{commit}^", branch_ref)
+        squashed = _merge_tree(git, common_dir, f"{commit}^", branch_ref)
         if squashed is None:
             continue
         if squashed == git.text("rev-parse", f"{commit}^{{tree}}"):

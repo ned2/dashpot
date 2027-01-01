@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0018-assess-remote-tracking-branch-integration.md, 0040-summarize-integration-across-a-branch-rows-refs.md, 0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md
+amended-by: 0018-assess-remote-tracking-branch-integration.md, 0040-summarize-integration-across-a-branch-rows-refs.md, 0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md, 0285-write-a-comparison-merges-objects-to-a-temporary-directory.md
 ---
 
 # Observe Branch integration by content when commits are unreachable
@@ -105,3 +105,6 @@ the tip merge and the listing on every refresh.
 - Amended by [ADR 0222](0222-read-a-landed-branch-that-later-undid-work-as-unintegrated.md):
   a tip merge that changes nothing no longer settles it alone, since the
   Branch may have undone some of what landed.
+- Amended on 2027-01-02 by [ADR 0285](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md):
+  the merge is not only "in memory". Git writes its result as objects, which
+  now go to a temporary directory and not to the Repository.

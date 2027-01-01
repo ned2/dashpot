@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-30
-amended-by: 0014-fetch-remotes-on-explicit-key-press.md, 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0058-record-runtime-events-locally-and-send-none.md, 0059-keep-an-append-only-event-log-in-each-checkout.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md, 0175-ask-codex-whether-it-runs-the-registered-hooks.md, 0207-let-a-person-forget-named-sub-agents-of-any-session.md
+amended-by: 0014-fetch-remotes-on-explicit-key-press.md, 0019-remove-branches-and-worktrees-on-explicit-confirmation.md, 0029-preserve-agent-runs-through-declared-codex-relocation.md, 0058-record-runtime-events-locally-and-send-none.md, 0059-keep-an-append-only-event-log-in-each-checkout.md, 0095-keep-an-ended-sessions-sub-agents-listed-until-they-stop.md, 0159-check-a-codex-arc-launch-profile-on-explicit-invocation.md, 0175-ask-codex-whether-it-runs-the-registered-hooks.md, 0207-let-a-person-forget-named-sub-agents-of-any-session.md, 0285-write-a-comparison-merges-objects-to-a-temporary-directory.md
 ---
 
 # Let named management commands mutate on explicit invocation
@@ -132,3 +132,8 @@ mutation of the targets a person selects.
   adds `--agent <id>` to `dashpot work forget-subagents`, which takes the
   sub-agents a person names out of the named session's hook records, live or
   not. It touches no Agent Run and no Work Store record.
+- Kept on 2027-01-02 by [ADR 0285](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md):
+  the merges that tell whether a Branch's content landed wrote unreachable
+  objects to the Git Repository. They now write to a temporary directory outside
+  it, which Dashpot deletes: the one write observation makes that is neither to
+  the Repository nor to Dashpot's own ignored state.
