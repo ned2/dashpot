@@ -30,6 +30,33 @@ from .runtime_events import CommandAttributes, span_attributes
 if TYPE_CHECKING:
     from concurrent.futures import ThreadPoolExecutor
 
+# What tells Git which Repository, checkout or index to use, over the directory
+# it runs in. Git sets some of them itself for a hook, an alias or a
+# ``rebase --exec``, in a linked Worktree above all, so a Dashpot started from
+# one inherits them. The list names each, rather than every ``GIT_*`` or all
+# that ``git rev-parse --local-env-vars`` prints: each of those also holds
+# settings a person's login can depend on, such as ``GIT_CONFIG_COUNT``, which
+# still apply (ADR 0280).
+REPOSITORY_VARIABLES = frozenset(
+    {
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_ATTR_SOURCE",
+        "GIT_COMMON_DIR",
+        "GIT_CONFIG",
+        "GIT_DIR",
+        "GIT_GRAFT_FILE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_NAMESPACE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_PREFIX",
+        "GIT_REFERENCE_BACKEND",
+        "GIT_REPLACE_REF_BASE",
+        "GIT_SHALLOW_FILE",
+        "GIT_WORK_TREE",
+    }
+)
+
 # Why a command could not run, as its span records it.
 CommandFailure = Literal[
     "command-not-found",
@@ -402,6 +429,18 @@ def recording_command(args: Sequence[str]) -> Generator[CommandRecord]:
             raise
 
 
+def inherited_environment() -> dict[str, str]:
+    """This process's environment, without what would choose a Repository for Git.
+
+    A program started with it reads the Repository of the directory it runs in.
+    """
+    return {
+        name: value
+        for name, value in os.environ.items()
+        if name not in REPOSITORY_VARIABLES
+    }
+
+
 def run_command(
     args: Sequence[str],
     cwd: Path,
@@ -414,16 +453,18 @@ def run_command(
 ) -> CommandResult:
     """Run one command to completion with its output captured.
 
-    ``environment`` adds to the inherited environment. A ``non_interactive``
-    command gets no stdin and its own session, so neither it nor a helper it
-    starts (an SSH passphrase prompt, say) can open the controlling terminal
-    and take over the screen; it fails or times out instead. An
-    ``interruptible`` command — every observation and query — is held by
-    the registry the calling thread adopted, when it adopted one, so the
+    The command gets :func:`inherited_environment`, so its directory decides
+    which Repository Git uses. ``environment`` is added after that, so a value
+    given here reaches the command, one of :data:`REPOSITORY_VARIABLES`
+    included. A ``non_interactive`` command gets no stdin and its own session,
+    so neither it nor a helper it starts (an SSH passphrase prompt, say) can
+    open the controlling terminal and take over the screen; it fails or times
+    out instead. An ``interruptible`` command — every observation and query — is
+    held by the registry the calling thread adopted, when it adopted one, so the
     dashboard's exit can ask it to stop; a mutation opts out and runs to
-    completion. A command that outlives ``timeout`` is stopped — asked
-    first, then killed. Either way a command in its own session is
-    signalled with every helper it started.
+    completion. A command that outlives ``timeout`` is stopped — asked first,
+    then killed. Either way a command in its own session is signalled with every
+    helper it started.
 
     A command that ``may_renew_login`` — ``gh``, or a Git command that may ask
     ``gh`` for a login — is never killed, and always gets its own session. A
@@ -470,7 +511,7 @@ def _run_command(
             cwd=cwd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            env={**os.environ, **environment} if environment else None,
+            env={**inherited_environment(), **(environment or {})},
             stdin=subprocess.DEVNULL if non_interactive else None,
             start_new_session=non_interactive,
         )
