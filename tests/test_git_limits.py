@@ -110,7 +110,7 @@ def recorded(monkeypatch: pytest.MonkeyPatch) -> RecordedGit:
 
 @pytest.fixture
 def first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A linked Worktree of the Project a Lead leads an Arc in, one directory down."""
+    """A linked Worktree of a Project, run from a directory of its main checkout."""
     monkeypatch.setenv("DASHPOT_STATE_DIR", str(tmp_path / "global-state"))
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     main, first, _second = arc(tmp_path)
@@ -123,13 +123,6 @@ def first(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     git(first, "commit", "-q", "--allow-empty", "-m", "on the Branch")
     git(main, "commit", "-q", "--allow-empty", "-m", "on the main one")
     git(main, "worktree", "add", "-q", "-b", "spare", str(tmp_path / "spare"))
-    leading(main, WORKER)
-    for name, value in LEAD.items():
-        monkeypatch.setenv(name, value)
-    for command in (start_issue_work, assign_worker):
-        monkeypatch.setattr(
-            cli_work, command.__name__, partial(command, lookup=present(DAEMON))
-        )
     (main / "nested").mkdir()
     monkeypatch.chdir(main / "nested")
     return first
@@ -150,16 +143,36 @@ def test_every_command_that_takes_a_timeout_is_checked() -> None:
     assert set(commands_with_a_timeout(cli_root.app)) == set(COMMANDS)
 
 
+def lead_an_arc(main: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run the ``work`` commands as a Lead at ``main`` that launched a Worker.
+
+    Only they are told that its made-up process is running. Any other command
+    would look for it on the host, which a container does not let it do, and a
+    Cleanup then refuses.
+    """
+    leading(main, WORKER)
+    for name, value in LEAD.items():
+        monkeypatch.setenv(name, value)
+    for command in (start_issue_work, assign_worker):
+        monkeypatch.setattr(
+            cli_work, command.__name__, partial(command, lookup=present(DAEMON))
+        )
+
+
 @pytest.mark.parametrize("limit", LIMITS)
 @pytest.mark.parametrize("name", COMMANDS)
 def test_a_command_gives_git_its_own_limit_from_the_first_command_on(
     name: str,
     limit: float,
     first: Path,
+    monkeypatch: pytest.MonkeyPatch,
     recorded: RecordedGit,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     arguments = [one.format(first=first) for one in COMMANDS[name]]
+    if name.startswith("work "):
+        lead_an_arc(first.parent / "repo", monkeypatch)
+        recorded.given.clear()
     if name == "init":
         (first.parent / "repo" / ".dashpot" / "config.json").unlink()
 
