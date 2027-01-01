@@ -1,0 +1,287 @@
+"""Start a language server on a checkout, ask it questions, and stop it."""
+
+from __future__ import annotations
+
+import json
+import os
+import queue
+import signal
+import subprocess
+import threading
+import time
+from collections.abc import Mapping
+from contextlib import suppress
+from pathlib import Path
+from typing import IO, Self
+from urllib.parse import unquote, urlsplit
+
+from pydantic import TypeAdapter, ValidationError
+
+from ..core.pydantic import describe_validation_error
+from .model import CodeMapError
+from .protocol import (
+    INCOMING,
+    INITIALIZED,
+    ITEMS,
+    LOCATIONS,
+    MESSAGE,
+    OUTGOING,
+    CallHierarchyItem,
+    IncomingCall,
+    Location,
+    OutgoingCall,
+    Position,
+    SettingsRequest,
+)
+
+# How long a server told to stop has before it is killed.
+_STOP_GRACE = 1.0
+
+
+class LanguageServer:
+    """One running language server, asked one question at a time.
+
+    ``settings`` are its answer to a server that asks how it is set up, by
+    section. Each question is given ``timeout`` seconds. What is written to the
+    server goes through a thread of its own, since a server that has stopped
+    reading would otherwise hold up the command for good.
+    """
+
+    def __init__(
+        self,
+        name: str,
+        argv: tuple[str, ...],
+        root: Path,
+        *,
+        timeout: float,
+        settings: Mapping[str, object],
+    ) -> None:
+        self.name = name
+        self._root = root
+        self._timeout = timeout
+        self._settings = settings
+        self._answers: queue.Queue[dict[str, object] | None] = queue.Queue()
+        self._outbox: queue.Queue[bytes | None] = queue.Queue()
+        self._asked = 0
+        self._stopped = False
+        try:
+            self._process = subprocess.Popen(
+                argv,
+                cwd=root,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                # Ctrl-C is the command's to handle, and a group of its own is
+                # how the server is stopped with all it started.
+                start_new_session=True,
+            )
+        except OSError as exc:
+            raise CodeMapError(f"{name} did not start: {exc}") from exc
+        assert self._process.stdin is not None
+        assert self._process.stdout is not None
+        self._stdin: IO[bytes] = self._process.stdin
+        self._stdout: IO[bytes] = self._process.stdout
+        self._threads = [
+            threading.Thread(target=work, name=f"codeflow-{word}", daemon=True)
+            for word, work in (("read", self._read), ("write", self._write))
+        ]
+        try:
+            for thread in self._threads:
+                thread.start()
+            self._initialize()
+        except BaseException:
+            self.stop()
+            raise
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.stop()
+
+    def open(self, path: Path, document_kind: str, text: str) -> None:
+        """Show the server a file, which it may need before it answers about it."""
+        document = {
+            "uri": path.as_uri(),
+            "languageId": document_kind,
+            "version": 1,
+            "text": text,
+        }
+        self._send("textDocument/didOpen", {"textDocument": document})
+
+    def call_items(self, path: Path, place: Position) -> list[CallHierarchyItem]:
+        """What the name at a place is, for the server to give the calls of."""
+        method = "textDocument/prepareCallHierarchy"
+        return self._ask(method, _at(path, place), ITEMS) or []
+
+    def incoming_calls(self, item: CallHierarchyItem) -> list[IncomingCall]:
+        """What calls an item."""
+        params = {"item": item.model_dump(by_alias=True, exclude_unset=True)}
+        return self._ask("callHierarchy/incomingCalls", params, INCOMING) or []
+
+    def outgoing_calls(self, item: CallHierarchyItem) -> list[OutgoingCall]:
+        """What an item calls."""
+        params = {"item": item.model_dump(by_alias=True, exclude_unset=True)}
+        return self._ask("callHierarchy/outgoingCalls", params, OUTGOING) or []
+
+    def references(self, path: Path, place: Position) -> list[Location]:
+        """Each use of the name at a place, without where it is defined."""
+        params = _at(path, place) | {"context": {"includeDeclaration": False}}
+        return _listed(self._ask("textDocument/references", params, LOCATIONS))
+
+    def definitions(self, path: Path, place: Position) -> list[Location]:
+        """Where what the name at a place stands for is defined."""
+        params = _at(path, place)
+        return _listed(self._ask("textDocument/definition", params, LOCATIONS))
+
+    def stop(self) -> None:
+        """End the server and what it started, whatever state it is in."""
+        if self._stopped:
+            return
+        self._stopped = True
+        self._outbox.put(None)
+        self._signal(signal.SIGTERM)
+        with suppress(subprocess.TimeoutExpired):
+            self._process.wait(_STOP_GRACE)
+        # What the server started may not have ended with it.
+        self._signal(signal.SIGKILL)
+        self._process.wait()
+        for thread in self._threads:
+            if thread.ident is not None:
+                # Each ends with its pipe, unless something that left the
+                # server's group still holds the other end.
+                thread.join(_STOP_GRACE)
+
+    def _signal(self, number: signal.Signals) -> None:
+        with suppress(OSError):
+            os.killpg(self._process.pid, number)
+
+    def _initialize(self) -> None:
+        folder = {"uri": self._root.as_uri(), "name": self._root.name}
+        params = {
+            "processId": os.getpid(),
+            "rootUri": self._root.as_uri(),
+            "workspaceFolders": [folder],
+            "capabilities": {
+                "workspace": {"configuration": True, "workspaceFolders": True},
+                "textDocument": {
+                    "callHierarchy": {},
+                    "definition": {"linkSupport": False},
+                },
+            },
+        }
+        answer = self._ask("initialize", params, INITIALIZED)
+        if not answer.capabilities.call_hierarchy_provider:
+            raise CodeMapError(
+                f"this version of {self.name} cannot say what calls what"
+            )
+        self._send("initialized", {})
+
+    def _ask[T](
+        self, method: str, params: Mapping[str, object], shape: TypeAdapter[T]
+    ) -> T:
+        self._asked += 1
+        asked = self._asked
+        self._send(method, params, identity=asked)
+        deadline = time.monotonic() + self._timeout
+        while True:
+            try:
+                answer = self._answers.get(timeout=max(0, deadline - time.monotonic()))
+            except queue.Empty:
+                raise CodeMapError(
+                    f"{self.name} did not answer {method} within {self._timeout:g}s"
+                ) from None
+            if answer is None:
+                raise CodeMapError(f"{self.name} stopped before answering {method}")
+            if answer.get("id") == asked:
+                break
+        if (error := answer.get("error")) is not None:
+            said = error.get("message") if isinstance(error, dict) else None
+            raise CodeMapError(
+                f"{self.name} refused {method}: {said or 'no reason given'}"
+            )
+        try:
+            return shape.validate_python(answer.get("result"))
+        except ValidationError as exc:
+            raise CodeMapError(
+                f"{self.name} gave an answer to {method} that Dashpot cannot read: "
+                f"{describe_validation_error(exc)}"
+            ) from exc
+
+    def _send(
+        self, method: str, params: Mapping[str, object], *, identity: int | None = None
+    ) -> None:
+        message: dict[str, object] = {"method": method, "params": params}
+        if identity is not None:
+            message["id"] = identity
+        self._post(message)
+
+    def _post(self, message: Mapping[str, object]) -> None:
+        body = json.dumps({"jsonrpc": "2.0", **message}).encode()
+        self._outbox.put(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+
+    def _write(self) -> None:
+        # A server that has ended is told of by what reads its answers.
+        with suppress(OSError), self._stdin:
+            while (message := self._outbox.get()) is not None:
+                self._stdin.write(message)
+                self._stdin.flush()
+
+    def _read(self) -> None:
+        # What is no message of the protocol ends the conversation, as the
+        # server's own end does.
+        with suppress(OSError, ValueError), self._stdout:
+            while (message := _receive(self._stdout)) is not None:
+                if "method" not in message:
+                    self._answers.put(message)
+                elif "id" in message:
+                    # A server waits on the questions it asks its client.
+                    self._post({"id": message["id"], "result": self._reply(message)})
+        self._answers.put(None)
+
+    def _reply(self, message: Mapping[str, object]) -> object:
+        if message["method"] != "workspace/configuration":
+            return None
+        wanted = SettingsRequest.model_validate(message.get("params"))
+        return [self._settings.get(one.section or "", {}) for one in wanted.items]
+
+
+def _receive(stream: IO[bytes]) -> dict[str, object] | None:
+    length = 0
+    while line := stream.readline():
+        if not line.strip():
+            return MESSAGE.validate_json(stream.read(length))
+        name, _, value = line.partition(b":")
+        if name.lower() == b"content-length":
+            length = int(value)
+    return None
+
+
+def _at(path: Path, place: Position) -> dict[str, object]:
+    return {
+        "textDocument": {"uri": path.as_uri()},
+        "position": {"line": place.line, "character": place.character},
+    }
+
+
+def _listed(found: list[Location] | Location | None) -> list[Location]:
+    return [found] if isinstance(found, Location) else found or []
+
+
+def path_of(uri: str) -> Path:
+    """The file a ``file:`` URI names."""
+    return Path(unquote(urlsplit(uri).path))
+
+
+def to_server(text: str, line: int, column: int) -> Position:
+    """A 1-based line and character offset as a server counts them."""
+    units = len(text[:column].encode("utf-16-le")) // 2
+    return Position(line=line - 1, character=units)
+
+
+def from_server(lines: tuple[str, ...], place: Position) -> tuple[int, int]:
+    """A server's position as a 1-based line and character offset."""
+    if place.line >= len(lines):
+        return place.line + 1, 0
+    before = lines[place.line].encode("utf-16-le")[: place.character * 2]
+    return place.line + 1, len(before.decode("utf-16-le", errors="ignore"))
