@@ -56,13 +56,18 @@ class CollectedIssues:
     diagnostics: tuple[Diagnostic, ...] = ()
 
 
-_NUMBER_HINT = re.compile(r"#?([1-9][0-9]*)")
+# The most digits an Issue Hint's number may have. GitHub answers for a number of
+# 18 digits but refuses one beyond a 64-bit integer, and Python refuses to read
+# one of thousands. A longer one is left unread, so no Issue is found by it.
+MAX_ISSUE_NUMBER_DIGITS = 18
+_NUMBER = rf"[1-9][0-9]{{0,{MAX_ISSUE_NUMBER_DIGITS - 1}}}"
+_NUMBER_HINT = re.compile(rf"#?({_NUMBER})")
 _GITHUB_ISSUE_URL = re.compile(
     r"https://github\.com/(?P<owner>[^/\s]+)/(?P<repo>[^/\s]+)"
-    r"/issues/(?P<number>[1-9][0-9]*)/?(?:\?\S*)?(?:#\S*)?"
+    rf"/issues/(?P<number>{_NUMBER})/?(?:\?\S*)?(?:#\S*)?"
 )
 _QUALIFIED_REFERENCE = re.compile(
-    r"(?P<owner>[^/\s#]+)/(?P<repo>[^/\s#]+)#(?P<number>[1-9][0-9]*)"
+    rf"(?P<owner>[^/\s#]+)/(?P<repo>[^/\s#]+)#(?P<number>{_NUMBER})"
 )
 
 
@@ -87,7 +92,9 @@ def parse_issue_hint(hint: str) -> IssueHint:
     The hint is stripped; matching stays exact and case-sensitive. A pasted
     GitHub Issue URL — the form ``issue_location`` prints — parses to the
     repository-qualified Reference it names, so it resolves only in the
-    Project whose repository it belongs to.
+    Project whose repository it belongs to. A number of more than
+    ``MAX_ISSUE_NUMBER_DIGITS`` is not read as one: the whole hint is then a
+    Reference, which no GitHub Issue has, so every form is an ordinary miss.
     """
     text = hint.strip()
     number_match = _NUMBER_HINT.fullmatch(text)

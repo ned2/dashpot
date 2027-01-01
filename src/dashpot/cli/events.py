@@ -59,7 +59,13 @@ def parse_since(value: str, now: datetime | None = None) -> datetime:
     age = _RELATIVE_AGE.fullmatch(text)
     if age is not None:
         moment = now if now is not None else datetime.now(UTC)
-        return moment - timedelta(**{_AGE_UNITS[age.group(2)]: int(age.group(1))})
+        try:
+            return moment - timedelta(**{_AGE_UNITS[age.group(2)]: int(age.group(1))})
+        # Python refuses to read a number of thousands of digits with a ValueError.
+        except (OverflowError, ValueError):
+            raise ValueError(
+                f"{value!r} reaches back before the earliest possible date"
+            ) from None
     try:
         moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
     except ValueError:
@@ -67,7 +73,12 @@ def parse_since(value: str, now: datetime | None = None) -> datetime:
             f"{value!r} is not a day (2026-09-27), an instant "
             f"(2026-09-27T14:00:00Z) or an age (30m, 12h, 7d)"
         ) from None
-    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+    if moment.tzinfo is None:
+        return moment.replace(tzinfo=UTC)
+    try:
+        return moment.astimezone(UTC)
+    except OverflowError:
+        raise ValueError(f"{value!r} is outside the possible dates in UTC") from None
 
 
 def _convert_since(type_: object, tokens: Sequence[Token]) -> datetime:
