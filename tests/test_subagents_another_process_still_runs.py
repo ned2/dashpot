@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from dashpot.core.git import GitError
+from dashpot.core.git import Git, GitError
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
 from dashpot.sessions.harnesses import Harness
 from dashpot.sessions.hook_publish import publish_hook_event
@@ -821,7 +821,7 @@ def test_status_reads_one_store_where_git_lists_no_worktrees(
     _main, linked = worktrees
     left = superseded_by_an_end(worktrees)
 
-    def failing(root: Path) -> list[Path]:
+    def failing(root: Path, git: Git) -> list[Path]:
         raise GitError(["worktree", "list"], root, detail="timed out")
 
     monkeypatch.setattr(

@@ -98,8 +98,8 @@ def test_session_end_preserves_different_session_on_same_backend(tmp_path):
 
 def test_start_preserves_other_sessions_issue_binding(tmp_path, monkeypatch):
     a, b, stores = setup_sessions(tmp_path)
-    monkeypatch.setattr(work_module, "worktree_root", lambda path: path)
-    monkeypatch.setattr(work_module, "repository_worktrees", lambda root: [a, b])
+    monkeypatch.setattr(work_module, "worktree_root", lambda path, git: path)
+    monkeypatch.setattr(work_module, "repository_worktrees", lambda root, git: [a, b])
     monkeypatch.setattr(identity_module, "reachable_hook_stores", lambda roots: stores)
     monkeypatch.setattr(
         issue_resolution,
@@ -151,8 +151,8 @@ def test_session_end_distinct_process_is_a_passing_control(tmp_path):
 @pytest.fixture
 def roots(tmp_path, monkeypatch) -> tuple[Path, Path]:
     a, b, stores = setup_sessions(tmp_path)
-    monkeypatch.setattr(work_module, "worktree_root", lambda path: path)
-    monkeypatch.setattr(work_module, "repository_worktrees", lambda root: [a, b])
+    monkeypatch.setattr(work_module, "worktree_root", lambda path, git: path)
+    monkeypatch.setattr(work_module, "repository_worktrees", lambda root, git: [a, b])
     monkeypatch.setattr(identity_module, "reachable_hook_stores", lambda roots: stores)
     monkeypatch.setattr(
         issue_resolution,

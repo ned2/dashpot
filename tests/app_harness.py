@@ -595,6 +595,7 @@ def dashboard_app(
     rate_limit: LatestRateLimit | None = None,
     attendance: Attendance | None = None,
     runtime_stats_seconds: float = 1.0,
+    git_timeout: float = 10,
     effective_keys: EffectiveKeys = DEFAULT_KEYS,
 ) -> DashpotApp:
     """Build the shipped app over a collector, its queries served from a snapshot.
@@ -633,6 +634,7 @@ def dashboard_app(
         rate_limit=rate_limit,
         attendance=attendance,
         runtime_stats_seconds=runtime_stats_seconds,
+        git_timeout=git_timeout,
         effective_keys=effective_keys,
     )
     # These tests assert settled layout and state, not intermediate animation frames.

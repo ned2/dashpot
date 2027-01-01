@@ -162,7 +162,7 @@ def worktree_check(
     """Report whether a Worktree is removable, and each reason it is not."""
     current = current_directory()
     # The checkouts a Cleanup never removes are never reported removable.
-    protected = cleanup_protection()
+    protected = cleanup_protection(timeout)
     # One check for every Worktree, so that a rate limit holds for them all.
     finished = FinishedCheck.asking_github(timeout)
     if path is not None:

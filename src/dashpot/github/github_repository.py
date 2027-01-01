@@ -27,10 +27,9 @@ _SCP_LIKE = re.compile(r"(?:[^@/]+@)?(?P<host>[^@/:]+):(?P<path>.+)")
 _REFERENCE = re.compile(r"[A-Za-z0-9_-]+/(?!\.\.?$)[A-Za-z0-9._-]+")
 
 
-def github_repo_from_remote(root: Path, git: Git | None = None) -> str | None:
+def github_repo_from_remote(root: Path, git: Git) -> str | None:
     """Read the ``owner/name`` GitHub reference ``origin`` names, or None without one."""
-    adapter = git if git is not None else Git(root)
-    remote = adapter.at(root).maybe("remote", "get-url", "origin")
+    remote = git.at(root).maybe("remote", "get-url", "origin")
     return None if remote is None else github_repo_from_remote_url(remote)
 
 

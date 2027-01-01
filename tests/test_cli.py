@@ -143,7 +143,7 @@ def test_no_argument_cli_defaults_to_configured_current_project(
 
     resolution = WorkspaceResolution([project(tmp_path)], [])
     with (
-        mock.patch.object(composition, "worktree_root", return_value=tmp_path),
+        mock.patch.object(composition, "enclosing_worktree", return_value=tmp_path),
         mock.patch.object(composition, "load_workspaces") as load_workspaces,
         mock.patch.object(
             composition, "resolve_workspace_projects", return_value=resolution
@@ -171,7 +171,7 @@ def test_no_argument_cli_anchors_ephemeral_workspace_at_git_root(
     resolution = WorkspaceResolution([project(project_root)], [])
 
     with (
-        mock.patch.object(composition, "worktree_root", return_value=project_root),
+        mock.patch.object(composition, "enclosing_worktree", return_value=project_root),
         mock.patch.object(
             composition, "resolve_workspace_projects", return_value=resolution
         ) as resolve,
@@ -971,7 +971,7 @@ def test_not_a_repository_is_read_from_git_alone(
 
     with (
         mock.patch.object(
-            composition, "worktree_root", side_effect=RuntimeError("runtime fault")
+            composition, "enclosing_worktree", side_effect=RuntimeError("runtime fault")
         ),
         pytest.raises(RuntimeError, match="runtime fault"),
     ):
@@ -982,7 +982,7 @@ def test_not_a_repository_is_read_from_git_alone(
         ),
         pytest.raises(RuntimeError, match="runtime fault"),
     ):
-        composition.cleanup_protection()
+        composition.cleanup_protection(10)
 
 
 def test_unconfigured_repository_error_suggests_init(
@@ -993,7 +993,7 @@ def test_unconfigured_repository_error_suggests_init(
     missing = tmp_path / "nowhere" / "workspaces.json"
 
     with (
-        mock.patch.object(composition, "worktree_root", return_value=tmp_path),
+        mock.patch.object(composition, "enclosing_worktree", return_value=tmp_path),
         mock.patch.object(
             composition, "default_workspace_config", return_value=missing
         ),

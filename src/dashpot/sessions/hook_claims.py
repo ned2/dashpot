@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..core.errors import DashpotError
+from ..core.git import LOCAL_GIT_TIMEOUT, Git
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.worktree_paths import repository_worktrees
 from .harnesses import SessionIdentityClaim
@@ -70,7 +71,9 @@ def validate_session_claim(
     display = HARNESS_DISPLAY[claim.harness]
     name = f"{display} session {claim.session_id} (from {claim.source})"
     if stores is None:
-        stores = reachable_hook_stores(repository_worktrees(worktree))
+        stores = reachable_hook_stores(
+            repository_worktrees(worktree, Git(worktree, LOCAL_GIT_TIMEOUT))
+        )
     if claim.harness == "opencode":
         _refuse_opencode_claim(claim, name, stores)
     try:

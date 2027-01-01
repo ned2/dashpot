@@ -157,17 +157,18 @@ def _dispatch(tokens: list[str]) -> int:
     except DashpotError as exc:
         # The stated error contract: every command failure is one
         # ``dashpot: <message>`` line on stderr and exit 2.
-        print(f"dashpot: {_failure_line(exc)}", file=sys.stderr)
+        print(f"dashpot: {_failure_line(exc, tokens)}", file=sys.stderr)
         return USAGE_EXIT_CODE
     return int(result)
 
 
-def _failure_line(exc: DashpotError) -> str:
+def _failure_line(exc: DashpotError, tokens: Sequence[str]) -> str:
     """A command failure on one line, with the cause of a GitHub authentication one."""
     if getattr(exc, "code", None) != "github-authentication":
         # The text can be another command's own, over as many lines as it likes.
         return one_line(failure_text(exc)) or type(exc).__name__
     # Loaded here because only this failure needs it (ADR 0190).
+    from ..core.git import Git
     from ..core.worktree_paths import linked_worktree
     from ..github.authentication import explain_authentication_failure
 
@@ -175,5 +176,18 @@ def _failure_line(exc: DashpotError) -> str:
     return explain_authentication_failure(
         exc,
         environ=os.environ,
-        linked=None if current is None else linked_worktree(current),
+        linked=None
+        if current is None
+        else linked_worktree(current, Git(current, _git_timeout(tokens))),
     )
+
+
+def _git_timeout(tokens: Sequence[str]) -> float:
+    """The ``--timeout`` of a command line that was dispatched, its default included."""
+    from ..core.git import LOCAL_GIT_TIMEOUT
+
+    _command, bound, _ignored = app.parse_args(
+        list(tokens), exit_on_error=False, print_error=False
+    )
+    bound.apply_defaults()
+    return float(bound.arguments.get("timeout", LOCAL_GIT_TIMEOUT))

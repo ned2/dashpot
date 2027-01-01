@@ -332,7 +332,7 @@ class Place:
     def holds_repository_of(self, other: Place) -> bool:
         """Whether ``other`` is a Worktree of this one's Git Repository."""
         try:
-            worktrees = repository_worktrees(self.worktree, timeout=2)
+            worktrees = repository_worktrees(self.worktree, Git(self.worktree, 2))
         except (GitError, OSError):
             return False
         return any(same_path(worktree, other.worktree) for worktree in worktrees)
@@ -382,7 +382,7 @@ def _find_orphaned(request: PluginRequest, lookup: ProcessLookup) -> OpenCodeOut
     if place is None:
         return _acknowledge("refused", "outside-project")
     try:
-        worktrees = repository_worktrees(place.worktree, timeout=2)
+        worktrees = repository_worktrees(place.worktree, Git(place.worktree, 2))
     except (GitError, OSError):
         return _acknowledge("accepted")
     orphaned = orphaned_session_run("opencode", request.session.root, worktrees, lookup)

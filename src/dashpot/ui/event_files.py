@@ -67,10 +67,14 @@ class EventSource:
 
 @dataclass(frozen=True, slots=True)
 class EventFilesScope:
-    """Which files to read: those of the Repository at ``anchor``, over ``days``."""
+    """Which files to read: those of the Repository at ``anchor``, over ``days``.
+
+    ``git_timeout`` bounds the question which Worktrees it has.
+    """
 
     anchor: Path
     days: FileDays
+    git_timeout: float
 
 
 def first_file_day(days: FileDays, now: datetime) -> date | None:
@@ -88,7 +92,7 @@ def read_scope(
 ) -> EventLogReading:
     """Read the files of ``scope`` as ``dashpot events`` finds them."""
     return read_event_log_index(
-        repository_event_log_directories(scope.anchor),
+        repository_event_log_directories(scope.anchor, timeout=scope.git_timeout),
         first_day=first_file_day(scope.days, now),
         held=held,
         stopped=stopped,

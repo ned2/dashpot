@@ -1426,7 +1426,7 @@ def test_a_worktree_holding_a_protected_checkout_is_never_removable(
     (clone / "src").mkdir()
     request = WorktreeCleanupRequest(root, worktree)
     # An anchor named from beneath its checkout is taken at its Worktree root.
-    protected = protected_checkouts([second, clone / "src"])
+    protected = protected_checkouts([second, clone / "src"], timeout=10)
 
     unaware = inspect_cleanup(request)
     preview = inspect_cleanup(request, protected=protected)
@@ -1454,12 +1454,14 @@ def test_an_anchor_configured_inside_after_the_preview_refuses_the_removal(
     root, worktree = integrated_worktree(tmp_path)
     clone = clone_inside(tmp_path, worktree)
     request = WorktreeCleanupRequest(root, worktree)
-    preview = inspect_cleanup(request, protected=protected_checkouts([root]))
+    preview = inspect_cleanup(
+        request, protected=protected_checkouts([root], timeout=10)
+    )
     (tree, _local) = preview.targets
 
     report = perform_cleanup(
         confirm(request, preview, tree.identity, delete_ignored=True),
-        protected=protected_checkouts([root, clone]),
+        protected=protected_checkouts([root, clone], timeout=10),
     )
 
     assert tree.available is True
@@ -1478,10 +1480,10 @@ def test_a_protected_checkout_is_found_where_it_really_is(tmp_path: Path) -> Non
     out = worktree / ".venv" / "out"
     out.symlink_to(tmp_path / "source")
 
-    for given in ([into], protected_checkouts([into])):
+    for given in ([into], protected_checkouts([into], timeout=10)):
         blocked = preview_worktree(root, worktree, protected=given)
         assert blocked.targets[0].blockers == (protected_inside(clone),)
-    for given in ([out], protected_checkouts([out])):
+    for given in ([out], protected_checkouts([out], timeout=10)):
         free = preview_worktree(root, worktree, protected=given)
         assert free.targets[0].available is True
 
@@ -1494,7 +1496,7 @@ def test_a_protected_sibling_sharing_a_text_prefix_does_not_block(
     git(tmp_path, "clone", "-q", str(root), str(sibling))
 
     preview = preview_worktree(
-        root, worktree, protected=protected_checkouts([sibling, tmp_path])
+        root, worktree, protected=protected_checkouts([sibling, tmp_path], timeout=10)
     )
 
     assert preview.targets[0].available is True
@@ -1523,7 +1525,9 @@ def test_a_protected_checkout_inside_that_is_gone_does_not_block(
     beneath_a_file = worktree / ".venv" / "bin" / "clone"
 
     preview = preview_worktree(
-        root, worktree, protected=protected_checkouts([clone, beneath_a_file])
+        root,
+        worktree,
+        protected=protected_checkouts([clone, beneath_a_file], timeout=10),
     )
 
     assert preview.targets[0].available is True
@@ -1535,7 +1539,9 @@ def test_a_protected_checkout_git_cannot_resolve_still_blocks(tmp_path: Path) ->
     shutil.rmtree(clone / ".git")
     (clone / ".git").write_text("gitdir: /nowhere/at/all\n")
 
-    preview = preview_worktree(root, worktree, protected=protected_checkouts([clone]))
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([clone], timeout=10)
+    )
 
     assert preview.targets[0].blockers == (protected_inside(clone),)
 
@@ -1548,7 +1554,7 @@ def test_a_protected_checkout_that_cannot_be_looked_for_still_blocks(
 ) -> None:
     root, worktree = integrated_worktree(tmp_path)
     clone = clone_inside(tmp_path, worktree)
-    protected = protected_checkouts([clone])
+    protected = protected_checkouts([clone], timeout=10)
     clone.parent.chmod(0o600)
     try:
         preview = preview_worktree(root, worktree, protected=protected)

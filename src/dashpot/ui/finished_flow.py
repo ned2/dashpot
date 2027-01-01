@@ -143,7 +143,12 @@ class FinishedCleanupFlow:
         self.host.run_off_loop(
             f"list finished worktrees {project_id}",
             f"cleanup:{project_id}",
-            partial(_list, cleaner, self.cleanups.anchors(project_id)),
+            partial(
+                _list,
+                cleaner,
+                self.cleanups.anchors(project_id),
+                self.host.git_timeout,
+            ),
             partial(FinishedWorktreesFound, project_id),
         )
 
@@ -178,7 +183,13 @@ class FinishedCleanupFlow:
         run = FinishedRemoval(
             self.label(project_id),
             confirmed,
-            partial(_remove, cleaner, confirmed, self.cleanups.anchors(project_id)),
+            partial(
+                _remove,
+                cleaner,
+                confirmed,
+                self.cleanups.anchors(project_id),
+                self.host.git_timeout,
+            ),
         )
         screen = FinishedRemovalScreen(
             run.label, [one.path for one in confirmed], run.stop
@@ -261,21 +272,24 @@ class FinishedCleanupFlow:
 
 
 def _list(
-    cleaner: FinishedCleanupAdapter, anchors: tuple[Path, ...]
+    cleaner: FinishedCleanupAdapter, anchors: tuple[Path, ...], timeout: float
 ) -> FinishedWorktreeList:
-    return cleaner.list(anchors, protected=protected_checkouts(anchors))
+    return cleaner.list(
+        anchors, protected=protected_checkouts(anchors, timeout=timeout)
+    )
 
 
 def _remove(
     cleaner: FinishedCleanupAdapter,
     confirmed: tuple[FinishedWorktree, ...],
     anchors: tuple[Path, ...],
+    timeout: float,
     stopping: Callable[[], bool],
     progress: Callable[[WorktreeRemoval], None],
 ) -> None:
     cleaner.remove(
         confirmed,
-        protected=protected_checkouts(anchors),
+        protected=protected_checkouts(anchors, timeout=timeout),
         stopping=stopping,
         progress=progress,
     )

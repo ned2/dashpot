@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .git import Git, GitError, git_directory, is_git_directory
+from .state_paths import may_hold_repository
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,15 +20,40 @@ class LinkedWorktree:
     main_worktree: Path | None
 
 
-def worktree_root(path: Path, git: Git | None = None) -> Path:
-    """Return the current Git Worktree root containing a path."""
-    adapter = git if git is not None else Git(path)
-    return Path(adapter.at(path).text("rev-parse", "--show-toplevel")).resolve()
+def worktree_root(path: Path, git: Git) -> Path:
+    """Return the current Git Worktree root containing a path.
+
+    ``git`` has no default here or below, so that each caller chooses its
+    limit: the command's ``--timeout``, or
+    :data:`~dashpot.core.git.LOCAL_GIT_TIMEOUT` where the command takes none.
+    """
+    return Path(git.at(path).text("rev-parse", "--show-toplevel")).resolve()
 
 
-def repository_worktrees(
-    root: Path, *, timeout: float = 5, git: Git | None = None
-) -> list[Path]:
+def enclosing_worktree(path: Path, git: Git) -> Path | None:
+    """The Git Worktree root containing a path, or ``None`` where there is none.
+
+    There is none outside every Repository, in a bare one, and inside a Git
+    directory. A Git that could not be run, did not answer in time, or refuses
+    the checkout is a :class:`GitError`. Git exits alike for a refusal and for
+    no Repository, and its words can be translated, so the files it searched
+    tell the two apart
+    ([ADR 0286](../../../docs/adr/0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md)).
+    """
+    try:
+        return worktree_root(path, git)
+    except GitError as exc:
+        # Without an exit status Git never answered, so nothing is known.
+        if exc.returncode is None:
+            raise
+        if not may_hold_repository(path):
+            return None
+        if git.at(path).maybe("rev-parse", "--is-inside-work-tree") == "false":
+            return None
+        raise
+
+
+def repository_worktrees(root: Path, git: Git) -> list[Path]:
     """List every Worktree of the Git Repository one Worktree belongs to.
 
     The main working tree comes first and every linked one after it; a bare
@@ -38,8 +64,7 @@ def repository_worktrees(
     when ``root`` is it; from a linked Worktree the Git directory stands in
     its place.
     """
-    adapter = git if git is not None else Git(root, timeout)
-    return worktree_paths(adapter.at(root).worktree_records(root))
+    return worktree_paths(git.at(root).worktree_records(root))
 
 
 def worktree_paths(records: Iterable[Mapping[str, str]]) -> list[Path]:
@@ -51,18 +76,13 @@ def worktree_paths(records: Iterable[Mapping[str, str]]) -> list[Path]:
     ]
 
 
-def worktree_records(
-    root: Path, *, timeout: float = 5, git: Git | None = None
-) -> list[dict[str, str]]:
+def worktree_records(root: Path, git: Git) -> list[dict[str, str]]:
     """Every record of ``git worktree list`` at ``root``, main working tree first.
 
     It does not say that ``root`` may be the checkout of a Git directory kept
     apart, so that :func:`main_worktree` gives every checkout one answer.
-    ``timeout`` applies only when no adapter is given; a supplied ``git``
-    keeps its own.
     """
-    adapter = git if git is not None else Git(root, timeout)
-    return adapter.at(root).worktree_records()
+    return git.at(root).worktree_records()
 
 
 def main_worktree(records: Sequence[Mapping[str, str]]) -> Path:
@@ -120,7 +140,7 @@ def main_working_tree(root: Path, git: Git) -> Path | None:
     )
 
 
-def linked_worktree(path: Path) -> LinkedWorktree | None:
+def linked_worktree(path: Path, git: Git) -> LinkedWorktree | None:
     """The linked Worktree containing a path, or ``None`` when none is known to.
 
     A path in the main working tree, or outside any Git working tree, is in
@@ -128,8 +148,8 @@ def linked_worktree(path: Path) -> LinkedWorktree | None:
     about a linked Worktree, and never waits on Git to prove a negative.
     """
     try:
-        root = worktree_root(path)
-        records = worktree_records(root)
+        root = worktree_root(path, git)
+        records = worktree_records(root, git)
         # Every record after the first is a linked Worktree. Differing from
         # the first does not make a checkout one: where the Git directory is
         # kept apart, the first record is it, and the checkout is listed nowhere.

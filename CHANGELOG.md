@@ -866,6 +866,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Read one line, not a traceback, when `dashpot events --since` is given an age
   or an instant outside the possible dates, or a command is given an Issue Number
   of thousands of digits. A number of more than 18 digits matches no Issue.
+- Run `dashpot init` twice at once without losing a configuration. The second
+  run now says `already configured`. It used to replace the first one's file with
+  new Project and Repository identities, or delete it when its own write failed.
+  A symbolic link in the file's place is left alone.
+- See why Git failed when you start `dashpot`, or run `dashpot --json` or `dashpot
+  init`, below the root of a checkout. When Git timed out, was not installed, or
+  refused a checkout another user owns, Dashpot showed the Projects in
+  `workspaces.json` instead, and `init` said that it must run inside a Git
+  repository. `--timeout` now also bounds the first Git command of every command
+  that takes it, which always had five seconds.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

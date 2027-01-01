@@ -62,8 +62,8 @@ def linked_worktrees(current: Path, *, timeout: float = 10) -> list[Path]:
     The main Worktree is never removable, so a check of every Worktree is a
     check of the linked ones; a bare entry is not a Worktree.
     """
-    anchor = worktree_root(current)
-    records = Git(anchor, timeout).worktree_records()
+    git = Git(current, timeout)
+    records = git.at(worktree_root(current, git)).worktree_records()
     return sorted(worktree_paths(records[1:]))
 
 

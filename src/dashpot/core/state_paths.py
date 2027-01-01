@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import os
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 from .given_paths import expand_given_path
@@ -74,10 +75,7 @@ def enclosing_checkout(directory: Path) -> Path | None:
     file it cannot read as a pointer, and never reaches a directory
     ``GIT_CEILING_DIRECTORIES`` names above ``directory``.
     """
-    ceilings = _git_ceiling_directories()
-    for candidate in (directory, *directory.parents):
-        if candidate != directory and candidate in ceilings:
-            return None
+    for candidate in _git_search_path(directory):
         dot_git = candidate / ".git"
         if dot_git.is_file():
             # Git refuses a malformed or unreadable ``.git`` file rather than
@@ -91,6 +89,48 @@ def enclosing_checkout(directory: Path) -> Path | None:
         if (dot_git / "HEAD").is_file():
             return candidate
     return None
+
+
+def may_hold_repository(directory: Path) -> bool:
+    """Whether Git may have found a Repository on its way up from ``directory``.
+
+    Asked once Git has failed there, to tell a refusal from having found none.
+    A ``.git`` file counts whatever it holds, since Git goes no further up, and
+    a ``.git`` directory counts where it has the entries Git requires of one,
+    since Git passes over any other. What cannot be looked at counts too: it is
+    not known to be absent.
+    """
+    return any(
+        _may_be_git_directory(dot_git) if dot_git.is_dir() else _may_exist(dot_git)
+        for dot_git in (each / ".git" for each in _git_search_path(directory))
+    )
+
+
+def _may_be_git_directory(directory: Path) -> bool:
+    # A ``HEAD`` may be a symbolic link to a Branch that has no commit yet.
+    return _may_exist(directory / "HEAD", follow_symlinks=False) and (
+        _may_exist(directory / "commondir")
+        or (_may_exist(directory / "objects") and _may_exist(directory / "refs"))
+    )
+
+
+def _may_exist(path: Path, *, follow_symlinks: bool = True) -> bool:
+    try:
+        path.stat(follow_symlinks=follow_symlinks)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError:
+        pass
+    return True
+
+
+def _git_search_path(directory: Path) -> Iterator[Path]:
+    """The directories Git looks for a ``.git`` in, from ``directory`` upwards."""
+    ceilings = _git_ceiling_directories()
+    for candidate in (directory, *directory.parents):
+        if candidate != directory and candidate in ceilings:
+            return
+        yield candidate
 
 
 def _git_ceiling_directories() -> frozenset[Path]:

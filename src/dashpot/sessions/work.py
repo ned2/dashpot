@@ -29,7 +29,7 @@ from ..core.event_log_files import (
     event_log_directories,
     recent_events,
 )
-from ..core.git import Git
+from ..core.git import LOCAL_GIT_TIMEOUT, Git
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.json_records import HookRecordError
 from ..core.record_store import describe_unlistable
@@ -86,8 +86,9 @@ def start_issue_work(
     as each is confirmed, and what it did.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
-    worktrees = repository_worktrees(root)
+    git = Git(current, timeout)
+    root = worktree_root(current, git)
+    worktrees = repository_worktrees(root, git)
     session, stores = enclosing_session(
         root, worktrees, command="start", lookup=lookup, environ=environ, note=note
     )
@@ -146,7 +147,7 @@ def start_issue_work(
             + "; cannot safely exclude a pending relocation for this Agent "
             "Session, so nothing was written"
         )
-    branch = Git(root, timeout=2).maybe("symbolic-ref", "--quiet", "--short", "HEAD")
+    branch = Git(root, timeout).maybe("symbolic-ref", "--quiet", "--short", "HEAD")
     replacement = ActiveWork(
         session_key=previous.session_key if previous else session.session_key,
         harness=session.harness,
@@ -246,10 +247,11 @@ def relocate_issue_work(
     Worktree once each is known, and what the command did.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
-    target_root = worktree_root(target)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
+    target_root = worktree_root(target, git)
     note.target_path = target_root
-    worktrees = repository_worktrees(root)
+    worktrees = repository_worktrees(root, git)
     if not any(same_path(target_root, worktree) for worktree in worktrees):
         raise IssueWorkError(
             f"{target_root} is not a linked Worktree of the current Git Repository"
@@ -359,10 +361,11 @@ def stop_issue_work(
     session's run, on which Issue, the command ended.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
     store = WorkStore(root)
     if session_key is None:
-        worktrees = repository_worktrees(root)
+        worktrees = repository_worktrees(root, git)
         session, _stores = enclosing_session(
             root, worktrees, command="stop", lookup=lookup, environ=environ, note=note
         )
@@ -458,7 +461,9 @@ def _recorded_session_is_live(
         return False
     try:
         location = locate_agent_session(
-            reachable_hook_stores(repository_worktrees(root)),
+            reachable_hook_stores(
+                repository_worktrees(root, Git(root, LOCAL_GIT_TIMEOUT))
+            ),
             lookup,
             harness=work.harness,
             session_id=work.session_id,
@@ -491,8 +496,9 @@ def forget_session_subagents(
     removed refuses the command, saying what was forgotten and what was not.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
-    stores = reachable_hook_stores(repository_worktrees(root))
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
+    stores = reachable_hook_stores(repository_worktrees(root, git))
     found, warnings = _listing_records(
         stores,
         harness,
@@ -562,8 +568,9 @@ def forget_named_subagents(
     ``SubagentStart`` lists the sub-agent again.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
-    worktrees = repository_worktrees(root)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
+    worktrees = repository_worktrees(root, git)
     named = tuple(dict.fromkeys(agents))
     found, warnings = _listing_records(
         reachable_hook_stores(worktrees),
@@ -715,13 +722,14 @@ def show_issue_work(
     (ADR 0188). The sub-agents under no Worker are counted after them, those
     of unknown parentage apart (ADR 0209).
     """
-    root = worktree_root(current)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
     active, diagnostics = WorkStore(root).active()
     delegating: list[SessionLocation] = []
     workers = NO_WORKER_EVIDENCE
     unlistable: dict[Path, OSError] = {}
     if active:
-        worktrees = repository_worktrees(root)
+        worktrees = repository_worktrees(root, git)
         stores = reachable_hook_stores(worktrees)
         delegating = sessions_with_live_subagents(
             worktrees, stores, lookup, on_unlistable=unlistable.__setitem__
@@ -815,8 +823,9 @@ def show_session_events(
     lists its session's. A command no supported session encloses lists
     nothing, as does a session with no such events.
     """
-    root = worktree_root(current)
-    worktrees = repository_worktrees(root)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
+    worktrees = repository_worktrees(root, git)
     try:
         session, _stores = enclosing_session(
             root, worktrees, command=None, lookup=lookup, environ=environ

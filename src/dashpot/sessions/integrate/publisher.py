@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 
+from ...core.git import LOCAL_GIT_TIMEOUT, Git
 from ...core.harness_names import Harness
 from ...core.worktree_paths import LinkedWorktree, linked_worktree
 
@@ -45,7 +46,7 @@ def linked_worktree_binding(command: Path) -> LinkedWorktree | None:
     # itself is unavailable — the binding is not refused: the refusal names
     # the one lifetime it can see, and ordinary installation does not wait
     # on Git to prove a negative.
-    return linked_worktree(command.parent)
+    return linked_worktree(command.parent, Git(command.parent, LOCAL_GIT_TIMEOUT))
 
 
 def linked_worktree_consequence(

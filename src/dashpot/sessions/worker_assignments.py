@@ -12,6 +12,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from ..core.command_outcomes import OutcomeNote
+from ..core.git import LOCAL_GIT_TIMEOUT, Git
 from ..core.given_paths import resolve_given_path
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
@@ -58,8 +59,9 @@ def assign_worker(
             "nothing was written"
         )
     target = resolve_given_path(worktree, "--worktree")
-    root = worktree_root(current)
-    worktrees = repository_worktrees(root)
+    git = Git(current, timeout)
+    root = worktree_root(current, git)
+    worktrees = repository_worktrees(root, git)
     intended = next(
         (candidate for candidate in worktrees if same_path(candidate, target)),
         None,
@@ -163,8 +165,9 @@ def unassign_worker(
     stopped is unassigned the same way, and the run is otherwise unchanged.
     """
     note = outcome if outcome is not None else OutcomeNote()
-    root = worktree_root(current)
-    worktrees = repository_worktrees(root)
+    git = Git(current, LOCAL_GIT_TIMEOUT)
+    root = worktree_root(current, git)
+    worktrees = repository_worktrees(root, git)
     session, _stores = enclosing_session(
         root, worktrees, command="unassign", lookup=lookup, environ=environ, note=note
     )

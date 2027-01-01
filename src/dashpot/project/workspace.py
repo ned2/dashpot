@@ -201,7 +201,7 @@ def resolve_workspace_projects(
     workspaces: Sequence[Workspace],
     *,
     timeout: float = 10,
-    root_observer: RootObserver = worktree_root,
+    root_observer: RootObserver | None = None,
     github_identity_observer: GitHubIdentityObserver = observe_github_repository_identity,
     git: Git | None = None,
 ) -> WorkspaceResolution:
@@ -218,7 +218,7 @@ def resolve_workspace_projects(
                         timeout,
                         root_observer,
                         github_identity_observer,
-                        git,
+                        git if git is not None else Git(Path(anchor.path), timeout),
                     )
                 )
             except (OSError, DashpotError) as exc:
@@ -330,9 +330,9 @@ def _resolve_anchor(
     workspace: str,
     anchor: RepositoryAnchor,
     timeout: float,
-    root_observer: RootObserver,
+    root_observer: RootObserver | None,
     github_identity_observer: GitHubIdentityObserver,
-    git: Git | None,
+    git: Git,
 ) -> _ResolvedAnchor:
     requested = Path(anchor.path)
     if not requested.is_dir():
@@ -340,7 +340,11 @@ def _resolve_anchor(
             "repository-anchor",
             f"Repository Anchor does not exist or is not a directory: {requested}",
         )
-    root = root_observer(requested).resolve()
+    root = (
+        worktree_root(requested, git)
+        if root_observer is None
+        else root_observer(requested)
+    ).resolve()
     config = load_project_config(root)
     if isinstance(config.issue_source, GitHubIssueSourceConfig):
         reference = github_repo_from_remote(root, git)

@@ -71,6 +71,7 @@ def run_dashboard(
         collector,
         sources=sources,
         event_log=event_log,
+        git_timeout=timeout,
         rate_limit=rate_limit,
         attendance=attendance,
         refresh_seconds=refresh_seconds,

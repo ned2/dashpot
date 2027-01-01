@@ -28,13 +28,11 @@ class IssueSourceError(DashpotError):
     """A configured Issue Source the Repository Anchor cannot serve."""
 
 
-def check_issue_source(
-    root: Path, config: ProjectConfig, *, git: Git | None = None
-) -> None:
+def check_issue_source(root: Path, config: ProjectConfig, *, git: Git) -> None:
     """Refuse a configured Issue Source the Repository Anchor cannot serve.
 
-    A GitHub Issue Source needs a GitHub origin remote. ``git`` reuses a
-    caller's adapter for that check instead of probing again.
+    A GitHub Issue Source needs a GitHub origin remote, which ``git`` is asked
+    for.
     """
     if isinstance(
         config.issue_source, GitHubIssueSourceConfig
@@ -58,7 +56,8 @@ def build_issue_source(
     the checkout Local Issues are read from. Each kind's module loads when it
     is the one configured.
     """
-    check_issue_source(root, config, git=git)
+    adapter = git if git is not None else Git(root, timeout)
+    check_issue_source(root, config, git=adapter)
     if isinstance(config.issue_source, GitHubIssueSourceConfig):
         from .github_issues import GitHubIssuesSource
 
@@ -71,7 +70,6 @@ def build_issue_source(
     if isinstance(config.issue_source, LocalMarkdownIssueSourceConfig):
         from .local_markdown_issues import LocalMarkdownIssuesSource
 
-        adapter = git if git is not None else Git(root, timeout)
         checkout = local_issue_checkout(root, adapter)
         # Which files are the Issues is read where the files are.
         declared = config if checkout == root else load_project_config(checkout)

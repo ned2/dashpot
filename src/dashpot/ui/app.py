@@ -951,6 +951,7 @@ class DashpotApp(App[None]):
         rate_limit: LatestRateLimit | None = None,
         attendance: Attendance | None = None,
         runtime_stats_seconds: float = 1.0,
+        git_timeout: float = 10,
         effective_keys: EffectiveKeys = DEFAULT_KEYS,
     ) -> None:
         super().__init__()
@@ -974,6 +975,8 @@ class DashpotApp(App[None]):
         # Stats shows, and how often the Runtime screen redraws while open.
         self.rate_limit = rate_limit
         self.runtime_stats_seconds = runtime_stats_seconds
+        # The run's ``--timeout``, for the Git reads no adapter above makes.
+        self.git_timeout = git_timeout
         # The Events tab's filter and source, kept for the rest of the run so
         # the Runtime screen opens as it was left; never written to disk.
         self.runtime_event_filter = EventFilter()

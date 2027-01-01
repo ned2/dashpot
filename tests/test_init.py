@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import errno
 import json
+import os
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -8,7 +10,8 @@ from typing import Any
 
 import pytest
 
-from dashpot.core.commands import CommandResult, CommandRunner
+from dashpot.core.commands import CommandError, CommandResult, CommandRunner
+from dashpot.core.git import Git, GitError
 from dashpot.github.github import GitHubRequestError
 from dashpot.project.init import (
     PULL_REQUEST_SOURCE_HINT,
@@ -390,3 +393,190 @@ def test_init_runs_at_the_worktree_root_from_a_subdirectory(
     initialize_project(nested, markdown_path="issues")
 
     assert (root / ".dashpot" / "config.json").is_file()
+
+
+GITHUB_ORIGIN = "https://github.com/ned2/dashpot.git"
+
+
+def test_a_configured_repository_is_refused_before_github_is_asked(
+    tmp_path: Path,
+) -> None:
+    root = init_repository(tmp_path / "repo", origin=GITHUB_ORIGIN)
+    initialize_project(root, markdown_path="issues")
+    calls, runner = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
+
+    with pytest.raises(InitError, match="already configured"):
+        initialize_project(root, runner=runner)
+
+    assert calls == []
+
+
+def config_written_while_asking(root: Path) -> tuple[list[bytes], CommandRunner]:
+    """A ``gh`` that has another ``init`` finish in ``root`` before it answers."""
+    _calls, answer = gh_runner({"node_id": "R_dashpot", "full_name": "ned2/dashpot"})
+    written: list[bytes] = []
+
+    def runner(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        messages = initialize_project(root, markdown_path="issues")
+        config = root / ".dashpot" / "config.json"
+        assert messages[0] == f"created {config}"
+        written.append(config.read_bytes())
+        return answer(args, cwd, timeout)
+
+    return written, runner
+
+
+def refuse_to_write(monkeypatch: pytest.MonkeyPatch, name: str = "config.json") -> None:
+    """Have the disk fill up once the file ``name`` is open and part written."""
+    opened = Path.open
+
+    def opening(path: Path, mode: str = "r", *args: Any, **kwargs: Any) -> Any:
+        stream: Any = opened(path, mode, *args, **kwargs)
+        if path.name == name and mode != "r":
+            write = stream.write
+
+            def part_way(text: str) -> int:
+                write(text[: len(text) // 2])
+                stream.flush()
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+            stream.write = part_way
+        return stream
+
+    monkeypatch.setattr(Path, "open", opening)
+
+
+def test_the_second_of_two_runs_at_once_leaves_the_firsts_configuration(
+    tmp_path: Path,
+) -> None:
+    root = init_repository(tmp_path / "repo", origin=GITHUB_ORIGIN).resolve()
+    written, runner = config_written_while_asking(root)
+    config = root / ".dashpot" / "config.json"
+
+    with pytest.raises(InitError) as refused:
+        initialize_project(root, runner=runner)
+
+    assert str(refused.value) == f"already configured: {config}"
+    assert [config.read_bytes()] == written
+
+
+def test_a_second_run_that_could_not_write_leaves_the_firsts_configuration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = init_repository(tmp_path / "repo", origin=GITHUB_ORIGIN).resolve()
+    written, finish_first = config_written_while_asking(root)
+
+    def runner(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        answer = finish_first(args, cwd, timeout)
+        refuse_to_write(monkeypatch)
+        return answer
+
+    with pytest.raises(InitError, match="already configured"):
+        initialize_project(root, runner=runner)
+
+    assert [(root / ".dashpot" / "config.json").read_bytes()] == written
+
+
+def test_a_write_that_fails_part_way_leaves_no_configuration(
+    git_repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = git_repository / ".dashpot" / "config.json"
+
+    with monkeypatch.context() as full:
+        refuse_to_write(full)
+        with pytest.raises(InitError, match="cannot write Project configuration"):
+            initialize_project(git_repository, markdown_path="issues")
+    assert not config.exists()
+
+    initialize_project(git_repository, markdown_path="issues")
+    assert load_config(git_repository)
+
+
+@pytest.mark.parametrize(
+    "destination", ["missing", "no-directory/missing", "directory", "config.json"]
+)
+def test_a_symbolic_link_in_the_configurations_place_is_left_alone(
+    git_repository: Path, destination: str
+) -> None:
+    config = git_repository / ".dashpot" / "config.json"
+    config.parent.mkdir()
+    (config.parent / "directory").mkdir()
+    config.symlink_to(destination)
+    before = sorted(config.parent.rglob("*"))
+
+    with pytest.raises(InitError) as refused:
+        initialize_project(git_repository, markdown_path="issues")
+
+    assert str(refused.value) == (
+        f"cannot write Project configuration {config}: it is a symbolic link that "
+        "leads to no readable file"
+    )
+    assert os.readlink(config) == destination
+    assert sorted(config.parent.rglob("*")) == before
+
+
+def test_a_symbolic_link_to_a_configuration_is_already_configured(
+    git_repository: Path,
+) -> None:
+    config = git_repository / ".dashpot" / "config.json"
+    config.parent.mkdir()
+    shared = git_repository / "shared.json"
+    shared.write_text("{}")
+    config.symlink_to(shared)
+
+    with pytest.raises(InitError, match="already configured"):
+        initialize_project(git_repository, markdown_path="issues")
+
+    assert config.is_symlink()
+    assert shared.read_text() == "{}"
+
+
+def test_a_directory_in_the_configurations_place_cannot_be_written(
+    git_repository: Path,
+) -> None:
+    config = git_repository / ".dashpot" / "config.json"
+    config.mkdir(parents=True)
+
+    with pytest.raises(InitError) as refused:
+        initialize_project(git_repository, markdown_path="issues")
+
+    assert str(refused.value) == (
+        f"cannot write Project configuration {config}: what is there is not a file"
+    )
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        CommandError("git timed out after 1s", code="command-timed-out"),
+        CommandError("git was not found", code="command-not-found"),
+    ],
+)
+def test_init_says_why_git_gave_no_answer(
+    git_repository: Path, failure: CommandError
+) -> None:
+    def runner(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
+        raise failure
+
+    with pytest.raises(GitError, match=str(failure)):
+        initialize_project(
+            git_repository,
+            markdown_path="issues",
+            git=Git(git_repository, runner=runner),
+        )
+
+    assert not (git_repository / ".dashpot").exists()
+
+
+def test_init_reports_a_checkout_git_refuses_as_git_does(
+    git_repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+    nested = git_repository / "nested"
+    nested.mkdir()
+
+    with pytest.raises(GitError) as refused:
+        initialize_project(nested, markdown_path="issues")
+
+    assert "must run inside" not in str(refused.value)
+    assert not (git_repository / ".dashpot").exists()

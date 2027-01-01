@@ -28,7 +28,7 @@ def committed_repository(root: Path) -> Path:
 
 def main_of(checkout: Path) -> Path:
     """The main working tree a command run in ``checkout`` finds."""
-    return main_worktree(worktree_records(checkout))
+    return main_worktree(worktree_records(checkout, Git(checkout)))
 
 
 def test_a_path_inside_a_linked_worktree_names_it_and_the_main_one(tmp_path):
@@ -37,8 +37,10 @@ def test_a_path_inside_a_linked_worktree_names_it_and_the_main_one(tmp_path):
     git(main, "worktree", "add", "-q", "-b", "topic", str(linked))
     (linked / "nested").mkdir()
 
-    assert linked_worktree(linked / "nested") == LinkedWorktree(linked.resolve(), main)
-    assert linked_worktree(main) is None
+    assert linked_worktree(linked / "nested", Git(tmp_path)) == LinkedWorktree(
+        linked.resolve(), main
+    )
+    assert linked_worktree(main, Git(tmp_path)) is None
     assert main_of(main) == main_of(linked) == main
 
 
@@ -49,7 +51,9 @@ def test_a_bare_repository_has_no_main_working_tree_to_name(tmp_path):
     linked = tmp_path / "linked"
     git(bare, "worktree", "add", "-q", "-b", "topic", str(linked))
 
-    assert linked_worktree(linked) == LinkedWorktree(linked.resolve(), None)
+    assert linked_worktree(linked, Git(tmp_path)) == LinkedWorktree(
+        linked.resolve(), None
+    )
     # The bare directory stands in for the main working tree there is not.
     assert main_of(linked) == bare.resolve()
 
@@ -65,8 +69,10 @@ def test_a_submodules_checkout_is_its_main_working_tree(tmp_path):
         str(outer / ".git" / "modules" / "nested")
     )
 
-    assert linked_worktree(nested) is None
-    assert linked_worktree(linked) == LinkedWorktree(linked.resolve(), nested)
+    assert linked_worktree(nested, Git(tmp_path)) is None
+    assert linked_worktree(linked, Git(tmp_path)) == LinkedWorktree(
+        linked.resolve(), nested
+    )
     assert main_of(nested) == main_of(linked) == nested
 
 
@@ -76,7 +82,7 @@ def test_a_checkout_with_a_separate_git_directory_is_not_a_linked_worktree(tmp_p
     linked = tmp_path / "linked"
     git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
 
-    assert linked_worktree(checkout) is None
+    assert linked_worktree(checkout, Git(tmp_path)) is None
     # Git records nowhere which checkout this Git directory belongs to, and
     # what belongs to the Repository must not depend on where a command runs.
     assert main_of(checkout) == main_of(linked) == apart
@@ -92,7 +98,7 @@ def test_a_git_that_cannot_be_asked_is_not_taken_for_an_answer(tmp_path):
         return run_command(args, root, timeout)
 
     with pytest.raises(GitError, match="timed out"):
-        repository_worktrees(nested, git=Git(nested, runner=timing_out))
+        repository_worktrees(nested, Git(nested, runner=timing_out))
 
 
 def test_a_missing_main_working_tree_is_still_the_one_git_lists(tmp_path):
@@ -105,7 +111,7 @@ def test_a_missing_main_working_tree_is_still_the_one_git_lists(tmp_path):
 def test_a_path_git_cannot_place_is_in_no_linked_worktree(tmp_path, name):
     (tmp_path / "outside").mkdir()
 
-    assert linked_worktree(tmp_path / name) is None
+    assert linked_worktree(tmp_path / name, Git(tmp_path)) is None
 
 
 def listed_from(checkout: Path) -> tuple[list[Path], int]:
@@ -116,7 +122,7 @@ def listed_from(checkout: Path) -> tuple[list[Path], int]:
         commands.append(list(args))
         return run_command(args, root, timeout)
 
-    worktrees = repository_worktrees(checkout, git=Git(checkout, runner=counting))
+    worktrees = repository_worktrees(checkout, Git(checkout, runner=counting))
     return worktrees, len(commands)
 
 
@@ -147,10 +153,10 @@ def test_a_submodule_lists_its_checkout_and_each_linked_worktree_once(tmp_path):
     linked = (tmp_path / "linked").resolve()
     git(nested, "worktree", "add", "-q", "-b", "topic", str(linked))
 
-    assert repository_worktrees(nested) == [nested, linked]
-    assert repository_worktrees(linked) == [nested, linked]
+    assert repository_worktrees(nested, Git(nested)) == [nested, linked]
+    assert repository_worktrees(linked, Git(linked)) == [nested, linked]
     # The outer Repository is another one, and lists no Worktree of these.
-    assert repository_worktrees(outer) == [outer]
+    assert repository_worktrees(outer, Git(outer)) == [outer]
 
 
 def test_a_submodule_inside_a_submodule_lists_its_own_checkout(tmp_path):
@@ -158,8 +164,8 @@ def test_a_submodule_inside_a_submodule_lists_its_own_checkout(tmp_path):
     nested = add_submodule(committed_repository(tmp_path / "outer"), source, "nested")
     inner = add_submodule(nested, source, "inner")
 
-    assert repository_worktrees(inner) == [inner]
-    assert repository_worktrees(nested) == [nested]
+    assert repository_worktrees(inner, Git(inner)) == [inner]
+    assert repository_worktrees(nested, Git(nested)) == [nested]
 
 
 def test_a_submodule_whose_checkout_is_gone_still_lists_its_linked_worktrees(tmp_path):
@@ -171,7 +177,7 @@ def test_a_submodule_whose_checkout_is_gone_still_lists_its_linked_worktrees(tmp
     git(outer, "rm", "-q", "-f", "nested")
 
     # Git has no checkout to name, so its Git directory stays as listed.
-    assert repository_worktrees(linked) == [
+    assert repository_worktrees(linked, Git(linked)) == [
         outer / ".git" / "modules" / "nested",
         linked,
     ]
@@ -193,7 +199,7 @@ def test_what_replaced_a_submodules_checkout_is_not_its_worktree(tmp_path, repla
     # Git still names the path, which its Git directory records.
     apart = outer / ".git" / "modules" / "nested"
     assert git(apart, "rev-parse", "--show-toplevel") == str(nested)
-    assert repository_worktrees(linked) == [apart, linked]
+    assert repository_worktrees(linked, Git(linked)) == [apart, linked]
 
 
 def test_a_submodule_whose_git_file_cannot_be_resolved_stays_as_listed(tmp_path):
@@ -205,7 +211,7 @@ def test_a_submodule_whose_git_file_cannot_be_resolved_stays_as_listed(tmp_path)
     (nested / ".git").write_bytes(b"gitdir: \0\n")
 
     apart = outer / ".git" / "modules" / "nested"
-    assert repository_worktrees(linked) == [apart, linked]
+    assert repository_worktrees(linked, Git(linked)) == [apart, linked]
 
 
 def test_a_checkout_with_a_separate_git_directory_lists_itself(tmp_path):
@@ -214,9 +220,9 @@ def test_a_checkout_with_a_separate_git_directory_lists_itself(tmp_path):
     linked = (tmp_path / "linked").resolve()
     git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
 
-    assert repository_worktrees(checkout) == [checkout, linked]
+    assert repository_worktrees(checkout, Git(checkout)) == [checkout, linked]
     # From anywhere else there is no telling which checkout it belongs to.
-    assert repository_worktrees(linked) == [apart, linked]
+    assert repository_worktrees(linked, Git(linked)) == [apart, linked]
 
 
 def test_a_checkout_git_records_elsewhere_is_not_taken_from_the_callers_paths(
@@ -262,7 +268,7 @@ def test_a_separate_git_directory_that_records_its_checkout_is_asked_for_it(tmp_
     git(checkout, "worktree", "add", "-q", "-b", "topic", str(linked))
     git(apart, "config", "core.worktree", str(checkout))
 
-    assert repository_worktrees(linked) == [checkout, linked]
+    assert repository_worktrees(linked, Git(linked)) == [checkout, linked]
 
 
 def test_a_linked_worktree_whose_main_checkout_moved_names_where_it_was(tmp_path):
@@ -274,7 +280,7 @@ def test_a_linked_worktree_whose_main_checkout_moved_names_where_it_was(tmp_path
     gone = f"names a Git directory that is gone: {main}/.git/worktrees/linked"
 
     for ask in (
-        lambda: worktree_root(linked / "nested"),
+        lambda: worktree_root(linked / "nested", Git(linked)),
         lambda: main_working_tree(linked, Git(linked)),
     ):
         with pytest.raises(GitError) as caught:
@@ -288,7 +294,7 @@ def test_git_speaks_for_itself_where_no_git_directory_is_known_gone(tmp_path, po
         (tmp_path / ".git").write_text(pointer)
 
     with pytest.raises(GitError) as caught:
-        worktree_root(tmp_path)
+        worktree_root(tmp_path, Git(tmp_path))
 
     assert caught.value.detail == caught.value.stderr.strip()
 
