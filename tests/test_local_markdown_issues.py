@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import errno
 import json
+import os
 import tempfile
 import unittest
+from collections.abc import Generator, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from pathlib import Path
 from unittest.mock import patch
+
+import pytest
 
 from dashpot.core.issue_profile import IssueProfile, conform_issue
 from dashpot.issues.issue_sources import IssueSourceRefreshError, parse_issue_hint
@@ -614,6 +620,196 @@ class LocalMarkdownIssuesFindTests(unittest.TestCase):
 
         assert issue is not None
         self.assertEqual("issues/renamed.md", location_path(issue))
+
+
+def issues_source(root: Path) -> LocalMarkdownIssuesSource:
+    return LocalMarkdownIssuesSource(
+        root, issues_path=Path("issues"), project_id=PROJECT_ID
+    )
+
+
+def nested_collection(root: Path) -> Path:
+    """A waiting Issue, and in ``issues/child`` the one Issue that blocks it."""
+    issues = root / "issues"
+    (issues / "child").mkdir(parents=True)
+    (issues / "waiting.md").write_text(
+        local_document(
+            issue_id="I_waiting", number=1, reference="waiting", title="Waiting"
+        )
+    )
+    (issues / "child" / "blocks.md").write_text(
+        local_document(
+            issue_id="I_blocker", number=2, reference="blocker", title="Blocker"
+        )
+    )
+    return issues
+
+
+@contextmanager
+def unreadable(directory: Path) -> Generator[None]:
+    """Take every permission on a directory away, and give it back afterwards."""
+    mode = directory.stat().st_mode
+    directory.chmod(0)
+    try:
+        yield
+    finally:
+        directory.chmod(mode)
+
+
+needs_permissions = pytest.mark.skipif(
+    os.geteuid() == 0, reason="root lists any directory"
+)
+# The configured directory itself, and one below it with a readable sibling.
+either_directory = pytest.mark.parametrize("unlisted", ["issues", "issues/child"])
+
+
+@needs_permissions
+@either_directory
+def test_a_directory_that_cannot_be_listed_keeps_the_last_issues_stale(
+    tmp_path: Path, unlisted: str
+) -> None:
+    nested_collection(tmp_path)
+    source = issues_source(tmp_path)
+    good = source.refresh()
+    assert [issue.id for issue in good.issues] == ["I_blocker", "I_waiting"]
+
+    with unreadable(tmp_path / unlisted):
+        stale = source.refresh()
+    recovered = source.refresh()
+
+    assert stale.status == "stale"
+    assert stale.issues == good.issues
+    assert stale.last_good_at == good.last_good_at
+    (diagnostic,) = stale.diagnostics
+    assert diagnostic.code == "markdown-permission"
+    assert f"'{tmp_path.resolve() / unlisted}'" in diagnostic.message
+    assert recovered.status == "fresh"
+    assert recovered.issues == good.issues
+    assert recovered.diagnostics == ()
+
+
+@needs_permissions
+@either_directory
+def test_a_directory_that_cannot_be_listed_leaves_a_first_collection_unavailable(
+    tmp_path: Path, unlisted: str
+) -> None:
+    nested_collection(tmp_path)
+
+    with unreadable(tmp_path / unlisted):
+        observation = issues_source(tmp_path).refresh()
+
+    assert observation.status == "unavailable"
+    assert observation.issues == ()
+    (diagnostic,) = observation.diagnostics
+    assert diagnostic.code == "markdown-permission"
+    assert f"'{tmp_path.resolve() / unlisted}'" in diagnostic.message
+
+
+@either_directory
+def test_any_other_error_listing_a_directory_fails_the_collection(
+    tmp_path: Path, unlisted: str
+) -> None:
+    nested_collection(tmp_path)
+    failing = str(tmp_path.resolve() / unlisted)
+    scandir = os.scandir
+
+    def out_of_descriptors(
+        path: str,
+    ) -> AbstractContextManager[Iterator[os.DirEntry[str]]]:
+        if os.fspath(path) == failing:
+            raise OSError(errno.EMFILE, os.strerror(errno.EMFILE), path)
+        return scandir(path)
+
+    with patch.object(os, "scandir", out_of_descriptors):
+        observation = issues_source(tmp_path).refresh()
+
+    assert observation.status == "unavailable"
+    (diagnostic,) = observation.diagnostics
+    assert diagnostic.code == "markdown-io"
+    assert f"'{failing}'" in diagnostic.message
+
+
+def test_hidden_and_linked_files_are_collected_but_linked_directories_are_not(
+    tmp_path: Path,
+) -> None:
+    issues = nested_collection(tmp_path)
+    (issues / ".hidden").mkdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    for number, path in enumerate(
+        (
+            issues / ".hidden.md",
+            issues / ".hidden" / "inside.md",
+            elsewhere / "target.md",
+        ),
+        start=3,
+    ):
+        path.write_text(
+            local_document(
+                issue_id=f"I_{number}",
+                number=number,
+                reference=f"issue-{number}",
+                title="Found",
+            )
+        )
+    (issues / "linked.md").symlink_to(elsewhere / "target.md")
+    (issues / "linked-directory").symlink_to(elsewhere, target_is_directory=True)
+    (issues / "notes.txt").write_text("not an Issue")
+    (issues / "UPPER.MD").write_text("not an Issue")
+
+    observation = issues_source(tmp_path).refresh()
+
+    assert observation.status == "fresh", observation.diagnostics
+    assert [location_path(issue) for issue in observation.issues] == [
+        "issues/.hidden.md",
+        "issues/.hidden/inside.md",
+        "issues/child/blocks.md",
+        "issues/linked.md",
+        "issues/waiting.md",
+    ]
+
+
+def test_a_link_to_a_directory_named_as_an_issue_file_fails_the_collection(
+    tmp_path: Path,
+) -> None:
+    issues = nested_collection(tmp_path)
+    (issues / "linked.md").symlink_to(issues / "child", target_is_directory=True)
+
+    observation = issues_source(tmp_path).refresh()
+
+    assert observation.status == "unavailable"
+    assert observation.diagnostics[0].code == "markdown-io"
+
+
+def test_a_directory_named_as_an_issue_file_is_listed_as_a_directory(
+    tmp_path: Path,
+) -> None:
+    issues = nested_collection(tmp_path)
+    (issues / "child").rename(issues / "child.md")
+
+    observation = issues_source(tmp_path).refresh()
+
+    assert observation.status == "fresh", observation.diagnostics
+    assert [location_path(issue) for issue in observation.issues] == [
+        "issues/child.md/blocks.md",
+        "issues/waiting.md",
+    ]
+
+
+@needs_permissions
+@either_directory
+def test_find_refuses_rather_than_missing_while_a_directory_cannot_be_listed(
+    tmp_path: Path, unlisted: str
+) -> None:
+    nested_collection(tmp_path)
+    source = issues_source(tmp_path)
+
+    with unreadable(tmp_path / unlisted):
+        for hint in ("blocker", "2"):
+            with pytest.raises(IssueSourceRefreshError) as caught:
+                source.find(parse_issue_hint(hint))
+            assert caught.value.code == "markdown-permission"
+            assert str(tmp_path.resolve() / unlisted) in str(caught.value)
 
 
 if __name__ == "__main__":

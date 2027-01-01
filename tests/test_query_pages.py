@@ -1,6 +1,7 @@
 """Exercise page coverage, source scope and portable continuation at the public seam."""
 
 import json
+import os
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1510,6 +1511,43 @@ def test_a_missing_directory_keeps_the_last_local_issues_stale(tmp_path):
 
     assert (failed.status, failed.issues) == ("stale", good.issues)
     assert failed.diagnostics[0].code == "markdown-not-found"
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists any directory")
+def test_an_unlisted_directory_never_makes_a_blocked_issue_ready(tmp_path):
+    # Only the blocking Issue's file names the relationship, and it is in the
+    # directory that cannot be listed.
+    source = markdown(tmp_path)
+    for number in range(1, 4):
+        markdown_issue(tmp_path / "issues", number)
+    child = tmp_path / "issues" / "child"
+    child.mkdir()
+    markdown_issue(child, 4, blocking=["I_1"])
+    ready = QueryRequest(state="ready")
+    good = source.query_page(ready)
+    assert [issue.id for issue in good.page.issues] == ["I_2", "I_3", "I_4"]
+
+    child.chmod(0)
+    try:
+        failed = source.query_page(ready)
+        first = MarkdownQuerySource(tmp_path, load_project_config(tmp_path)).query_page(
+            ready
+        )
+        export = source.enumerate_source("issues")
+    finally:
+        child.chmod(0o755)
+    mended = source.query_page(ready)
+
+    assert (failed.page.status, failed.page.issues) == ("stale", good.page.issues)
+    assert (failed.totals.status, failed.totals.open_count) == ("stale", 4)
+    assert (first.page.status, first.page.issues) == ("unavailable", ())
+    assert (first.totals.status, first.totals.open_count) == ("unavailable", None)
+    assert export.status == "unavailable"
+    for observed in (failed.page, failed.totals, first.page, first.totals, export):
+        [diagnostic] = observed.diagnostics
+        assert diagnostic.code == "markdown-permission"
+        assert "issues/child" in diagnostic.message
+    assert (mended.page.status, mended.page.issues) == ("fresh", good.page.issues)
 
 
 def _refuse_markdown_collection(tmp_path, refusal) -> OSError | None:
