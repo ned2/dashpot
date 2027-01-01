@@ -41,6 +41,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   where it used to empty the Issues pane, and the Diagnostic names the file even
   when it is not valid UTF-8. Searching such a Project now also finds text in an
   Issue's body.
+- Learn when a directory of Local Issues cannot be read. The Issues last loaded
+  stay, marked stale, or none are shown, and the Diagnostic names the directory.
+  Its Issues used to disappear while the rest read as complete, so `dashpot
+  issue list --state ready` could list an Issue that was blocked.
 - See every Open Blocker of a Local Issue in the Issue view, including one that
   only the blocking Issue's file names.
 - See which OpenCode or Claude Code session waits for you to answer a

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -79,6 +80,25 @@ def test_an_unavailable_source_refuses_resolution(tmp_path: Path) -> None:
 
     with pytest.raises(IssueSourceRefreshError, match="Issue Source is unavailable"):
         resolve_issue(root, "35")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists any directory")
+@pytest.mark.parametrize("hint", ["99", "elsewhere"])
+def test_show_refuses_an_unlisted_directory_rather_than_matching_nothing(
+    tmp_path: Path, hint: str
+) -> None:
+    root = repository(tmp_path / "repo")
+    child = root / "issues" / "child"
+    child.mkdir()
+    child.chmod(0)
+    try:
+        with pytest.raises(
+            IssueSourceRefreshError,
+            match=r"Issue Source is unavailable: .*Permission denied: .*issues/child",
+        ):
+            show_issue(root, hint)
+    finally:
+        child.chmod(0o755)
 
 
 def test_show_resolves_from_a_subdirectory_and_returns_the_profile(

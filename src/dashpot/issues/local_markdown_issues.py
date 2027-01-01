@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, override
@@ -169,10 +170,11 @@ def read_local_issue_documents(
 
     The configured path and every discovered document must resolve inside
     the checkout ``root``; a directory's ``*.md`` documents are read in
-    repository-relative POSIX path order. Every failure is an
-    ``IssueSourceRefreshError`` with its ``markdown-*`` code, and names the
-    full path, since the reader may be in another Worktree. The collection
-    invariants are the caller's: ``LocalMarkdownIssuesSource`` checks them.
+    repository-relative POSIX path order, and only once every directory in it
+    has been listed. Every failure is an ``IssueSourceRefreshError`` with its
+    ``markdown-*`` code, and names the full path, since the reader may be in
+    another Worktree. The collection invariants are the caller's:
+    ``LocalMarkdownIssuesSource`` checks them.
     """
     try:
         checkout = root.resolve()
@@ -192,7 +194,7 @@ def read_local_issue_documents(
         # sorting Paths compares their parts, which puts "a/b.md" before
         # "a-b.md" though "/" sorts after "-" as text.
         paths = (
-            sorted(path.rglob("*.md"), key=lambda found: found.as_posix())
+            sorted(_issue_files(path), key=lambda found: found.as_posix())
             if path.is_dir()
             else [path]
         )
@@ -224,6 +226,23 @@ def read_local_issue_documents(
     except OSError as exc:
         raise IssueSourceRefreshError("markdown-io", str(exc)) from exc
     return tuple(documents)
+
+
+def _issue_files(directory: Path) -> Iterator[Path]:
+    """Yield every ``*.md`` file at any depth, raising if a directory cannot be listed.
+
+    ``Path.rglob`` skips such a directory, which would pass the rest off as the
+    complete collection. A linked directory is not followed: it is yielded as a
+    file when its name matches, and reading it then fails.
+    """
+    for parent, _, filenames in directory.walk(on_error=_raise):
+        for filename in filenames:
+            if filename.endswith(".md"):
+                yield parent / filename
+
+
+def _raise(error: OSError) -> None:
+    raise error
 
 
 def _decoded(content: bytes) -> str:
