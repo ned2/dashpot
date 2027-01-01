@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-02
-amended-by: 0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md, 0054-finish-a-worktree-with-its-branch-by-default.md, 0066-block-worktree-removal-while-a-sub-agent-is-working.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0125-block-removing-a-worktree-that-holds-another-worktree.md, 0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md, 0283-block-removing-a-worktree-that-holds-a-protected-checkout.md
+amended-by: 0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md, 0054-finish-a-worktree-with-its-branch-by-default.md, 0066-block-worktree-removal-while-a-sub-agent-is-working.md, 0104-block-worktree-removal-while-a-process-runs-inside-it.md, 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0125-block-removing-a-worktree-that-holds-another-worktree.md, 0129-disclose-what-a-cleanup-gates-on-and-share-one-removability-verdict.md, 0214-remove-finished-worktrees-together-after-one-confirmation.md, 0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md, 0283-block-removing-a-worktree-that-holds-a-protected-checkout.md
 ---
 
 # Remove Branches and Worktrees on explicit confirmation
@@ -70,6 +70,10 @@ Branch at a remote passes `--no-follow-tags` and `--recurse-submodules=no`. A
 person's `push.followTags` made it publish tags they had not selected, and
 `push.recurseSubmodules=only` made it delete nothing and still exit 0. The rule
 that a Cleanup mutates only the selected targets is unchanged.
+
+Amended by [ADR 0282](0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md):
+a Work Store or hook store that exists and cannot be listed refuses the
+removal, rather than reading as empty.
 
 Amended by [ADR 0283](0283-block-removing-a-worktree-that-holds-a-protected-checkout.md):
 a Worktree that holds a protected checkout, such as a Repository Anchor that is

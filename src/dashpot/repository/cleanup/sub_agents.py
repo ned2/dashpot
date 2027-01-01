@@ -31,7 +31,12 @@ from ...sessions.session_exits import (
     subagent_way_out,
     unknown_parentage,
 )
-from ...sessions.work_store import ActiveWork, WorkerAssignment, WorkStore
+from ...sessions.work_store import (
+    ActiveWork,
+    WorkerAssignment,
+    WorkStore,
+    unlistable_work_store,
+)
 from .targets import CleanupBlocker, ListedWorker, SubagentListing, SubagentWarning
 
 # The one way past the block that ends no sub-agent. It is a person's
@@ -60,21 +65,26 @@ class RecordedRuns:
 
     ``complete`` is false when some record could not be read, so a session
     or sub-agent with no run or assignment here may still have one.
+    ``unlistable`` names the Worktrees whose whole Work Store could not be.
     """
 
     runs: tuple[ActiveWork, ...]
     complete: bool
+    unlistable: tuple[Path, ...] = ()
 
     @classmethod
     def read(cls, worktrees: Iterable[Path]) -> RecordedRuns:
         """Read the Work Store of each of ``worktrees``."""
         runs: list[ActiveWork] = []
         complete = True
+        unlistable: list[Path] = []
         for worktree in worktrees:
             active, diagnostics = WorkStore(worktree).active()
             runs.extend(active)
             complete = complete and not diagnostics
-        return cls(tuple(runs), complete)
+            if unlistable_work_store(diagnostics) is not None:
+                unlistable.append(worktree)
+        return cls(tuple(runs), complete, tuple(unlistable))
 
     def of(self, record: HookRecordClassification) -> tuple[list[ActiveWork], bool]:
         """The session's Agent Runs, and whether no other run may be its own.

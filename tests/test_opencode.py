@@ -1665,6 +1665,17 @@ def test_registration_skips_an_unreadable_record(project: Path, server: Server) 
     }
 
 
+def test_registration_recovers_nothing_from_a_store_that_cannot_be_listed(
+    project: Path, server: Server
+) -> None:
+    store = session_directory(project)
+    store.parent.mkdir(parents=True, exist_ok=True)
+    # A file where the store belongs cannot be listed, even by root.
+    store.write_text("")
+
+    assert server.register(project) == {"result": "accepted", "sessions": []}
+
+
 def test_registration_outside_every_project_recovers_nothing(
     tmp_path: Path, server: Server
 ) -> None:

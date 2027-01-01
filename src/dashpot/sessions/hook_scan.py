@@ -15,6 +15,7 @@ from pydantic import ValidationError
 
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.pydantic import describe_validation_error
+from ..core.record_store import describe_unlistable, list_records
 from ..core.runtime_events import HookRecordState
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
@@ -291,6 +292,28 @@ def reachable_hook_stores(
     return stores
 
 
+def existing_hook_stores(stores: Iterable[Path]) -> tuple[list[Path], bool]:
+    """Those of ``stores`` that exist and can be listed, and whether no other exists.
+
+    Locking a store creates it, so a caller that locks several leaves out the
+    absent ones, which hold no record to check. One that cannot be listed is
+    left out too, since its locks may not be reachable either; the answer is
+    then false, and a caller that must not act on missing evidence refuses.
+    """
+    existing: list[Path] = []
+    complete = True
+    for store in stores:
+        try:
+            list_records(store)
+        except OSError:
+            complete = False
+            continue
+        # A link to nothing is absent too, and no directory can be made there.
+        if os.path.isdir(store):
+            existing.append(store)
+    return existing, complete
+
+
 def read_hook_record(path: Path) -> dict[str, Any]:
     """Load one version-2 hook record, raising ``ValueError`` otherwise."""
     raw: Any = json.loads(path.read_text())
@@ -441,6 +464,10 @@ class ScannedRecord:
         return SessionLocation(self.record, self.store)
 
 
+# Hears each hook store that exists and cannot be listed, with the reason.
+UnlistableStore = Callable[[Path, OSError], None]
+
+
 @dataclass(frozen=True, slots=True)
 class _PendingRecord:
     """One validated record awaiting the scan's batched liveness evidence."""
@@ -458,13 +485,17 @@ def scan_hook_stores(
     *,
     select: Callable[[Path], bool] | None = None,
     on_unreadable: Callable[[Path, Exception], None] | None = None,
+    on_unlistable: UnlistableStore | None = None,
 ) -> Iterator[ScannedRecord]:
     """Classify every selected hook record, store by store, records in path order.
 
     The one scan every observer shares: what varies per caller is which paths
     are worth reading (``select``), what an unreadable record means to it
     (``on_unreadable``, which may raise to abort the scan; the default treats
-    the record as no evidence and skips it), and how the yielded records fold.
+    the record as no evidence and skips it), what a store that exists and
+    cannot be listed means (``on_unlistable``, likewise: any record may be in
+    it, and the default reads it as none), and how the yielded records fold.
+    An absent store holds no record and is reported to neither.
     The hook publisher, which must not probe processes while it holds the
     session's locks, reads one identity's records with
     ``stored_session_records`` instead.
@@ -472,9 +503,13 @@ def scan_hook_stores(
     readable: list[_PendingRecord] = []
     keys: list[ProcessKey] = []
     for store in stores:
-        if not store.is_dir():
+        try:
+            paths = list_records(store)
+        except OSError as exc:
+            if on_unlistable is not None:
+                on_unlistable(store, exc)
             continue
-        for path in sorted(store.glob("*.json")):
+        for path in paths:
             if select is not None and not select(path):
                 continue
             try:
@@ -600,15 +635,17 @@ def stored_process_records(
     it left, and a sub-agent's stop leaves every ended record of its process
     (ADR 0101) and every live record its session left behind (ADR 0102).
     Like ``stored_session_records`` it probes no process. A record that
-    cannot be read or validated is no evidence and is skipped: a caller
-    changes a record only through its store, which re-reads it under its own
-    lock.
+    cannot be read or validated is no evidence and is skipped, as is a store
+    that cannot be listed: a caller changes a record only through its store,
+    which re-reads it under its own lock.
     """
     found: list[StoredSessionRecord] = []
     for store in stores:
-        if not store.is_dir():
+        try:
+            paths = list_records(store)
+        except OSError:
             continue
-        for path in sorted(store.glob("*.json")):
+        for path in paths:
             try:
                 raw = read_hook_record(path)
                 record, _degraded = _validated_hook_record(raw, path.stem)
@@ -901,13 +938,19 @@ def group_histories(scanned: Iterable[ScannedRecord]) -> list[SessionHistory]:
 
 
 def session_histories(
-    stores: Sequence[Path], lookup: ProcessLookup
+    stores: Sequence[Path],
+    lookup: ProcessLookup,
+    *,
+    on_unlistable: UnlistableStore | None = None,
 ) -> list[SessionHistory]:
     """Each Agent Session's ``SessionHistory`` across ``stores``, by identity.
 
-    A record that cannot be read is not evidence and is skipped.
+    A record that cannot be read is not evidence and is skipped. A store that
+    cannot be listed is too, once ``on_unlistable`` has heard of it.
     """
-    histories = group_histories(scan_hook_stores(stores, LivenessProbe(lookup)))
+    histories = group_histories(
+        scan_hook_stores(stores, LivenessProbe(lookup), on_unlistable=on_unlistable)
+    )
     return sorted(histories, key=lambda history: history.identity)
 
 
@@ -923,8 +966,11 @@ def locate_agent_session(
     The location is the session's freshest current record, else, once the
     session is over, its freshest record, whose outcome says why: a caller
     refuses a session that is over. An unreadable record of the identity
-    raises ``ValueError``.
+    raises ``ValueError``. So does a store that cannot be listed, unless a
+    record read elsewhere places the session: one there may say that a
+    session that seems over, or to have no record, still runs.
     """
+    unlistable: dict[Path, OSError] = {}
 
     def named(path: Path) -> bool:
         return session_record_named(path, session_id, harness)
@@ -938,23 +984,40 @@ def locate_agent_session(
     histories = group_histories(
         scanned
         for scanned in scan_hook_stores(
-            stores, LivenessProbe(lookup), select=named, on_unreadable=refuse_named
+            stores,
+            LivenessProbe(lookup),
+            select=named,
+            on_unreadable=refuse_named,
+            on_unlistable=unlistable.__setitem__,
         )
         if identity.match(scanned.record.evidence) == "same"
     )
-    return histories[0].placing.location if histories else None
+    location = histories[0].placing.location if histories else None
+    if unlistable and (location is None or location.record.over):
+        raise ValueError(
+            "; ".join(
+                describe_unlistable("hook store", store, exc)
+                for store, exc in unlistable.items()
+            )
+        )
+    return location
 
 
 def sessions_at_worktree(
     worktree: Path,
     stores: Sequence[Path],
     lookup: ProcessLookup = host_process_lookup,
+    *,
+    on_unlistable: UnlistableStore | None = None,
 ) -> list[SessionLocation]:
-    """Every Agent Session whose freshest current record places it at ``worktree``."""
+    """Every Agent Session whose freshest current record places it at ``worktree``.
+
+    ``on_unlistable`` hears each store that may place one there unseen.
+    """
     target = worktree.resolve()
     return [
         current.location
-        for history in session_histories(stores, lookup)
+        for history in session_histories(stores, lookup, on_unlistable=on_unlistable)
         if (current := history.freshest_current) is not None
         and same_path(current.record.worktree, target)
     ]
@@ -988,6 +1051,8 @@ def sessions_with_live_subagents(
     worktrees: Sequence[Path],
     stores: Sequence[Path],
     lookup: ProcessLookup = host_process_lookup,
+    *,
+    on_unlistable: UnlistableStore | None = None,
 ) -> list[SessionLocation]:
     """Every Agent Session in ``worktrees`` with a sub-agent listed as working.
 
@@ -998,9 +1063,10 @@ def sessions_with_live_subagents(
     with: the one that places the session while a Host Process may still run
     it, however fresh the record of another that ended it or is gone (ADR
     0230). A sub-agent's stop clears it from each of those records (ADR 0102).
+    ``on_unlistable`` hears each store that may list one unseen.
     """
     found: list[SessionLocation] = []
-    for history in session_histories(stores, lookup):
+    for history in session_histories(stores, lookup, on_unlistable=on_unlistable):
         listings = history.location_listings
         if not listings:
             continue
@@ -1046,13 +1112,14 @@ def summarize_session_records(
     """
     own = directory.resolve()
     roots = list(dict.fromkeys([*(one.resolve() for one in stores or ()), own]))
-    unlistable = [root for root in roots if _unlistable(root)]
+    unlistable: list[Path] = []
     unread: list[Path] = []
     scanned_records = list(
         scan_hook_stores(
-            [root for root in roots if root not in unlistable],
+            roots,
             LivenessProbe(lookup),
             on_unreadable=lambda path, _exc: unread.append(path),
+            on_unlistable=lambda store, _exc: unlistable.append(store),
         )
     )
     superseded_listings = {
@@ -1117,17 +1184,6 @@ def summarize_session_records(
         unreadable=sum(path.parent == own for path in unread),
         unlistable=own in unlistable,
     )
-
-
-def _unlistable(store: Path) -> bool:
-    """Whether ``store`` exists and its records cannot be listed, which a scan reads as none."""
-    try:
-        with os.scandir(store):
-            return False
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
 
 
 def _hosted_subagents(

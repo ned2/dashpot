@@ -32,6 +32,7 @@ from ..core.event_log_files import (
 from ..core.git import Git
 from ..core.harness_names import HARNESS_DISPLAY, Harness
 from ..core.json_records import HookRecordError
+from ..core.record_store import describe_unlistable
 from ..core.text import counted
 from ..core.timestamps import utc_now
 from ..core.worktree_paths import repository_worktrees, same_path, worktree_root
@@ -61,6 +62,7 @@ from .work_store import (
     ActiveWork,
     RelocationIntent,
     WorkStore,
+    unlistable_work_store,
 )
 from .worker_evidence import (
     NO_WORKER_EVIDENCE,
@@ -369,6 +371,11 @@ def stop_issue_work(
         # run may be among the records that could not be read.
         warnings = [diagnostic.message for diagnostic in diagnostics]
         if not stopped:
+            if unlistable_work_store(diagnostics) is not None:
+                raise IssueWorkError(
+                    f"{'; '.join(warnings)}; whether this session has Issue work "
+                    "there is unknown, so nothing was stopped"
+                )
             note.action = "no-work"
             return ["no active Issue work for this session", *warnings]
         note.identify(issue_id=stopped[0][1].issue_id)
@@ -381,6 +388,12 @@ def stop_issue_work(
         ] + warnings
     previous, diagnostics = _session_work_by_key(store, session_key)
     if previous is None:
+        unlistable = unlistable_work_store(diagnostics)
+        if unlistable is not None:
+            raise IssueWorkError(
+                f"{unlistable.message}; whether session {session_key} has Issue "
+                f"work here is unknown, so nothing was stopped"
+            )
         unreadable = _own_record_diagnostic(store, session_key, diagnostics)
         if unreadable is not None:
             # An unreadable record cannot answer whether its session is live,
@@ -706,10 +719,13 @@ def show_issue_work(
     active, diagnostics = WorkStore(root).active()
     delegating: list[SessionLocation] = []
     workers = NO_WORKER_EVIDENCE
+    unlistable: dict[Path, OSError] = {}
     if active:
         worktrees = repository_worktrees(root)
         stores = reachable_hook_stores(worktrees)
-        delegating = sessions_with_live_subagents(worktrees, stores, lookup)
+        delegating = sessions_with_live_subagents(
+            worktrees, stores, lookup, on_unlistable=unlistable.__setitem__
+        )
         workers = WorkerEvidence.recorded(stores, lookup)
     messages: list[str] = []
     for work in active:
@@ -749,6 +765,11 @@ def show_issue_work(
         )
         if work.workers and not orphaned:
             messages.extend(_under_no_worker(work, delegating))
+    messages.extend(
+        f"{describe_unlistable('hook store', store, exc)}; sub-agents listed "
+        "there are not shown"
+        for store, exc in unlistable.items()
+    )
     messages.extend(diagnostic.message for diagnostic in diagnostics)
     if not messages:
         messages = ["no active Issue work at this worktree"]
@@ -862,7 +883,9 @@ def _stop_session_runs(
         refuse_other_host_process(session, work, lookup)
     if selected and diagnostics:
         raise IssueWorkError(
-            "unreadable Work Store records prevent safe ownership selection; nothing was removed"
+            "; ".join(item.message for item in diagnostics)
+            + "; unreadable Work Store records prevent safe ownership "
+            "selection; nothing was removed"
         )
     stopped: list[tuple[Path, ActiveWork]] = []
     done: list[str] = []

@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import NoReturn, override
+from typing import override
 from unittest import mock
 
 from dashpot.core.harness_names import Harness
@@ -502,11 +502,11 @@ class WorkObserverTests(unittest.TestCase):
         self.record_work(elsewhere, session_id="session-elsewhere")
         self.write_hook("session-elsewhere", "running", str(elsewhere))
 
-        def unreadable(_store: WorkStore) -> NoReturn:
-            raise OSError("permission denied")
-
-        with mock.patch.object(WorkStore, "active", unreadable):
-            observe_agent_runs({}, self.state_dir, lookup=absent())
+        # A file where the store belongs cannot be listed, even by root.
+        store = WorkStore(elsewhere).directory
+        store.rename(store.with_name("aside"))
+        store.write_text("")
+        observe_agent_runs({}, self.state_dir, lookup=absent())
 
         self.assertTrue((self.state_dir / "session-elsewhere.json").exists())
 

@@ -1590,7 +1590,14 @@ def test_a_checked_out_branch_is_shown_by_its_detail(detail):
 
 
 @pytest.mark.parametrize(
-    "kind", ["nested-worktree", "protected", "ignored-content", "checkout-unknown"]
+    "kind",
+    [
+        "nested-worktree",
+        "protected",
+        "ignored-content",
+        "checkout-unknown",
+        "hook-store",
+    ],
 )
 def test_a_worktree_blocker_without_a_summary_is_shown_by_its_detail(kind):
     # The detail names the checkout inside, or Git's reason, which no fixed

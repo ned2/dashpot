@@ -1923,9 +1923,8 @@ def test_the_sessions_own_process_leaves_its_run_as_it_is(tmp_path: Path) -> Non
     assert WorkStore(root).active() == before
 
 
-@pytest.mark.parametrize("method", ["active", "replace_current"])
 def test_an_unwritable_work_store_never_breaks_the_hook(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, method: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = repository(tmp_path / "repo").resolve()
     claude_run(root)
@@ -1935,7 +1934,7 @@ def test_an_unwritable_work_store_never_breaks_the_hook(
         raise OSError("read-only file system")
 
     with monkeypatch.context() as patched:
-        patched.setattr(WorkStore, method, refuse)
+        patched.setattr(WorkStore, "replace_current", refuse)
         resume(root, CLAUDE_SESSION, "claude-code", RESUMED_CLAUDE, ONLY_RESUMED)
 
     assert WorkStore(root).active() == before

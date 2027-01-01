@@ -46,6 +46,7 @@ BlockerKind = Literal[
     "nested-worktree",
     "locked",
     "agent-session",
+    "hook-store",
     "sub-agent",
     "process",
     "agent-run",

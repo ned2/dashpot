@@ -828,7 +828,9 @@ def test_an_unreadable_hook_record_stays_blocked(
 
     preview = ignoring.preview()
 
-    assert kinds(preview.targets[0]) == {"sub-agent"}
+    # One that cannot be listed blocks by itself too (ADR 0282).
+    unlisted = {"hook-store"} if spoil is _unlistable else set[str]()
+    assert kinds(preview.targets[0]) == {"sub-agent"} | unlisted
     assert str(store) in unmet(preview)["sessions-read"]
     assert ignoring.github.asked == 0
 

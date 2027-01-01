@@ -52,6 +52,7 @@ from pydantic import ConfigDict, Field, ValidationError, model_validator
 
 from ..core.git import Git, GitError
 from ..core.pydantic import NonEmptyString, PublishedModel
+from ..core.record_store import list_records
 from ..core.state_paths import ensure_state_directory, is_configured_checkout
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import repository_worktrees, same_path
@@ -389,10 +390,16 @@ def _find_orphaned(request: PluginRequest, lookup: ProcessLookup) -> OpenCodeOut
 
 
 def _opencode_roots(store: Path) -> Iterator[HookRecord]:
-    """Every readable root OpenCode record in ``store``, in record-path order."""
-    if not store.is_dir():
+    """Every readable root OpenCode record in ``store``, in record-path order.
+
+    A store that cannot be listed yields none: a publication never fails for
+    it, and observation and Cleanup report it.
+    """
+    try:
+        paths = list_records(store)
+    except OSError:
         return
-    for path in sorted(store.glob("*.json")):
+    for path in paths:
         try:
             record = HookRecord.model_validate(json.loads(path.read_text()))
         except (OSError, ValueError):

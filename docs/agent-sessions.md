@@ -161,6 +161,36 @@ way out is one entry in `SESSION_EXITS` in
 harness without an entry is told to move the session out with its harness's
 own tool or end it, and is offered no resume command.
 
+### A store that cannot be listed
+
+Cleanup reads the Work Store of the Worktree and the hook store of each
+Worktree of its Repository, with the machine's global one. A store that does
+not exist, or is empty, holds no record. One that exists and whose records
+cannot be listed or reached, as when its permissions were changed, may hold
+any, so Cleanup refuses the removal
+([ADR 0282](adr/0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md)):
+
+| Blocker | The store | What it holds back |
+| --- | --- | --- |
+| `work-store` | The Worktree's own Work Store, or a record in it that cannot be read | That Worktree |
+| `hook-store` | The hook store of any Worktree of the Repository | Every linked Worktree of the Repository |
+| `hook-store` | The global hook store | Every linked Worktree on the machine |
+
+The blocker names the store and the reason. To repair it, give your user read,
+write and search permission on the directory (`chmod u+rwx <store>`), and
+search permission on each directory above it. If something other than a
+directory stands there, move it away. Nothing lifts the blocker meanwhile, the
+[Sub-agent Override](#the-sub-agent-override) included.
+
+The dashboard goes on showing what it can read, with the Diagnostic
+`work-store-unlistable` or `agent-session-store-unlistable`. `dashpot work
+show` names the store too. A `work` command that changes a run is refused
+while a Work Store it reads for that run cannot be listed. An unlistable hook
+store refuses one only where no record elsewhere shows that the session runs,
+and a hook moves no Agent Run to another Worktree meanwhile. An unlistable Work Store hides the Worker Assignments in
+it, so the [warning of a Worker](#an-assigned-worker-that-is-not-listed)
+assigned to another Worktree is not given there.
+
 ### Sub-agents and Worktree Cleanup
 
 Cleanup refuses to remove a Worktree when an Agent Session is there, when

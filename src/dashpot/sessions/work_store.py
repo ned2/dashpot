@@ -27,7 +27,11 @@ from ..core.pydantic import (
     PersistedRecord,
     describe_validation_error,
 )
-from ..core.record_store import LockedRecordStore
+from ..core.record_store import (
+    LockedRecordStore,
+    describe_unlistable,
+    list_records,
+)
 from ..core.state_paths import project_state_directory
 from ..core.timestamps import observed_instant
 from ..core.worktree_paths import same_path
@@ -37,6 +41,9 @@ from .session_matching import SessionEvidence
 
 WORK_STORE_VERSION = 2
 SUPPORTED_WORK_STORE_VERSIONS = frozenset({1, WORK_STORE_VERSION})
+# The Diagnostic of a Work Store whose records cannot be listed, so that any
+# Agent Run may be in it.
+WORK_STORE_UNLISTABLE = "work-store-unlistable"
 SESSION_KEY = re.compile(r"^[A-Za-z0-9._-]+$")
 
 BindingProvenance = Literal["explicit-reference", "explicit-identity"]
@@ -263,6 +270,14 @@ class ActiveWork:
         return f"work:{self.harness}:{self.session_key}:{self.started_at}"
 
 
+def unlistable_work_store(diagnostics: Iterable[Diagnostic]) -> Diagnostic | None:
+    """The Diagnostic that the whole Work Store could not be listed, if one says so."""
+    return next(
+        (one for one in diagnostics if one.code == WORK_STORE_UNLISTABLE),
+        None,
+    )
+
+
 class WorkStoreError(DashpotError):
     """A Work Store write refused because another record occupies its destination."""
 
@@ -320,12 +335,25 @@ class WorkStore(LockedRecordStore):
             return True
 
     def active(self) -> tuple[list[ActiveWork], list[Diagnostic]]:
-        """Read every active Agent Run, diagnosing malformed state."""
-        if not self.directory.is_dir():
-            return [], []
+        """Read every active Agent Run, diagnosing malformed state.
+
+        An absent store holds none. One that exists and cannot be listed is
+        diagnosed as ``WORK_STORE_UNLISTABLE``, since it may hold any.
+        """
+        try:
+            paths = list_records(self.directory)
+        except OSError as exc:
+            return [], [
+                Diagnostic(
+                    source=f"work:{self.directory}",
+                    severity="warning",
+                    message=describe_unlistable("Work Store", self.directory, exc),
+                    code=WORK_STORE_UNLISTABLE,
+                )
+            ]
         work: list[ActiveWork] = []
         diagnostics: list[Diagnostic] = []
-        for path in sorted(self.directory.glob("*.json")):
+        for path in paths:
             try:
                 work.append(self._parse(path))
             except (OSError, json.JSONDecodeError, ValueError) as exc:
@@ -445,10 +473,7 @@ def session_runs_to_end(
     found: list[tuple[Path, ActiveWork]] = []
     identity = SessionEvidence(harness, session_id, process_key)
     for worktree in worktrees:
-        try:
-            active, _diagnostics = WorkStore(worktree).active()
-        except OSError:
-            continue
+        active, _diagnostics = WorkStore(worktree).active()
         for work in active:
             recorded = work.evidence
             if identity.match(recorded) != "same":
