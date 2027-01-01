@@ -607,6 +607,12 @@ def _delete_remote_branch(git: Git, target: CleanupTarget) -> TargetResult:
     try:
         result = git.run(
             "push",
+            # ``push.followTags`` would publish tags nobody selected, and a
+            # remote refusing one would make the deletion read as refused.
+            "--no-follow-tags",
+            # ``push.recurseSubmodules=only`` would skip the deletion and
+            # still exit 0, which reads as deleted.
+            "--recurse-submodules=no",
             f"--force-with-lease={refname}:{target.expected}",
             remote,
             f":{refname}",
