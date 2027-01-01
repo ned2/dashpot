@@ -912,7 +912,6 @@ FinishedRemovalScreen ToastRack {
 
 #cleanup-despite-sessions {
     height: auto;
-    color: $warning;
 }
 
 #cleanup-despite-subagents {
@@ -935,13 +934,33 @@ FinishedRemovalScreen ToastRack {
     width: 9;
     height: 1;
     margin-left: 2;
-    text-align: right;
-    color: $success;
+    text-align: center;
+    color: $text;
+    background: $success-muted;
     text-style: bold;
 }
 
-.cleanup-availability.-blocked, .cleanup-blocker, .cleanup-warning {
+/* As in the Diagnostics box, the colour is behind the text: `$warning` and
+   `$success` text is too faint on the light theme's `$surface`. */
+.cleanup-availability.-blocked, .cleanup-blocker, .cleanup-warning,
+.cleanup-sub-agents, #cleanup-despite-sessions, #cleanup-problem.-shown,
+.finished-note.-warning {
+    color: $text;
+    background: $warning-muted;
+}
+
+/* An ANSI theme has no muted colours, so there the text keeps the colour. */
+.cleanup-availability:ansi {
+    color: $success;
+    background: $surface;
+}
+
+.cleanup-availability.-blocked:ansi, .cleanup-blocker:ansi,
+.cleanup-warning:ansi, .cleanup-sub-agents:ansi,
+#cleanup-despite-sessions:ansi, #cleanup-problem.-shown:ansi,
+.finished-note.-warning:ansi {
     color: $warning;
+    background: $surface;
 }
 
 .cleanup-blocker, .cleanup-warning, .cleanup-summary {
@@ -950,14 +969,22 @@ FinishedRemovalScreen ToastRack {
 }
 
 /* A sub-agent blocker: its session, then each assigned Worker and the count of
-   the rest, each wrapping in a column beside its bullet. */
+   the rest, each wrapping in a column beside its bullet. The indent is the
+   whole blocker's, so that the colour behind it has one straight edge. */
 .cleanup-sub-agents, .cleanup-sub-agent-group, .cleanup-sub-agent-text {
     height: auto;
 }
 
+.cleanup-sub-agents {
+    margin-left: 4;
+}
+
+.cleanup-sub-agents > .cleanup-blocker {
+    margin-left: 0;
+}
+
 .cleanup-sub-agent-group {
-    margin-left: 6;
-    color: $warning;
+    margin-left: 2;
 }
 
 .cleanup-sub-agent-bullet {
@@ -1028,7 +1055,6 @@ FinishedRemovalScreen ToastRack {
 #cleanup-problem {
     height: auto;
     min-height: 1;
-    color: $warning;
 }
 
 #cleanup-report {
@@ -1079,10 +1105,6 @@ FinishedRemovalScreen ToastRack {
     margin-top: 1;
 }
 
-.finished-note.-warning {
-    color: $warning;
-}
-
 .finished-note.-muted {
     color: $text-muted;
     text-style: italic;
@@ -1090,9 +1112,6 @@ FinishedRemovalScreen ToastRack {
 
 .finished-body .cleanup-sub-agents {
     margin-top: 1;
-}
-
-.finished-body .cleanup-sub-agents > .cleanup-blocker {
     margin-left: 0;
 }
 

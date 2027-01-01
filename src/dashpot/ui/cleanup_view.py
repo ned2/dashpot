@@ -893,7 +893,10 @@ class CleanupScreen(RemovalDialog[CleanupConfirmation | None]):
         self.query_one("#cleanup-callout", Vertical).display = bool(lines)
         self.query_one("#cleanup-callout-lines", Static).update("\n".join(lines))
         problem = self.selection_problem()
-        self.query_one("#cleanup-problem", Static).update(problem or "")
+        reason = self.query_one("#cleanup-problem", Static)
+        reason.update(problem or "")
+        # Its line is kept while there is nothing to say, and stays uncoloured.
+        reason.set_class(problem is not None, "-shown")
         self.query_one("#cleanup-fetch-status", Static).update(self.fetch_status)
         if self.can_confirm:
             button = self.query_one("#cleanup-confirm", Button)

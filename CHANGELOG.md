@@ -266,6 +266,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `NO_COLOR`. An error or a warning now colours the box behind its text instead
   of the text, which was faint in red and nearly invisible in the light theme's
   yellow.
+- Read why a removal is blocked, and what it would cost, in the light default
+  theme too. In the dialogs `x` and `X` open, a warning and the `BLOCKED` and
+  `AVAILABLE` markers now colour the box behind their text instead of the text,
+  which was nearly invisible there.
+- Open the Legend (`?`) in the `ansi-dark` and `ansi-light` themes, where it
+  ended the dashboard.
 - Read the Event Log with `dashpot events`, merged across a Repository's
   Worktrees and filtered by Agent Session, harness, Issue, Project, kind of
   event, failure, time or level, with or without what ran outside every

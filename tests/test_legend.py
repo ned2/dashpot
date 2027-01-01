@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import cast, get_args
 
 import pytest
+from rich.color import Color as RichColor
+from rich.style import Style
 from textual.binding import Binding, BindingType
 
 import dashpot
@@ -411,6 +413,19 @@ def test_section_text_renders_symbols_in_their_colour() -> None:
     severity = legend.LEGEND[-1]
     themed = legend.section_text(severity, dark=True, theme={"text": "#ff0000"})
     assert str(themed.spans[0].style) == "#ff0000"
+
+
+def test_a_theme_colour_of_the_terminal_is_taken_whole_and_others_are_mixed() -> None:
+    ansi = {"surface": "transparent", "text": "ansi_default"}
+
+    resolved = legend.theme_colors({**ansi, "text-muted": "ansi_yellow 50%"})
+    assert {name: Style.parse(one).color for name, one in resolved.items()} == {
+        "text": RichColor.default(),
+        "text-muted": RichColor.from_ansi(3),
+    }
+    assert legend.theme_colors(
+        {"surface": "#000000", "text": "auto", "text-muted": "#ffffff 50%"}
+    ) == {"text": "#FFFFFF", "text-muted": "#7F7F7F"}
 
 
 def shipped_bindings() -> set[tuple[str, str]]:
