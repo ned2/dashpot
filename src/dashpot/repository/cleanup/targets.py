@@ -258,7 +258,9 @@ class CleanupTarget(PublishedModel):
     path: str | None = None
     integration: IntegrationFact | None = None
     # Repository FETCH_HEAD time does not prove success at any particular remote.
+    # ``observed_at_unknown`` tells a fetch whose time is not known from none.
     observed_at: str | None = None
+    observed_at_unknown: bool = False
     requires: str | None = None
     blockers: LaxSequence[CleanupBlocker] = ()
     consequences: LaxSequence[str] = ()
@@ -314,9 +316,9 @@ def disclosed_facts(target: CleanupTarget) -> dict[str, Any]:
     """Every fact a preview discloses about a target, as a confirmation compares it.
 
     Everything the target carries counts, a field added later included,
-    save three exclusions. ``observed_at`` is the Repository's last fetch
-    time, which proves nothing about any one remote; what a fetch changed
-    shows in ``expected``. A blocker's ``detail`` and ``command`` narrate
+    save three exclusions. ``observed_at``, with ``observed_at_unknown``, is
+    the Repository's last fetch time, which proves nothing about any one
+    remote; what a fetch changed shows in ``expected``. A blocker's ``detail`` and ``command`` narrate
     the current evidence of a gate whose ``kind`` counts: a blocked target
     is never performed, so a count, a timestamp, or a pid in that
     narration changing cannot make a confirmation reach anything the
@@ -329,7 +331,9 @@ def disclosed_facts(target: CleanupTarget) -> dict[str, Any]:
     liveness and Issue Binding, and each Worker's assignment, lift and hold
     nothing while the listed sub-agents stay the same.
     """
-    facts = target.model_dump(mode="json", exclude={"observed_at"})
+    facts = target.model_dump(
+        mode="json", exclude={"observed_at", "observed_at_unknown"}
+    )
     facts["blockers"] = [
         blocker.model_dump(
             mode="json",

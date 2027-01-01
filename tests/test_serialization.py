@@ -134,6 +134,7 @@ PROJECT_SNAPSHOT_KEYS = {
     "labelColors",
     "branches",
     "fetchedAt",
+    "fetchedAtUnknown",
     "branchAnchor",
     "integrationRef",
     "issueActivity",
@@ -475,6 +476,7 @@ def test_unknown_values_are_explicit_nulls_not_omitted_keys() -> None:
     assert run_document["askedAt"] is None
     assert run_document["backgroundCommands"] is None
     assert document["projects"][0]["snapshot"]["fetchedAt"] is None
+    assert document["projects"][0]["snapshot"]["fetchedAtUnknown"] is False
     assert document["projects"][0]["snapshot"]["targetAttemptedAt"] is None
     assert document["projects"][0]["snapshot"]["pullRequests"] == []
 

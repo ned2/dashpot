@@ -19,6 +19,7 @@ from dashpot.core.model import (
     AgentRun,
     Branch,
     IssueActivity,
+    LastFetch,
     LinkedPullRequest,
     ObservationTarget,
     ProjectSnapshot,
@@ -204,7 +205,7 @@ class EnumeratingSource(SnapshotQuerySource):
 
 
 def no_branches(_anchors: Sequence[Path]) -> BranchObservation:
-    return BranchObservation([], None, [])
+    return BranchObservation([], LastFetch(), [])
 
 
 def exported(
@@ -277,7 +278,7 @@ def test_branches_travel_with_the_targets_half_of_the_snapshot(
         anchors_seen.append(list(anchors))
         return BranchObservation(
             [branch],
-            "2026-08-27T01:00:00Z",
+            LastFetch("2026-08-27T01:00:00Z"),
             [],
             "refs/remotes/origin/main",
         )
@@ -296,6 +297,7 @@ def test_branches_travel_with_the_targets_half_of_the_snapshot(
     assert payload["branches"][0]["refname"] == "refs/heads/main"
     assert payload["branches"][0]["unintegratedCommits"] == 0
     assert payload["fetchedAt"] == "2026-08-27T01:00:00Z"
+    assert payload["fetchedAtUnknown"] is False
     assert payload["integrationRef"] == "refs/remotes/origin/main"
 
 
@@ -407,6 +409,20 @@ def test_observes_all_anchors_but_enumerates_issues_once(tmp_path: Path) -> None
     assert jsonable(snapshot)["observationTargets"][0]["path"] == "/clone-two-linked"
 
 
+def test_an_unknown_fetch_time_reaches_the_json_as_unknown(tmp_path: Path) -> None:
+    snapshot = exported(
+        tmp_path,
+        EnumeratingSource(workspace_snapshot()),
+        branch_observer=lambda _anchors: BranchObservation(
+            [], LastFetch(unknown=True), []
+        ),
+    )
+
+    payload = jsonable(snapshot)
+    assert payload["fetchedAt"] is None
+    assert payload["fetchedAtUnknown"] is True
+
+
 def test_unavailable_target_does_not_degrade_issue_source(tmp_path: Path) -> None:
     target = observation_target(
         availability="unavailable",
@@ -451,6 +467,8 @@ def test_target_observer_failure_preserves_fresh_issues(tmp_path: Path) -> None:
     assert snapshot.target_status == "unavailable"
     assert snapshot.target_attempted_at == "2026-09-02T00:00:03Z"
     assert snapshot.target_last_good_at is None
+    # No record was read, so the Repository is not said to have never fetched.
+    assert snapshot.last_fetch == LastFetch(unknown=True)
     assert "target discovery crashed" in " ".join(
         diagnostic.message for diagnostic in snapshot.diagnostics
     )

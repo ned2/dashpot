@@ -13,9 +13,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..core.model import (
+    NEVER_FETCHED,
     AgentRun,
     Branch,
     IntegrationState,
+    LastFetch,
     ObservationTarget,
     ProjectObservation,
     integration_state,
@@ -48,7 +50,7 @@ class BranchListRow:
 
 @dataclass(frozen=True, slots=True)
 class BranchListSummary:
-    fetched_at: str | None = None
+    last_fetch: LastFetch = NEVER_FETCHED
     integration_refs: tuple[str, ...] = ()
 
 
@@ -102,10 +104,10 @@ def query_indexed_branch_list(
     rows.sort(key=lambda row: row.committed_at, reverse=True)
     rows.sort(key=lambda row: 0 if row.worktrees else 1)
     rows.sort(key=lambda row: 0 if _is_integration_branch(row) else 1)
-    fetched = [
-        project.snapshot.fetched_at
+    fetches = [
+        project.snapshot.last_fetch
         for project in projects.values()
-        if project.snapshot is not None and project.snapshot.fetched_at is not None
+        if project.snapshot is not None
     ]
     integration_refs = sorted(
         {
@@ -118,7 +120,10 @@ def query_indexed_branch_list(
     return ListResult(
         rows=tuple(rows),
         summary=BranchListSummary(
-            fetched_at=max(fetched, default=None),
+            last_fetch=LastFetch(
+                max((last.at for last in fetches if last.at), default=None),
+                unknown=any(last.unknown for last in fetches),
+            ),
             integration_refs=tuple(integration_refs),
         ),
     )

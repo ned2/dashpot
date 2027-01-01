@@ -14,7 +14,13 @@ from pathlib import Path
 from ..core.commands import nonzero_exit_fails
 from ..core.diagnostics import Diagnostic
 from ..core.git import Git, GitError
-from ..core.model import Branch, ObservationTarget, RepositoryStateInventory, TargetRole
+from ..core.model import (
+    Branch,
+    LastFetch,
+    ObservationTarget,
+    RepositoryStateInventory,
+    TargetRole,
+)
 from ..core.timestamps import utc_timestamp
 from ..sessions.processes import ProcessLiveness
 from .refs import (
@@ -375,7 +381,7 @@ class BranchObservation:
     """Every Branch of a repository plus the age of its remote facts."""
 
     branches: list[Branch]
-    fetched_at: str | None
+    last_fetch: LastFetch
     diagnostics: list[Diagnostic]
     integration_ref: str | None = None
     # The Repository Anchor whose refs answered: the one place an explicit
@@ -386,23 +392,25 @@ class BranchObservation:
 class IntegrationCache:
     """Bounded, in-memory integration answers for one collector's lifetime.
 
-    Anchor scope keeps independent clones apart. Only complete answers enter;
-    both commits are immutable, and ref metadata is always observed afresh.
+    Anchor scope keeps independent clones apart. Only complete answers enter.
+    Both commits are immutable, but the history behind them is not in a shallow
+    clone, so ``history``, its :func:`shallow_boundary`, is part of the key. Ref
+    metadata is always observed afresh.
     """
 
     def __init__(self, max_entries: int = 512) -> None:
         if max_entries < 1:
             raise ValueError("Integration cache must hold at least one answer")
         self._max_entries = max_entries
-        self._answers: OrderedDict[tuple[Path, str, str], tuple[int, bool | None]] = (
-            OrderedDict()
-        )
+        self._answers: OrderedDict[
+            tuple[Path, bytes, str, str], tuple[int, bool | None]
+        ] = OrderedDict()
 
     def get(
-        self, anchor: Path, integration_head: str, head: str
+        self, anchor: Path, history: bytes, integration_head: str, head: str
     ) -> tuple[int, bool | None] | None:
         """The last complete answer for these commits, if still retained."""
-        key = (anchor, integration_head, head)
+        key = (anchor, history, integration_head, head)
         answer = self._answers.get(key)
         if answer is not None:
             self._answers.move_to_end(key)
@@ -411,13 +419,14 @@ class IntegrationCache:
     def put(
         self,
         anchor: Path,
+        history: bytes,
         integration_head: str,
         head: str,
         count: int,
         content: bool | None,
     ) -> None:
         """Retain a complete answer, evicting the least recently used if full."""
-        key = (anchor, integration_head, head)
+        key = (anchor, history, integration_head, head)
         self._answers[key] = (count, content)
         self._answers.move_to_end(key)
         if len(self._answers) > self._max_entries:
@@ -461,20 +470,27 @@ def observe_branches(
             diagnostics.append(_branch_diagnostic(anchor, exc.detail))
             continue
         integration_ref = _integration_ref(listed, branches)
+        common_dir = git_common_dir(anchor, scoped)
         if integration_ref is not None:
             branches = _observe_integration(
-                branches, integration_ref, anchor, scoped, diagnostics, cache
+                branches,
+                integration_ref,
+                anchor,
+                scoped,
+                diagnostics,
+                cache,
+                common_dir,
             )
         # ``diagnostics`` keeps the earlier anchors' failures: the answering
         # anchor stays authoritative, but a broken one is worth a warning.
         return BranchObservation(
             branches,
-            last_fetched_at(anchor, scoped),
+            last_fetch(common_dir),
             diagnostics,
             integration_ref,
             anchor=str(anchor),
         )
-    return BranchObservation([], None, diagnostics)
+    return BranchObservation([], LastFetch(unknown=True), diagnostics)
 
 
 def _branch_diagnostic(anchor: Path, detail: str) -> Diagnostic:
@@ -554,6 +570,7 @@ def _observe_integration(
     git: Git,
     diagnostics: list[Diagnostic],
     cache: IntegrationCache | None,
+    common_dir: Path | None,
 ) -> list[Branch]:
     """Count each Branch ref's commits not reachable from the integration ref.
 
@@ -561,6 +578,9 @@ def _observe_integration(
     ``unintegrated_commits`` stays None because Git could not answer must be
     distinguishable from a repository with no Integration Branch at all.
     """
+    # Without the history's boundary an answer cannot be told from a stale one,
+    # so the cache is neither read nor written.
+    history = shallow_boundary(common_dir) if common_dir is not None else None
     integration_head = next(
         branch.head for branch in branches if branch.refname == integration_ref
     )
@@ -583,8 +603,14 @@ def _observe_integration(
     observed: list[Branch] = []
     facts_by_head: dict[str, tuple[int | None, bool | None]] = {}
     for branch in branches:
-        if cache is not None and branch.head not in facts_by_head:
-            cached = cache.get(anchor, integration_head, branch.head)
+        if branch.head in integrated:
+            facts_by_head[branch.head] = (0, None)
+        elif (
+            cache is not None
+            and history is not None
+            and branch.head not in facts_by_head
+        ):
+            cached = cache.get(anchor, history, integration_head, branch.head)
             if cached is not None:
                 facts_by_head[branch.head] = cached
         if branch.head in facts_by_head:
@@ -599,18 +625,14 @@ def _observe_integration(
             )
             continue
         diagnostic_count = len(diagnostics)
-        count = (
-            0
-            if branch.head in integrated
-            else _unintegrated_commit_count(
-                anchor,
-                integration_head,
-                branch.head,
-                git,
-                diagnostics,
-                integration_ref,
-                branch.refname,
-            )
+        count = _unintegrated_commit_count(
+            anchor,
+            integration_head,
+            branch.head,
+            git,
+            diagnostics,
+            integration_ref,
+            branch.refname,
         )
         # Reachability answers the common case exactly; only retained commits
         # raise the content question ([ADR 0017](../../../docs/adr/0017-observe-branch-integration-by-content-when-commits-are-unreachable.md)).
@@ -631,10 +653,14 @@ def _observe_integration(
         facts_by_head[branch.head] = (count, content)
         if (
             cache is not None
+            and common_dir is not None
+            and history is not None
             and count is not None
             and len(diagnostics) == diagnostic_count
+            # A fetch may have moved the boundary while Git was answering.
+            and shallow_boundary(common_dir) == history
         ):
-            cache.put(anchor, integration_head, branch.head, count, content)
+            cache.put(anchor, history, integration_head, branch.head, count, content)
         observed.append(
             branch.model_copy(
                 update={"unintegrated_commits": count, "content_integrated": content}
@@ -876,27 +902,78 @@ def _parse_upstream_track(track: str) -> tuple[int | None, int | None, bool]:
     )
 
 
-def last_fetched_at(anchor: Path, git: Git) -> str | None:
-    """When the repository last fetched, from ``FETCH_HEAD``; None if never.
-
-    A repository that never fetched has no FETCH_HEAD; a failed lookup of
-    the common directory is deliberately the same honest answer.
-    """
+def git_common_dir(anchor: Path, git: Git) -> Path | None:
+    """The Git directory every Worktree of the Repository shares; None if unknown."""
     try:
         raw = git.maybe("rev-parse", "--git-common-dir")
     except GitError:
         return None
-    if not raw:
-        return None
-    common_dir = Path(raw)
-    if not common_dir.is_absolute():
-        common_dir = anchor / common_dir
+    return anchor / raw if raw else None
+
+
+def shallow_boundary(common_dir: Path) -> bytes | None:
+    """Where a shallow clone's history stops; empty for a full one, None if unknown.
+
+    Git keeps the commits whose parents it lacks in ``shallow``, and removes
+    the file when the history is complete.
+    """
     try:
-        modified = (common_dir / "FETCH_HEAD").stat().st_mtime
+        return (common_dir / "shallow").read_bytes()
+    except FileNotFoundError:
+        return b""
     except OSError:
         return None
-    return (
-        datetime.fromtimestamp(modified, tz=UTC)
+
+
+def _names_a_source(record: bytes) -> bool:
+    """Whether any line of a ``FETCH_HEAD`` names a source other than ``.``.
+
+    A line ends with its source: ``branch 'main' of .``, or the source alone
+    after the tabs where ``HEAD`` was fetched. ``git fetch .`` contacts nothing.
+    """
+    return any(not line.endswith((b" of .", b"\t.")) for line in record.splitlines())
+
+
+def last_fetch(common_dir: Path | None) -> LastFetch:
+    """When the Repository last fetched, by its newest ``FETCH_HEAD`` that has content.
+
+    Each checkout has its own record, though all share the Remote-Tracking
+    Branches. Git empties a checkout's record when a fetch starts there and
+    writes what arrived, so an empty one is most often a fetch that failed.
+    One that names no source but the Repository itself fetched nothing either.
+    The time of neither is the answer, and the time it replaced is gone
+    ([ADR 0284](../../../docs/adr/0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md)).
+    """
+    if common_dir is None:
+        return LastFetch(unknown=True)
+    unknown = False
+    linked: list[Path] = []
+    try:
+        linked = list((common_dir / "worktrees").iterdir())
+    except FileNotFoundError:
+        pass
+    except OSError:
+        unknown = True
+    newest: float | None = None
+    for git_dir in (common_dir, *linked):
+        try:
+            path = git_dir / "FETCH_HEAD"
+            # Dated before it is read: a fetch that starts in between empties it.
+            modified = path.stat().st_mtime
+            record = path.read_bytes()
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        except OSError:
+            unknown = True
+            continue
+        if not _names_a_source(record):
+            unknown = True
+        elif newest is None or modified > newest:
+            newest = modified
+    if newest is None:
+        return LastFetch(unknown=unknown)
+    return LastFetch(
+        datetime.fromtimestamp(newest, tz=UTC)
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z")

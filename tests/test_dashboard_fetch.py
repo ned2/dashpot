@@ -66,6 +66,7 @@ def remote(name: str, remote_name: str = "origin") -> Branch:
 def observed(
     *branches: Branch,
     fetched_at: str | None = STALE_FETCH,
+    fetched_at_unknown: bool = False,
     branch_anchor: str | None = ANCHOR,
     anchors: tuple[str, ...] = (ANCHOR,),
 ) -> WorkspaceSnapshot:
@@ -73,6 +74,7 @@ def observed(
         workspace_snapshot(issue("test/repo#1", "First")),
         branches=list(branches),
         fetched_at=fetched_at,
+        fetched_at_unknown=fetched_at_unknown,
         integration_ref="refs/remotes/origin/main",
         branch_anchor=branch_anchor,
     )
@@ -122,6 +124,24 @@ def remote_branch_names(app: DashpotApp) -> list[str]:
 
 def diagnostics_text(app: DashpotApp) -> str:
     return str(app.query_one("#diagnostics", Static).render())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(200, 50), (120, 40), (80, 40)])
+async def test_the_pane_says_when_the_fetch_time_is_unknown(
+    size: tuple[int, int],
+) -> None:
+    unknown = observed(local("main"), fetched_at=None, fetched_at_unknown=True)
+    app = dashboard_app(SequenceCollector(unknown), refresh_seconds=0)
+
+    async with app.run_test(size=size) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await pilot.pause()
+        note = "integration origin/main · remote fetch time unknown"
+        assert pane_subtitle(app, "#branches-pane") == note
+        # The frame has room for it between its corners.
+        pane = app.query_one("#branches-pane")
+        assert len(note) + 4 <= pane.region.width
 
 
 @pytest.mark.asyncio

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
@@ -151,19 +152,36 @@ class Branch(ObservationModel):
     content_integrated: bool | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class LastFetch:
+    """When a Repository last fetched, as far as Git's own records say.
+
+    ``at`` is None both for a Repository with no record of a fetch and for one
+    whose records give no time, which ``unknown`` tells apart.
+    """
+
+    at: str | None = None
+    unknown: bool = False
+
+
+NEVER_FETCHED = LastFetch()
+
+
 class RepositoryStateInventory(ObservationModel):
     """Carry one Repository's observed state: Observation Targets and Branches."""
 
     targets: LaxSequence[ObservationTarget]
     diagnostics: LaxSequence[Diagnostic]
     # Every observed Branch of the repository, and when its Remote-Tracking
-    # Branches were last fetched (``None`` when the repository never fetched).
+    # Branches were last fetched: ``None`` when the repository never fetched, or
+    # when ``fetched_at_unknown`` says that its records give no time.
     # Observation never fetches, so that age is the remote facts' freshness;
     # ``integration_ref`` is the ref their reachability facts compare with,
     # and ``branch_anchor`` the Repository Anchor whose refs answered, which
     # is the only one an explicit fetch may mutate.
     branches: LaxSequence[Branch] = ()
     fetched_at: str | None = None
+    fetched_at_unknown: bool = False
     integration_ref: str | None = None
     branch_anchor: str | None = None
 
@@ -252,13 +270,20 @@ class ProjectSnapshot(ObservationModel):
     # Branches are observed with the worktree topology and share its
     # freshness; ``fetched_at`` is the last fetch of the Remote-Tracking
     # Branches, which observation reports rather than refreshes.
+    # ``fetched_at_unknown`` tells a fetch whose time is not known from none.
     # ``integration_ref`` is the Integration Branch their reachability facts
     # compare with, and ``branch_anchor`` the Repository Anchor whose refs
     # supplied them: the one an explicit fetch (``f``) mutates.
     branches: LaxSequence[Branch] = ()
     fetched_at: str | None = None
+    fetched_at_unknown: bool = False
     integration_ref: str | None = None
     branch_anchor: str | None = None
+
+    @property
+    def last_fetch(self) -> LastFetch:
+        """The last fetch of the Remote-Tracking Branches, as one value."""
+        return LastFetch(self.fetched_at, self.fetched_at_unknown)
 
 
 class ProjectObservation(ObservationModel):

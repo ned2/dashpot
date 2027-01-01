@@ -252,7 +252,9 @@ content lines so the Issues table keeps its minimum height.
 
 Cleanup previews open with the subject's name — hover it for the Worktree's
 full path, or the Repository Anchor's for a Branch — and how long ago the Repository
-was last fetched, with the exact fetch time as its tooltip. Each target's
+was last fetched, with the exact fetch time as its tooltip. A fetch in any of its
+Worktrees counts. One that could not reach its remote does not, and can leave the
+time unknown, which the preview then says. Each target's
 availability sits in a right-hand gutter, and its reasons and consequences wrap
 beside it; its **Details** list its path or ref, commit, and each blocker with
 its suggested next command. Recovery commands stay with the command-line
@@ -300,8 +302,8 @@ with an available remote target, keeps explicit concrete choices. Nothing
 starts selected beyond the primary there: that pane is a general Branch editor.
 
 Press `f` in either dialog to fetch and prune without leaving it. The dialog
-shows progress and per-remote outcomes. Repository fetch timestamps are labelled
-as repository-wide evidence; failed remotes retain last-known facts. Confirmation waits for fresh Git
+shows progress and per-remote outcomes. The fetch timestamp is the Repository's
+and verifies no single remote; failed remotes retain last-known facts. Confirmation waits for fresh Git
 observation and re-inspection of the same subject. Unchanged optional targets
 keep your choice; changed or new targets are unchecked, even one a first
 preview would have selected. A missing primary never becomes another Branch

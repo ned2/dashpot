@@ -149,7 +149,7 @@ def branch_pane_rows(context: PaneContext) -> PaneRows:
             branches.rows, partial(branch_cells, dark=context.dark, now=context.now)
         ),
         note=branch_note(
-            branches.summary.integration_refs, branches.summary.fetched_at, context.now
+            branches.summary.integration_refs, branches.summary.last_fetch, context.now
         ),
         records=branches.rows,
     )

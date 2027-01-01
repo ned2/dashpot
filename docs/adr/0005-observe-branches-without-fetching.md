@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-29
-amended-by: 0008-let-management-commands-mutate-on-explicit-invocation.md, 0014-fetch-remotes-on-explicit-key-press.md
+amended-by: 0008-let-management-commands-mutate-on-explicit-invocation.md, 0014-fetch-remotes-on-explicit-key-press.md, 0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md
 ---
 
 # Observe Branches without fetching
@@ -56,6 +56,10 @@ screen.
   key fetches and prunes, on explicit invocation, the one Repository Anchor
   whose refs supplied the Branch observation, and the result is observed
   the passive way described here.
+- Amended by [ADR 0284](0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md):
+  the age is that of the newest `FETCH_HEAD` with content in any checkout of
+  the Repository, and reads `remote fetch time unknown` when records exist
+  but none gives a time.
 - Reaffirmed on 2026-09-03 under
   [#100](https://github.com/ned2/dashpot/issues/100): observation does not
   query live Remote Branches either (`git ls-remote`). The Remote-Tracking
