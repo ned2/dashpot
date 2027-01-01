@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import contextlib
+import subprocess
+import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import replace
+from pathlib import Path
 from typing import override
 
 import pytest
 
+from conftest import SUITE_CHECKOUT
 from dashpot.sessions.harnesses import (
     ADAPTERS,
     HARNESS_SHELL_VARIABLES,
@@ -39,6 +43,24 @@ DAEMON = ProcessIdentity(
     "--runtime-dir /home/person/.local/state/opencode/pty --name 1",
 )
 ORPHANED = table_lookup({10: SHELL, 20: DAEMON, 1: INIT})
+
+# A test, and a process it starts, that each find none of the variables.
+INHERITS_NOTHING = """
+import os
+import subprocess
+import sys
+
+from dashpot.sessions.harnesses import HARNESS_SHELL_VARIABLES
+
+def test_inherits_nothing():
+    assert not os.environ.keys() & set(HARNESS_SHELL_VARIABLES)
+    show = "import os; print(*os.environ, sep='\\\\n')"
+    child = subprocess.run(
+        [sys.executable, "-c", show], capture_output=True, text=True, check=True
+    )
+    assert "PATH" in child.stdout.splitlines()
+    assert not set(child.stdout.splitlines()) & set(HARNESS_SHELL_VARIABLES)
+"""
 
 
 @pytest.fixture(autouse=True)
@@ -175,3 +197,22 @@ def test_every_variable_a_session_is_claimed_by_is_a_doubt(value: str) -> None:
 
     assert environ.asked
     assert environ.asked <= set(HARNESS_SHELL_VARIABLES)
+
+
+def test_the_suite_run_from_a_harness_hides_its_variables_from_every_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inner = tmp_path / "test_inner.py"
+    inner.write_text(INHERITS_NOTHING)
+    for name in HARNESS_SHELL_VARIABLES:
+        monkeypatch.setenv(name, "an-agent")
+    monkeypatch.setenv("PYTHONPATH", str(SUITE_CHECKOUT / "tests"))
+    # This suite's own configuration and fixtures, over the test above alone.
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "conftest", "-n", "0"]
+    # Its own temporary tree, since pytest keeps only the last three it made.
+    command += ["--basetemp", str(tmp_path / "inner")]
+    command += ["-c", str(SUITE_CHECKOUT / "pyproject.toml"), str(inner)]
+
+    run = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+
+    assert run.returncode == pytest.ExitCode.OK, run.stdout + run.stderr

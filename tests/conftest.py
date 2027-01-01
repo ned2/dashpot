@@ -16,6 +16,7 @@ from textual.app import App
 from textual.css import stylesheet
 from textual.pilot import Pilot
 
+from dashpot.sessions.harnesses import HARNESS_SHELL_VARIABLES
 from dashpot.sessions.working_directories import WorkingDirectories
 from factories import init_repository
 from parsed_css import ParsedCss
@@ -116,6 +117,19 @@ def isolated_settings(
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     monkeypatch.delenv("CODEX_HOME", raising=False)
     monkeypatch.delenv("OPENCODE_CONFIG_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_enclosing_harness_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test outside any harness's shell, as far as variables tell.
+
+    An agent that runs the suite passes it the variables that identify its own
+    Agent Session, which Dashpot would read in place of what a test sets up.
+    The environment reaches every process a test starts too. A test that
+    needs one of them sets it.
+    """
+    for name in HARNESS_SHELL_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
