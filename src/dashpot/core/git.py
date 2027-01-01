@@ -5,7 +5,9 @@ return-code and stderr handling, the ``%00`` field discipline for
 ``for-each-ref``, and the rule that a failure is never reported as an
 absence each live in exactly one place. Every production adapter's runner
 comes from :func:`git_runner`, the one place Git's environment is set and an
-observation is told from a named mutation.
+observation is told from a named mutation. An inherited variable that names
+another Repository, such as ``GIT_DIR``, is removed below it, by
+:func:`~dashpot.core.commands.run_command`.
 """
 
 from __future__ import annotations
@@ -94,7 +96,9 @@ def git_runner(
 
     ``GIT_OPTIONAL_LOCKS=0`` overrides both ``environment`` and an inherited
     value, so no observation Dashpot runs competes with a writer for
-    ``index.lock``. ``non_interactive`` and ``interruptible`` are
+    ``index.lock``. Any other value in ``environment`` reaches Git, also one of
+    :data:`~dashpot.core.commands.REPOSITORY_VARIABLES`, which are removed only
+    where they are inherited. ``non_interactive`` and ``interruptible`` are
     :func:`~dashpot.core.commands.run_command`'s: an observation stays
     interruptible, a named mutation opts out and runs to completion. A command
     that reaches a remote is run as one that may renew a GitHub login, so it

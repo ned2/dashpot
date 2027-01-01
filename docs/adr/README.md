@@ -196,3 +196,4 @@ of date.
 | 0262 | [Read every Sub-agent as unknown where its record's Host Process tags are unreadable](0262-read-every-sub-agent-as-unknown-where-its-records-host-process-tags-are-unreadable.md) | accepted | — |
 | 0264 | [Record a partly done integration as failed](0264-record-a-partly-done-integration-as-failed.md) | accepted | — |
 | 0265 | [Tell OpenCode and Claude Code sessions that their Agent Run is orphaned](0265-tell-opencode-and-claude-code-sessions-that-their-agent-run-is-orphaned.md) | accepted | — |
+| 0280 | [Let the directory, not an inherited variable, choose the Repository](0280-let-the-directory-not-an-inherited-variable-choose-the-repository.md) | accepted | — |

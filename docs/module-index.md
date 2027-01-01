@@ -298,7 +298,7 @@ holds the design they implement.
 
 | Concept | Module | Role |
 | --- | --- | --- |
-| Interruptible Command | [`core/commands.py`](../src/dashpot/core/commands.py) | Runs one external command to completion through a replaceable runner that a dashboard's exit can interrupt. |
+| Interruptible Command | [`core/commands.py`](../src/dashpot/core/commands.py) | Runs one external command to completion through a replaceable runner that a dashboard's exit can interrupt, without the inherited variables that would choose another Repository for Git. |
 | tmux | [`core/tmux.py`](../src/dashpot/core/tmux.py) | Asks the tmux server Dashpot runs inside, finds the client showing the dashboard, and escapes outside text for it. |
 | Git | [`core/git.py`](../src/dashpot/core/git.py) | The one Git adapter for a Repository Anchor, and the runners and timeouts every Git command uses. |
 | Commands a person reads | [`core/shell.py`](../src/dashpot/core/shell.py) | Spells a command Dashpot shows a person so it survives a paste into a shell. |

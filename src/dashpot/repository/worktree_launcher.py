@@ -12,6 +12,7 @@ from ..core.commands import (
     CommandRecord,
     CommandResult,
     CommandRunner,
+    inherited_environment,
     nonzero_exit_fails,
     recording_command,
 )
@@ -35,7 +36,9 @@ class WorktreeLaunchError(DashpotError):
 def run_launch_command(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
     """Bound a launch request even when a descendant retains its output pipes.
 
-    The request is timed as a command span, like every command Dashpot runs.
+    The request is timed as a command span, like every command Dashpot runs,
+    and like them gets no inherited variable that would point Git in it at
+    another Repository.
     """
     with recording_command(args) as record:
         result = _run_launch_command(args, cwd, timeout, record)
@@ -50,6 +53,7 @@ def _run_launch_command(
         process = subprocess.Popen(
             list(args),
             cwd=cwd,
+            env=inherited_environment(),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

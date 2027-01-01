@@ -82,6 +82,14 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   and OpenCode sessions read as before.
 - Inspect Worktrees, local and Remote-Tracking Branches, integration state,
   and GitHub Pull Requests. Fetch explicitly; preview and confirm Cleanup.
+- Run Dashpot from a Git alias or hook and get the same answers as from the
+  shell. Git sets `GIT_DIR` or `GIT_INDEX_FILE` for these, mostly in a linked
+  Worktree, and Dashpot then showed clean Worktrees as dirty. With such a
+  variable naming another checkout, `branch delete`, `worktree remove` and
+  `init` could change a Repository you had not named, or remove a Worktree with
+  uncommitted work. The directory now decides. A `GIT_DIR` you set on purpose no
+  longer selects a Repository. Git settings and credentials in the environment
+  still apply.
 - Read a squash-merged Branch as unintegrated once a later commit undoes some
   of what landed, so the Branches pane shows `↑`, `worktree check` lists the
   commits as unmerged, and Cleanup does not offer to delete them. This needs

@@ -125,6 +125,23 @@ inventory and settings remain outside Project configuration. See
 [Project configuration](../README.md#project-configuration) for full discovery
 and ownership rules.
 
+### Run Dashpot from a Git alias or hook
+
+Dashpot reads and changes the Repository of the directory it runs in, or of the
+checkout you name. It ignores an inherited `GIT_DIR`, `GIT_WORK_TREE`,
+`GIT_INDEX_FILE` or other variable that would choose another
+([the full list](adr/0280-let-the-directory-not-an-inherited-variable-choose-the-repository.md)).
+Git sets these for its aliases and hooks, so `git dash`, with
+`alias.dash = !dashpot`, shows the same in every Worktree as `dashpot`.
+
+Your configuration and credentials in the environment still apply, such as
+`GIT_CONFIG_COUNT`, `GIT_CONFIG_GLOBAL`, `GIT_SSH_COMMAND` and `GIT_ASKPASS`.
+
+You therefore cannot choose a Repository for Dashpot by setting `GIT_DIR`. If
+its files are in a directory without a `.git`, write a `.git` file there that
+holds `gitdir: <path of the Git directory>`. If that directory was made bare, also
+run `git config core.bare false` there.
+
 ### How a Local Markdown Project differs
 
 Worktrees, Branches, Agent Sessions and Issue work are the same whichever Issue
@@ -851,7 +868,9 @@ executables use PATH; explicit executable paths must be absolute. Each standalon
 are allowed. Other arguments are literal, including empty arguments. There is no
 shell evaluation, environment expansion, or interpolation inside `--dir={path}`.
 The selected Worktree is also the command's working directory. The command runs
-on Dashpot's host with its normal environment; Dashpot does not load ignored
+on Dashpot's host with its normal environment, except for the
+[variables that would point Git at another
+Repository](#run-dashpot-from-a-git-alias-or-hook); Dashpot does not load ignored
 Worktree configuration or translate remote paths. A terminal it opens in a
 linked Worktree may therefore lack the main checkout's credentials: see
 [Credentials in a linked Worktree](#credentials-in-a-linked-worktree).
