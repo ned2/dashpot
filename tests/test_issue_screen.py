@@ -40,7 +40,12 @@ from dashpot.observation.issue_list import IssueListQuery, row_key, row_open_blo
 from dashpot.ui.app import DashpotApp, current_screen, legend_keys
 from dashpot.ui.column_editor import IssueColumnEditor
 from dashpot.ui.detail_fields import DetailFields, detail_items_text
-from dashpot.ui.glyphs import SESSION_STATE_GLYPHS
+from dashpot.ui.glyphs import (
+    DONE_COLORS,
+    GOOD_COLORS,
+    MUTED_COLORS,
+    SESSION_STATE_GLYPHS,
+)
 from dashpot.ui.issue_table import COLUMN_SPECS
 from dashpot.ui.issue_view import (
     IssueScreen,
@@ -58,18 +63,26 @@ from helpers import required, settled, wait_until
 
 
 @pytest.mark.parametrize(
-    ("state", "reason", "state_class", "dark_color", "light_color"),
+    ("state", "reason", "state_class", "dark_color", "light_color", "block_colors"),
     [
-        ("open", None, "-issue-open", "#238636", "#1f883d"),
-        ("closed", "completed", "-issue-completed", "#8957e5", "#8250df"),
+        ("open", None, "-issue-open", "#238636", "#1f883d", GOOD_COLORS),
+        ("closed", "completed", "-issue-completed", "#8957e5", "#8250df", DONE_COLORS),
         (
             "closed",
             "not-planned",
             "-issue-not-planned",
             "#656c76",
             "#59636e",
+            MUTED_COLORS,
         ),
-        ("closed", "duplicate", "-issue-duplicate", "#656c76", "#59636e"),
+        (
+            "closed",
+            "duplicate",
+            "-issue-duplicate",
+            "#656c76",
+            "#59636e",
+            MUTED_COLORS,
+        ),
     ],
 )
 @pytest.mark.asyncio
@@ -79,6 +92,7 @@ async def test_issue_view_tracks_github_issue_state_colors(
     state_class: str,
     dark_color: str,
     light_color: str,
+    block_colors: tuple[str, str],
 ) -> None:
     selected_issue = issue(
         "test/repo#1",
@@ -99,7 +113,7 @@ async def test_issue_view_tracks_github_issue_state_colors(
         state_cell = table.get_cell(issue_key, "issue_state")
         assert isinstance(state_cell, Text)
         assert state_cell.plain == "■"
-        assert str(state_cell.style).casefold() == dark_color
+        assert str(state_cell.style) == block_colors[1]
 
         view = await open_issue_view(app, pilot)
         body = view.query_one("#issue-view-body")
@@ -136,7 +150,7 @@ async def test_issue_view_tracks_github_issue_state_colors(
         light_state_cell = table.get_cell(issue_key, "issue_state")
         assert isinstance(light_state_cell, Text)
         assert light_state_cell.plain == "■"
-        assert str(light_state_cell.style).casefold() == light_color
+        assert str(light_state_cell.style) == block_colors[0]
 
 
 def border_color(pane: Widget) -> str:

@@ -29,7 +29,9 @@ from ..issues.ordering import (
     issue_priority_label,
 )
 from .glyphs import (
+    DONE_COLORS,
     DONE_EMPHASIS_COLORS,
+    GOOD_COLORS,
     MUTED_COLORS,
     NEUTRAL_EMPHASIS_COLORS,
     OPEN_EMPHASIS_COLORS,
@@ -45,6 +47,8 @@ IssueStateKind = Literal[
     "duplicate",
 ]
 
+# An Issue's state chip and the ISSUE pane border; its state block has the
+# foreground colours of ``ISSUE_STATE_GLYPHS`` instead.
 GITHUB_ISSUE_STATE_COLORS: dict[IssueStateKind, tuple[str, str]] = {
     "open": OPEN_EMPHASIS_COLORS,
     "completed": DONE_EMPHASIS_COLORS,
@@ -52,10 +56,13 @@ GITHUB_ISSUE_STATE_COLORS: dict[IssueStateKind, tuple[str, str]] = {
     "duplicate": NEUTRAL_EMPHASIS_COLORS,
 }
 # One block per Issue state; the states differ only by colour, so the Legend
-# shows every one of them.
+# shows every one of them. Each has the hue of its state's chip, in the
+# foreground colour that the Pull Request state blocks use too.
 ISSUE_STATE_GLYPHS: dict[IssueStateKind, Glyph] = {
-    kind: Glyph("■", f"Issue {kind.replace('-', ' ')}", colors)
-    for kind, colors in GITHUB_ISSUE_STATE_COLORS.items()
+    "open": Glyph("■", "Issue open", GOOD_COLORS),
+    "completed": Glyph("■", "Issue completed", DONE_COLORS),
+    "not-planned": Glyph("■", "Issue not planned", MUTED_COLORS),
+    "duplicate": Glyph("■", "Issue duplicate", MUTED_COLORS),
 }
 ISSUE_STATE_COLUMN_GLYPH = Glyph("◉", "the Issue state column")
 SORT_GLYPHS: dict[bool | None, Glyph] = {
@@ -107,8 +114,8 @@ def issue_state_colors(*, dark: bool) -> dict[str, str]:
 def issue_state_chip(issue: IssueProfile, label: str, *, dark: bool) -> Text:
     """``label`` as a chip whose background is the Issue's state colour.
 
-    The colour is the same one the ISSUE pane border and the state column
-    use, so the chip makes the border's meaning discoverable.
+    The colour is the same one the ISSUE pane border uses, so the chip makes
+    the border's meaning discoverable.
     """
     light_color, dark_color = GITHUB_ISSUE_STATE_COLORS[issue_state_kind(issue)]
     background = (dark_color if dark else light_color).lstrip("#")

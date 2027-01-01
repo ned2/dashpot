@@ -1035,6 +1035,11 @@ FinishedRemovalScreen ToastRack {
     background: $error 15%;
 }
 
+/* An ANSI theme has no faint colours: 15% of its red is solid red. */
+#cleanup-callout:ansi {
+    background: $surface;
+}
+
 #cleanup-callout-title {
     height: auto;
     text-style: bold;

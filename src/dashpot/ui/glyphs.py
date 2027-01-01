@@ -17,14 +17,18 @@ from ..core.model import SessionActivity
 from ..observation.session_list import SESSION_STATE_ORDER
 
 # GitHub Primer foreground colours every pane's Glyphs share; each pair is
-# (light theme, dark theme), and a Glyph never spells a colour of its own.
+# (light theme, dark theme), and a Glyph never spells a colour of its own. Each
+# is at 3 to 1 or more, as WCAG asks of a symbol, on the surface of every theme
+# of its kind the command palette offers, the ANSI ones aside. The dark red is
+# therefore Primer's next lighter one: its foreground red, #f85149, is too faint.
 GOOD_COLORS = ("#1a7f37", "#3fb950")
 ATTENTION_COLORS = ("#9a6700", "#d29922")
-BAD_COLORS = ("#cf222e", "#f85149")
+BAD_COLORS = ("#cf222e", "#ff7b72")
 MUTED_COLORS = ("#59636e", "#8b949e")
 DONE_COLORS = ("#8250df", "#ab7df8")
-# Primer emphasis colours: the block behind an Issue's state, which its chip
-# and the ISSUE pane border repeat so the border's meaning is discoverable.
+# Primer emphasis colours: an Issue's state chip, which has white text on it, and
+# the ISSUE pane border, which repeats the chip's so its meaning is discoverable.
+# They are too faint for a Glyph on the surface of most dark themes.
 OPEN_EMPHASIS_COLORS = ("#1f883d", "#238636")
 DONE_EMPHASIS_COLORS = ("#8250df", "#8957e5")
 NEUTRAL_EMPHASIS_COLORS = ("#59636e", "#656c76")
