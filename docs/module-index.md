@@ -3,19 +3,19 @@ status: living
 date: 2027-01-01
 ---
 
-# Code map
+# Module index
 
 Where each concept of the [domain language](domain-language.md) lives in
 `src/dashpot`: the concept, the module or modules that own it, and each one's
 role in a line. Look a concept up here before searching for it; a module's own
 docstring carries the rest of its contract.
 
-The map lists every module Dashpot ships, each linked by its own path, and
+The index lists every module Dashpot ships, each linked by its own path, and
 every asset beside them. An empty package initializer is left out, since it
 holds nothing; an initializer with any content, such as one that exports a
 seam, is listed with its package.
 `uv run python scripts/maintain_docs.py` fails while a shipped module or asset
-is missing from the map or the map links one that is not shipped, so a new
+is missing from the index or the index links one that is not shipped, so a new
 module is added here in the change that creates it, under the concept it
 serves.
 

@@ -14,7 +14,7 @@ Session observation, the Work Store, Issue work, and integration; and
 `observation` for coordination, stores, and read models; and `ui` for Textual
 widgets, rendering, and runners.
 [ADR 0042](adr/0042-group-leaf-and-domain-modules-into-subpackages.md) records
-the layout and its staged scope, and the [code map](code-map.md) lists every
+the layout and its staged scope, and the [module index](module-index.md) lists every
 module under the domain concept it serves. Pydantic bases live in
 [`core/pydantic.py`](../src/dashpot/core/pydantic.py); the published
 read model in [`core/model.py`](../src/dashpot/core/model.py), with the
@@ -874,7 +874,7 @@ checks — where the person deciding what to delete reads it. See
 [`textual-implementation-notes.md`](textual-implementation-notes.md) for
 the framework research behind the current implementation.
 
-The [code map](code-map.md) names the module that owns each domain concept,
+The [module index](module-index.md) names the module that owns each domain concept,
 and the package layout of
 [ADR 0042](adr/0042-group-leaf-and-domain-modules-into-subpackages.md#completed-layout)
 places coordination, accepted stores, and query read models in `observation/`,
