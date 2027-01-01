@@ -112,6 +112,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | | [`observation/related_rows.py`](../src/dashpot/observation/related_rows.py) | Selects the related rows a focused pane emphasises in the others. |
 | Repository State, Branch, Integration Branch | [`repository/observe.py`](../src/dashpot/repository/observe.py) | Observes a Repository's Observation Targets, Branches and their integration. |
 | | [`repository/refs.py`](../src/dashpot/repository/refs.py) | Names a Repository's Branch refs and chooses its Integration Branch among them. |
+| | [`repository/scratch_objects.py`](../src/dashpot/repository/scratch_objects.py) | Gives a comparison merge a temporary directory to write its objects to, outside the Repository. |
 | Worktree topology | [`core/worktree_paths.py`](../src/dashpot/core/worktree_paths.py) | Locates paths within a Repository's Worktrees, without loading Git observation. |
 | | [`repository/worktrees/records.py`](../src/dashpot/repository/worktrees/records.py) | Locates and identifies Worktrees in Git's topology records. |
 

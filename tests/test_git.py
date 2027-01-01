@@ -10,7 +10,7 @@ import pytest
 
 from dashpot.core.commands import CommandError, CommandResult
 from dashpot.core.distribution import source_dirty
-from dashpot.core.git import MUTATION_TIMEOUT, Git, GitError
+from dashpot.core.git import MUTATION_TIMEOUT, Git, GitError, git_runner
 from dashpot.repository import fetch
 from dashpot.repository.cleanup import (
     BranchCleanupRequest,
@@ -172,6 +172,27 @@ def test_worktree_records_parses_the_nul_porcelain() -> None:
 
 
 # --- What each adapter tells Git ----------------------------------------------
+
+
+def test_an_environment_given_to_one_command_reaches_that_command_alone(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "git").write_text("#!/bin/sh\nenv\n")
+    (tmp_path / "git").chmod(0o755)
+    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
+    asked = Git(tmp_path, runner=git_runner({"PATH": path, "SHARED": "every"}))
+
+    def given(**environment: str) -> dict[str, str]:
+        output = asked.run("status", environment=environment).stdout
+        return dict(line.split("=", 1) for line in output.splitlines() if "=" in line)
+
+    ran = given(SHARED="one", GIT_OPTIONAL_LOCKS="1", GIT_ALLOW_PROTOCOL="file")
+    after = given()
+
+    assert ran["SHARED"] == "one"
+    # What holds for every observation is not one command's to lift.
+    assert (ran["GIT_OPTIONAL_LOCKS"], ran["GIT_ALLOW_PROTOCOL"]) == ("0", "")
+    assert after["SHARED"] == "every"
 
 
 def _run_with_default_adapter(root: Path) -> None:

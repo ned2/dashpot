@@ -304,6 +304,14 @@ _Avoid_: upstream, which is a local Branch's configured synchronization
 target and not part of the row's integration scope unless it is one of its
 refs
 
+**Comparison Merge**:
+A merge of a Branch that Dashpot has Git work out only to compare its tree, when
+it asks whether the Branch is integrated by content. It changes no ref, index or
+working file, and its objects go to a temporary directory, never to the
+Repository
+([ADR 0285](adr/0285-write-a-comparison-merges-objects-to-a-temporary-directory.md)).
+_Avoid_: trial merge, which is a Lead's check that Branches merge together
+
 **Repository State**:
 The observed Git facts of one Project's Repository as one carrier: its
 Observation Targets and Branches, with when the Remote-Tracking facts were

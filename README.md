@@ -35,7 +35,9 @@ read-only preview and confirmed
 
 Everything below is read, never changed: observation's only writes are
 Dashpot's own ignored runtime state, such as
-pruning the hook record of a session that has ended.
+pruning the hook record of a session that has ended, and a short-lived directory
+in the system's temporary location for the merges that tell whether a Branch's
+work has landed.
 
 - Projects with either GitHub Issues or Dashpot's Local Issue Markdown
 - GitHub Pull Requests across their lifecycle, including review, checks, and mergeability
