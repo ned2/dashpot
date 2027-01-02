@@ -1,4 +1,4 @@
-"""The Function Map to move over: into what it links to, and back.
+"""The Function Map to move over: into what it links to, and back, with its code.
 
 A widget that any screen can hold. It reads on threads, through a reader that it
 closes when it is removed, and never takes the keyboard focus by itself.
@@ -8,18 +8,18 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import ClassVar, Literal, override
 
 from rich.text import Text
+from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
-from textual.geometry import Size
 from textual.message import Message
-from textual.widgets import Static
+from textual.widgets import Input, Static
 
 from ..codeflow.canvas import shortened, shown, wrapped
 from ..codeflow.entries import (
@@ -31,10 +31,12 @@ from ..codeflow.entries import (
     titles,
 )
 from ..codeflow.model import CodeMapError, FunctionMap, Symbol
+from ..codeflow.passage import Passage
 from ..codeflow.picture import FOCUS, Node, Picture, Way, draw
 from ..codeflow.reader import LinkReader, PutOffError
 from ..core.errors import DashpotError, failure_text, one_line
 from ..core.text import counted
+from .code_pane import MAYBE, USE, CodePane
 from .key_actions import action_binding, effective_keys_of
 from .picture_view import PictureView
 
@@ -49,6 +51,13 @@ _SETBACKS = 3
 _ATTEMPTS = 3
 # The rows under the picture, which are always there so that it keeps its size.
 _STATUS_ROWS = 2
+# The rows the code has where there are enough, its title's included, and the
+# fewest it is shown in. The map has this many before the code has any.
+_CODE_ROWS = 9
+_FEWEST_CODE_ROWS = 4
+_MAP_ROWS = 8
+# The most lines named of those that make one link.
+_LINES_NAMED = 3
 
 _SIDE_KEYS: dict[Side, Literal["left", "right"]] = {
     "incoming": "left",
@@ -66,21 +75,44 @@ class _Position:
     selected: str = FOCUS
     # The row of the screen that the selection was on when it was left.
     row: int | None = None
+    # The groups that are open, and those folded while a filter opens the rest.
+    opened: set[str] = field(default_factory=set)
+    folded: set[str] = field(default_factory=set)
     beyond: dict[str, FunctionMap] = field(default_factory=dict)
     # What is past each entry, read ahead, or why it could not be.
     ahead: dict[str, FunctionMap | str] = field(default_factory=dict)
 
-    def take(self, again: _Again) -> None:
-        """Take in a new reading, and try again what could not be read past."""
+    def take(self, again: _Again, opening: Collection[str]) -> None:
+        """Take in a new reading, and try again what could not be read past.
+
+        What was closed while it was read stays closed, unless it is ``opening``.
+        """
         if again.changes != self.changes or again.found != self.found:
             self.ahead = dict[str, FunctionMap | str](again.beyond)
         self.ahead = {
             key: one for key, one in self.ahead.items() if not isinstance(one, str)
         }
         self.found, self.changes = again.found, again.changes
+        wanted = {FOCUS, *self.beyond, *opening}
         self.beyond = dict(again.beyond)
+        for before, now in again.keys.items():
+            if before not in wanted:
+                self.close(now)
         for key, failure in again.failures.items():
-            self.ahead.setdefault(key, failure)
+            self.ahead[key] = failure
+        self.opened = {again.now(one) for one in self.opened}
+        self.folded = {again.now(one) for one in self.folded}
+
+    def is_open(self, node: Node) -> bool:
+        """Whether an entry was gone on to, and there was anything past it."""
+        past = self.beyond.get(node.key)
+        return past is not None and node.side is not None and leads_on(past, node.side)
+
+    def close(self, key: str) -> None:
+        """Close what an entry was gone on to, and all that was opened past it."""
+        for one in [*self.beyond]:
+            if one == key or one.startswith(f"{key}>"):
+                del self.beyond[one]
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,11 +121,23 @@ class _Again:
 
     found: FunctionMap
     changes: int
+    # All there was in the map before, and is now, folded or not.
+    before: Picture
+    whole: Picture
     beyond: dict[str, FunctionMap]
     # Why an entry that was opened could not be read past, and so is closed.
     failures: dict[str, str]
     # The key that the Focus, and each opened entry, has now.
     keys: dict[str, str]
+
+    def now(self, group: str) -> str:
+        """The key that a group has now, whether or not it is still there.
+
+        It starts with that of the entry it hangs from, which an edit can change.
+        """
+        owners = [one for one in self.keys if group.startswith(f"{one}>")]
+        owner = max(owners, key=len, default="")
+        return self.keys[owner] + group[len(owner) :] if owner else group
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,11 +149,15 @@ class _Wish:
     # the Focus of a new position.
     beyond: str | None = None
     is_again: bool = False
+    # The entries that it opens: that one, or more in a map that is read again.
+    opening: tuple[Node, ...] = ()
 
 
 class FunctionMapView(Vertical):
     """Move over a Function Map with the arrows, go into an entry, and go back.
 
+    The code of the selection is under it, across its width. The map is drawn the
+    same with the code or without, so that nothing in it moves as that is shown.
     The reader is its own from here on.
     """
 
@@ -119,6 +167,9 @@ class FunctionMapView(Vertical):
     FunctionMapView > #map-status {{
         height: {_STATUS_ROWS}; background: $panel; color: $text;
     }}
+    FunctionMapView > #map-filter {{ display: none; }}
+    FunctionMapView.-filtering > #map-filter {{ display: block; }}
+    FunctionMapView.-filtering > #map-status {{ height: {_STATUS_ROWS - 1}; }}
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -129,6 +180,13 @@ class FunctionMapView(Vertical):
         action_binding("map.go-in", "go_in", "Go in"),
         action_binding("map.go-back", "go_back", "Back"),
         action_binding("map.read-again", "read_again", "Read again"),
+        action_binding("map.open-group", "open_group", "Open"),
+        action_binding("map.filter", "filter", "Filter"),
+        action_binding("map.change-order", "change_order", "Order"),
+        action_binding("map.show-code", "show_code", "Code"),
+        Binding("pagedown", "scroll_code(1)", "Scroll code", show=False),
+        Binding("pageup", "scroll_code(-1)", "Scroll code", show=False),
+        Binding("escape", "clear_filter", "Clear filter", show=False),
     ]
 
     @dataclass
@@ -164,12 +222,27 @@ class FunctionMapView(Vertical):
         self._is_failure = False
         self._is_reading_ahead = False
         self._setbacks = 0
+        # What is looked for, in every map until it is cleared.
+        self._matching = ""
+        self._by_file = False
+        self._shows_code = True
+        # Held, and not looked up, as something can still be said of the map
+        # while it is removed and some of these are gone.
+        self._view = PictureView()
+        # It takes a row of the status, so that the map keeps its size.
+        self._filter = Input(
+            id="map-filter", placeholder="filter by name or path", compact=True
+        )
+        self._status = Static(id="map-status")
+        self._code = CodePane(reader)
 
     @override
     def compose(self) -> ComposeResult:
-        """The picture, and under it what is selected and what is not shown."""
-        yield PictureView()
-        yield Static(id="map-status")
+        """The picture, what is selected and what is not shown, and the code."""
+        yield self._view
+        yield self._filter
+        yield self._status
+        yield self._code
 
     def on_mount(self) -> None:
         """Read the first map."""
@@ -181,11 +254,21 @@ class FunctionMapView(Vertical):
 
     def on_resize(self) -> None:
         """Draw the map again for its new size, once it is laid out."""
+        self._lay_out()
+
+    def _lay_out(self) -> None:
+        """Give the code its rows, and draw the map once it has the rest."""
+        rows = self._code_rows
+        self._code.styles.height = rows
+        self._code.display = self._shows_code and rows > 0
         self.call_after_refresh(self._show)
 
     @property
-    def _view(self) -> PictureView:
-        return self.query_one(PictureView)
+    def _code_rows(self) -> int:
+        """The rows there are for the code: a third, or what the map can spare."""
+        rows = self.size.height - _STATUS_ROWS
+        code = min(max(rows // 3, _CODE_ROWS), rows - _MAP_ROWS)
+        return code if code >= _FEWEST_CODE_ROWS else 0
 
     # --- Reading ------------------------------------------------------------
 
@@ -231,7 +314,7 @@ class FunctionMapView(Vertical):
         keep = None
         if isinstance(found, _Again):
             if position is not None:
-                keep = self._take_again(position, found)
+                keep = self._take_again(position, found, wish)
         elif wish.beyond is None or position is None:
             self._leave()
             self._position = _Position(found, message.changes)
@@ -242,39 +325,82 @@ class FunctionMapView(Vertical):
             self._remark = f"{wish.name} was not opened"
         self._show(keep=keep)
 
-    def _read_again(self, position: _Position) -> None:
-        """Read the map on the screen anew, with all that is opened in it."""
-        picture, room = self._view.picture, self._view.room
-        nodes = [picture.node(key) for key in position.beyond] if picture else []
+    def _read_again(self, position: _Position, opening: tuple[Node, ...] = ()) -> None:
+        """Read the map on the screen anew, with all that is opened in it.
+
+        ``opening`` has the entries to open as well.
+        """
+        focus, changes = position.found.focus, position.changes
+        before = _whole(position.found, position.beyond)
+        nodes = [before.node(key) for key in position.beyond]
         opened = [one for one in nodes if one is not None]
-        focus = position.found.focus
+        opened += [one for one in opening if one.key not in position.beyond]
+        named = self._symbol_past(opening[-1]) if opening else None
         self._ask(
-            lambda: _again(self._reader, focus, opened, room),
-            _Wish(focus.name, is_again=True),
+            lambda: _again(self._reader, focus, changes, before, opened),
+            _Wish((named or focus).name, is_again=True, opening=opening),
         )
 
-    def _take_again(self, position: _Position, again: _Again) -> tuple[str, int] | None:
+    def _opening(self) -> tuple[Node, ...]:
+        """The entries that what is being read will open, if any."""
+        return self._wish.opening if self._wish is not None else ()
+
+    def _with_closed(self, position: _Position, again: _Again) -> _Again:
+        """Know the new key of each closed entry too that has groups open past it."""
+        keys, groups = dict(again.keys), position.opened | position.folded
+        for node in again.before.nodes:
+            if node.key in keys or not any(
+                one.startswith(f"{node.key}>") for one in groups
+            ):
+                continue
+            same = _located(again.whole, again.before, node, again.keys)
+            if same is not None:
+                keys[node.key] = same.key
+        return replace(again, keys=keys)
+
+    def _take_again(
+        self, position: _Position, again: _Again, wish: _Wish
+    ) -> tuple[str, int] | None:
         """Keep the same entry selected in a new reading, or what it hangs from.
 
         Gives it with the row of the screen it was on.
         """
-        before, node = self._view.picture, self._node()
-        position.take(again)
-        picture = self._drawn(position)
-        while before is not None and node is not None and node.entry is not None:
-            row = self._view.row_of(node.key)
-            if (same := _located(picture, node, again.keys)) is not None:
-                position.selected = same.key
-                return None if row is None else (same.key, row)
-            node = before.node(node.owner)
-        position.selected = FOCUS
-        return None
+        again = self._with_closed(position, again)
+        was = now = position.selected
+        while (node := again.before.node(was)) is not None and was != FOCUS:
+            if node.entry is not None and node.entry.is_group:
+                now = again.now(was)
+                break
+            if (
+                same := _located(again.whole, again.before, node, again.keys)
+            ) is not None:
+                now = same.key
+                break
+            was = now = node.owner
+        else:
+            # A filter can have groups of its own.
+            now = again.now(was)
+        row = self._view.row_of(was)
+        position.take(again, {one.key for one in wish.opening})
+        position.selected = _still_shown(self._drawn(position), now)
+        keep = (now, row) if row is not None and position.selected == now else None
+        if wish.opening:
+            last = again.keys.get(wish.opening[-1].key)
+            if last is None or last != position.selected:
+                if last not in position.beyond:
+                    self._remark = f"{wish.name} was not opened"
+            elif (past := position.beyond.get(last)) is not None:
+                self._go_past(position, last, past)
+        return keep
 
     def _go_beyond(self, position: _Position, key: str, found: FunctionMap) -> None:
         """Open an entry onto what is past it, and go there if it is still selected."""
         position.beyond[key] = position.ahead[key] = found
-        if position.selected != key:
-            return
+        if position.selected == key:
+            self._go_past(position, key, found)
+
+    def _go_past(self, position: _Position, key: str, found: FunctionMap) -> None:
+        """Select the nearest entry past one just opened, or say why there is none."""
         picture = self._drawn(position)
         node = picture.node(key)
         if node is None or node.side is None:
@@ -282,6 +408,9 @@ class FunctionMapView(Vertical):
         further = picture.neighbour(node, _SIDE_KEYS[node.side])
         if further is not None:
             position.selected = further.key
+            return
+        if leads_on(found, node.side):
+            self._remark = f"the filter hides all there is past {found.focus.name}"
             return
         # What was not resolved or read is said after it, with the selection.
         self._remark = f"nothing found past {found.focus.name}"
@@ -292,6 +421,9 @@ class FunctionMapView(Vertical):
         One at a time, and none while something asked for is being read.
         """
         if self._is_reading_ahead or self._wish or not self.children:
+            return
+        if self._is_filtering:
+            # Each letter opens other groups. What is past them can wait.
             return
         position, picture = self._position, self._view.picture
         if position is None or picture is None:
@@ -343,18 +475,25 @@ class FunctionMapView(Vertical):
         position = self._position
         if position is not None:
             picture = self._drawn(position)
-            if picture.node(position.selected) is None:
-                position.selected = FOCUS
+            position.selected = _still_shown(picture, position.selected)
             self._view.show(picture, position.selected, keep=keep)
+            self._show_code()
         self._say()
+        # What is in view is known once it is laid out.
+        self.call_after_refresh(self._say)
         self._read_ahead()
 
     def _drawn(self, position: _Position) -> Picture:
-        room = self._view.room
+        # As with the code shown, or showing it would move everything.
+        height = self.size.height - _STATUS_ROWS - self._code_rows
         return draw(
             position.found,
-            width=room.width,
-            height=room.height,
+            width=self._view.room.width,
+            height=max(height, 1),
+            opened=position.opened,
+            matching=self._matching,
+            folded=position.folded,
+            by_file=self._by_file,
             beyond=position.beyond,
             ahead={
                 key: one
@@ -371,17 +510,72 @@ class FunctionMapView(Vertical):
             return None
         return picture.node(position.selected)
 
+    def _show_code(self) -> None:
+        """Show the code of the selection, where there is any to show."""
+        position, node, pane = self._position, self._node(), self._code
+        if position is None or node is None or not pane.display:
+            return
+        entry, legend = node.entry, ""
+        if entry is None:
+            focus = position.found.focus
+            passage = Passage.of(focus, focus.name_line)
+        elif entry.symbol is None:
+            pane.say("no code: this is a group of several")
+            return
+        elif node.side == "incoming":
+            # Only what uses another has the lines that do in its own code.
+            passage = Passage.of(
+                entry.symbol, entry.line, entry.uses, entry.possible_uses
+            )
+            name = self._owner_of(position, node).name
+            sure = f"{USE} where it uses {name}" if entry.uses else ""
+            unsure = f"{MAYBE} where it may use {name}" if entry.possible_uses else ""
+            legend = "  ·  ".join(filter(None, (sure, unsure)))
+        else:
+            passage = Passage.of(entry.symbol, entry.line)
+            legend = self._used_at(position, node)
+        pane.show(passage, legend=legend, is_old=self._is_stale(position))
+
+    def _used_at(self, position: _Position, node: Node) -> str:
+        """Where the function that an entry hangs from uses it, or nothing."""
+        entry = node.entry
+        if entry is None or node.side != "outgoing":
+            return ""
+        file = self._owner_of(position, node).path.name
+        sure, unsure = _some(entry.uses), _some(entry.possible_uses)
+        if not sure:
+            return f"possibly used at {file}:{unsure}" if unsure else ""
+        return f"used at {file}:{sure}" + (f", possibly at {unsure}" if unsure else "")
+
+    def _owner_of(self, position: _Position, node: Node) -> Symbol:
+        """The Symbol that an entry is linked to, one nearer the Focus."""
+        owner = self._view.picture.node(node.owner) if self._view.picture else None
+        entry = owner.entry if owner else None
+        symbol = entry.symbol if entry else None
+        return symbol or position.found.focus
+
+    @on(PictureView.Scrolled)
+    def _look_again(self, message: PictureView.Scrolled) -> None:
+        """Say what has gone out of view, and no longer what has come into it."""
+        message.stop()
+        self._say()
+
     def _say(self) -> None:
         """Say what is going on or selected, then what the map may lack."""
-        width = max(self.query_one("#map-status").size.width, 1)
+        if not self.children:
+            return
+        width = max(self._status.size.width, 1)
         if self._is_failure and self._wish is None:
             # In full if it can be: it is all there is to go by.
             head, *rest = wrapped(shown(self._remark), width)
             rows = [head, *([" ".join(rest)] if rest else [])]
         else:
             rows = ["  ·  ".join(self._said()), "  ·  ".join(self._lacking())]
+            if self._is_filtering and rows[1]:
+                # The filter is over the one row left.
+                del rows[0]
         text = Text("\n".join(shortened(shown(one), width) for one in rows))
-        self.query_one("#map-status", Static).update(text)
+        self._status.update(text)
 
     def _said(self) -> Iterator[str]:
         if self._wish is not None:
@@ -394,8 +588,10 @@ class FunctionMapView(Vertical):
         entry = node.entry
         symbol = position.found.focus if entry is None else entry.symbol
         if symbol is None:
-            label = entry.label if entry else ""
-            yield f"{label}: a group, which does not open here yet; --print lists it"
+            if entry is not None:
+                key = effective_keys_of(self.app).fill("{map.open-group}")
+                yield entry.label.replace("  ", ": ")
+                yield f"{key} {'closes' if entry.is_open else 'opens'} it"
             return
         line = symbol.name_line if entry is None else entry.line
         yield f"{symbol.kind} {symbol.path.as_posix()}:{line}"
@@ -414,6 +610,9 @@ class FunctionMapView(Vertical):
                 said = "; ".join([*beside, *notes_added(position.found, past)])
                 heading = titles(past)[node.side == "outgoing"].lower()
                 yield f"{heading}: {said}"
+        if not self._code.display and (at := self._used_at(position, node)):
+            # Otherwise the code says it.
+            yield at
 
     def _lacking(self) -> Iterator[str]:
         """What a person must know of the map that may not be in view."""
@@ -421,6 +620,15 @@ class FunctionMapView(Vertical):
         if position is None:
             return
         found = position.found
+        if self._matching:
+            yield f"only what has “{self._matching}” in its name or path: Esc shows all"
+        if self._is_stale(position):
+            key = effective_keys_of(self.app).fill("{map.read-again}")
+            yield f"files changed since this was read: {key} reads it again"
+        picture = self._view.picture
+        if picture is not None and self._view.is_in_view(picture.notes):
+            # The picture says the rest itself.
+            return
         # These are short, and first, so that a narrow pane does not cut them.
         # The picture has them in full.
         if found.unread:
@@ -429,9 +637,6 @@ class FunctionMapView(Vertical):
             yield "links may be missing"
         if found.listing_warnings:
             yield "git gave warnings"
-        if self._is_stale(position):
-            key = effective_keys_of(self.app).fill("{map.read-again}")
-            yield f"files changed since this was read: {key} reads it again"
         yield from notes_below(found)
 
     def _is_stale(self, position: _Position) -> bool:
@@ -470,7 +675,12 @@ class FunctionMapView(Vertical):
             self._view.read_on(1 if way == "down" else -1)
             self._say()
         elif node.side is not None and way == _SIDE_KEYS[node.side]:
-            self._open(node)
+            if node.entry is None or not node.entry.is_group:
+                self._open(node)
+            elif not node.entry.is_open:
+                self._toggle(node)
+            elif (first := picture.neighbour(node, "down")) is not None:
+                self._select(first.key)
         else:
             self._say()
 
@@ -478,7 +688,16 @@ class FunctionMapView(Vertical):
         """Go on from an entry to what is past it, beside the map as it is."""
         symbol = self._symbol_past(node)
         if symbol is not None and node.entry is not None and not node.entry.is_repeat:
-            wish = _Wish(symbol.name, beyond=node.key)
+            position = self._position
+            if self._wish is not None and self._wish.is_again and position is not None:
+                # It opens in the new reading, which is still wanted.
+                opening = self._opening()
+                if node.key in [one.key for one in opening]:
+                    self._say()
+                else:
+                    self._read_again(position, (*opening, node))
+                return
+            wish = _Wish(symbol.name, beyond=node.key, opening=(node,))
             self._ask(lambda: self._reader.of(symbol), wish)
         else:
             self._say()
@@ -495,7 +714,7 @@ class FunctionMapView(Vertical):
         """Read the map again, from wherever on it the selection is."""
         self._forget_remark()
         if self._position is not None:
-            self._read_again(self._position)
+            self._read_again(self._position, self._opening())
         elif self._wish is None:
             self._read_first()
 
@@ -509,7 +728,10 @@ class FunctionMapView(Vertical):
                 self._read_first()
             return
         if node.entry is None:
-            self._read_again(position)
+            self._read_again(position, self._opening())
+            return
+        if node.entry.is_group:
+            self._toggle(node)
             return
         symbol = self._symbol_past(node)
         if symbol == position.found.focus:
@@ -519,6 +741,116 @@ class FunctionMapView(Vertical):
             self._ask(lambda: self._reader.of(symbol), _Wish(symbol.name))
         else:
             self._say()
+
+    def _toggle(self, node: Node) -> None:
+        """Open a group, or fold it."""
+        if self._position is not None:
+            # A filter has every group open, but for those folded since.
+            groups = self._position.folded if self._matching else self._position.opened
+            groups ^= {node.key}
+            self._show()
+
+    def action_open_group(self) -> None:
+        """Open or close the selected group, or what is past the selected entry."""
+        self._forget_remark()
+        position, node = self._position, self._node()
+        if position is None or node is None or node.entry is None:
+            self._say()
+        elif node.entry.is_group:
+            self._toggle(node)
+        elif position.is_open(node):
+            position.close(node.key)
+            self._show()
+        else:
+            self._open(node)
+
+    def action_change_order(self) -> None:
+        """List what is used by file, or again in the order it is used."""
+        self._forget_remark()
+        self._by_file = not self._by_file
+        order = "by file, the nearest first" if self._by_file else "as they are used"
+        self._remark = f"the right side is in order: {order}"
+        self._show()
+
+    # --- The code -----------------------------------------------------------
+
+    def action_show_code(self) -> None:
+        """Show the code of the selection, or hide it."""
+        self._forget_remark()
+        self._shows_code = not self._shows_code
+        if self._shows_code and not self._code_rows:
+            self._remark = "there is no room for the code here"
+        self._lay_out()
+
+    def action_scroll_code(self, pages: int) -> None:
+        """Read on in the code, or back."""
+        self._code.read_on(pages)
+
+    # --- The filter ---------------------------------------------------------
+
+    @property
+    def _is_filtering(self) -> bool:
+        """Whether the filter is there to type in."""
+        return self.has_class("-filtering")
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Leave a key to what is around this where it would do nothing here."""
+        if action == "clear_filter":
+            return bool(self._matching) or self._is_filtering
+        if action == "scroll_code":
+            return self._code.display
+        return super().check_action(action, parameters)
+
+    def action_filter(self) -> None:
+        """Ask for what names or paths must hold."""
+        self.add_class("-filtering")
+        self._filter.focus()
+        self._say()
+
+    def action_clear_filter(self) -> None:
+        """Show every entry again."""
+        self._filter.value = ""
+        self._match("")
+        self._leave_filter()
+
+    @on(Input.Changed, "#map-filter")
+    def _filter_as_typed(self, message: Input.Changed) -> None:
+        message.stop()
+        self._match(message.value.strip())
+
+    @on(Input.Submitted, "#map-filter")
+    def _keep_filter(self, message: Input.Submitted) -> None:
+        message.stop()
+        self._leave_filter()
+
+    def _match(self, text: str) -> None:
+        if text == self._matching:
+            return
+        self._forget_remark()
+        self._matching = text
+        for one in (self._position, *self._history):
+            if one is not None:
+                one.folded.clear()
+        self._show()
+
+    @on(Input.Blurred, "#map-filter")
+    def _filter_was_left(self, message: Input.Blurred) -> None:
+        """Put the filter away as another widget takes the keys, but not the app."""
+        message.stop()
+        if self.app.app_focus and not self._filter.has_focus:
+            self._put_filter_away()
+
+    def _leave_filter(self) -> None:
+        """Go back to the map, with what was typed still looked for."""
+        self._view.focus()
+        self._put_filter_away()
+
+    def _put_filter_away(self) -> None:
+        if self._is_filtering:
+            self.remove_class("-filtering")
+            self._say()
+            self._read_ahead()
 
     def action_go_back(self) -> None:
         """Return to the Focus before this one, as it was left.
@@ -533,6 +865,11 @@ class FunctionMapView(Vertical):
             self._wish = None
             self._remark = f"no longer reading {wish.name}"
             self._show()
+            return
+        if wish is not None and wish.opening and self._position is not None:
+            # The map is still to be read again, without opening anything.
+            self._remark = f"no longer opening {wish.name}"
+            self._read_again(self._position)
             return
         if not self._history:
             self._remark = "nothing to go back to"
@@ -573,8 +910,35 @@ def _nearest_unread(picture: Picture, position: _Position) -> tuple[str, Symbol]
     return node.key, symbol
 
 
+def _some(lines: Sequence[int]) -> str:
+    """The first lines of those that make a link, and how many more do."""
+    more = len(lines) - _LINES_NAMED
+    said = ", ".join(map(str, lines[:_LINES_NAMED]))
+    return f"{said} and {more} more" if more > 0 else said
+
+
+def _still_shown(picture: Picture, key: str) -> str:
+    """The key of what was selected, or of the nearest to it that is still drawn.
+
+    That is the group it is folded into, else what it hung from, else the Focus.
+    """
+    while picture.node(key) is None:
+        if (holder := picture.holder(key)) is not None:
+            return holder.key
+        # A key starts with that of what it hangs from. A name can have this
+        # character too, and then a few of these are the key of nothing.
+        key, hangs, _ = key.rpartition(">")
+        if not hangs:
+            return FOCUS
+    return key
+
+
 def _again(
-    reader: LinkReader, focus: Symbol, opened: Sequence[Node], room: Size
+    reader: LinkReader,
+    focus: Symbol,
+    since: int,
+    before: Picture,
+    opened: Sequence[Node],
 ) -> _Again:
     """Read a map and all that was opened in it, every one of the same text.
 
@@ -582,58 +946,68 @@ def _again(
     """
     with reader.together() as read:
         for _ in range(_ATTEMPTS):
-            found, changes = read(focus), reader.changes
+            found, changes = read(focus, since), reader.changes
             beyond: dict[str, FunctionMap] = {}
             failures: dict[str, str] = {}
             keys = {FOCUS: FOCUS}
             # Each was opened after what it hangs from.
             for node in opened:
-                picture = draw(
-                    found,
-                    width=room.width,
-                    height=room.height,
-                    beyond=beyond,
-                    scrolls=True,
-                )
-                same = _located(picture, node, keys)
+                same = _located(_whole(found, beyond), before, node, keys)
                 entry = same.entry if same else None
                 symbol = entry.symbol if entry and not entry.is_repeat else None
                 if same is None or symbol is None:
                     continue
                 keys[node.key] = same.key
                 try:
-                    beyond[same.key] = read(symbol)
+                    beyond[same.key] = read(symbol, None)
                 except PutOffError:
                     raise
                 except Exception as exc:
                     failures[same.key] = _why(exc)
             if reader.changes == changes:
-                return _Again(found, changes, beyond, failures, keys)
+                whole = _whole(found, beyond)
+                return _Again(found, changes, before, whole, beyond, failures, keys)
     raise CodeMapError("files of the checkout changed while they were read")
 
 
-def _located(picture: Picture, node: Node, keys: Mapping[str, str]) -> Node | None:
+def _whole(found: FunctionMap, beyond: Mapping[str, FunctionMap]) -> Picture:
+    """A map with every group open and no filter, to find an entry in."""
+    return draw(found, width=80, height=24, opened=None, beyond=beyond, scrolls=True)
+
+
+def _located(
+    picture: Picture, before: Picture, node: Node, keys: Mapping[str, str]
+) -> Node | None:
     """An entry in a later picture of its map, where an edit may have moved it.
 
     ``keys`` has the key that what it hangs from has now.
     """
-    owner, entry = keys.get(node.owner), node.entry
-    near = [
-        one for one in picture.nodes if one.side == node.side and one.owner == owner
+    was = _alike(before, node, node.owner)
+    now = _alike(picture, node, keys.get(node.owner))
+    if len(was) == len(now) and node.key in (order := [one.key for one in was]):
+        # A file can define one name more than once, and keeps their order.
+        return now[order.index(node.key)]
+    line = _line_of(node)
+    return min(now, key=lambda one: abs(_line_of(one) - line), default=None)
+
+
+def _alike(picture: Picture, node: Node, owner: str | None) -> list[Node]:
+    """What hangs from an owner and has the name and file of an entry, by line."""
+    symbol = node.entry.symbol if node.entry else None
+    if symbol is None:
+        return []
+    found = [
+        one
+        for one in picture.nodes
+        if (one.side, one.owner) == (node.side, owner)
+        and (other := one.entry.symbol if one.entry else None) is not None
+        and (other.path, other.name) == (symbol.path, symbol.name)
     ]
-    if entry is None or entry.symbol is None:
-        # The key of a group ends in what it is a group of.
-        own = node.key.rpartition(">")[2]
-        return next((one for one in near if one.key.rpartition(">")[2] == own), None)
-    was = entry.symbol
-    alike = [
-        (abs(now.name_line - was.name_line), index)
-        for index, one in enumerate(near)
-        if (now := one.entry.symbol if one.entry else None) is not None
-        and (now.path, now.name) == (was.path, was.name)
-    ]
-    # A file can define one name more than once.
-    return near[min(alike)[1]] if alike else None
+    return sorted(found, key=_line_of)
+
+
+def _line_of(node: Node) -> int:
+    return node.entry.symbol.name_line if node.entry and node.entry.symbol else 0
 
 
 def _outcome[T](read: Callable[[], T]) -> T | Exception:

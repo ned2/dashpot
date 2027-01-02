@@ -38,6 +38,10 @@ class Entry:
     place: str = ""
     symbol: Symbol | None = None
     line: int = 0
+    # Every line that makes the link, in the file of what uses the other, and
+    # those that only may.
+    uses: tuple[int, ...] = ()
+    possible_uses: tuple[int, ...] = ()
     # Whether it is linked other than by a call, which dashes its line.
     is_dashed: bool = False
     # Whether the link is only possible.
@@ -73,6 +77,35 @@ class Entry:
     def tint(self) -> Tint | None:
         """How its name is coloured."""
         return None if self.symbol is None else _tint(self.symbol)
+
+
+@dataclass(frozen=True, slots=True)
+class Listing:
+    """How a person has chosen to see what a side lists."""
+
+    # The keys of the groups to open; None opens every one.
+    opened: Collection[str] | None = ()
+    # What a name or path must hold, in lower case. Then every group is open but
+    # those ``folded``, as what it finds may be in any.
+    matching: str = ""
+    folded: Collection[str] = ()
+    # Whether what the Focus uses is by file, and not in the order of use.
+    by_file: bool = False
+
+    def is_open(self, key: str) -> bool:
+        """Whether the group with a key is open."""
+        if self.matching:
+            return key not in self.folded
+        return self.opened is None or key in self.opened
+
+    def keeps(self, symbol: Symbol) -> bool:
+        """Whether the filter lets a Symbol be listed."""
+        texts = (symbol.name, symbol.path.as_posix())
+        return any(self.matching in one.lower() for one in texts)
+
+
+# Everything, with each group folded.
+ALL = Listing()
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,7 +218,15 @@ def _reading(kind: LinkKind, side: Side) -> _Reading:
 
 
 def _entry(
-    symbol: Symbol, side: Side, line: int, reading: _Reading, paths: Paths, also: str
+    symbol: Symbol,
+    side: Side,
+    line: int,
+    reading: _Reading,
+    paths: Paths,
+    *,
+    also: str = "",
+    uses: tuple[int, ...] = (),
+    possible_uses: tuple[int, ...] = (),
 ) -> Entry:
     section = reading.section
     # A colour never says it alone, unless the group it is in says it too.
@@ -201,6 +242,8 @@ def _entry(
         place=place + also,
         symbol=symbol,
         line=line,
+        uses=uses,
+        possible_uses=possible_uses,
         is_dashed=reading.is_dashed,
         is_unsure=section == "possible",
     )
@@ -213,7 +256,19 @@ def _linked(link: Link, side: Side, paths: Paths) -> Entry:
     line = link.lines[0] if at_use else symbol.name_line
     unsure = len(link.possible_lines)
     also = f" (+{unsure} possible)" if unsure else ""
-    return _entry(symbol, side, line, _reading(link.kind, side), paths, also)
+    sure, possible = {*link.other_lines}, {*link.possible_lines}
+    # The lines are of the link's own kind, which can itself be only possible.
+    (possible if link.kind == "possible" else sure).update(link.lines)
+    return _entry(
+        symbol,
+        side,
+        line,
+        _reading(link.kind, side),
+        paths,
+        also=also,
+        uses=tuple(sorted(sure)),
+        possible_uses=tuple(sorted(possible - sure)),
+    )
 
 
 def _kind_said(symbol: Symbol) -> str:
@@ -225,33 +280,49 @@ def _kind_said(symbol: Symbol) -> str:
 
 
 def leads_on(found: FunctionMap, side: Side) -> bool:
-    """Whether a map has any entry on a side."""
+    """Whether a map has any entry on a side, a filter aside."""
     if side == "incoming":
         return bool(found.incoming or found.overrides)
     return bool(found.outgoing or found.overridden_by)
+
+
+def _hidden(found: FunctionMap, side: Side, listing: Listing) -> tuple[int, int]:
+    """How many entries of a side the filter hides, and how many possible ones."""
+    if side == "incoming":
+        links = [(one.source, one.kind) for one in found.incoming]
+        replaced = found.overrides
+    else:
+        links = [(one.target, one.kind) for one in found.outgoing]
+        replaced = found.overridden_by
+    lost = [kind for symbol, kind in links if not listing.keeps(symbol)]
+    unsure = lost.count("possible")
+    others = sum(not listing.keeps(one) for one in replaced)
+    return len(lost) - unsure + others, unsure
 
 
 def entries_beside(
     found: FunctionMap,
     side: Side,
     paths: Paths,
-    opened: Collection[str] = (),
+    listing: Listing = ALL,
     prefix: str = "",
 ) -> list[Entry]:
     """The entries of one side, from the top, with those of each opened group.
 
     Callers are nearest the Focus's own file first, and callees in the order
-    they are used. Tests, values and possible uses each have a group, as has each
-    file, then each directory, where there are many. Every key starts with
-    ``prefix``, and ``opened`` holds the keys of the groups to open.
+    they are used unless the ``listing`` has them by file. Tests, values and
+    possible uses each have a group, as has each file, then each directory, where
+    there are many. Every key starts with ``prefix``.
     """
     focus = found.focus
     links = found.incoming if side == "incoming" else found.outgoing
     sections: dict[_Section, list[Entry]] = defaultdict(list)
     for link in links:
+        if not listing.keeps(link.source if side == "incoming" else link.target):
+            continue
         section = _reading(link.kind, side).section
         sections[section].append(_linked(link, side, paths))
-    if side == "incoming":
+    if side == "incoming" or listing.by_file:
         for held in sections.values():
             held.sort(key=lambda one: _nearness(one, focus))
     near, tests = sections["near"], []
@@ -263,12 +334,13 @@ def entries_beside(
         # Callers may name these in place of the Focus, so they are never folded.
         replaced = _Reading("overriding", remark="overridden")
         listed = [
-            _entry(one, side, one.name_line, replaced, paths, "")
+            _entry(one, side, one.name_line, replaced, paths)
             for one in found.overrides
+            if listing.keeps(one)
         ]
     listed += _gathered(near, side, paths)
     if side == "outgoing":
-        listed += _overriding(found, paths)
+        listed += _overriding(found, paths, listing)
     if tests:
         label = counted(len(tests), "test")
         listed.append(_group(f"{side}:tests", label, _by_file(tests, side, paths)))
@@ -280,15 +352,16 @@ def entries_beside(
         noun = "possible use" if focus.is_value else "possible caller"
         label = counted(len(unsure), noun)
         listed.append(_group(f"{side}:possible", label, _by_file(unsure, side, paths)))
-    return list(_opened(listed, opened, prefix, 0))
+    return list(_opened(listed, listing, prefix, 0))
 
 
-def _overriding(found: FunctionMap, paths: Paths) -> Iterator[Entry]:
+def _overriding(found: FunctionMap, paths: Paths, listing: Listing) -> Iterator[Entry]:
     """What replaces the Focus in a subclass, which may run in its place."""
     reading = _Reading("overriding", remark="overrides it")
     entries = [
-        _entry(one, "outgoing", one.name_line, reading, paths, "")
+        _entry(one, "outgoing", one.name_line, reading, paths)
         for one in found.overridden_by
+        if listing.keeps(one)
     ]
     entries.sort(key=lambda one: _nearness(one, found.focus))
     tests: list[Entry] = []
@@ -386,14 +459,14 @@ def _by_directory(files: Sequence[Entry], side: Side, paths: Paths) -> list[Entr
 
 
 def _opened(
-    entries: Iterable[Entry], opened: Collection[str], prefix: str, indent: int
+    entries: Iterable[Entry], listing: Listing, prefix: str, indent: int
 ) -> Iterator[Entry]:
     for one in entries:
         key = prefix + one.key
-        is_open = one.is_group and key in opened
+        is_open = one.is_group and listing.is_open(key)
         yield replace(one, key=key, indent=indent, is_open=is_open)
         if is_open:
-            yield from _opened(one.members, opened, prefix, indent + 1)
+            yield from _opened(one.members, listing, prefix, indent + 1)
 
 
 # --- What is said in words ---------------------------------------------------
@@ -412,8 +485,18 @@ def focus_text(found: FunctionMap, paths: Paths) -> tuple[str, str, Tint | None]
     return shown(focus.name), place + (f" ({said})" if said else ""), _tint(focus)
 
 
-def notes_beside(found: FunctionMap, side: Side) -> list[str]:
-    """What is said under a side: that it is empty, or what it does not list."""
+def notes_beside(found: FunctionMap, side: Side, listing: Listing = ALL) -> list[str]:
+    """What is said under a side: that it is empty, or what it does not list.
+
+    What the filter hides comes first, so that nothing looks absent that is not.
+    """
+    hidden, unsure = _hidden(found, side, listing)
+    notes = [f"+ {hidden} hidden by the filter"] if hidden else []
+    notes += [f"+ {unsure} possible hidden by the filter"] if unsure else []
+    return [*notes, *_notes_of(found, side)]
+
+
+def _notes_of(found: FunctionMap, side: Side) -> list[str]:
     focus, server = found.focus, found.checked.server
     if side == "outgoing":
         # A class that it only names as a type is not listed, and can be there.
@@ -500,7 +583,10 @@ def notes_added(found: FunctionMap, past: FunctionMap) -> Iterator[str]:
 
 
 def notes_further(
-    found: FunctionMap, further: Iterable[tuple[Side, FunctionMap]], paths: Paths
+    found: FunctionMap,
+    further: Iterable[tuple[Side, FunctionMap]],
+    paths: Paths,
+    listing: Listing = ALL,
 ) -> Iterator[str]:
     """What the maps gone on to from one could not tell, each thing said once.
 
@@ -516,7 +602,7 @@ def notes_further(
         name = f"{shown(one.focus.name)} ({at})"
         new = [note for note in _in_the_way(one) if note not in told]
         told.update(new)
-        if said := [*notes_beside(one, side), *new]:
+        if said := [*notes_beside(one, side, listing), *new]:
             yield f"{name}: {'; '.join(said)}"
         for note in _not_shown(one):
             if note not in known:

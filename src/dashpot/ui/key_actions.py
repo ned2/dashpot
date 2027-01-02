@@ -63,6 +63,10 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "map.go-in": "enter",
         "map.go-back": "backspace",
         "map.read-again": "r",
+        "map.open-group": "space",
+        "map.filter": "slash",
+        "map.change-order": "o",
+        "map.show-code": "c",
     }
 )
 

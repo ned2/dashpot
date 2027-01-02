@@ -891,6 +891,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Move over that picture in the terminal with `dashpot map FILE:LINE` alone: the
   arrows select and open what is past an entry, `Enter` goes into one, and
   `Backspace` goes back. This is experimental too.
+- Read the code of what is selected under that map, with the lines that make the
+  link marked. `c` hides it, `Space` opens and closes a group, `/` filters by name
+  or path and says how many entries it hides, and `o` changes the order of what a
+  function uses. This is experimental too. A `[keys]` setting that gives one of
+  these keys to `app.quit` now clashes with the map's own, and is refused as any
+  clash is.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

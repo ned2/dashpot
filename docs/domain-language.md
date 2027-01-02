@@ -1111,6 +1111,12 @@ does not show and what it could not follow, so finding no use is never said as
 there being none.
 _Avoid_: unused or dead code for a Focus with no known use
 
+**Group**:
+Entries of a Function Map shown as one row with how many Symbols it holds, such as
+all tests, or the many callers in one file. A person opens and folds it. What is
+folded, or hidden by the filter, is always counted, so it is never taken for absent.
+_Avoid_: collapsed node; section, which is a side's order and not a row
+
 **Link**:
 One Symbol's use of another: it calls it, sets it, reads it, or makes a Mention of
 it. Two Symbols have at most one Link each way, of the first of these kinds that
