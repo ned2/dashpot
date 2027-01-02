@@ -393,6 +393,26 @@ def test_no_import_starts_in_a_package_with_a_directory_that_is_none(
     assert len(found.imports.notes) == 1
 
 
+def test_no_import_starts_in_a_package_with_a_project_file(checkout: Checkout) -> None:
+    root = checkout(
+        {
+            "app/pyproject.toml": "",
+            "app/__init__.py": "",
+            "app/requests.py": "",
+            "app/json.py": "",
+            "app/core.py": "import json, requests\n",
+            "app/sub/__init__.py": "",
+            "app/sub/far.py": "import requests\nfrom app import json\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"app/sub/far.py": ["app/json.py"]}
+    (passed_over, _) = found.imports.notes
+    assert passed_over.endswith(": app/requests.py")
+
+
 def test_a_library_can_have_the_name_of_a_file_imported_beside_it(
     checkout: Checkout,
 ) -> None:

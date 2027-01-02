@@ -313,6 +313,9 @@ class _Settled:
     starts: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
     # Where the packages of each name that a project installs are.
     installs: dict[str, list[Path]] = field(init=False)
+    # Packages with a ``pyproject.toml`` in them, where ruff has imports start too,
+    # whatever its settings are.
+    within: frozenset[Path] = field(init=False)
 
     def __post_init__(self) -> None:
         """Find the packages that lie beside a project's file, or in its ``src``.
@@ -320,6 +323,11 @@ class _Settled:
         Any file can import those. A package elsewhere, such as a stand-in for a
         library among the tests, only has the name of what is imported.
         """
+        self.within = frozenset(
+            one
+            for one in self.layout.packages
+            if (self.root / one / "pyproject.toml").is_file()
+        )
         self.installs = {}
         held: dict[Path, bool] = {}
         for package in sorted(self.layout.packages - {_TOP}):
@@ -385,13 +393,18 @@ class _Settled:
             if target not in layout.files:
                 self.unlisted.add(one)
                 continue
-            # Each name that could lead there. Within a package, only an import root
-            # has a name start.
+            # Each name that could have led ruff there. Within a package, only an
+            # import root has a name start, and a directory that ruff takes for one.
             whole = _dotted(target)
             names = [
                 whole[at:]
                 for at, start in enumerate(self._starts(target.parent))
-                if at < len(whole) and (start in roots or start not in layout.packages)
+                if at < len(whole)
+                and (
+                    start in roots
+                    or start not in layout.packages
+                    or start in self.within
+                )
             ]
             leads = [find(name) for name in names]
             # ruff does not say which name the file has, so one in doubt is read. It

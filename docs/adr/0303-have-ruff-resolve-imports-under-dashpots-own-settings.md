@@ -17,7 +17,8 @@ cannot know or that the project decides:
   extend. A project can leave files out that way, and a `required-version` in any
   directory stops ruff altogether.
 
-It also looks in every Import Root for every file, while Python looks for a
+It also takes any directory with a `pyproject.toml` for an Import Root, even a
+package. And it looks in every Import Root for every file, while Python looks for a
 script's neighbours only when it runs that script. Given `examples/requests.py`,
 ruff takes each `import requests` of the checkout for that file.
 
