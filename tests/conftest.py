@@ -134,6 +134,18 @@ def no_enclosing_harness_shell(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_shared_hook_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test out of the hook store of whoever runs the suite.
+
+    An exported ``DASHPOT_STATE_DIR`` takes precedence over the
+    ``XDG_STATE_HOME`` each test gets, so all of them would share the one
+    store it names. The environment reaches every process a test starts too.
+    A test that needs the variable sets it.
+    """
+    monkeypatch.delenv("DASHPOT_STATE_DIR", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def quiet_event_log(
     tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:

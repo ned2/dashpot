@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from conftest import SUITE_CHECKOUT
 from dashpot.core.state_paths import ensure_state_directory
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.work import start_issue_work
@@ -15,6 +18,25 @@ from factories import CODEX, EARLIER, dashpot_project, git, init_repository
 from helpers import present, table_lookup
 
 SESSION = "01a05099-1563-79a3-8504-e30d50949ca6"
+
+# A test, and a process it starts, that each find a hook store of the test's own.
+INHERITS_NO_STORE = """
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from dashpot.sessions.record_places import state_directory
+
+def test_inherits_no_store():
+    own = Path(os.environ["XDG_STATE_HOME"]) / "dashpot" / "runs"
+    assert state_directory() == own
+    show = "from dashpot.sessions.record_places import *; print(state_directory())"
+    child = subprocess.run(
+        [sys.executable, "-c", show], capture_output=True, text=True, check=True
+    )
+    assert child.stdout.strip() == str(own)
+"""
 
 
 @pytest.fixture(autouse=True)
@@ -137,3 +159,21 @@ def test_ensuring_the_directory_twice_keeps_one_gitignore(tmp_path: Path) -> Non
     assert first == second == tmp_path / ".dashpot" / "state"
     assert sorted(path.name for path in first.iterdir()) == [".gitignore"]
     assert (first / ".gitignore").read_text() == "*\n"
+
+
+def test_the_suite_run_with_a_state_directory_exported_hides_it_from_every_test(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    inner = tmp_path / "test_inner.py"
+    inner.write_text(INHERITS_NO_STORE)
+    monkeypatch.setenv("DASHPOT_STATE_DIR", str(tmp_path / "exported"))
+    monkeypatch.setenv("PYTHONPATH", str(SUITE_CHECKOUT / "tests"))
+    # This suite's own configuration and fixtures, over the test above alone.
+    command = [sys.executable, "-m", "pytest", "-q", "-p", "conftest", "-n", "0"]
+    # Its own temporary tree, since pytest keeps only the last three it made.
+    command += ["--basetemp", str(tmp_path / "inner")]
+    command += ["-c", str(SUITE_CHECKOUT / "pyproject.toml"), str(inner)]
+
+    run = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+
+    assert run.returncode == pytest.ExitCode.OK, run.stdout + run.stderr
