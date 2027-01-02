@@ -857,9 +857,9 @@ on blocking the Worktree until about a minute after the last review closes.
 
 ## Map the calls of a function
 
-`dashpot map` shows which functions call one, and which it calls. It is
-experimental: it reads Python only, looks for calls only, can only print them,
-and may change in any release.
+`dashpot map` shows what in a checkout uses a function, class or value, and what
+it uses. It is experimental: it reads Python only, and the command, its text and
+its JSON may change in any release.
 It works in any Git checkout, configured for Dashpot or not.
 
 It needs [ty](https://docs.astral.sh/ty/) on `PATH`, which Dashpot does not
@@ -869,7 +869,7 @@ install:
 uv tool install ty
 ```
 
-Name a file and any line inside the function or class:
+Name a file and any line of the function, class or value:
 
 ```sh
 dashpot map src/app.py:42 --print
@@ -877,28 +877,68 @@ dashpot map src/app.py:42 --print
 
 ```text
 load_order  src/app.py:40
+decorated with @traced
 
 called by (2)
-  main  src/app.py:88
+  main  src/app.py:88; also 90
   test_an_order_is_loaded  tests/test_app.py:12, 19
+possibly used by (1)
+  retry  src/retry.py:31
+Where a use is only possible, ty cannot tell.
 
 calls (1)
   read_rows  src/rows.py:7
+reads (1)
+  LIMIT  src/rows.py:3
 
 3 calls of libraries, or of files that the Code Map does not read
 1 call that could not be followed
 
-Only calls were checked, and only those that ty can tell.
-Not looked for: uses as a value or a decorator, calls where the type is unknown, and calls that the language itself makes.
+Not shown:
+  uses that never write its name, as a framework's or a decorator's
+  imports of it, and lists or statements that only name it, as an export does
 ```
 
-Under `called by`, each line number is a call. Under `calls`, it is where the
-function is defined, and they are in the order they are first called. So
-`ty found no calls of it` does not mean that a function is unused: it can be
-passed along, used as a decorator, called where its type is unknown, or called by
-Python itself, as `with` calls `__enter__`. A call in a decorator, a default value
-or an annotation counts for the code around the function, which is shown as
-`<module>` at the top level of a file.
+What uses it is listed by what is done with it: `called by`; `set by` and
+`read by`, for a constant, a field or a property; and `named by`, where a
+function or class is passed along, kept or used as a type without being called.
+Each user is listed once, under the first of these that it does. Its line
+numbers are where it does that, and any after `also` are where it uses it in
+another way. What the function uses is listed the same way, by where each is
+defined and in the order they are first used. A class that it only names as a
+type is left out there.
+
+A language server says nothing of a use where it does not know the type, as in
+`order.load()` for an `order` without an annotation, or where it takes the code
+to be unreachable. So every file is searched for the name, and ty is asked about
+each place. One that it cannot explain is listed under `possibly used by`, or
+after `possibly` beside the other lines of the same user. Many of those are of
+something else with the same name.
+
+`ty found no use of it` is said where nothing is known to use it. Whether it is
+unused depends on the rest of what is printed:
+
+- what may use it, under `possibly used by`;
+- what it overrides in a base class, and what overrides it in subclasses. A call
+  through the base class is listed for the base class's method, and not for the
+  one that overrides it. So is a call through a `Protocol`, which no line here
+  names where the class does not list it as a base;
+- `Python itself may call it`, for a name such as `__enter__`;
+- files that could not be read, and what Git or ty said was wrong; and
+- what is `Not shown`. In Python, an import line, `__all__`, and a `global` or
+  `nonlocal` statement name it and are not counted, so a function that is only
+  exported again has no use here. A use that never writes the name, as by
+  `getattr` or a framework, cannot be found.
+
+A call in a decorator, a default value, an annotation or a class's list of bases
+counts for the code around the function or class, which is shown as `<module>` at
+the top level of a file. What is only named there counts for the function or class
+itself.
+
+`--json` prints the same as one JSON document in place of the text. Its
+`checked` says which kinds of link were looked for (`linkKinds`), what is not
+shown (`notSought`), and what got in the way; `notListed` counts what the Focus
+uses and no link tells of.
 
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
 are not UTF-8. A file that cannot be opened is named, and where Git cannot look in

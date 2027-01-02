@@ -1,4 +1,4 @@
-"""Python's files, its language server, and how that is set up."""
+"""Python's files and tests, its language server, and how that is set up."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import override
 
 from ..language import Language, ServerProgram, Source
 from .source import read_source
+from .tests_setting import configured_tests, is_test_path
 
 
 class Python(Language):
@@ -19,8 +20,13 @@ class Python(Language):
     document_kind = "python"
 
     @override
-    def read(self, root: Path, path: Path) -> Source:
-        return read_source(root, path)
+    def read(self, root: Path, path: Path, *, in_tests: bool = False) -> Source:
+        return read_source(root, path, in_tests=in_tests)
+
+    @override
+    def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
+        named = {path for path in files if is_test_path(path)}
+        return configured_tests(root, files) | named
 
     @override
     def settings(self, directories: Collection[Path]) -> Mapping[str, object]:

@@ -1093,8 +1093,9 @@ _Avoid_: call graph for the whole; calls are one part of it. The list of
 Dashpot's own modules is the module index, not a Code Map
 
 **Symbol**:
-One named function, method, property or class of a checkout's code, or the code
-of a file that is in none of them. The functions that get, set and delete one
+One named function, method, property, class or value of a checkout's code, or the
+code of a file that is in none of them. A value is a constant, at the top level of
+a file, or a field, of a class or its objects. The functions that get, set and delete one
 property are one Symbol.
 _Avoid_: definition or node; a Symbol is not its place in a picture
 
@@ -1104,10 +1105,34 @@ that was given.
 _Avoid_: selection; keyboard focus, which a pane or control has
 
 **Function Map**:
-One Focus with the Symbols that call it and those it calls. It names what it did
-not look for and what it could not follow, so finding no caller is never said as
+One Focus with the Links in and out of it, and its Overrides. It names what it
+does not show and what it could not follow, so finding no use is never said as
 there being none.
-_Avoid_: unused or dead code for a Focus with no known caller
+_Avoid_: unused or dead code for a Focus with no known use
+
+**Link**:
+One Symbol's use of another: it calls it, sets it, reads it, or makes a Mention of
+it. Two Symbols have at most one Link each way, of the first of these kinds that
+applies.
+_Avoid_: edge, dependency
+
+**Mention**:
+A Link that names a function or class without calling it, as where one is passed
+along, kept in a table or used as a type. An import, or a list of exported names,
+is not one.
+_Avoid_: reference, which for a language server is any place with a name
+
+**Possible Use**:
+A place that has the Focus's name where the language server cannot tell what the
+name stands for. It is shown as only possible, never as a use that was found and
+never left out
+([ADR 0302](adr/0302-ask-about-every-place-that-has-a-symbols-name.md)).
+_Avoid_: unresolved call, which is one the Focus makes
+
+**Override**:
+A method or field that takes the place of one with its name in a base class. A use
+through the base class is a Link of the base class's own.
+_Avoid_: implementation
 
 ## Source queries
 

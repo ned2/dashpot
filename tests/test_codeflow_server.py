@@ -80,6 +80,9 @@ settings = ask("a", "workspace/configuration", {"items": [{"section": "ty"}, {}]
 other = ask("b", "client/registerCapability", {})
 asked = waiting.pop() if waiting else receive()
 send(method="window/logMessage", params={})
+if mode == "complains":
+    for grade, said in enumerate(["broken\\n", "odd", "only news", "broken"]):
+        send(method="window/showMessage", params={"type": [1, 2, 3, 1][grade], "message": said})
 send(id=-1, result="an answer to something else")
 place = {"line": 0, "character": 0}
 span = {"start": place, "end": place}
@@ -260,3 +263,15 @@ def test_a_missing_program_is_told_of_with_how_to_install_it(
         match="fake is not on PATH; install it with `uv tool install fake`",
     ):
         find_server(WANTED, [])
+
+
+def test_what_a_server_says_is_wrong_is_kept_once_and_its_news_is_not(
+    tmp_path: Path, pids: Path
+) -> None:
+    with started(tmp_path, "complains") as server:
+        server.definitions(tmp_path / "code.py", Position(line=0, character=0))
+
+        assert server.complaints == ("broken", "odd")
+        # It did not say that it can tell what builds on a class.
+        assert not server.knows_subclasses
+    assert_nothing_is_left(pids)

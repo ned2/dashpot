@@ -8,8 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from dashpot.codeflow.language import name_place
 from dashpot.codeflow.model import CodeMapError
 from dashpot.codeflow.python.source import read_source
+from dashpot.codeflow.python.tests_setting import configured_tests
 
 CODE = '''\
 import functools
@@ -218,3 +220,129 @@ def test_a_files_own_warnings_are_not_shown(tmp_path: Path) -> None:
         source = read_source(tmp_path, path)
 
     assert [one.name for one in source.symbols] == ["run"]
+
+
+def test_each_value_of_a_file_a_class_and_an_object_is_a_symbol(
+    tmp_path: Path,
+) -> None:
+    text = (
+        "LIMIT: int = 3\n"
+        "A, (B, *C) = 1, (2, 3)\n"
+        "type Name = str\n"
+        "for each in C: pass\n"
+        "class Box:\n"
+        "    size = 1\n"
+        "    def fill(self, other):\n"
+        "        self.size = self.held = LIMIT\n"
+        "        other.none = local = 2\n"
+        "        with open() as self.file: self.count += 1\n"
+        "        for self.at, _ in []: pass\n"
+        "        def inner():\n"
+        "            self.deep = 1\n"
+        "    @staticmethod\n"
+        "    def make(self):\n"
+        "        self.not_one = 1\n"
+    )
+    source = read_source(tmp_path, written(tmp_path, text))
+
+    values = [(one.name, one.kind) for one in source.symbols if one.is_value]
+    assert values == [
+        ("LIMIT", "constant"),
+        ("A", "constant"),
+        ("B", "constant"),
+        ("C", "constant"),
+        ("Name", "constant"),
+        ("Box.size", "field"),
+        ("Box.held", "field"),
+        ("Box.file", "field"),
+        ("Box.at", "field"),
+        ("Box.deep", "field"),
+    ]
+    # ``self.size`` in a method sets the field that the class declares.
+    size = next(one for one in source.symbols if one.name == "Box.size")
+    assert source.set_on_self[8, 13] == size
+
+
+def test_a_functions_own_names_are_no_use_of_the_files(tmp_path: Path) -> None:
+    text = (
+        "item = 1\n"
+        "def own(given):\n"
+        "    item = given\n"
+        "    return [item for each in given]\n"
+        "def shared():\n"
+        "    global item\n"
+        "    item = 2\n"
+        "class Box:\n"
+        "    item = item\n"
+        "    def get(self): return item\n"
+    )
+    source = read_source(tmp_path, written(tmp_path, text))
+
+    users = {
+        line: by.name
+        for (line, column), by in sorted(source.named.items())
+        if source.lines[line - 1][column:].startswith("item")
+    }
+    assert users == {1: "<module>", 7: "shared", 9: "Box", 10: "Box.get"}
+
+
+def test_a_class_says_what_it_builds_on_and_a_method_what_it_claims(
+    tmp_path: Path,
+) -> None:
+    text = (
+        "class Box(base.One[int], Two, key=3, *more()):\n"
+        "    @typing.override\n"
+        "    def go(self): pass\n"
+        "    def __own(self): pass\n"
+        "    def __len__(self): pass\n"
+    )
+    source = read_source(tmp_path, written(tmp_path, text))
+    box, go, own, length = source.symbols
+    assert source.bases[name_place(box)] == ((1, 15), (1, 25))
+    assert source.claims_override == {name_place(go)}
+    assert source.private == {name_place(own)}
+    assert source.used_unseen == {name_place(length): "Python itself may call it"}
+    assert source.decorated[name_place(go)] == ("@typing.override",)
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "is_read"),
+    [
+        ("pyproject.toml", '[tool.pytest.ini_options]\ntestpaths = ["checks"]\n', True),
+        ("pyproject.toml", '[tool.pytest]\ntestpaths = ["./checks/"]\n', True),
+        ("pytest.toml", '[pytest]\ntestpaths = ["che*"]\n', True),
+        (
+            "pytest.ini",
+            "[pytest]\naddopts = %x\ntestpaths =\n    other\n    checks\n",
+            True,
+        ),
+        ("setup.cfg", "[tool:pytest]\ntestpaths = checks\n", True),
+        # Most of what these name is not tests, or they cannot be read.
+        ("tox.ini", "[pytest]\ntestpaths = src .\n", False),
+        ("pyproject.toml", "[tool.pytest\n", False),
+        ("pyproject.toml", "[tool.pytest]\ntestpaths = 3\n", False),
+        ("pyproject.toml", "a = " + "1" * 5000, False),
+        ("pyproject.toml", "a = " + "[" * 5000, False),
+    ],
+)
+def test_the_pytest_settings_say_where_tests_are(
+    tmp_path: Path, name: str, text: str, is_read: bool
+) -> None:
+    (tmp_path / name).write_text(text)
+    helper = Path("checks/helper.py")
+    tests = {helper, Path("checks/test_a.py"), Path("checks/deep/test_b.py")}
+    code = {Path(f"src/{one}.py") for one in "abcd"} | {Path("src/test_e.py")}
+
+    assert configured_tests(tmp_path, tests | code) == (tests if is_read else set())
+
+
+def test_only_the_settings_pytest_would_read_are_used(tmp_path: Path) -> None:
+    files = {Path(f"checks/test_{one}.py") for one in "ab"} | {Path("checks/c.py")}
+    code = {Path("code/x.py"), Path("code/test_x.py")}
+    (tmp_path / "pyproject.toml").write_text('[tool.pytest]\ntestpaths = ["c*"]\n')
+    # Each directory a pattern matches is judged by itself.
+    assert configured_tests(tmp_path, files | code) == files
+    (tmp_path / "tox.ini").write_text("[pytest]\ntestpaths = other\n")
+    assert configured_tests(tmp_path, files | code) == files
+    (tmp_path / "pytest.ini").write_text("")
+    assert not configured_tests(tmp_path, files | code)

@@ -14,6 +14,9 @@ contract, with the command whose ``--json`` prints each:
 - each Runtime Event line, ``events``;
 - the Event Log removal, ``events remove``.
 
+The Function Map, ``map``, is pinned here too, though its shape is experimental
+and outside that contract (ADR 0270).
+
 The Cleanup preview and report that ``worktree remove`` and ``branch delete``
 print are pinned beside the Cleanup they describe, in ``test_cleanup.py``.
 """
@@ -21,9 +24,11 @@ print are pinned beside the Cleanup they describe, in ``test_cleanup.py``.
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+from dashpot.codeflow.model import Checked, FunctionMap, Link, Symbol
 from dashpot.core.assigned_worker import AssignedWorker
 from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.event_log_files import EventLogFileRemoval, EventLogRemoval
@@ -43,6 +48,7 @@ from dashpot.repository.worktrees.removability import WorktreeRemovability
 from dashpot.serialization import (
     codex_preflight_document,
     event_log_removal_document,
+    function_map_document,
     issue_document,
     list_page_document,
     removability_document,
@@ -722,3 +728,68 @@ def test_pull_request_history_serializes_each_lifecycle_without_collapsing_merge
         ("merged", False),
     ]
     assert all(set(record) == PULL_REQUEST_KEYS for record in records)
+
+
+SYMBOL_KEYS = {
+    "name",
+    "kind",
+    "path",
+    "firstLine",
+    "lastLine",
+    "nameLine",
+    "inTests",
+}
+
+
+def test_the_function_map_document_pins_every_nested_shape() -> None:
+    def symbol(name: str) -> Symbol:
+        return Symbol(name, "method", Path(f"src/{name}.py"), 1, 3, 2, 4)
+
+    focus, other = symbol("focus"), symbol("other")
+    link = Link("calls", other, focus, (1,), other_lines=(2,), possible_lines=(3,))
+    document = function_map_document(
+        FunctionMap(
+            focus,
+            Checked("ty"),
+            incoming=(link,),
+            outgoing=(replace(link, source=focus, target=other),),
+            overrides=(other,),
+            overridden_by=(other,),
+        )
+    )
+
+    assert set(document) == {
+        "focus",
+        "decorators",
+        "incoming",
+        "outgoing",
+        "overrides",
+        "overridesOutside",
+        "overriddenBy",
+        "runUnseen",
+        "notListed",
+        "checked",
+    }
+    assert document["runUnseen"] is None
+    assert set(document["focus"]) == SYMBOL_KEYS
+    for way in ("incoming", "outgoing"):
+        (one,) = document[way]
+        assert set(one) == {"kind", "symbol", "lines", "otherLines", "possibleLines"}
+        assert set(one["symbol"]) == SYMBOL_KEYS
+        assert one["symbol"]["name"] == "other"
+    for way in ("overrides", "overriddenBy"):
+        assert set(document[way][0]) == SYMBOL_KEYS
+    assert set(document["notListed"]) == {
+        "outsideCalls",
+        "within",
+        "unresolvedCalls",
+        "unresolvedNames",
+    }
+    assert set(document["checked"]) == {
+        "server",
+        "linkKinds",
+        "notSought",
+        "serverComplaints",
+        "listingWarnings",
+        "unreadFiles",
+    }

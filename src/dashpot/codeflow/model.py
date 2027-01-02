@@ -21,14 +21,20 @@ SymbolKind = Literal[
 # be the target, where the language server cannot tell.
 LinkKind = Literal["calls", "writes", "reads", "mentions", "possible"]
 
-# What a Function Map did not look for, and so cannot say there is none of:
+# What a Function Map does not show, and so cannot say there is none of:
 # - ``unnamed``: a use that never writes the name, as by a framework.
+# - ``declarations``: an import, a list of exported names, or a statement that
+#   only says which variable a name is. Each names the Focus and uses it nowhere.
+# - ``by-shape``: a use through a class that the Focus's own class fits without
+#   naming it as one it builds on. It is a use of that class's own.
 # - ``keywords``: a field given or matched by name, as in ``make(size=1)``, where
 #   what is called is not known.
 # - ``outside-bases``: a use through a class outside the checkout that the Focus's
-#   own class builds on, which may have a method of the same name.
-# - ``overriding``: the methods that replace the Focus, which this server cannot tell.
-NotSought = Literal["unnamed", "keywords", "outside-bases", "overriding"]
+#   own class builds on, which may have one of the same name.
+# - ``overriding``: what in subclasses replaces the Focus, which this server cannot tell.
+NotSought = Literal[
+    "unnamed", "declarations", "by-shape", "keywords", "outside-bases", "overriding"
+]
 
 
 class CodeMapError(DashpotError):
@@ -112,12 +118,12 @@ class FunctionMap:
     outgoing: tuple[Link, ...] = ()
     # What decorates the Focus, as written, on one line each.
     decorators: tuple[str, ...] = ()
-    # The nearest method of each base class that the Focus replaces. A call
-    # through a base class is a link of that method, and not of the Focus.
+    # The nearest method or field of each base class that the Focus replaces. A
+    # use through a base class is a link of that one, and not of the Focus.
     overrides: tuple[Symbol, ...] = ()
     # Whether the code says that the Focus replaces a method that was not found.
     overrides_outside: bool = False
-    # The nearest method down each line of subclasses that replaces the Focus.
+    # The nearest method or field down each line of subclasses that replaces it.
     overridden_by: tuple[Symbol, ...] = ()
     # How the language itself may use the Focus, which no search can find.
     run_unseen: str | None = None
@@ -128,6 +134,8 @@ class FunctionMap:
     within: int = 0
     # How many calls it makes whose target the server could not say.
     unresolved: int = 0
+    # How many names it reads or sets that the server could not say the meaning of.
+    unresolved_names: int = 0
     # Files that could not be opened, and any that has the Focus's name in its
     # text, or that the Focus uses, and could not be parsed.
     unread: tuple[Path, ...] = ()

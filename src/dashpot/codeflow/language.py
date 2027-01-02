@@ -17,6 +17,10 @@ from .model import Symbol
 
 # A name's place: its 1-based line and 0-based character offset.
 type Place = tuple[int, int]
+# From one place up to, and not with, another.
+type Span = tuple[Place, Place]
+
+_NO_PLACES: frozenset[Place] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,10 +40,41 @@ class Source:
     # The functions that together are one symbol, as a property's or the
     # overloads of one function are, by where the first one's name is.
     joined: Mapping[Place, tuple[Symbol, ...]] = field(default_factory=dict)
+    # Each name that is read or set and not called, with the innermost symbol it
+    # is written in. A name that is only ever a function's own is left out.
+    named: Mapping[Place, Symbol] = field(default_factory=dict)
+    # Those of them that are the whole of an argument or of a default.
+    passed: frozenset[Place] = _NO_PLACES
+    # Where a name is given a value or deleted, one in ``Point(x=1)`` included.
+    stored: frozenset[Place] = _NO_PLACES
+    # Every place of each name, called ones included: bare, and after a dot.
+    bare: Mapping[str, frozenset[Place]] = field(default_factory=dict)
+    dotted: Mapping[str, frozenset[Place]] = field(default_factory=dict)
+    # What the file calls each thing it imports by another name than its own.
+    renamed: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # Code that only says where names come from or are given out, which is no use
+    # of them, and in it each name that an import gives.
+    declaring: tuple[Span, ...] = ()
+    imported: tuple[Span, ...] = ()
+    # Each place that sets a field through the object, by where the field's name
+    # is and by where the object's is, since a server may give either.
+    set_on_self: Mapping[Place, Symbol] = field(default_factory=dict)
+    # The statement that sets each constant and field, by where its name is.
+    statements: Mapping[Place, Span] = field(default_factory=dict)
+    # What decorates a symbol as written, by where the name of each part is.
+    decorated: Mapping[Place, tuple[str, ...]] = field(default_factory=dict)
+    # Where a class names each of its bases, in order, by where its name is.
+    bases: Mapping[Place, tuple[Place, ...]] = field(default_factory=dict)
+    # Names that their class keeps to itself, so that nothing replaces them.
+    private: frozenset[Place] = _NO_PLACES
+    # Those the code itself says replace a base class's.
+    claims_override: frozenset[Place] = _NO_PLACES
+    # How the language itself uses a name, where it may with no use to be found.
+    used_unseen: Mapping[Place, str] = field(default_factory=dict)
 
     def parts(self, symbol: Symbol) -> tuple[Symbol, ...]:
         """The functions that are one symbol, or any other symbol by itself."""
-        return self.joined.get((symbol.name_line, symbol.column), (symbol,))
+        return self.joined.get(name_place(symbol), (symbol,))
 
     def enclosing(self, line: int) -> Symbol:
         """The innermost function or class around a line, else the file itself.
@@ -49,21 +84,49 @@ class Source:
         around = [
             (part.first_line, symbol)
             for symbol in self.symbols
+            if symbol.kind not in ("constant", "field")
             for part in self.parts(symbol)
             if part.first_line <= line <= part.last_line
         ]
         return max(around, key=lambda one: one[0])[1] if around else self.module
 
+    def symbol_at(self, line: int) -> Symbol:
+        """The constant or field whose statement is on a line, else ``enclosing``.
+
+        A field that a method sets is not what its line is of: the method is.
+        """
+        around = self.enclosing(line)
+        if around.kind in ("module", "class"):
+            for symbol in self.symbols:
+                if (
+                    symbol.kind in ("constant", "field")
+                    and symbol.first_line <= line <= symbol.last_line
+                ):
+                    return symbol
+        return around
+
     def defined_at(self, place: Place) -> Symbol | None:
-        """The symbol whose name is at a place."""
+        """The symbol whose name is at a place, or a field that is set there."""
         for symbol in self.symbols:
             for part in self.parts(symbol):
-                if (part.name_line, part.column) == place:
+                if name_place(part) == place:
                     return symbol
-        return None
+        return self.set_on_self.get(place)
+
+    def user_at(self, place: Place) -> Symbol:
+        """The symbol a use belongs to: what runs a call, or is around a name."""
+        return self.called.get(place) or self.enclosing(place[0])
 
     def holds(self, symbol: Symbol, other: Symbol) -> bool:
-        """Whether a symbol of this file is another one, or is defined inside it."""
+        """Whether a symbol of this file is another one, or is defined inside it.
+
+        A field is inside its class, wherever a method sets it.
+        """
+        if other.kind == "field":
+            owner = self.class_of(other)
+            return other == symbol or (owner is not None and self.holds(symbol, owner))
+        if symbol.kind in ("constant", "field"):
+            return other == symbol
         # The file itself is in none of its symbols, though one can start where
         # it does.
         return other.kind != "module" and any(
@@ -71,15 +134,60 @@ class Source:
             for part in self.parts(symbol)
         )
 
+    def class_of(self, symbol: Symbol) -> Symbol | None:
+        """The class a method or field is of, or None for any other symbol."""
+        owner = symbol.name.rpartition(".")[0]
+        around = [
+            one
+            for one in self.symbols
+            if one.kind == "class"
+            and one.name == owner
+            and one.first_line <= symbol.name_line <= one.last_line
+        ]
+        return around[-1] if around else None
+
+    def member(self, owner: Symbol, name: str) -> Symbol | None:
+        """What a class itself has by a name: the last, where it has several."""
+        found = [
+            one
+            for one in self.symbols
+            if one.own_name == name and self.class_of(one) == owner
+        ]
+        return found[-1] if found else None
+
     def calls_of(self, symbol: Symbol) -> frozenset[Place]:
         """Each name called by the code of a symbol, and of those inside it."""
-        return frozenset(
-            place for place, by in self.called.items() if self.holds(symbol, by)
-        )
+        return self._of(symbol, self.called)
+
+    def names_of(self, symbol: Symbol) -> frozenset[Place]:
+        """Each name that code reads or sets and does not call."""
+        return self._of(symbol, self.named)
 
     def nameless_calls_of(self, symbol: Symbol) -> int:
         """How many calls that code makes of something that has no name."""
-        return sum(self.holds(symbol, by) for by in self.nameless.values())
+        return len(self._of(symbol, self.nameless))
+
+    def _of(self, symbol: Symbol, uses: Mapping[Place, Symbol]) -> frozenset[Place]:
+        statement = self.statements.get(name_place(symbol))
+        return frozenset(
+            place
+            for place, by in uses.items()
+            if (
+                self.holds(symbol, by)
+                if statement is None
+                else statement[0] <= place < statement[1]
+            )
+        )
+
+
+def name_place(symbol: Symbol) -> Place:
+    """Where the name of a symbol is."""
+    return symbol.name_line, symbol.column
+
+
+def is_in(spans: Collection[Span], place: Place) -> bool:
+    """Whether a place is in any of some spans."""
+    return any(start <= place < end for start, end in spans)
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,8 +209,12 @@ class Language(ABC):
     document_kind: str
 
     @abstractmethod
-    def read(self, root: Path, path: Path) -> Source:
+    def read(self, root: Path, path: Path, *, in_tests: bool = False) -> Source:
         """Read one file of the checkout; ``path`` is relative to its root."""
+
+    @abstractmethod
+    def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
+        """Which files are tests, by their names or by the project's settings."""
 
     def settings(self, directories: Collection[Path]) -> Mapping[str, object]:
         """What to tell the server when it asks how it is set up, by section.

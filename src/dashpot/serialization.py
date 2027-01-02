@@ -5,7 +5,9 @@ The key set of every ``--json`` document is a stable, first-release contract
 is present, keys are camelCase, an unknown value is an explicit ``null``
 rather than an omitted key, and a shape change is a compatibility change.
 Pydantic's dump is the mechanism, never the authority: ``tests/test_serialization.py``
-pins each command's key set independently of the models' defaults.
+pins each command's key set independently of the models' defaults. The one
+document outside the contract is that of ``dashpot map``, which is experimental
+(ADR 0270).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from pydantic import BaseModel
 # Every command that prints JSON loads this module, and one command's document
 # must not bring in the modules behind the others' (ADR 0190).
 if TYPE_CHECKING:
+    from .codeflow.model import FunctionMap
     from .core.event_log_files import EventLogRemoval
     from .core.issue_profile import IssueProfile
     from .core.model import WorkspaceSnapshot
@@ -100,3 +103,10 @@ def cleanup_preview_document(preview: CleanupPreview) -> dict[str, Any]:
 def cleanup_report_document(report: CleanupReport) -> dict[str, Any]:
     """The document of a performed Cleanup command: each target's outcome."""
     return _document(report)
+
+
+def function_map_document(found: FunctionMap) -> dict[str, Any]:
+    """The ``dashpot map --json`` document, whose shape is experimental."""
+    from .codeflow.document import FunctionMapDocument
+
+    return _document(FunctionMapDocument.of(found))

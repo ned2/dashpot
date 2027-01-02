@@ -68,10 +68,26 @@ class OutgoingCall(ServerValue):
     from_ranges: list[Range]
 
 
+class TypeHierarchyItem(ServerValue):
+    """A class a server can say what builds on."""
+
+    uri: str
+    # Where its name is.
+    selection_range: Range
+
+
+class Said(ServerValue):
+    """What a server has its client show to a person; a lower type is graver."""
+
+    type: int
+    message: str
+
+
 class Capabilities(ServerValue):
     """What a server can do; a provider is ``true`` or its own options."""
 
     call_hierarchy_provider: object = None
+    type_hierarchy_provider: object = None
 
 
 class Initialized(ServerValue):
@@ -92,10 +108,14 @@ class SettingsRequest(ServerValue):
     items: list[SettingsItem]
 
 
+# The ``type`` of a warning; an error's is lower.
+WARNING = 2
+
 MESSAGE = TypeAdapter(dict[str, object])
 INITIALIZED = TypeAdapter(Initialized)
 # A server answers null, not an empty list, where it finds nothing.
 ITEMS = TypeAdapter(list[CallHierarchyItem] | None)
 INCOMING = TypeAdapter(list[IncomingCall] | None)
 OUTGOING = TypeAdapter(list[OutgoingCall] | None)
+TYPES = TypeAdapter(list[TypeHierarchyItem] | None)
 LOCATIONS = TypeAdapter(list[Location] | Location | None)
