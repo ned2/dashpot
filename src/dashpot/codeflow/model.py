@@ -70,4 +70,4 @@ class FunctionMap:
     # calls into, and could not be parsed.
     unread: tuple[Path, ...] = ()
     # What Git said beside its list of files, which may then lack some.
-    listing_warning: str = ""
+    listing_warnings: tuple[str, ...] = ()

@@ -16,7 +16,8 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..core.commands import nonzero_exit_fails, recording_command
-from ..core.git import Git, GitError, last_stderr_line
+from ..core.git import Git, GitError
+from ..core.urls import without_credentials
 from .language import Language, Place, Source
 from .languages import language_of
 from .lsp import LanguageServer, from_server, path_of, to_server
@@ -60,7 +61,7 @@ def map_function(
     return replace(
         found,
         unread=tuple(sorted({*found.unread, *listed.unread})),
-        listing_warning=listed.warning,
+        listing_warnings=listed.warnings,
     )
 
 
@@ -71,8 +72,9 @@ class SourceFiles:
     files: frozenset[Path]
     # Listed, but not to be opened.
     unread: frozenset[Path]
-    # What Git said beside its list, as where it could not look in a directory.
-    warning: str
+    # What Git said beside its list: a line for each directory it could not look
+    # in, for one.
+    warnings: tuple[str, ...]
 
 
 def source_files(root: Path, language: Language, timeout: float) -> SourceFiles:
@@ -90,9 +92,9 @@ def source_files(root: Path, language: Language, timeout: float) -> SourceFiles:
         readable = _is_readable(root / name)
         if readable is not None:
             (files if readable else unread).add(Path(name))
-    return SourceFiles(
-        frozenset(files), frozenset(unread), last_stderr_line(listed.stderr)
-    )
+    said = without_credentials(listed.stderr).splitlines()
+    warnings = tuple(line.strip() for line in said if line.strip())
+    return SourceFiles(frozenset(files), frozenset(unread), warnings)
 
 
 def _is_readable(path: Path) -> bool | None:

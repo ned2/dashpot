@@ -11,7 +11,6 @@ from cyclopts import Parameter, validators
 
 from ..codeflow.calls import map_function
 from ..codeflow.model import CodeMapError, FunctionMap
-from ..core.errors import failure_text
 from ..core.git import Git
 from ..core.text import counted
 from ..core.working_directory import current_directory
@@ -99,7 +98,7 @@ def split_place(place: str) -> tuple[Path, int]:
     except (FileNotFoundError, NotADirectoryError):
         found = False
     except OSError as exc:
-        raise CodeMapError(f"cannot read {name}: {failure_text(exc)}") from exc
+        raise CodeMapError(f"cannot read {name}: {exc.strerror}") from exc
     if not found:
         raise CodeMapError(f"no such file: {name}")
     return file, int(number)
@@ -135,7 +134,7 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
         or found.outside
         or found.unresolved
         or found.unread
-        or found.listing_warning
+        or found.listing_warnings
     ):
         yield ""
     if found.within:
@@ -149,8 +148,8 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
         yield f"{counted(found.unresolved, 'call')} that could not be followed"
     for path in found.unread:
         yield f"could not be read: {path.as_posix()}"
-    if found.listing_warning:
-        yield f"git may not have listed every file: {found.listing_warning}"
+    for warning in found.listing_warnings:
+        yield f"git said while listing the files: {warning}"
     yield ""
     yield f"Only calls were checked, and only those that {found.server} can tell."
     if focus.kind == "property":

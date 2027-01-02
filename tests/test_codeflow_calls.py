@@ -449,18 +449,26 @@ def test_a_tracked_file_that_cannot_be_opened_is_named(
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root lists any directory")
-def test_a_directory_git_cannot_look_in_is_told_of(
+def test_each_directory_git_cannot_look_in_is_told_of(
     checkout: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (checkout / "tests").chmod(0)
+    closed = [checkout / "tests", checkout / "more"]
+    closed[1].mkdir()
+    for directory in closed:
+        directory.chmod(0)
     try:
         assert main(["map", f"{checkout}/src/lib.py:6", "--print"]) == 0
+        assert main(["map", f"{checkout}/tests/test_app.py:4", "--print"]) == 2
     finally:
-        (checkout / "tests").chmod(0o755)
+        for directory in closed:
+            directory.chmod(0o755)
 
-    shown = capsys.readouterr().out
-    assert "git may not have listed every file: " in shown
-    assert "tests/" in shown
+    shown = capsys.readouterr()
+    told = [line for line in shown.out.splitlines() if line.startswith("git said ")]
+    assert len(told) == 2
+    # Git reads a directory in no fixed order.
+    assert all(any(f"{one.name}/" in line for line in told) for one in closed)
+    assert shown.err.endswith("tests/test_app.py: Permission denied\n")
 
 
 def test_gits_own_reason_is_given_where_it_cannot_list_the_files(
