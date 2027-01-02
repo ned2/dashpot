@@ -1046,6 +1046,7 @@ def test_a_directory_is_drawn_with_its_lines(
         (["--print", "--draw"], "--print and --draw cannot be given together"),
         (["--size", "9", "9"], "--size is for --draw"),
         (["docs", "--draw"], "reads no file in docs"),
+        (["--goto"], "--goto needs a place, as FILE:LINE"),
         (["gone", "--draw"], "gone names no line; give it as FILE:LINE"),
         (["x" * 300, "--draw"], "names no line"),
     ],

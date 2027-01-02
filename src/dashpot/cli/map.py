@@ -106,6 +106,8 @@ def map_code(
         raise CodeMapError("--size is for --draw")
     directory = named_directory(place)
     if directory is not None:
+        if goto_:
+            raise CodeMapError("--goto needs a place, as FILE:LINE")
         if not draw_:
             way = "use" if given else "add"
             raise CodeMapError(f"imports can only be drawn so far; {way} --draw")
