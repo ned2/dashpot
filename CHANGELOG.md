@@ -884,6 +884,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   which you install yourself, and never runs one that is inside the Repository's
   Worktrees.
   It is experimental, and may change in any release.
+- See the same as a picture with `dashpot map FILE:LINE --draw`, with callers on
+  the left and what the function uses on the right. It fits the terminal, or the
+  `--size` you give. This is experimental too.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

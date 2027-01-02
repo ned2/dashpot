@@ -1006,7 +1006,7 @@ def test_the_json_document_holds_the_whole_map(
 @pytest.mark.parametrize(
     ("options", "said"),
     [
-        ([], "add --print or --json"),
+        ([], "add --print, --draw or --json"),
         (["--print", "--json"], "--print and --json cannot be given together"),
     ],
 )

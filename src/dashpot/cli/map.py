@@ -35,7 +35,23 @@ def map_code(
             help="print the links as text",
         ),
     ] = False,
+    draw_: Annotated[
+        bool,
+        Parameter(
+            name="--draw",
+            show_default=False,
+            help="print the map as a picture, callers left and callees right",
+        ),
+    ] = False,
     json_output: JsonOutput = False,
+    size: Annotated[
+        tuple[int, int] | None,
+        Parameter(
+            validator=validators.Number(gte=1),
+            help="WIDTH HEIGHT that --draw fits its picture to, where it can; "
+            "by default the terminal's, or 120 40 without one",
+        ),
+    ] = None,
     timeout: Annotated[
         float,
         Parameter(
@@ -49,12 +65,16 @@ def map_code(
     Experimental: it may change in any release. It reads Python, with a ty that
     is installed outside the checkout.
     """
-    if print_ == json_output:
+    ways = {"--print": print_, "--draw": draw_, "--json": json_output}
+    given = [name for name, is_given in ways.items() if is_given]
+    if not given:
         raise CodeMapError(
-            "--print and --json cannot be given together"
-            if print_
-            else "the Code Map can only be printed so far; add --print or --json"
+            "the Code Map can only be printed so far; add --print, --draw or --json"
         )
+    if len(given) > 1:
+        raise CodeMapError(f"{' and '.join(given)} cannot be given together")
+    if size is not None and not draw_:
+        raise CodeMapError("--size is for --draw")
     file, line = split_place(place)
     root = enclosing_worktree(file.parent, Git(file.parent, timeout))
     if root is None:
@@ -74,6 +94,10 @@ def map_code(
         from ..serialization import function_map_document, render_json
 
         print(render_json(function_map_document(found)))
+    elif draw_:
+        from .map_picture import drawn_lines
+
+        print_lines(drawn_lines(found, size))
     else:
         print_lines(function_map_lines(found))
     return 0

@@ -959,6 +959,48 @@ says which kinds of link were looked for (`linkKinds`), what is not shown
 searched (`suffixes`), and what got in the way; `notListed` counts what the Focus
 uses and no link tells of.
 
+### Draw the map
+
+`--draw` prints the map as a picture, with what uses the function on the left and
+what it uses on the right:
+
+```sh
+dashpot map src/shop/app.py:42 --draw
+```
+
+```text
+CALLERS       FOCUS          CALLEES
+
+     main ─┐
+app.py:88  ├─ send_order ─── read_rows
+           │  app.py:40      rows.py:7
+ ▸ 1 test ─┘                 + 3 calls outside what is read
+                             + 1 call not resolved
+
+not shown: uses that do not write its name in code; imports, exports and code that only names or replaces it; classes it
+names only as types or to reach into; fields it gives by keyword; files not ending in .py
+```
+
+The line number of a user is that of its first call, or else of where it first
+sets, reads or names the function or value, in that order. Any other is where the
+name is defined. Users in the function's own file come
+first, and what it uses is in the order that `--print` lists it. `▸` marks a group: the
+tests, the values it uses and the possible users each have one, and where a side
+has more than 12 entries the rest are grouped by file or directory. `↺` marks the
+function itself, where it uses itself. A dashed line is for what is named, possible, an
+override or a value that is used, rather than called. Paths leave off the
+`src/<package>/` they share.
+
+The picture fits the terminal, or 120 by 40 where the output is not a terminal.
+`--size WIDTH HEIGHT` sets another size. When space is short, paths shrink to file
+names and the last entries to `12 more`, but a name is never cut, so a picture can
+be wider than the terminal. `dashpot map src/shop/app.py:42 --draw | less -S` shows
+one without wrapping it. What could not be followed or read, and what was not looked
+for, is always said, even where that makes the picture taller than the terminal.
+Colour is used only in a terminal, and not when `NO_COLOR` is set.
+
+### What is read
+
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
 are not UTF-8. A file that cannot be opened is named, and where Git cannot look in
 a directory, what it says is shown. Tests are always included, even where the
