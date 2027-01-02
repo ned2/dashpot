@@ -8,7 +8,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
-from ...core.git import Git, GitError
+from ...core.git import Git, GitError, last_stderr_line
 from ...core.given_paths import resolve_given_path
 from ...core.harness_names import HARNESS_DISPLAY, Harness
 from ...core.record_store import describe_unlistable
@@ -612,17 +612,29 @@ def integration_fact(
         )
     count = git.count("rev-list", "--count", f"{integration_ref}..{refname}")
     content: bool | None = None
+    failure: str | None = None
     if count:
         try:
             content = assess_content_integration(
                 git, integration_ref, refname, committed_at
             )
-        except GitError:
-            content = None
+        except GitError as exc:
+            failure = last_stderr_line(exc.detail)
     return IntegrationFact(
         integration_ref=integration_ref,
         unintegrated_commits=count,
         content_integrated=content,
+        comparison_failure=failure,
+    )
+
+
+def uncompared_content(fact: IntegrationFact, refname: str) -> str:
+    """Name the commits whose content could not be compared, and Git's reason."""
+    reason = f": {fact.comparison_failure}" if fact.comparison_failure else ""
+    return (
+        f"{counted(fact.unintegrated_commits or 0, 'commit')} not reachable from "
+        f"{short_ref(fact.integration_ref or '')}, whose content could not be "
+        f"compared with that of {short_ref(refname)}{reason}"
     )
 
 
@@ -688,11 +700,17 @@ def assess_branch_preservation(
             )
         )
     if unmerged:
+        detail = (
+            f"cannot tell whether Branch {branch} is integrated: "
+            f"{uncompared_content(fact, refname)}"
+            if fact.content_integrated is None
+            else f"{counted(unmerged, 'commit')} not reachable from "
+            f"{short_ref(integration_ref or '')}"
+        )
         obstacles.append(
             CleanupBlocker(
                 kind="unmerged",
-                detail=f"{counted(unmerged, 'commit')} not reachable from "
-                f"{short_ref(integration_ref or '')}",
+                detail=detail,
                 command=shell_command(
                     "git", "log", "--oneline", f"{integration_ref}..{branch}"
                 ),

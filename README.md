@@ -1438,7 +1438,8 @@ whether it is the Worktree or lies inside it, or only its Repository does
 [ADR 0309](docs/adr/0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md);
 where the files that say where its Repository is cannot be read, every linked
 Worktree is blocked),
-and commits not on the upstream or the Integration Branch.
+and commits not on the upstream or the Integration Branch, with Git's reason
+where it could not tell whether their content has landed there.
 Every command it names is quoted for a POSIX shell. Like the Cleanup
 commands, it refuses when the Workspace config cannot be read, since it
 could not tell which Repository Anchors to protect. A removable

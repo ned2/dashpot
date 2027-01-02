@@ -229,11 +229,18 @@ def held_by_blocked_worktree(worktree: str | Path, *, remote: bool) -> CleanupBl
 
 
 class IntegrationFact(PublishedModel):
-    """How one concrete ref stands against the Integration Branch."""
+    """How one concrete ref stands against the Integration Branch.
+
+    ``comparison_failure`` is Git's reason where the content could not be
+    compared. It narrates the block as a blocker's ``detail`` does, which
+    gives it to a person, so it is neither published here nor compared by a
+    confirmation: it can name a temporary file, which differs each time.
+    """
 
     integration_ref: str | None
     unintegrated_commits: int | None
     content_integrated: bool | None
+    comparison_failure: str | None = Field(default=None, exclude=True)
 
     @computed_field
     @property
@@ -348,7 +355,9 @@ def disclosed_facts(target: CleanupTarget) -> dict[str, Any]:
     instead, by a refusal that names both sets (ADR 0112). What explains
     them, its ``listing``, narrates as ``detail`` does: the session's
     liveness and Issue Binding, and each Worker's assignment, lift and hold
-    nothing while the listed sub-agents stay the same.
+    nothing while the listed sub-agents stay the same. So does an
+    integration's ``comparison_failure``, which its field leaves out of every
+    dump and a blocker's ``detail`` gives.
     """
     facts = target.model_dump(
         mode="json", exclude={"observed_at", "observed_at_unknown"}
