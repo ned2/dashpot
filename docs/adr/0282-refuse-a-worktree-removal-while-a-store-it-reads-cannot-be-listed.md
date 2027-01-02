@@ -5,6 +5,12 @@ date: 2027-01-02
 
 # Refuse a Worktree removal while a store it reads cannot be listed
 
+**Note, 2027-01-03.** While another Worktree's Work Store, or a record in it,
+cannot be read, a removal that is offered now says that a warning of an
+assigned Worker may be missing, and names what could not be read. The decision
+below says only that the warning is not given. It still blocks nothing
+([#1049](https://github.com/ned2/dashpot/issues/1049)).
+
 Before it removes a Worktree, Cleanup reads that Worktree's Work Store and the
 hook stores its Repository's sessions publish to, to find who may occupy it
 ([ADR 0019](0019-remove-branches-and-worktrees-on-explicit-confirmation.md),

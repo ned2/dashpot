@@ -2008,6 +2008,7 @@ def test_json_document_key_sets_are_stable(tmp_path: Path) -> None:
         "refusals",
         "uncheckedProcesses",
         "unlistedWorkers",
+        "unreadAssignments",
         "subAgentWarnings",
         "finished",
         "personDoubt",
