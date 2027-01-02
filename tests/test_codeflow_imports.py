@@ -88,7 +88,10 @@ def test_imports_are_followed_from_every_kind_of_directory(checkout: Checkout) -
         Path("tests/sub/test_b.py"),
     }
     assert not found.imports.unread
-    (guess,) = found.imports.notes
+    (installed, guess) = found.imports.notes
+    assert installed.endswith(
+        ": libs/one/src/one/__init__.py by libs/two/src/two/__init__.py"
+    )
     assert guess.startswith(GUESSED)
 
 
@@ -113,7 +116,7 @@ def test_a_loose_file_is_no_import_of_a_library_by_its_name(checkout: Checkout) 
     }
     # The standard library's name needs no doubt, and the other is told of.
     (passed_over, _) = found.imports.notes
-    assert passed_over.startswith("taken for a library")
+    assert passed_over.startswith("not drawn as imported")
     assert passed_over.endswith(": examples/requests.py")
 
 
@@ -188,12 +191,14 @@ def test_a_src_that_is_a_package_does_not_hide_the_standard_library(
     assert len(found.imports.notes) == 1
 
 
+@pytest.mark.parametrize("built", [True, False])
 @pytest.mark.parametrize("place", ["app", "src/app"])
 def test_each_project_of_a_checkout_has_its_own_package(
-    checkout: Checkout, place: str
+    checkout: Checkout, place: str, built: bool
 ) -> None:
     files: dict[str, str | bytes] = {}
     for one in ("s/a", "s/b"):
+        files |= {f"{one}/pyproject.toml": ""} if built else {}
         files |= {
             f"{one}/{place}/__init__.py": "",
             f"{one}/{place}/models.py": "",
@@ -282,8 +287,77 @@ def test_a_package_is_imported_from_afar_where_a_project_installs_it(
     found = read(root)
 
     assert links(found) == {"src/app/core.py": ["libs/one/one/__init__.py"]}
-    (passed_over, _) = found.imports.notes
+    (passed_over, installed, _) = found.imports.notes
     assert passed_over.endswith(": tests/stubs/requests/__init__.py")
+    assert installed.endswith(": libs/one/one/__init__.py by src/app/core.py")
+
+
+def test_no_package_is_chosen_of_several_that_projects_install(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "s/a/pyproject.toml": "",
+            "s/a/app/__init__.py": "",
+            "s/a/app/models.py": "",
+            "s/b/setup.cfg": "",
+            "s/b/src/app/__init__.py": "",
+            "s/b/src/app/models.py": "",
+            "s/one/setup.py": "",
+            "s/one/one/__init__.py": "",
+            "scripts/run.py": "import app.models\nimport s.one.one\nimport one.one\n",
+            "scripts/odd.py": "import sys\nsys.path\nimport app.models\n",
+        }
+    )
+
+    found = read(root)
+
+    # ``one.one`` is no name of the package, as its project is not one itself.
+    assert links(found) == {"scripts/run.py": ["s/one/one/__init__.py"]}
+    assert found.imports.notes[0].endswith(": s/a/app/models.py, s/b/src/app/models.py")
+
+
+def test_many_doubtful_imports_are_counted(checkout: Checkout) -> None:
+    root = checkout(
+        {f"s/p{one}/lib/x.py": "" for one in range(25)}
+        | {
+            f"s/p{one}/run/r{two}.py": "import lib.x\n"
+            for one in range(25)
+            for two in range(2)
+        }
+    )
+
+    (supposed, _) = read(root).imports.notes
+
+    assert ": s/p0/lib/x.py by 2 files, " in supposed
+    assert supposed.endswith(" by 2 files and 5 more")
+    assert supposed.count(" by ") == 20
+
+
+def test_a_file_can_import_two_of_one_name(checkout: Checkout) -> None:
+    root = checkout(
+        {
+            "a/b/requests.py": "",
+            "a/c/requests.py": "",
+            "a/c/run.py": "import requests\nfrom ..b import requests as r\n",
+        }
+    )
+
+    assert links(read(root)) == {
+        "a/c/run.py": ["a/b/requests.py", "a/c/requests.py"],
+    }
+
+
+def test_a_name_is_known_in_any_of_its_forms(checkout: Checkout) -> None:
+    root = checkout(
+        {
+            "tools/file.py": "",
+            "src/app/__init__.py": "",
+            "src/app/core.py": "import \ufb01le\n",
+        }
+    )
+
+    assert links(read(root)) == {}
 
 
 def test_a_file_beside_one_in_a_package_is_not_an_absolute_import(

@@ -86,12 +86,12 @@ def map_code(
 ) -> int:
     """Show what in a checkout uses a function, class or value, and what it uses.
 
-    Without an option it opens a map to move over, from one to the next. Given a
-    directory or nothing, it draws how the files of the checkout import each other.
+    Without an option it opens a map to move over, from one to the next. With
+    --draw and a directory or nothing, it draws how the files of the checkout
+    import each other, which needs a ruff of yours.
     Experimental: it may change in any release. It reads Python, with a ty of
-    yours, or for imports a ruff. The project's own ty or basedpyright is used once
-    you have said that you trust the Repository; `dashpot trust` does so and takes
-    it back.
+    yours. The project's own ty or basedpyright is used once you have said that
+    you trust the Repository; `dashpot trust` does so and takes it back.
     """
     ways = {
         "--print": print_,

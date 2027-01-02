@@ -32,6 +32,8 @@ RUFF = ServerProgram("ruff", ("analyze", "graph", "--preview"), "uv tool install
 # How many bytes of file names one ruff is given. All the arguments of a command
 # have 1 MiB on macOS, its environment included.
 MAX_NAMED = 200_000
+# How many names a note has, as a checkout of many projects can have thousands.
+MAX_TOLD = 20
 _GUESSED = (
     "where imports start is guessed from where the files are, so an import can be "
     "missing or lead to the wrong file; only import statements were read"
@@ -86,35 +88,33 @@ def read_imports(
             unread.add(blamed)
     settled = _Settled(root, layout)
     imports = {path: settled.of(path, found.get(path, frozenset())) for path in files}
-    if settled.passed_over:
-        named = ", ".join(one.as_posix() for one in sorted(settled.passed_over))
-        notes.append(
-            "taken for a library, though a file elsewhere in the checkout has the "
-            f"name that is imported: {named}"
-        )
-    if settled.unsettled:
-        named = ", ".join(
-            f"{one.as_posix()} of {to.as_posix()}"
-            for one, to in sorted(settled.unsettled)
-        )
-        notes.append(
-            "may be imports, and are not drawn, as the Python that runs Dashpot "
-            f"cannot read the file that has them: {named}"
-        )
-    if settled.supposed:
-        named = ", ".join(
-            f"{to.as_posix()} by {one.as_posix()}"
-            for one, to in sorted(settled.supposed)
-        )
-        notes.append(
-            "drawn as imported, though Python finds them only if it is run from a "
-            f"directory above the file, or the file adds to sys.path: {named}"
-        )
+    notes += settled.notes()
     return Imports(
         imports,
         frozenset(unread),
         frozenset(settled.unlisted),
         (*notes, _GUESSED),
+    )
+
+
+def _some(names: Collection[str]) -> str:
+    """The first of some names, and how many more there are."""
+    shown = ", ".join(sorted(names)[:MAX_TOLD])
+    more = len(names) - MAX_TOLD
+    return f"{shown} and {more} more" if more > 0 else shown
+
+
+def _by(links: Collection[tuple[Path, Path]]) -> str:
+    """Files that are imported, each with the file that does, or how many do."""
+    users: dict[Path, list[Path]] = {}
+    for one, to in links:
+        users.setdefault(to, []).append(one)
+    return _some(
+        [
+            f"{to.as_posix()} by "
+            + (by[0].as_posix() if len(by) == 1 else f"{len(by)} files")
+            for to, by in users.items()
+        ]
     )
 
 
@@ -295,16 +295,66 @@ class _Settled:
 
     root: Path
     layout: _Layout
-    # Files that share the name of what was imported, and were not taken for it.
+    # Files that have the name of what was imported, and were not taken for it.
     passed_over: set[Path] = field(default_factory=set)
     # Imports that only some ways of running the file with them can find.
     supposed: set[tuple[Path, Path]] = field(default_factory=set)
+    # Imports of a package that only a project elsewhere in the checkout installs.
+    installed: set[tuple[Path, Path]] = field(default_factory=set)
     # Files that may import another, and whose import statements Python cannot read.
     unsettled: set[tuple[Path, Path]] = field(default_factory=set)
     # Files that are imported, and that Git ignores or the Code Map does not read.
     unlisted: set[Path] = field(default_factory=set)
     # The directories from the top down to each one, kept as they are asked for so often.
     starts: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
+    # Where the packages of each name that a project installs are.
+    installs: dict[str, list[Path]] = field(init=False)
+
+    def __post_init__(self) -> None:
+        """Find the packages that lie beside a project's file, or in its ``src``.
+
+        Any file can import those. A package elsewhere, such as a stand-in for a
+        library among the tests, only has the name of what is imported.
+        """
+        self.installs = {}
+        held: dict[Path, bool] = {}
+        for package in sorted(self.layout.packages - {_TOP}):
+            start = package.parent
+            if start in self.layout.packages:
+                continue
+            place = self.root / (start.parent if start.name == "src" else start)
+            if place not in held:
+                held[place] = any((place / one).is_file() for one in _PROJECT_FILES)
+            if held[place]:
+                self.installs.setdefault(package.name, []).append(start)
+
+    def notes(self) -> Iterator[str]:
+        """What is in doubt, drawn or not."""
+        if self.passed_over:
+            named = _some([one.as_posix() for one in self.passed_over])
+            yield (
+                "not drawn as imported, though they have a name that is, as it may "
+                f"be a library's or another file's: {named}"
+            )
+        if self.unsettled:
+            named = _some(
+                [f"{one.as_posix()} of {to.as_posix()}" for one, to in self.unsettled]
+            )
+            yield (
+                "may be imports, and are not drawn, as the Python that runs Dashpot "
+                f"cannot read the file that has them: {named}"
+            )
+        if self.supposed:
+            yield (
+                "drawn as imported, though Python finds them only if it is run from a "
+                "directory above the file, or the file adds to sys.path: "
+                + _by(self.supposed)
+            )
+        if self.installed:
+            yield (
+                "drawn as imported, though Python finds them only if their project is "
+                f"installed, and not a library of the name: {_by(self.installed)}"
+            )
 
     def of(self, path: Path, targets: Collection[Path]) -> frozenset[Path]:
         """What a file imports, of what ruff says it does."""
@@ -318,6 +368,9 @@ class _Settled:
 
         def above(name: Dotted) -> Path | None:
             return None if name[0] in _STANDARD else layout.above(path, name)
+
+        def installs(name: Dotted) -> list[Path]:
+            return self.installs.get(name[0], [])
 
         text: bytes | None = None
         named: _Named | None = None
@@ -350,6 +403,9 @@ class _Settled:
             named = named or _named(path, text)
             if target in named.relative:
                 found.add(target)
+                # It can have an absolute name that leads to another as well.
+                absolute = (find(name) for name in names if name in named.absolute)
+                found |= {to for to in absolute if to}
                 continue
             if not named.is_read:
                 leads += map(above, names)
@@ -364,13 +420,23 @@ class _Settled:
                     found.add(to)
                 elif name[0] in _STANDARD:
                     continue
-                elif self._is_installed(target, name):
-                    found.add(target)
-                elif to := above(name) or (target if named.changes_path else None):
+                elif to := above(name):
                     found.add(to)
-                    self.supposed |= {(path, to)} if to != path else set()
+                    if to != path and self.layout.root_of(to) not in installs(name):
+                        self.supposed.add((path, to))
+                elif named.changes_path and len(installs(name)) < 2:
+                    found.add(target)
+                    self.supposed.add((path, target))
+                elif len(installs(name)) == 1:
+                    (start,) = installs(name)
+                    # The package may lack the rest of the name.
+                    if to := layout.look_up([start], name):
+                        found.add(to)
+                        self.installed.add((path, to))
                 else:
-                    self.passed_over.add(target)
+                    # Nothing tells which of several is installed.
+                    several = (layout.look_up([one], name) for one in installs(name))
+                    self.passed_over |= {target, *(to for to in several if to)}
         return frozenset(found - {path})
 
     def _starts(self, directory: Path) -> tuple[Path, ...]:
@@ -378,18 +444,6 @@ class _Settled:
         if directory not in self.starts:
             self.starts[directory] = (*reversed(directory.parents), directory)
         return self.starts[directory]
-
-    def _is_installed(self, target: Path, name: Dotted) -> bool:
-        """Whether a name is of a package that a project in the checkout installs.
-
-        Any file can then import it. A package elsewhere, such as a stand-in for a
-        library among the tests, only has the name of what is imported.
-        """
-        start = self.layout.root_of(target)
-        if target.parent == start or _dotted(target.relative_to(start)) != name:
-            return False
-        place = self.root / (start.parent if start.name == "src" else start)
-        return any((place / one).is_file() for one in _PROJECT_FILES)
 
 
 @dataclass(frozen=True, slots=True)

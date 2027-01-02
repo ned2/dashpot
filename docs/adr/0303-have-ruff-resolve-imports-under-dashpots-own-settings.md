@@ -31,26 +31,31 @@ checkout has too many of them for a command line.
 **Dashpot settles an import that may lead to the wrong file.** It reads the import
 statements of the file in question, and:
 
-- of several files with the imported name, takes the one Python would find first;
-- takes a package that lies beside a `pyproject.toml`, `setup.py` or `setup.cfg`, or
-  in a `src` beside one, for installed, so that any file can import it;
-- takes any other name for a library's, unless it is in an Import Root of the file
-  that imports it. Those are its own directory or its package's, for a test that of
-  a `conftest.py` above it, what pytest's `pythonpath` names, and the checkout's
-  root and `src`. A file that mentions `sys.path` may have any. And a package, or a name of several parts,
-  may start in any directory above the file, or in a `src` there, where its program
-  may be run from. The nearest is taken, as a checkout can hold several projects;
+- of several files with the imported name, takes the one Python would find first in
+  the Import Roots of the file. Those are its own directory or its package's, for a
+  test that of a `conftest.py` above it, what pytest's `pythonpath` names, and the
+  checkout's root and `src`;
 - takes a name of the standard library for the standard library, unless it is in
-  the file's own directory or package's, or where pytest has a test look first.
+  the file's own directory or package's, or where pytest has a test look first;
+- failing those, supposes that the program may be run from any directory above the
+  file, or a `src` there, for a package or a name of several parts. The nearest is
+  taken, as a checkout can hold several projects;
+- failing that, supposes that a file that mentions `sys.path` may have any Import
+  Root, and that a package beside a `pyproject.toml`, `setup.py` or `setup.cfg`, or
+  in a `src` beside one, may be installed. Where several projects have a package of
+  the name, nothing tells which is, and none is taken;
+- takes any other name for a library's.
 
 The checkout's root and `src` count for every file, since a program is often run
 from there. Counting them only for the files directly in them would lose many real
 imports, where a library's name on a file there is rare.
 
-**An import that only the last two explain is drawn, and named as supposed.**
-Nothing in a checkout tells how its programs are run. Without these links a
-checkout of several projects would lose most of its own, and a false one is rare:
-it takes a library, or nothing at all, with the name of a directory above the file.
+**An import that is only supposed is drawn, and named.** Nothing in a checkout tells
+how its programs are run or what is installed. Without these links a checkout of
+several projects would lose most of its own, and a false one is rare: it takes a
+library, or nothing at all, with the name of a directory or package of the checkout.
+The nearest package above a file that its project can install is not named, as both
+grounds lead to it. Each note has 20 names at most, and counts the rest.
 
 **What is passed over is named,** unless it has a name of the standard library,
 and the picture always says that Import Roots are guessed.
