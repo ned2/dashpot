@@ -285,6 +285,10 @@ ManagementCommand = Literal[
     "worktree remove",
     "branch delete",
     "events remove",
+    "trust add",
+    "trust remove",
+    # Only where a person answers what it asks about trust.
+    "map",
 ]
 # What a management command did, when it did something.
 CommandAction = Literal[
@@ -308,6 +312,9 @@ CommandAction = Literal[
     "previewed",
     "removed",
     "deleted",
+    "trusted",
+    "not-trusted",
+    "no-answer",
 ]
 AgentSessionChange = Literal[
     "appeared",

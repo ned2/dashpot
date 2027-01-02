@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, override
@@ -20,8 +20,11 @@ from textual.worker import get_current_worker
 
 from ..codeflow.canvas import shown
 from ..codeflow.channel import PlaceListener
+from ..codeflow.git import checkout_git, project_checkouts
+from ..codeflow.language import Language
 from ..codeflow.languages import language_of
 from ..codeflow.model import CodeMapError
+from ..codeflow.programs import Choice
 from ..codeflow.reader import LinkReader
 from ..core.errors import failure_text, one_line
 from ..core.pydantic import build_deferred_models
@@ -178,15 +181,22 @@ class MapApp(App[None]):
 
 
 def run_map(
-    root: Path, path: Path, line: int, *, checkouts: Collection[Path], timeout: float
+    root: Path,
+    path: Path,
+    line: int,
+    choose: Callable[[Language], Choice],
+    *,
+    timeout: float,
 ) -> int:
     """Open the map of what is at a line, and return the status its run ends with.
 
     ``path`` is relative to ``root``, a checkout's. What cannot be mapped is
-    refused before anything opens.
+    refused before anything opens, and ``choose`` says then which server may be
+    asked.
     """
-    reader = LinkReader(root, language_of(path), checkouts=checkouts, timeout=timeout)
-    reader.check(path, line)
+    reader = LinkReader(root, language_of(path), timeout=timeout)
+    reader.check(path, line, choose)
+    checkouts = project_checkouts(root, checkout_git(root, timeout))
     build_deferred_models()
     keys, problems = _keys()
     app = MapApp(
@@ -195,7 +205,7 @@ def run_map(
         line,
         effective_keys=keys,
         problems=problems,
-        open_place=configure_editor(os.environ, {root, *checkouts}),
+        open_place=configure_editor(os.environ, checkouts),
         endings=ENDINGS,
     )
     try:

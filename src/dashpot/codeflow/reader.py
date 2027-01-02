@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Generator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -19,11 +19,11 @@ from pydantic import TypeAdapter
 
 from ..core.commands import recording_command
 from .checkout import Checkout, SourceFiles, source_files
-from .language import Language, ServerProgram, Source
+from .language import Language, Source
 from .links import links_around
 from .lsp import LanguageServer
 from .model import CodeMapError, FunctionMap, Symbol
-from .programs import find_server
+from .programs import Choice, server_for
 
 # How many Function Maps are kept, the last ones asked for.
 MAX_MAPS = 256
@@ -74,8 +74,7 @@ class _Server(LanguageServer):
 
     def __init__(
         self,
-        program: ServerProgram,
-        argv: tuple[str, ...],
+        choice: Choice,
         root: Path,
         *,
         timeout: float,
@@ -83,7 +82,16 @@ class _Server(LanguageServer):
         leave: Callable[[_Server], None],
     ) -> None:
         self._leave = leave
-        super().__init__(program, argv, root, timeout=timeout, settings=settings)
+        self.passed_over = choice.passed_over(root)
+        program = choice.required(root)
+        super().__init__(
+            program.server,
+            program.command,
+            root,
+            timeout=timeout,
+            path=choice.search_path,
+            settings=settings,
+        )
 
     @override
     def _ask[T](
@@ -98,25 +106,19 @@ class LinkReader:
 
     The server starts with the first read, so a map can open before it is ready.
     One that failed is stopped, and the next read starts another. A read gives
-    way, with a ``PutOffError``, to any that is asked for after it. No program is
-    run from ``checkouts`` or from ``root``.
+    way, with a ``PutOffError``, to any that is asked for after it. Which server
+    may run is decided anew at each start, since trust can be given or taken back
+    while a map is open.
     """
 
-    def __init__(
-        self,
-        root: Path,
-        language: Language,
-        *,
-        checkouts: Collection[Path],
-        timeout: float,
-    ) -> None:
+    def __init__(self, root: Path, language: Language, *, timeout: float) -> None:
         self.root = root
-        self.server_name = language.server.name
+        # The server asked last, or the one that would be the first choice.
+        self.server_name = language.servers[0].name
         self.highlighter = language.highlighter
         # How many times files were found changed since the first read.
         self.changes = 0
         self._language = language
-        self._checkouts = {root, *checkouts}
         self._timeout = timeout
         # Files asked about by name, which Git may ignore.
         self._named: frozenset[Path] = frozenset()
@@ -138,10 +140,16 @@ class LinkReader:
         self._turn = 0
         self._is_closed = False
 
-    def check(self, path: Path, line: int) -> None:
-        """Refuse a place that no map can be drawn of, before one is opened."""
+    def check(
+        self, path: Path, line: int, choose: Callable[[Language], Choice]
+    ) -> None:
+        """Refuse a place that no map can be drawn of, before one is opened.
+
+        ``choose`` says which server may be asked, and can ask a person about it
+        while there is still a terminal to do so at.
+        """
         symbol_at(self._language.read(self.root, path), line)
-        find_server(self._language.server, self._checkouts)
+        self.server_name = choose(self._language).required(self.root).server.name
 
     def at(self, path: Path, line: int) -> FunctionMap:
         """The map of what is at a line of a file, relative to the checkout."""
@@ -266,7 +274,8 @@ class LinkReader:
 
     def _links_around(self, checkout: Checkout, symbol: Symbol) -> FunctionMap:
         try:
-            return links_around(checkout, self._started(checkout), symbol)
+            server = self._started(checkout)
+            return links_around(checkout, server, symbol, server.passed_over)
         except PutOffError:
             # It stopped between two questions, so the server has none left.
             raise
@@ -305,17 +314,17 @@ class LinkReader:
     def _started(self, checkout: Checkout) -> _Server:
         if self._server is not None:
             return self._server
-        wanted = self._language.server
-        command = find_server(wanted, self._checkouts)
+        choice = server_for(self.root, self._language, self._timeout)
+        program = choice.required(self.root)
+        self.server_name = program.server.name
         directories = {one.parent for one in checkout.files}
         # The span is of its start alone: it ends on no one thread.
-        with recording_command(command):
+        with recording_command(program.command):
             return _Server(
-                wanted,
-                command,
+                choice,
                 self.root,
                 timeout=self._timeout,
-                settings=self._language.settings(directories),
+                settings=self._language.settings(program.server.name, directories),
                 leave=self._before_asking,
             )
 

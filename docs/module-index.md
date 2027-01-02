@@ -55,6 +55,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: finds the place asked about, and shows its Function Map as text, JSON or a picture, or opens it to move over. |
 | | [`cli/map_lines.py`](../src/dashpot/cli/map_lines.py) | The lines of `dashpot map --print`. |
 | | [`cli/map_picture.py`](../src/dashpot/cli/map_picture.py) | The lines of `dashpot map --draw`, in a terminal's colours. |
+| | [`cli/trust.py`](../src/dashpot/cli/trust.py) | `dashpot trust`: gives, lists and takes back Trust, and puts a question at a terminal. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
 | Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook that reports an event runs: reads one hook event from standard input and publishes it. |
 | Composition | [`composition.py`](../src/dashpot/composition.py) | Builds the collector and Query Sources for an entry point, and composes Cleanup's preview, selection and execution into a report. |
@@ -296,12 +297,16 @@ calls them. The `work` commands, which change the Work Store, are under
 | Place, opened on `v` | [`repository/editor_launcher.py`](../src/dashpot/repository/editor_launcher.py) | Opens a Place in the person's editor, through `editor_command` or in a tmux window; it changes nothing. |
 | Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |
 | | [`codeflow/languages.py`](../src/dashpot/codeflow/languages.py) | The languages the Code Map reads, and which one a file is in. |
-| | [`codeflow/python/language.py`](../src/dashpot/codeflow/python/language.py) | Python's files, its language server ty, and the settings ty is given. |
+| | [`codeflow/python/language.py`](../src/dashpot/codeflow/python/language.py) | Python's files, its language servers ty and basedpyright, and how each is started and set up. |
+| | [`codeflow/python/environment.py`](../src/dashpot/codeflow/python/environment.py) | Tells which checkout a Python environment kept elsewhere is for. |
 | | [`codeflow/python/source.py`](../src/dashpot/codeflow/python/source.py) | Reads the Symbols of a Python file, and what it calls, names, sets and builds on, with the standard library's parser. |
 | | [`codeflow/python/tests_setting.py`](../src/dashpot/codeflow/python/tests_setting.py) | Reads from pytest's settings which files of a checkout are tests. |
 | Language server | [`codeflow/lsp.py`](../src/dashpot/codeflow/lsp.py) | Starts a language server, asks it one question at a time under a time limit, and stops it with all it started. |
 | | [`codeflow/protocol.py`](../src/dashpot/codeflow/protocol.py) | The Pydantic models of the language server protocol's answers. |
-| | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Finds a language server, or another program, on `PATH`, passing over any inside the Repository's Worktrees. |
+| | [`codeflow/git.py`](../src/dashpot/codeflow/git.py) | Git for a checkout that may not be trusted: no program of the checkout's runs. Also finds which checkouts' programs are a project's own. |
+| Trust | [`codeflow/trust.py`](../src/dashpot/codeflow/trust.py) | Keeps a person's answer on whether a Repository's own code may run, and tells whether a Repository is still the one it was for. |
+| | [`codeflow/places.py`](../src/dashpot/codeflow/places.py) | Tells which checkout a path is of, by files alone, and leaves their places out of `PATH`. |
+| | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Chooses the language server to ask, and says which may not run and why; words the question about Trust. Also finds another program of the person's, such as an editor. |
 
 ## Runtime
 

@@ -535,7 +535,7 @@ NOT_SOUGHT: Mapping[NotSought, str] = {
     "by-shape": "uses through a class that its own fits but does not name as a base",
     "keywords": "some values given or matched by its name",
     "outside-bases": "uses through a base class outside this checkout or not resolved",
-    "overriding": "what may override it",
+    "parameters": "parameters that a framework fills by their name",
 }
 # What the side it uses never lists, whatever was looked for.
 _NOT_USED = (
@@ -555,9 +555,20 @@ def _not_shown(found: FunctionMap) -> list[str]:
 
 
 def _in_the_way(found: FunctionMap) -> Iterator[str]:
-    """What kept links from being found."""
+    """Which server was not asked, and what kept links from being found."""
+    server = found.checked.server
+    if (passed_over := found.checked.passed_over) is not None:
+        own = shown(" and ".join(passed_over.programs))
+        yield (
+            f"{server} was asked, and not the project's own {own}: "
+            f"{shown(passed_over.reason)}"
+        )
     yield from _told(
-        f"links may be missing, as {found.checked.server} says: ",
+        f"possibly overridden, as {server} cannot tell what the class builds on, by ",
+        [f"{one.name} ({one.place})" for one in found.possibly_overridden_by],
+    )
+    yield from _told(
+        f"links may be missing, as {server} says: ",
         [" ".join(one.split()) for one in found.checked.complaints],
     )
     yield from _told("could not be read: ", [one.as_posix() for one in found.unread])

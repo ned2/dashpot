@@ -20,8 +20,9 @@ class Overrides:
     has_unread_base: bool = False
     # Whether the code says that it replaces something that was not found.
     is_outside: bool = False
-    # Whether the server cannot say what builds on a class.
-    is_below_unknown: bool = False
+    # Members of classes that build on something the server cannot tell, which may
+    # be the class itself or one below it.
+    possibly_below: tuple[Symbol, ...] = ()
 
 
 def find_overrides(answers: Answers, focus: Symbol) -> Overrides:
@@ -34,12 +35,13 @@ def find_overrides(answers: Answers, focus: Symbol) -> Overrides:
     is_marked = any(
         name_place(one) in source.claims_override for one in source.parts(focus)
     )
+    below, possibly_below = _replacing(answers, owner, focus.own_name)
     return Overrides(
         above=above,
-        below=_below(answers, owner, focus.own_name),
+        below=below,
+        possibly_below=possibly_below,
         has_unread_base=has_unread_base,
         is_outside=is_marked and not above,
-        is_below_unknown=not answers.knows_subclasses,
     )
 
 
@@ -57,9 +59,10 @@ def _above(
         source = answers.source_of(one)
         has_unread = has_unread or name_place(one) in source.nameless_bases
         for place in source.bases.get(name_place(one), ()):
-            meant = answers.meaning(source, place).symbols
-            bases = [base for base in meant if base.kind == "class"]
-            has_unread = has_unread or not bases
+            meaning = answers.meaning(source, place)
+            bases = [base for base in meaning.symbols if base.kind == "class"]
+            is_read = bool(bases) and len(bases) == len(meaning.symbols)
+            has_unread = has_unread or meaning.is_missing or not is_read
             for base in bases:
                 if base in seen:
                     continue
@@ -71,8 +74,62 @@ def _above(
     return tuple(found), has_unread
 
 
+def _replacing(
+    answers: Answers, owner: Symbol, name: str
+) -> tuple[tuple[Symbol, ...], tuple[Symbol, ...]]:
+    """The nearest member by a name down each line of subclasses, and any that may be.
+
+    A server says nothing of a subclass where it cannot tell what that builds on,
+    and some say nothing of subclasses at all. So the bases of every class that has
+    a member by the name are read too.
+    """
+    found = dict.fromkeys(_below(answers, owner, name))
+    possible: dict[Symbol, None] = {}
+    for source in answers.naming(name):
+        for one in source.symbols:
+            if one.kind != "class" or one == owner:
+                continue
+            member = source.member(one, name)
+            if member is None or member in found:
+                continue
+            is_below = _is_below(answers, one, owner, name)
+            if is_below is None:
+                possible[member] = None
+            elif is_below:
+                found[member] = None
+    return tuple(found), tuple(possible)
+
+
+def _is_below(answers: Answers, one: Symbol, owner: Symbol, name: str) -> bool | None:
+    """Whether a class builds on another, with none between that has the name.
+
+    ``None`` is where that cannot be told.
+    """
+    is_known = True
+    seen = {one}
+    waiting = [one]
+    while waiting:
+        at = waiting.pop()
+        source = answers.source_of(at)
+        is_known = is_known and name_place(at) not in source.nameless_bases
+        for place in source.bases.get(name_place(at), ()):
+            meaning = answers.meaning(source, place)
+            bases = [base for base in meaning.symbols if base.kind == "class"]
+            if owner in bases:
+                return True
+            # A name can be given a class in one place and something else in another.
+            is_told = len(bases) == len(meaning.symbols) and not meaning.is_missing
+            is_known = is_known and is_told
+            for base in bases:
+                if base in seen or answers.source_of(base).member(base, name):
+                    continue
+                seen.add(base)
+                waiting.append(base)
+    return False if is_known else None
+
+
 def _below(answers: Answers, owner: Symbol, name: str) -> tuple[Symbol, ...]:
-    """The nearest member by a name down each line of subclasses."""
+    """Those of them that the server itself can tell of."""
     found: dict[Symbol, None] = {}
     seen = {owner}
     waiting = [owner] if answers.knows_subclasses else []

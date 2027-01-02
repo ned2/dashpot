@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import Collection, Generator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 
@@ -10,7 +10,10 @@ import pytest
 
 from code_server import APP, LIB, CodeServer, wait_for
 from dashpot.codeflow import checkout, reader
+from dashpot.codeflow.language import Language
 from dashpot.codeflow.model import CodeMapError, FunctionMap
+from dashpot.codeflow.programs import Choice
+from dashpot.codeflow.python.language import Python
 from dashpot.codeflow.reader import LinkReader, PutOffError
 
 
@@ -75,6 +78,91 @@ def test_every_server_is_started_with_what_keeps_it_from_running_others(
     assert server.started_with == [kept, kept]
 
 
+def test_trust_is_looked_at_again_each_time_a_server_starts(
+    server: CodeServer, links: LinkReader
+) -> None:
+    own = server.give_project(is_trusted=True)
+    others = server.program
+    started: list[str] = []
+    for program, name in ((own, "own"), (others, "person's")):
+        # Each says which it is before it is the server it was.
+        text = program.read_text()
+        first, rest = text.split("\n", 1)
+        said = (
+            f"open({str(server.root.parent / 'which')!r}, 'a').write({name!r} + '\\n')"
+        )
+        program.write_text(f"{first}\n{said}\n{rest}")
+
+    def read() -> FunctionMap:
+        # Any edit ends the server, so that the next read starts one.
+        server.write("more.py", "#" * len(started))
+        found = links.at(Path("app.py"), 10)
+        started[:] = (server.root.parent / "which").read_text().split("\n")[:-1]
+        return found
+
+    assert read().checked.passed_over is None
+    server.trust(False)
+    passed_over = read().checked.passed_over
+    assert passed_over is not None
+    assert passed_over.programs == (".venv/bin/ty",)
+    assert passed_over.reason == "you said not to trust it"
+    server.trust(True)
+    assert read().checked.passed_over is None
+    assert started == ["own", "person's", "own"]
+
+    server.trust(None)
+    others.unlink()
+    with pytest.raises(CodeMapError, match="dashpot trust add"):
+        read()
+    assert server.starts == 3
+
+
+def test_a_server_is_given_no_place_of_a_checkout_that_is_not_trusted(
+    server: CodeServer, links: LinkReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = str(server.give_project(is_trusted=False).parent)
+    monkeypatch.setenv("PATH", own, prepend=":")
+
+    links.at(Path("app.py"), 10)
+    server.trust(True)
+    server.write("more.py", "")
+    links.at(Path("app.py"), 10)
+
+    untrusted, trusted = server.search_paths
+    assert str(server.program.parent) in untrusted
+    assert own not in untrusted
+    assert own in trusted
+
+
+def test_the_server_that_was_chosen_is_named_and_set_up_as_itself(
+    server: CodeServer, links: LinkReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    own = server.give_project(is_trusted=True)
+    own.rename(own.with_name("basedpyright-langserver"))
+    server.program.rename(server.root.parent / "ty")
+    set_up: list[str] = []
+    usual = Python.settings
+
+    def settings(
+        self: Python, server: str, directories: Collection[Path]
+    ) -> Mapping[str, object]:
+        set_up.append(server)
+        return usual(self, server, directories)
+
+    monkeypatch.setattr(Python, "settings", settings)
+    assert links.server_name == "ty"
+    links.check(Path("app.py"), 10, server.choose)
+    assert links.server_name == "basedpyright"
+
+    # A reader that was not asked first learns of it as it starts one.
+    other = server.reader()
+    try:
+        assert ends(other.at(Path("app.py"), 10))[1] == ["load"]
+        assert (other.server_name, set_up) == ("basedpyright", ["basedpyright"])
+    finally:
+        other.close()
+
+
 def test_a_changed_file_is_read_again_and_its_symbols_found_where_they_moved(
     server: CodeServer, links: LinkReader
 ) -> None:
@@ -126,14 +214,23 @@ def test_a_place_with_no_map_is_refused_before_a_server_starts(
     server: CodeServer, links: LinkReader, place: tuple[str, int], said: str
 ) -> None:
     path, line = Path(place[0]), place[1]
-    for refuses in (links.check, links.at):
-        with pytest.raises(CodeMapError, match=said):
-            refuses(path, line)
+    asked: list[Language] = []
 
-    links.check(Path("app.py"), 4)
+    def choose(language: Language) -> Choice:
+        asked.append(language)
+        return server.choose(language)
+
+    with pytest.raises(CodeMapError, match=said):
+        links.check(path, line, choose)
+    # No one is asked about trust for a place that has no map.
+    assert not asked
+    with pytest.raises(CodeMapError, match=said):
+        links.at(path, line)
+
+    links.check(Path("app.py"), 4, choose)
     server.program.unlink()
-    with pytest.raises(CodeMapError, match="ty is not on PATH"):
-        links.check(Path("app.py"), 4)
+    with pytest.raises(CodeMapError, match="no ty or basedpyright was found"):
+        links.check(Path("app.py"), 4, choose)
     assert server.starts == 0
 
 

@@ -417,6 +417,8 @@ def test_what_every_language_shares_names_none(path: Path) -> None:
     text = path.read_text(encoding="utf-8").lower()
     # Pydantic's own name for checking a value that is already parsed.
     text = text.replace("validate_python", "")
+    # Whether a Repository may be trusted is no language's own.
+    text = text.replace("trust", "")
 
     named = ("python", "typescript", "javascript", "rust", "basedpyright", "ruff")
     assert [name for name in named if name in text] == []

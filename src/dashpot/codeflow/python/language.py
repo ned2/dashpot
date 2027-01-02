@@ -7,18 +7,21 @@ from pathlib import Path
 from typing import override
 
 from ..language import Language, ServerProgram, Source
+from .environment import environment_owner
 from .source import read_source
 from .tests_setting import configured_tests, is_test_path
 
 
 class Python(Language):
-    """Python, as ty sees it."""
+    """Python, as ty or basedpyright sees it."""
 
     name = "Python"
     suffixes = (".py",)
-    server = ServerProgram(
+    own_programs = Path(".venv", "bin")
+    library_directories = frozenset({"site-packages", "dist-packages"})
+    _ty = ServerProgram(
         "ty",
-        ("server",),
+        ("ty", "server"),
         "uv tool install ty",
         # A project's own settings can have ty run uv, which can run the project's
         # build code, write in the checkout and use the network. The variable
@@ -28,6 +31,17 @@ class Python(Language):
         environment={"TY_UV": "off"},
         options={"untrustedWorkspace": True},
     )
+    _basedpyright = ServerProgram(
+        "basedpyright",
+        ("basedpyright-langserver", "--stdio"),
+        "uv tool install basedpyright",
+        # It asks the interpreter of the project's ``.venv`` where its packages are.
+        runs_the_project=True,
+        # What a project's settings leave out cannot be taken back in by others.
+        needs_showing=True,
+        knows_filled_parameters=False,
+    )
+    servers = (_ty, _basedpyright)
     document_kind = "python"
     highlighter = "python"
 
@@ -41,13 +55,23 @@ class Python(Language):
         return configured_tests(root, files) | named
 
     @override
-    def settings(self, directories: Collection[Path]) -> Mapping[str, object]:
+    def owner_of(
+        self, program: Path, root: Path, checkouts: Collection[Path]
+    ) -> Path | None:
+        return environment_owner(program, root, checkouts)
+
+    @override
+    def settings(
+        self, server: str, directories: Collection[Path]
+    ) -> Mapping[str, object]:
         """Name every directory to ty.
 
         ty leaves out what the project's own settings exclude from type
         checking, tests above all, and would then miss their calls without
         saying so.
         """
+        if server != self._ty.name:
+            return {}
         held = {directory.as_posix() for directory in directories}
         named = sorted(held - {"."})
         top = sorted({Path(name).parts[0] for name in named})

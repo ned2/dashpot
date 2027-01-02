@@ -872,12 +872,15 @@ it uses. It is experimental: it reads Python only, and the command, its text and
 its JSON may change in any release.
 It works in any Git checkout, configured for Dashpot or not.
 
-It needs [ty](https://docs.astral.sh/ty/) on `PATH`, which Dashpot does not
-install:
+It needs a Python language server, which Dashpot does not install.
+[ty](https://docs.astral.sh/ty/) on `PATH` works in every checkout:
 
 ```sh
 uv tool install ty
 ```
+
+A project's own ty or [basedpyright](https://docs.basedpyright.com/) is used once you
+[trust the Repository](#trust-a-repository-to-run-its-own-code).
 
 Name a file and any line of the function, class or value. A field that only
 methods set, as `self.size = 1` does, cannot be asked for, since its line is the
@@ -907,6 +910,8 @@ reads (1)
 3 calls of libraries, or of files that the Code Map does not read
 1 call that could not be followed
 
+ty was asked
+
 Not shown:
   uses that do not write its name in code, as by a string or a framework
   imports of it, lists or statements that only name it, as an export does, and code that puts something else in its place
@@ -933,7 +938,7 @@ it, is left out. So are fields given a value by keyword, as in `Point(x=1)`.
 
 A language server says nothing of a use where it does not know the type, as in
 `order.load()` for an `order` without an annotation, or where it takes the code
-to be unreachable. So every file is searched for the name, and ty is asked about
+to be unreachable. So every file is searched for the name, and the server is asked about
 each place. One that it cannot explain is listed under `possibly used by`, or
 after `possibly` beside the other lines of the same user. Many of those are of
 something else with the same name.
@@ -948,7 +953,7 @@ printed:
   one that overrides it. So is a call through a `Protocol`, which no line here
   names where the class does not list it as a base;
 - `Python itself may call it`, for a name such as `__enter__`;
-- files that could not be read, and what Git or ty said was wrong; and
+- files that could not be read, and what Git or the server said was wrong; and
 - what is `Not shown`. In Python, an import line, `__all__`, and a `global` or
   `nonlocal` statement name it and are not counted, so a function that is only
   exported again has no use here. Nor is a line counted that puts something else
@@ -956,8 +961,11 @@ printed:
   name in a string, as `getattr` can, or not at all, as a framework's, cannot be
   found.
 
-Only `.py` files are searched, and so not a script without that ending. A subclass
-is left out of `overridden by` where ty cannot tell what it builds on.
+Only `.py` files are searched, and so not a script without that ending.
+
+`possibly overridden by` names a method or field of the same name in a class that
+builds on something the server cannot tell, such as a library that is not installed or
+what a call gives. That class may or may not be a subclass.
 
 A call in a decorator, a default value, an annotation or a class's list of bases
 counts for the code around the function or class, which is shown as `<module>` at
@@ -1064,13 +1072,13 @@ already on the way to where it stands, which the arrows do not open again.
 
 A picture larger than the terminal scrolls with the selection.
 
-One ty answers for as long as the map is open, and is stopped when it closes, also
-where the terminal is closed or the command is told to stop. Where ty stops or does
-not answer in time, the map says so and stays as it was; the next key that needs an
-answer starts ty again.
+One language server answers for as long as the map is open, and is stopped when it
+closes, also where the terminal is closed or the command is told to stop. Where it
+stops or does not answer in time, the map says so and stays as it was; the next key
+that needs an answer starts one again.
 
 Files may change while the map is open. Anything read after a change is read from
-the files as they then are, with a new ty. A map already on the screen stays as it
+the files as they then are, with a new server. A map already on the screen stays as it
 was until you ask, and no more of it opens: once a change has been noticed, the
 last line says `files changed since this was read`, and `r` reads
 it again. A change is noticed when something is read, or when the file of the
@@ -1106,8 +1114,9 @@ nothing until then, and says so.
 The line is the one it was when the map was read. Where files changed since, the map
 says so, and `r` finds the lines anew.
 
-An editor that is inside one of the Repository's Worktrees is passed over on `PATH`, as
-[ty is](#what-is-read). Your editor itself is not held back: what it runs for a file it
+An editor that is the project's own is passed over on `PATH`, as
+[a language server is](#trust-a-repository-to-run-its-own-code), also where you trust the
+Repository. Your editor itself is not held back: what it runs for a file it
 opens, such as a project's own editor settings, is between you and it.
 
 ### Move an open map from your editor
@@ -1165,16 +1174,55 @@ directory that only you can use. Where one of them runs with another
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
 are not UTF-8. A file that cannot be opened is named, and where Git cannot look in
 a directory, what it says is shown. Tests are always included, even where the
-project's own ty settings exclude them.
+project's own settings exclude them.
 
-Dashpot never runs a ty that is inside one of the Repository's Worktrees, such as
-one in an activated `.venv`, since the project decides what that program does
-([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
-If that is the only one on `PATH`, it says so. Nor does it let ty run uv, even where
-the project's ty settings or `TY_UV` ask for it, since uv can run the project's build
-code and change its files. ty is stopped when the command
-ends. Each of its answers, and each Git command, has 30 seconds, which
-`--timeout` changes.
+Dashpot never lets ty run uv, even where the project's ty settings or `TY_UV` ask for
+it, since uv can run the project's build code and change its files. The language server
+is stopped when the command ends. Each of its answers, and each Git command, has 30
+seconds, which `--timeout` changes.
+
+### Trust a Repository to run its own code
+
+A project decides what the programs in its checkout do, so Dashpot runs none of them
+until you have said that you trust the Repository
+([ADR 0297](adr/0297-trust-a-repository-before-running-its-own-programs.md)). That
+includes a ty in the project's `.venv`, activated or not. It includes your own
+basedpyright too, since that runs the project's Python to find its packages, and a `git`
+of the project's own, for which Dashpot uses the next one on `PATH`.
+
+```sh
+dashpot trust add            # the Repository you are in, or give a checkout of it
+dashpot trust list
+dashpot trust remove
+```
+
+Trust covers all the Repository's Worktrees, every Branch, a stranger's that you check
+out included, and any program the project has later. A submodule, or another clone inside
+the checkout, is a Repository of its own.
+
+`dashpot map` asks for it only where it finds no server that may run without, and only
+at a terminal. A `y` or an `n` is kept, and `dashpot trust remove` takes either back.
+It asks on standard error, so you can still send the map elsewhere. Where standard input
+or standard error is not a terminal it does not ask, but says what it found and how to
+trust it. `--goto` needs no server, and never asks.
+
+An open map looks at your answer each time it starts a server, which it does after files
+change. Where you have taken trust back by then and nothing else can answer, the map says
+so and stays open. Until then the server that is running goes on answering.
+
+For a trusted Repository it asks the project's ty, or else its basedpyright, then yours.
+It looks in the checkout's `.venv/bin` and on `PATH`. The line `ty was asked` names the
+one that answered. Where the project has a server that was not used for want of trust,
+the same line says so, as do the notes under the picture and `serverPassedOver` in the
+JSON. A server of yours that is a script finds no program on `PATH` that is in an
+untrusted checkout.
+
+Your answers are in `trust/` in Dashpot's state directory,
+`~/.local/state/dashpot` unless `XDG_STATE_HOME` is set, and never in the checkout. A
+Repository that has been moved, copied or cloned again has no answer. An environment kept
+outside the checkout counts as the project's where `UV_PROJECT_ENVIRONMENT` names it or
+where the project is installed in it from its directory. Dashpot cannot tell any other
+from your own, so keep one that you do not trust off `PATH`.
 
 ## Open Worktrees and copy paths
 

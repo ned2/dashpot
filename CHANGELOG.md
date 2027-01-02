@@ -881,9 +881,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   what reads and sets a value, where a function is named without being called, and
   which methods override which. A use that cannot be told for certain is shown as
   possible, and what was not looked for or could not be read is said. It needs [ty](https://docs.astral.sh/ty/),
-  which you install yourself, and never runs one that is inside the Repository's
-  Worktrees. Nor does it let a project's settings have ty run uv, which could run the
-  project's own build code.
+  which you install yourself. It never lets a project's settings have ty run uv, which
+  could run the project's own build code.
   It is experimental, and may change in any release.
 - See the same as a picture with `dashpot map FILE:LINE --draw`, with callers on
   the left and what the function uses on the right. It fits the terminal, or the
@@ -901,6 +900,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   with the `editor_command` of your settings, or in tmux with `$VISUAL` or `$EDITOR`.
   `dashpot map FILE:LINE --goto`, which any editor can run, moves the map that is open
   on the checkout to that place. This is experimental too.
+- Have `dashpot map` ask a project's own ty or basedpyright, once you have said that you
+  trust its Repository. Nothing that a project can change runs before that, and your own
+  ty needs no trust. Where nothing else can answer, the command asks you at a terminal;
+  `dashpot trust add`, `remove` and `list` give, take back and show your answers, which
+  are kept outside the Repository.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

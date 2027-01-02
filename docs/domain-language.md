@@ -1087,7 +1087,7 @@ _Avoid_: keymap; there is no second complete set of keys, only what differs
 **Code Map**:
 Dashpot's view of how the code of one checkout fits together, asked for with
 `dashpot map`. It reads the code and a language server's answers, changes
-nothing, and needs no Project
+nothing in the checkout, and needs no Project
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
 _Avoid_: call graph for the whole; calls are one part of it. The list of
 Dashpot's own modules is the module index, not a Code Map
@@ -1144,8 +1144,18 @@ _Avoid_: unresolved call, which is one the Focus makes
 
 **Override**:
 A method or field that takes the place of one with its name in a base class. A use
-through the base class is a Link of the base class's own.
+through the base class is a Link of the base class's own. One is only possible
+where the language server cannot tell what its class builds on.
 _Avoid_: implementation
+
+**Trust**:
+A person's answer that one Repository's own code may run on their machine, as the
+Code Map has it do to ask the project's own language server. It covers every Worktree
+and Branch of that Repository, is kept outside it, and can be taken back. It is given
+on no other Repository's behalf, a submodule's included
+([ADR 0297](adr/0297-trust-a-repository-before-running-its-own-programs.md)).
+_Avoid_: trusting a program, a Branch or a Worktree; a harness's own trust of a
+directory, which is its own setting
 
 ## Source queries
 

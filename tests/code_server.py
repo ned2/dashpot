@@ -18,8 +18,12 @@ from pathlib import Path
 
 import pytest
 
+from dashpot.codeflow.language import Language
 from dashpot.codeflow.languages import language_of
+from dashpot.codeflow.programs import Choice, server_for
 from dashpot.codeflow.reader import LinkReader
+from dashpot.codeflow.trust import keep_answer, take_back
+from dashpot.core.git import Git
 from helpers import gone
 
 APP = """\
@@ -109,6 +113,8 @@ while asked := receive():
     result = None
     if method == "initialize":
         kept = {"TY_UV": os.environ.get("TY_UV"), "options": params.get("initializationOptions")}
+        with open(control / "paths", "a") as log:
+            print(os.environ["PATH"], file=log)
         with open(control / "started", "a") as log:
             print(json.dumps(kept), file=log)
         obey("initialize")
@@ -192,15 +198,38 @@ class CodeServer:
         ]
 
     @property
+    def search_paths(self) -> list[list[str]]:
+        """The places on ``PATH`` that each server was given."""
+        given = (self._control / "paths").read_text().splitlines()
+        return [one.split(os.pathsep) for one in given]
+
+    @property
     def starts(self) -> int:
         """How many times a server was started."""
         return len(self.pids) // 2
 
+    def choose(self, language: Language) -> Choice:
+        """What may be asked now, as the command finds it where no one can answer."""
+        return server_for(self.root, language, 10)
+
+    def give_project(self, *, is_trusted: bool) -> Path:
+        """Put a server of the project's own in it, and say whether to trust it."""
+        own = self.root / ".venv/bin/ty"
+        own.parent.mkdir(parents=True)
+        shutil.copy2(self.program, own)
+        self.trust(is_trusted)
+        return own
+
+    def trust(self, is_trusted: bool | None) -> None:
+        """Say that the project is trusted or not, or take back what was said."""
+        if is_trusted is None:
+            take_back(self.root, Git(self.root))
+        else:
+            keep_answer(self.root, Git(self.root), is_trusted=is_trusted)
+
     def reader(self, *, timeout: float = 10) -> LinkReader:
         """A reader of the project."""
-        return LinkReader(
-            self.root, language_of(Path("app.py")), checkouts=(), timeout=timeout
-        )
+        return LinkReader(self.root, language_of(Path("app.py")), timeout=timeout)
 
     def assert_nothing_is_left(self) -> None:
         """Every server that was started has ended, and so has what it started."""

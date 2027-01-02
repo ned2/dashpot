@@ -57,6 +57,7 @@ app.command(
 )
 app.command("dashpot.cli.preflight:preflight", name="preflight")
 app.command("dashpot.cli.map:map_code", name="map")
+app.command("dashpot.cli.trust:trust", name="trust")
 
 
 def process_kind(tokens: Sequence[str]) -> tuple[str, str | None]:

@@ -9,14 +9,18 @@ from typing import Annotated
 
 from cyclopts import Parameter, validators
 
+from ..codeflow.git import checkout_git
+from ..codeflow.language import Language
 from ..codeflow.languages import language_of
 from ..codeflow.links import map_function
 from ..codeflow.model import CodeMapError
-from ..core.git import Git
+from ..codeflow.programs import Choice, server_for, trust_question
+from ..codeflow.trust import keep_answer
 from ..core.working_directory import current_directory
-from ..core.worktree_paths import enclosing_worktree, repository_worktrees
+from ..core.worktree_paths import enclosing_worktree
 from .map_lines import function_map_lines
-from .shared import JsonOutput, print_lines
+from .shared import JsonOutput, command_outcome, print_lines
+from .trust import ask_at_terminal
 
 # The most digits a line number may have. Python refuses to read one of
 # thousands of digits, and no file has a line beyond this.
@@ -77,8 +81,9 @@ def map_code(
     """Show what in a checkout uses a function, class or value, and what it uses.
 
     Without an option it opens a map to move over, from one to the next.
-    Experimental: it may change in any release. It reads Python, with a ty that
-    is installed outside the checkout.
+    Experimental: it may change in any release. It reads Python, with a ty of
+    yours. The project's own ty or basedpyright is used once you have said that
+    you trust the Repository; `dashpot trust` does so and takes it back.
     """
     ways = {
         "--print": print_,
@@ -96,7 +101,7 @@ def map_code(
     if size is not None and not draw_:
         raise CodeMapError("--size is for --draw")
     file, line = split_place(place)
-    root = enclosing_worktree(file.parent, Git(file.parent, timeout))
+    root = enclosing_worktree(file.parent, checkout_git(file.parent, timeout))
     if root is None:
         raise CodeMapError(f"{file} is not in a Git checkout")
     if not file.is_relative_to(root):
@@ -105,13 +110,16 @@ def map_code(
     path = file.relative_to(root)
     if goto_:
         return go_to(root, path, line)
-    checkouts = own_checkouts(root, timeout)
+
+    def choose(language: Language) -> Choice:
+        return chosen_server(root, language, timeout)
+
     if not given:
         # Only an opened map needs Textual (ADR 0190).
         from ..ui.map_app import run_map
 
-        return run_map(root, path, line, checkouts=checkouts, timeout=timeout)
-    found = map_function(root, path, line, checkouts=checkouts, timeout=timeout)
+        return run_map(root, path, line, choose, timeout=timeout)
+    found = map_function(root, path, line, choose, timeout=timeout)
     if json_output:
         # Printing text needs none of it (ADR 0190).
         from ..serialization import function_map_document, render_json
@@ -142,16 +150,23 @@ def go_to(root: Path, path: Path, line: int) -> int:
     return NO_MAP_EXIT_CODE
 
 
-def own_checkouts(root: Path, timeout: float) -> list[Path]:
-    """Every Worktree of a Repository, and of each it is a submodule of."""
-    git = Git(root, timeout)
-    found: list[Path] = []
-    at: Path | None = root
-    while at is not None:
-        found += repository_worktrees(at, git)
-        above = git.at(at).text("rev-parse", "--show-superproject-working-tree")
-        at = Path(above) if above else None
-    return found
+def chosen_server(root: Path, language: Language, timeout: float) -> Choice:
+    """The language server for a checkout, asking about trust if none may run without.
+
+    Nothing is asked where no one is at a terminal to answer.
+    """
+    choice = server_for(root, language, timeout)
+    # A program can need the trust of more than one Repository.
+    while choice.can_ask and choice.untrusted is not None:
+        answer = ask_at_terminal(trust_question(choice))
+        if answer is None:
+            break
+        with command_outcome("map") as outcome:
+            git = checkout_git(choice.untrusted, timeout)
+            outcome.target_path = keep_answer(choice.untrusted, git, is_trusted=answer)
+            outcome.action = "trusted" if answer else "not-trusted"
+        choice = server_for(root, language, timeout)
+    return choice
 
 
 def split_place(place: str) -> tuple[Path, int]:

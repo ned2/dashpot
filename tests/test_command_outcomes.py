@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import io
+import shutil
+import sys
 from datetime import date
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, override
 from unittest import mock
 
 import pytest
@@ -32,7 +35,7 @@ from dashpot.sessions.integrate import (
     IncompleteRemovalError,
     IntegrationError,
 )
-from factories import write_config_marker, write_project_config
+from factories import init_repository, write_config_marker, write_project_config
 from helpers import written_events, written_text
 from test_cli import PLAN, cleanup_preview, cleanup_report, cleanup_target
 
@@ -664,3 +667,75 @@ def test_an_error_whose_code_is_no_code_is_named_by_its_class() -> None:
         "GitHubRequestError"
     )
     assert outcome_error(PermissionError(13, "denied")) == "EACCES"
+
+
+def test_a_change_of_trust_names_the_repository_it_is_for(
+    events: Path, tmp_path: Path
+) -> None:
+    repository = str(init_repository(tmp_path.resolve() / "repository"))
+
+    for command in ("add", "remove", "remove"):
+        assert run(events, "trust", command, repository) == 0
+    assert run(events, "trust", "add", str(tmp_path / "gone")) == 2
+
+    found = [body(one) for one in written_events(events, "command.outcome")]
+    target = {"dashpot.target.path": f"{repository}/.git"}
+    done = {
+        "event.name": "command.outcome",
+        "dashpot.subcommand": "trust remove",
+        "dashpot.outcome.result": "succeeded",
+    }
+    assert found == [
+        done
+        | target
+        | {"dashpot.subcommand": "trust add", "dashpot.outcome.action": "trusted"},
+        done | target | {"dashpot.outcome.action": "forgotten"},
+        done | {"dashpot.outcome.action": "no-answer"},
+        {
+            "event.name": "command.outcome",
+            "dashpot.subcommand": "trust add",
+            "dashpot.outcome.result": "refused",
+            "error.type": "TrustError",
+        },
+    ]
+
+
+@pytest.mark.parametrize(("typed", "action"), [("y", "trusted"), ("n", "not-trusted")])
+def test_an_answer_given_to_the_code_map_is_an_outcome_of_its_own(
+    events: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    typed: str,
+    action: str,
+) -> None:
+    repository = init_repository(tmp_path.resolve() / "repository")
+    (repository / "app.py").write_text("def run(): ...\n")
+    server = repository / ".venv/bin/ty"
+    server.parent.mkdir(parents=True)
+    # No language server, so nothing is mapped whatever the answer.
+    server.write_text("#!/bin/sh\n")
+    server.chmod(0o755)
+    git = shutil.which("git")
+    assert git is not None
+    (tmp_path / "programs").mkdir()
+    (tmp_path / "programs/git").symlink_to(git)
+    monkeypatch.setenv("PATH", str(tmp_path / "programs"))
+
+    class Terminal(io.StringIO):
+        @override
+        def isatty(self) -> bool:
+            return True
+
+    monkeypatch.setattr(sys, "stdin", Terminal(f"{typed}\n"))
+    monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
+
+    assert run(events, "map", f"{repository}/app.py:1", "--print") == 2
+
+    ((found),) = written_events(events, "command.outcome")
+    assert body(found) == {
+        "event.name": "command.outcome",
+        "dashpot.subcommand": "map",
+        "dashpot.outcome.result": "succeeded",
+        "dashpot.outcome.action": action,
+        "dashpot.target.path": f"{repository}/.git",
+    }

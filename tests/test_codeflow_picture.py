@@ -26,6 +26,7 @@ from dashpot.codeflow.model import (
     Link,
     LinkKind,
     NotSought,
+    PassedOver,
     Symbol,
     SymbolKind,
 )
@@ -312,8 +313,14 @@ def told() -> FunctionMap:
             ).incoming,
             *called_by(symbol("maybe"), kind="possible").incoming,
         ),
-        checked=Checked("ty", ("unnamed", "overriding"), ("no such module",)),
+        checked=Checked(
+            "ty",
+            ("unnamed", "parameters"),
+            ("no such module",),
+            PassedOver((".venv/bin/ty",), "not yet"),
+        ),
         overrides_outside=True,
+        possibly_overridden_by=(symbol("Fake.run", "src/fake.py", 9),),
         decorators=tuple(f"@mark{n}" for n in range(20)),
         run_unseen="the language itself may call it",
         outside=3,
@@ -338,9 +345,12 @@ def test_what_was_not_checked_or_read_is_said_in_any_space(
         "+ 2 uses of its own code",
         "+ 1 call not resolved",
         "+ 4 names not resolved",
-        "not shown: uses that do not write its name in code; what may override it; "
-        "classes it names only as types or to reach into; fields it gives by keyword; "
+        "not shown: uses that do not write its name in code; "
+        "parameters that a framework fills by their name; classes it names only as types or to reach into; fields it gives by keyword; "
         "files not ending in .py",
+        "ty was asked, and not the project's own .venv/bin/ty: not yet",
+        "possibly overridden, as ty cannot tell what the class builds on, by "
+        "Fake.run (src/fake.py:9)",
         "links may be missing, as ty says: no such module",
         "could not be read: src/broken.py",
         "git said while listing the files: could not open directory 'kept'",
@@ -350,7 +360,7 @@ def test_what_was_not_checked_or_read_is_said_in_any_space(
 
 def test_a_map_keeps_to_its_height_and_says_how_much_it_leaves_out() -> None:
     found = told()
-    for height in range(14, 40):
+    for height in range(17, 40):
         assert draw(found, width=120, height=height).height <= height
     callers = [symbol(f"one{n}", line=n) for n in range(1, 10)]
     callers += [symbol(f"test_{n}", "tests/test_it.py", n) for n in range(1, 60)]
@@ -420,9 +430,9 @@ def test_what_several_entries_do_not_show_is_said_once_for_all_of_them() -> None
     )
     plain = draw(found, width=200, height=40)
     missing: dict[str, tuple[NotSought, ...]] = {
-        "one": ("unnamed", "overriding", "keywords"),
-        "two": ("unnamed", "overriding"),
-        "out": ("unnamed", "overriding", "keywords"),
+        "one": ("unnamed", "parameters", "keywords"),
+        "two": ("unnamed", "parameters"),
+        "out": ("unnamed", "parameters", "keywords"),
     }
     beyond = {
         named(plain, name).key: FunctionMap(
@@ -436,7 +446,7 @@ def test_what_several_entries_do_not_show_is_said_once_for_all_of_them() -> None
     assert "not shown of one (a.py:3), two (a.py:9), out (a.py:" in text
     for said in (*NOT_SOUGHT.values(), "files not ending in", "no such module"):
         assert text.count(said) == (said in text)
-    assert text.count(NOT_SOUGHT["overriding"]) == 1
+    assert text.count(NOT_SOUGHT["parameters"]) == 1
     # What goes for only some of them names only those.
     (keywords,) = [row for row in text.split("\n") if NOT_SOUGHT["keywords"] in row]
     assert "two" not in keywords
