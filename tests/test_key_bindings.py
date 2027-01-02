@@ -24,12 +24,15 @@ from app_harness import (
     first_load_landed,
     footer_showing,
     legend_keys_text,
+    open_information,
+    open_legend,
     settle_screen,
 )
 from dashpot.repository.cleanup import CleanupBlocker
 from dashpot.ui.app import DashpotApp, current_screen, priority_key_actions
 from dashpot.ui.cleanup_view import CleanupScreen
 from dashpot.ui.finished_view import FinishedWorktreesScreen
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.key_actions import (
     BUILT_IN_KEYS,
     DEFAULT_KEYS,
@@ -514,8 +517,7 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
 
         await pilot.press("question_mark")
         assert current_screen(app) is app.dashboard
-        await pilot.press(keys["app.legend"])
-        legend = await await_screen(app, LegendScreen)
+        legend = await open_legend(app)
         descriptions = dict(
             line.split(maxsplit=1) for line in legend_keys_text(app).splitlines()
         )
@@ -644,9 +646,12 @@ async def test_the_legend_shows_the_character_a_key_types() -> None:
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("euro_sign")
-        await await_screen(app, LegendScreen)
+        await await_screen(app, InformationScreen)
+        await pilot.press("euro_sign")
+        await wait_until(lambda: current_screen(app) is app.dashboard)
+        await open_legend(app)
         shown = legend_keys_text(app)
-        assert re.search(r"^\s*€ +Legend", shown, re.M)
+        assert re.search(r"^\s*€ +Info", shown, re.M)
         assert re.search(r"^\s*f7 +Quit", shown, re.M)
         assert re.search(r"^\s*\^k +Refresh", shown, re.M)
         assert r"Previous Row" in shown
@@ -861,5 +866,4 @@ async def test_wrong_overrides_open_the_dashboard_on_its_built_in_keys(
         await wait_until(
             lambda: "app.quit and dashboard.cleanup are both x" in str(readout.render())
         )
-        await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await open_information(app, pilot)

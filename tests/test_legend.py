@@ -437,13 +437,14 @@ def test_section_text_renders_symbols_in_their_colour() -> None:
 def test_a_theme_colour_of_the_terminal_is_taken_whole_and_others_are_mixed() -> None:
     ansi = {"surface": "transparent", "text": "ansi_default"}
 
-    resolved = legend.theme_colors({**ansi, "text-muted": "ansi_yellow 50%"})
+    themed = legend.legend_glyphs()
+    resolved = glyphs.theme_colors({**ansi, "text-muted": "ansi_yellow 50%"}, themed)
     assert {name: Style.parse(one).color for name, one in resolved.items()} == {
         "text": RichColor.default(),
         "text-muted": RichColor.from_ansi(3),
     }
-    assert legend.theme_colors(
-        {"surface": "#000000", "text": "auto", "text-muted": "#ffffff 50%"}
+    assert glyphs.theme_colors(
+        {"surface": "#000000", "text": "auto", "text-muted": "#ffffff 50%"}, themed
     ) == {"text": "#FFFFFF", "text-muted": "#7F7F7F"}
 
 

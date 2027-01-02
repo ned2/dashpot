@@ -12,14 +12,14 @@ whether or not they are shown.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import ClassVar, override
+from typing import ClassVar, Protocol, override, runtime_checkable
 
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.color import Color
 from textual.containers import VerticalScroll
 from textual.screen import ModalScreen
 from textual.widgets import Static
@@ -32,6 +32,7 @@ from .glyphs import (
     Glyph,
     LegendSection,
     align_symbols,
+    theme_colors,
 )
 from .issue_table import COLUMN_SPECS, DEFAULT_COLUMNS
 from .key_actions import (
@@ -164,7 +165,7 @@ def column_sections(
     which is also what its header tooltip reads, so neither can drift.
     """
     return tuple(
-        LegendSection(pane, column.label, column.glyphs, column.description)
+        LegendSection(pane, column.key, column.label, column.glyphs, column.description)
         for column in columns
     )
 
@@ -173,17 +174,24 @@ LEGEND: tuple[LegendSection, ...] = (
     LegendSection(
         STATUS_BAR_LABEL,
         "freshness",
+        "freshness",
         TOTALS_FRESHNESS_LEGEND,
         "one aggregate mark covers both exact open totals; - means a total is "
         "not available",
     ),
     *column_sections(SESSIONS_PANE_LABEL, SESSION_COLUMNS),
     LegendSection(
-        SESSIONS_PANE_LABEL, SESSION_ACTIONS_SECTION, (), SESSION_ACTIONS_NOTE
+        SESSIONS_PANE_LABEL,
+        "actions",
+        SESSION_ACTIONS_SECTION,
+        note=SESSION_ACTIONS_NOTE,
     ),
     *column_sections(WORKTREES_PANE_LABEL, WORKTREE_COLUMNS),
     LegendSection(
-        WORKTREES_PANE_LABEL, WORKTREE_ACTIONS_SECTION, (), WORKTREE_ACTIONS_NOTE
+        WORKTREES_PANE_LABEL,
+        "actions",
+        WORKTREE_ACTIONS_SECTION,
+        note=WORKTREE_ACTIONS_NOTE,
     ),
     *column_sections(BRANCHES_PANE_LABEL, BRANCH_COLUMNS),
     *column_sections(PULL_REQUESTS_PANE_LABEL, PULL_REQUEST_COLUMNS),
@@ -192,14 +200,24 @@ LEGEND: tuple[LegendSection, ...] = (
     *column_sections(ISSUE_PANE_LABEL, COLUMN_SPECS),
     LegendSection(
         ISSUE_PANE_LABEL,
+        "headers",
         ISSUE_COLUMNS_SECTION,
         issue_cells.LEGEND_SORT,
         ISSUE_COLUMNS_NOTE,
     ),
-    LegendSection(CODE_MAP_LABEL, CODE_MAP_SECTION, CODE_MAP_GLYPHS, CODE_MAP_NOTE),
-    LegendSection(RELATED_ROWS_LABEL, RELATED_ROWS_SECTION, (), RELATED_ROWS_NOTE),
-    LegendSection(DIAGNOSTICS_LABEL, "severity", alerts.LEGEND),
+    LegendSection(
+        CODE_MAP_LABEL, "boxes", CODE_MAP_SECTION, CODE_MAP_GLYPHS, CODE_MAP_NOTE
+    ),
+    LegendSection(
+        RELATED_ROWS_LABEL, "emphasis", RELATED_ROWS_SECTION, note=RELATED_ROWS_NOTE
+    ),
+    LegendSection(DIAGNOSTICS_LABEL, "severity", "severity", alerts.LEGEND),
 )
+
+
+def sections_of(*panes: str) -> tuple[LegendSection, ...]:
+    """The sections of some panes, in the order of the Legend."""
+    return tuple(section for section in LEGEND if section.pane in panes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +227,36 @@ class KeyGroup:
     label: str
     bindings: tuple[BindingType, ...]
     include_hidden: bool = False
+
+    def listed(self, keys: EffectiveKeys) -> tuple[Binding, ...]:
+        """Its bindings on the keys in effect, the hidden ones only on request."""
+        return tuple(
+            keys.effective(binding)
+            for binding in Binding.make_bindings(self.bindings)
+            if binding.show or self.include_hidden
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class ScreenInformation:
+    """What ``?`` explains on one screen: its keys, and the Legend's sections on it.
+
+    The keys are those of the screen, of what can have the focus on it, and of the
+    dialogs that open over it, as a dialog has no ``?`` of its own. What every
+    screen shares is not in here.
+    """
+
+    title: str
+    keys: tuple[KeyGroup, ...]
+    sections: tuple[LegendSection, ...] = ()
+
+
+@runtime_checkable
+class HasInformation(Protocol):
+    """A screen that says what ``?`` explains on it."""
+
+    @classmethod
+    def information(cls) -> ScreenInformation: ...
 
 
 def legend_glyphs() -> tuple[Glyph, ...]:
@@ -222,36 +270,6 @@ def legend_glyphs() -> tuple[Glyph, ...]:
 def section_heading(section: LegendSection, keys: EffectiveKeys = DEFAULT_KEYS) -> str:
     """Name the pane and the column, or the keys, a section explains."""
     return f"{section.pane} · {keys.fill(section.column)}"
-
-
-def theme_colors(variables: Mapping[str, str]) -> dict[str, str]:
-    """Resolve each theme variable a Glyph names to its colour on ``$surface``.
-
-    The stylesheet resolves ``auto 60%`` and alpha colours against the box
-    behind them; the Legend's rows sit on that surface. An ANSI theme names the
-    terminal's own colours, such as ``ansi_default 50%``. Only the terminal
-    knows what it draws for one, so that is left unmixed, its percentage
-    dropped.
-    """
-    surface = Color.parse(variables["surface"])
-    resolved: dict[str, str] = {}
-    for glyph in legend_glyphs():
-        name = glyph.theme_color
-        if name is None or name in resolved:
-            continue
-        value, opacity = variables[name], 1.0
-        if value.endswith("%"):
-            value, _, percent = value.rpartition(" ")
-            opacity = float(percent.removesuffix("%")) / 100
-        if value == "auto":
-            color = surface.get_contrast_text(opacity)
-        else:
-            color = Color.parse(value).multiply_alpha(opacity)
-        if color.ansi is None:
-            resolved[name] = (surface + color).hex6
-        else:
-            resolved[name] = color.rich_color.name
-    return resolved
 
 
 def section_text(
@@ -280,6 +298,11 @@ def section_text(
     return text
 
 
+def part_id(label: str) -> str:
+    """A pane's or a screen's label as part of a widget's id."""
+    return re.sub(r"[^a-z0-9]+", "-", label.casefold()).strip("-")
+
+
 class LegendScreen(ModalScreen[None]):
     """Explain every column, Glyph and key binding without leaving the keyboard."""
 
@@ -297,45 +320,43 @@ class LegendScreen(ModalScreen[None]):
     @override
     def compose(self) -> ComposeResult:
         bindings = effective_keys_of(self.app)
+        theme = theme_colors(self.app.get_css_variables(), legend_glyphs())
         with VerticalScroll(id="legend-dialog"):
             yield Static("LEGEND", id="legend-title")
-            for index, section in enumerate(LEGEND):
+            for section in LEGEND:
+                name = f"{part_id(section.pane)}-{part_id(section.key)}"
                 yield Static(
                     section_heading(section, bindings),
                     markup=False,
                     classes="legend-heading",
-                    id=f"legend-heading-{index}",
+                    id=f"legend-heading-{name}",
                 )
                 yield Static(
                     section_text(
                         section,
                         dark=self.app.current_theme.dark,
-                        theme=theme_colors(self.app.get_css_variables()),
+                        theme=theme,
                         keys=bindings,
                     ),
                     classes="legend-section",
-                    id=f"legend-section-{index}",
+                    id=f"legend-section-{name}",
                 )
-            for index, group in enumerate(self.legend_keys):
+            for group in self.legend_keys:
+                name = part_id(group.label)
                 yield Static(
                     f"{KEYS_LABEL} · {group.label}",
                     classes="legend-heading",
-                    id=f"legend-keys-heading-{index}",
+                    id=f"legend-keys-heading-{name}",
                 )
                 yield Static(
                     self.keys_text(group),
                     classes="legend-section legend-keys",
-                    id=f"legend-keys-{index}",
+                    id=f"legend-keys-{name}",
                 )
 
     def keys_text(self, group: KeyGroup) -> Text:
         """The group's documented bindings, including hidden keys when requested."""
-        keys = effective_keys_of(self.app)
-        bindings = [
-            keys.effective(binding) for binding in Binding.make_bindings(group.bindings)
-        ]
-        if not group.include_hidden:
-            bindings = [binding for binding in bindings if binding.show]
+        bindings = group.listed(effective_keys_of(self.app))
         width = max(len(self.app.get_key_display(binding)) for binding in bindings)
         text = Text()
         for index, binding in enumerate(bindings):

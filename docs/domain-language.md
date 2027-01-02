@@ -1045,15 +1045,18 @@ _Avoid_: icon or symbol for the value; the symbol is one field of a Glyph
 The listing of every column and every Glyph the Peer Screens render,
 generated from the same column definitions the panes build their tables
 from and the same `Glyph` values the cells render, organised by pane and
-column and reachable with `?` from inside the app. Each pane's sections are
+column, with the keys of every screen after them. The command palette opens it.
+`?` opens the Information Screen, which has the part of it that is about one
+screen ([ADR 0324](adr/0324-explain-the-screen-that-the-key-is-pressed-on.md)).
+Each pane's sections are
 its Column Descriptions, one per column whether or not the column renders a
 Glyph and whether or not an optional Issue column is currently shown; what
 is not a column — the Worktrees pane's actions, the Issue table's choice of
 columns, relationship emphasis — has a section of its own
 ([ADR 0050](adr/0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md)).
-On the Code Map `?` opens the Information Screen instead.
 _Avoid_: help screen; the Legend also lists the keys, but it explains what is
-on screen rather than how to use the app
+on screen rather than how to use the app; Legend for what `?` opens, which is
+the Information Screen
 
 **Column Description**:
 What one pane column shows, declared once on the column beside the Glyphs
@@ -1203,10 +1206,12 @@ what the Marks mean, or a message in their place, or what is typed to search or 
 _Avoid_: header; status row, which is under the map and says what is selected
 
 **Information Screen**:
-Everything that is known of the view of the Code Map that is shown, in full, opened with
-`?` and called "Info" in the key bar: what the map leaves out and doubts, its Marks, and
-its keys.
-_Avoid_: Legend, which explains the panes of the dashboard; help screen
+What explains the screen that a person is on, opened with `?` and called "Info" in the key
+bar. On a screen of the dashboard it has that screen's keys, with those of its dialogs,
+then the Legend's sections for what the screen shows, and last what it shares with the
+others. On the Code Map it has all that is known of the map that is shown: what it leaves
+out and doubts, its Marks, and its keys.
+_Avoid_: Legend, which explains every screen at once; help screen
 
 **Outline**:
 The Symbols that one file defines, in the order of the file, each class's own under

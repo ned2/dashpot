@@ -20,6 +20,7 @@ from textual.containers import VerticalScroll
 from textual.screen import ModalScreen, Screen
 from textual.widgets import Static
 
+from .glyphs import Glyph, theme_colors
 from .key_actions import action_binding, effective_keys_of
 from .map_colors import colors_of
 from .map_marks import Ink
@@ -27,11 +28,14 @@ from .map_marks import Ink
 
 @dataclass(frozen=True, slots=True)
 class Line:
-    """Some text, and what it is the meaning of, such as a mark or a key."""
+    """Some text, and what it is the meaning of, such as a mark or a key.
+
+    The term has the colour of an ink of the map, or that of a pane's Glyph.
+    """
 
     text: str
     term: str = ""
-    ink: Ink = "plain"
+    ink: Ink | Glyph = "plain"
 
 
 @dataclass(frozen=True, slots=True)
@@ -124,11 +128,18 @@ class Terms(Static):
     def render(self) -> Table:
         """Each in the colours of the theme that is on."""
         inks = colors_of(self).inks
+        dark = self.app.current_theme.dark
+        glyphs = [one.ink for one in self._lines if isinstance(one.ink, Glyph)]
+        theme = theme_colors(self.app.get_css_variables(), glyphs)
         table = Table.grid(padding=(0, 2, 0, 0), expand=True)
         table.add_column(no_wrap=True)
         table.add_column(ratio=1, overflow="fold")
         for line in self._lines:
-            look = inks.named(line.ink) + Style(bold=True)
+            look = (
+                Style.parse(line.ink.style(dark=dark, theme=theme))
+                if isinstance(line.ink, Glyph)
+                else inks.named(line.ink)
+            ) + Style(bold=True)
             table.add_row(Text(line.term, look), Text(line.text))
         return table
 

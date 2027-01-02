@@ -32,7 +32,12 @@ from .column_editor import IssueColumnEditor
 from .finished_view import FinishedWorktreesScreen
 from .issue_table import IssueTable
 from .issue_view import IssueScreen
-from .key_actions import BUILT_IN_KEYS, DEFAULT_KEYS, EffectiveKeys
+from .key_actions import (
+    BUILT_IN_KEYS,
+    DEFAULT_KEYS,
+    PEER_SCREEN_ACTIONS,
+    EffectiveKeys,
+)
 from .key_names import UnknownKeyError, canonical_key, key_text
 from .legend import LegendScreen
 from .marked_widgets import MarkedSelectionList
@@ -51,18 +56,6 @@ RESERVED_KEYS = {
     "ctrl+p": "opens the command palette",
     "ctrl+c": "copies, and says how to quit",
 }
-# Offered on a Peer Screen alone, whatever screen lies over one.
-PEER_SCREEN_ACTIONS = frozenset(
-    {
-        "app.show-dashboard",
-        "app.show-issues-pull-requests",
-        "app.show-code-map",
-        "app.previous-peer",
-        "app.next-peer",
-        "app.runtime-events",
-        "app.runtime-stats",
-    }
-)
 # Pairs that share a key because only one of them is ever offered: the
 # Runtime screen reloads files only where it is showing files, and the Code Map
 # always reads its own again. Their bindings are asked before the app's.

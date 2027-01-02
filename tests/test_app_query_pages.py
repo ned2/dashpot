@@ -19,11 +19,11 @@ from app_harness import (
     SnapshotQuerySource,
     SnapshotScheduler,
     await_issue_page,
-    await_screen,
     dashboard_app,
     first_load_landed,
     issue,
     legend_keys_text,
+    open_legend,
     show_query_peer,
     toasts,
     workspace_snapshot,
@@ -39,7 +39,6 @@ from dashpot.queries.page_navigation import PageNavigation, page_text, totals_te
 from dashpot.queries.pages import QUERY_SOURCE_KEYS, QueryRequest
 from dashpot.ui.app import DashpotApp
 from dashpot.ui.attendance import Attendance
-from dashpot.ui.legend import LegendScreen
 from factories import agent_run
 from helpers import required, snapshot_of, wait_until
 from test_app_attendance import Clock
@@ -290,10 +289,9 @@ def test_totals_text_marks_stale_totals_and_never_substitutes_zero(tmp_path):
 @pytest.mark.asyncio
 async def test_the_legend_lists_the_shipped_screen_and_worktree_keys(tmp_path):
     app = application(tmp_path)
-    async with app.run_test(size=(150, 55)) as pilot:
+    async with app.run_test(size=(150, 55)):
         await wait_until(lambda: app.query_screen.issue_table().row_count == 1)
-        await pilot.press("question_mark")
-        legend = await await_screen(app, LegendScreen)
+        legend = await open_legend(app)
         rendered = legend_keys_text(app)
         listed = {
             (binding.key, binding.description)

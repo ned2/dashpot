@@ -324,7 +324,7 @@ worktrees.remove-finished = "F8"
 
 Each line names one action by its ID and gives it one key, which replaces its
 built-in one. Every action you leave out keeps its built-in key. The Footer,
-the Legend, the header tooltips and every message that names the key show the
+what `?` opens, the Legend, the header tooltips and every message that names the key show the
 one you chose. The dashboard reads the table when it opens, so restart it
 after an edit.
 
@@ -336,7 +336,7 @@ after an edit.
 | `app.previous-peer` | `Ctrl+Shift+Left` | Every Peer Screen | Move to the previous Peer Screen |
 | `app.next-peer` | `Ctrl+Shift+Right` | Every Peer Screen | Move to the next Peer Screen |
 | `app.quit` | `q` | Everywhere but in a dialog | Quit |
-| `app.legend` | `?` | Everywhere but in a dialog | Open the Legend, or on every map its [information screen](#read-what-a-map-says-of-itself), and close it again |
+| `app.legend` | `?` | Everywhere but in a dialog | Explain the screen it is pressed on, or [the map that is shown](#read-what-a-map-says-of-itself), and close that again |
 | `app.refresh` | `r` | Everywhere but in a dialog, and on the Code Map, where `r` reads the map again | Refresh everything |
 | `app.runtime-events` | `e` | Every Peer Screen | Open the Runtime screen on its Events tab |
 | `app.runtime-stats` | `s` | Every Peer Screen | Open the Runtime screen on its Stats tab |

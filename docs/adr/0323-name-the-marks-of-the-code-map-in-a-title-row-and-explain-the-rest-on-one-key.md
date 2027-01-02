@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-03
+amended-by: 0324-explain-the-screen-that-the-key-is-pressed-on.md
 ---
 
 # Name the marks of the Code Map in a title row, and explain the rest on one key
@@ -64,6 +65,9 @@ imports are guessed, is none of these and is said once, with how to read the map
 
 - `?` on the Code Map no longer opens the dashboard's Legend. It is there on the other
   screens and in the command palette.
+- Amended 2027-01-03 by [ADR 0324](0324-explain-the-screen-that-the-key-is-pressed-on.md):
+  `?` opens an information screen on the other screens too. The Legend is in the command
+  palette alone.
 - While the information screen is open, `dashpot map` refuses a place that `--goto` sends,
   as the dashboard does. The map would change under what was said of it.
 - At 80 columns the key bar has no room for every key beside "Info" and "Quit". It leaves

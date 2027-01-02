@@ -12,6 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from rich.text import Text
+from textual.color import Color
 
 from ..core.model import SessionActivity
 from ..observation.session_list import SESSION_STATE_ORDER
@@ -59,13 +60,15 @@ class Glyph:
 class LegendSection:
     """One Legend entry: a pane column's Glyphs, ranked, and its Column Description.
 
-    A section that is not a column, such as a pane's key actions, names
-    itself in ``column`` and carries no Glyphs.
+    ``key`` names it within its pane whatever its heading says, as a column's own
+    key does. A section that is not a column, such as a pane's key actions, names
+    itself in ``column``.
     """
 
     pane: str
+    key: str
     column: str
-    glyphs: tuple[Glyph, ...]
+    glyphs: tuple[Glyph, ...] = ()
     note: str | None = None
 
 
@@ -97,6 +100,38 @@ def align_symbols(glyphs: Sequence[Glyph]) -> list[tuple[str, str]]:
     """Pair each symbol, padded to the widest, with its meaning."""
     width = max((len(glyph.symbol) for glyph in glyphs), default=0)
     return [(glyph.symbol.ljust(width), glyph.meaning) for glyph in glyphs]
+
+
+def theme_colors(
+    variables: Mapping[str, str], glyphs: Iterable[Glyph]
+) -> dict[str, str]:
+    """Resolve each theme variable these Glyphs name to its colour on ``$surface``.
+
+    The stylesheet resolves ``auto 60%`` and alpha colours against the box
+    behind them; what explains a Glyph sits on that surface. An ANSI theme names
+    the terminal's own colours, such as ``ansi_default 50%``. Only the terminal
+    knows what it draws for one, so that is left unmixed, its percentage
+    dropped.
+    """
+    surface = Color.parse(variables["surface"])
+    resolved: dict[str, str] = {}
+    for glyph in glyphs:
+        name = glyph.theme_color
+        if name is None or name in resolved:
+            continue
+        value, opacity = variables[name], 1.0
+        if value.endswith("%"):
+            value, _, percent = value.rpartition(" ")
+            opacity = float(percent.removesuffix("%")) / 100
+        if value == "auto":
+            color = surface.get_contrast_text(opacity)
+        else:
+            color = Color.parse(value).multiply_alpha(opacity)
+        if color.ansi is None:
+            resolved[name] = (surface + color).hex6
+        else:
+            resolved[name] = color.rich_color.name
+    return resolved
 
 
 def liveliest(states: Iterable[SessionActivity]) -> SessionActivity | None:

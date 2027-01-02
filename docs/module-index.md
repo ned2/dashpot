@@ -254,7 +254,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Filter bars | [`ui/list_queries.py`](../src/dashpot/ui/list_queries.py) | Owns the queries the Issue and Pull Request filter bars submit. |
 | | [`ui/item_filter.py`](../src/dashpot/ui/item_filter.py) | Presents a filter's status, query and matched count. |
 | Glyph | [`ui/glyphs.py`](../src/dashpot/ui/glyphs.py) | The Glyph vocabulary: a rendered symbol is never separated from its meaning. |
-| Legend, Column Description | [`ui/legend.py`](../src/dashpot/ui/legend.py) | The Legend: every column, Glyph and key the Peer Screens render, explained. |
+| Legend, Column Description | [`ui/legend.py`](../src/dashpot/ui/legend.py) | The Legend: every column, Glyph and key the Peer Screens render, explained; and how a screen names its own part of it. |
 | Key Action, Key Override | [`ui/key_actions.py`](../src/dashpot/ui/key_actions.py) | Every Key Action ID with its built-in key, the keys in effect, and the key names filled into text. |
 | | [`ui/key_names.py`](../src/dashpot/ui/key_names.py) | Turns a key as a person writes it into the name Textual matches, and back into prose. |
 | | [`ui/key_settings.py`](../src/dashpot/ui/key_settings.py) | Loads the Key Overrides and refuses any that would lose an action. |
@@ -299,6 +299,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | Title Row | [`ui/map_title.py`](../src/dashpot/ui/map_title.py) | The row over every view: the Worktree's name, and the Marks, a message or what is typed. |
 | Mark | [`ui/map_marks.py`](../src/dashpot/ui/map_marks.py) | What each mark means, in a few words and in full: the one place that says it. |
 | Information Screen | [`ui/information_screen.py`](../src/dashpot/ui/information_screen.py) | Shows parts of text, terms and keys in full over any screen; knows nothing of a map. |
+| | [`ui/screen_information.py`](../src/dashpot/ui/screen_information.py) | What `?` explains on a screen of the dashboard: its keys and its sections of the Legend, as those parts. |
 | | [`ui/map_information.py`](../src/dashpot/ui/map_information.py) | Puts what is known of a map into those parts. |
 | | [`codeflow/map_notes.py`](../src/dashpot/codeflow/map_notes.py) | Sorts what is said of a map, in full, into left out, in doubt, notes, and what always holds. |
 | | [`ui/map_footer.py`](../src/dashpot/ui/map_footer.py) | The key bar under a map, which leaves out whole keys where there is no room. |

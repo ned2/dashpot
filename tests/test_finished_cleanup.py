@@ -29,6 +29,7 @@ from app_harness import (
     first_load_landed,
     footer_showing,
     legend_keys_text,
+    open_legend,
     pane_title,
     settle_screen,
     toasts,
@@ -76,7 +77,6 @@ from dashpot.ui.finished_view import (
     FinishedWorktreeView,
     unfetched_hint,
 )
-from dashpot.ui.legend import LegendScreen
 from dashpot.ui.messages import FinishedRemovalEnded, FinishedWorktreesFound
 from dashpot.ui.worktree_cells import worktree_cells
 from factories import session, workspace
@@ -804,8 +804,7 @@ async def test_the_key_is_in_the_footer_and_the_legend_under_a_stable_id() -> No
         (binding,) = bindings.get_bindings_for_key("X")
         assert binding.id == "worktrees.remove-finished"
 
-        await pilot.press("question_mark")
-        await await_screen(app, LegendScreen)
+        await open_legend(app)
         assert "Remove finished" in legend_keys_text(app)
 
 
