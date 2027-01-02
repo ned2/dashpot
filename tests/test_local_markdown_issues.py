@@ -622,9 +622,9 @@ class LocalMarkdownIssuesFindTests(unittest.TestCase):
         self.assertEqual("issues/renamed.md", location_path(issue))
 
 
-def issues_source(root: Path) -> LocalMarkdownIssuesSource:
+def issues_source(root: Path, path: str = "issues") -> LocalMarkdownIssuesSource:
     return LocalMarkdownIssuesSource(
-        root, issues_path=Path("issues"), project_id=PROJECT_ID
+        root, issues_path=Path(path), project_id=PROJECT_ID
     )
 
 
@@ -810,6 +810,93 @@ def test_find_refuses_rather_than_missing_while_a_directory_cannot_be_listed(
                 source.find(parse_issue_hint(hint))
             assert caught.value.code == "markdown-permission"
             assert str(tmp_path.resolve() / unlisted) in str(caught.value)
+
+
+def configure_below(tmp_path: Path, configured: str) -> Path:
+    """A collection at ``outer/issues``, and ``link`` to it. The parent is returned."""
+    outer = tmp_path / "outer"
+    outer.mkdir()
+    nested_collection(tmp_path).rename(outer / "issues")
+    (tmp_path / "link").symlink_to(outer / "issues", target_is_directory=True)
+    (tmp_path / "link.md").symlink_to(outer / "issues" / "waiting.md")
+    assert (tmp_path / configured).exists()
+    return outer
+
+
+# Below a directory, and links whose targets are below it.
+below_a_directory = pytest.mark.parametrize(
+    "configured", ["outer/issues", "outer/issues/waiting.md", "link", "link.md"]
+)
+
+
+@needs_permissions
+@below_a_directory
+def test_a_path_that_cannot_be_reached_is_a_permission_and_not_an_absence(
+    tmp_path: Path, configured: str
+) -> None:
+    outer = configure_below(tmp_path, configured)
+    source = issues_source(tmp_path, configured)
+    with unreadable(outer):
+        unavailable = source.refresh()
+    good = source.refresh()
+    with unreadable(outer):
+        stale = source.refresh()
+
+    assert unavailable.status == "unavailable"
+    assert unavailable.issues == ()
+    assert good.status == "fresh", good.diagnostics
+    assert stale.status == "stale"
+    assert stale.issues == good.issues
+    for observation in (unavailable, stale):
+        (diagnostic,) = observation.diagnostics
+        assert diagnostic.code == "markdown-permission"
+        assert f"'{tmp_path.resolve() / configured}'" in diagnostic.message
+
+
+@needs_permissions
+@below_a_directory
+def test_find_refuses_while_the_configured_path_cannot_be_reached(
+    tmp_path: Path, configured: str
+) -> None:
+    outer = configure_below(tmp_path, configured)
+    source = issues_source(tmp_path, configured)
+
+    with unreadable(outer):
+        for hint in ("waiting", "1"):
+            with pytest.raises(IssueSourceRefreshError) as caught:
+                source.find(parse_issue_hint(hint))
+            assert caught.value.code == "markdown-permission"
+            assert str(tmp_path.resolve() / configured) in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    "configured", ["absent", "absent/issues", "issues/waiting.md/below", "dangling"]
+)
+def test_a_path_that_is_absent_is_still_not_found(
+    tmp_path: Path, configured: str
+) -> None:
+    nested_collection(tmp_path)
+    (tmp_path / "dangling").symlink_to(tmp_path / "gone")
+
+    observation = issues_source(tmp_path, configured).refresh()
+
+    assert observation.status == "unavailable"
+    (diagnostic,) = observation.diagnostics
+    assert diagnostic.code == "markdown-not-found"
+    assert diagnostic.message == (
+        f"Configured Local Issue path does not exist: {tmp_path.resolve() / configured}"
+    )
+
+
+def test_a_path_that_links_to_itself_is_reported_as_that(tmp_path: Path) -> None:
+    (tmp_path / "loop").symlink_to(tmp_path / "loop")
+
+    observation = issues_source(tmp_path, "loop").refresh()
+
+    assert observation.status == "unavailable"
+    (diagnostic,) = observation.diagnostics
+    assert diagnostic.code == "markdown-io"
+    assert f"'{tmp_path.resolve() / 'loop'}'" in diagnostic.message
 
 
 if __name__ == "__main__":
