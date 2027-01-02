@@ -18,6 +18,7 @@ from textual import events
 from textual.app import ComposeResult
 from textual.binding import BindingType
 from textual.containers import Vertical
+from textual.screen import Screen
 from textual.theme import Theme
 from textual.widgets import Static
 
@@ -110,6 +111,7 @@ class CodeMapScreen(PeerScreen):
 
     def on_mount(self) -> None:
         self.app.theme_changed_signal.subscribe(self, self.on_theme_changed)
+        self.screen_layout_refresh_signal.subscribe(self, self._keep_clear_of_alert)
         self.redraw(lists=False)
 
     def on_theme_changed(self, _theme: Theme) -> None:
@@ -268,12 +270,27 @@ class CodeMapScreen(PeerScreen):
             # None is left in a directory that is gone, whoever removed it.
             await self.dashpot.off_loop(self._map.stop_server)
 
+    def _covered(self) -> int:
+        """How many columns of the title row the alert lies over."""
+        alert = self.query_one("#alert")
+        return alert.outer_size.width if alert.display else 0
+
+    def _keep_clear_of_alert(self, _screen: Screen[object]) -> None:
+        """Keep what the title row says clear of the alert.
+
+        It has its width only once it is laid out, and nothing tells of that but the
+        layout itself.
+        """
+        if self._is_open:
+            title = self.query_one("#code-map-title", MapTitle)
+            if title.heading.covered != self._covered():
+                self._say()
+
     def _say(self) -> None:
         """Name the checkout, and say why there is no map where there is none."""
         if not self._is_open:
             return
-        alert = self.query_one("#alert")
-        covered = alert.outer_size.width if alert.display else 0
+        covered = self._covered()
         standing = ""
         if self._is_gone:
             gone = (
@@ -304,17 +321,6 @@ class CodeMapScreen(PeerScreen):
 
         key = effective_keys_of(self.app).fill("{map.read-again}")
         return shown(f"no Code Map here: {self._problem}; {key} tries again")
-
-    @override
-    def update_alert(self) -> None:
-        """Say what is exceptional, and keep what the title row says clear of it."""
-        super().update_alert()
-        # It has its width once it is laid out.
-        self.call_after_refresh(self._say)
-
-    def on_resize(self) -> None:
-        """Look again at how much the alert covers."""
-        self.call_after_refresh(self._say)
 
     async def action_read_again(self) -> None:
         """Look for a checkout again, or read again what the map shows."""
