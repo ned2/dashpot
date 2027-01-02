@@ -219,6 +219,8 @@ class Language(ABC):
     server: ServerProgram
     # What the server protocol calls a file of the language.
     document_kind: str
+    # The name of the Pygments lexer that colours its code, or none.
+    highlighter: str = ""
 
     @abstractmethod
     def read(self, root: Path, path: Path, *, in_tests: bool = False) -> Source:

@@ -619,6 +619,137 @@ def made_up(chance: random.Random, count: int) -> FunctionMap:
     )
 
 
+def mixed() -> FunctionMap:
+    """A map with entries near, in tests, possible and overriding, on both sides."""
+    near = called_by(
+        symbol("one"), symbol("two", "src/pkg/b.py"), symbol("test_it", "tests/a.py")
+    )
+    unsure = called_by(symbol("one", "src/pkg/c.py"), kind="possible")
+    right = calling(
+        symbol("far", "src/pkg/ui/z.py"), symbol("close", FOCUSED.path.as_posix(), 50)
+    )
+    return replace(
+        near,
+        incoming=near.incoming + unsure.incoming,
+        outgoing=right.outgoing,
+        overridden_by=(symbol("other", "src/pkg/d.py"),),
+    )
+
+
+def test_a_filter_opens_groups_and_counts_all_that_it_hides() -> None:
+    found = mixed()
+    picture = draw(found, width=120, height=40, matching="ONE", scrolls=True)
+
+    assert [one.spelled for one in entries(picture)] == [
+        "one",
+        "▾ 1 possible caller",
+        "one",
+    ]
+    assert not entries(picture, "outgoing")
+    text = text_of(picture)
+    assert "+ 2 hidden by the filter" in text
+    assert "+ 3 hidden by the filter" in text
+    assert "found none" not in text
+
+    # A path matches too, and a possible caller is counted as no more than that.
+    text = drawn_matching(found, "tests/")
+    assert "test_it" in text
+    assert "+ 2 hidden by the filter" in text
+    assert "+ 1 possible hidden by the filter" in text
+
+
+def drawn_matching(found: FunctionMap, matching: str) -> str:
+    return text_of(draw(found, width=120, height=40, matching=matching, scrolls=True))
+
+
+def test_what_a_filter_hides_past_an_entry_is_counted_under_its_name() -> None:
+    found = calling(symbol("out"))
+    past = calling(symbol("deep", "src/pkg/b.py"), focus=symbol("out"))
+    key = named(draw(found, width=120, height=40), "out").key
+
+    picture = draw(
+        found,
+        width=120,
+        height=40,
+        beyond={key: past},
+        ahead={key: past},
+        matching="out",
+        scrolls=True,
+    )
+
+    text = text_of(picture)
+    assert "deep" not in text
+    assert "out (a.py:1): + 1 hidden by the filter" in text
+    # It still leads on, whatever the filter hides of that.
+    assert "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}" in text
+
+
+def test_a_group_can_be_folded_while_a_filter_opens_the_rest() -> None:
+    picture = draw(mixed(), width=120, height=40, matching="one", scrolls=True)
+    (group,) = [one for one in entries(picture) if one.is_group]
+
+    folded = draw(
+        mixed(), width=120, height=40, matching="one", folded={group.key}, scrolls=True
+    )
+
+    assert [one.spelled for one in entries(folded)] == ["one", "▸ 1 possible caller"]
+    member = group.members[0].key
+    assert required(folded.holder(member)).key == group.key
+    assert folded.holder(FOCUS) is None
+
+
+def test_callees_can_be_by_file_with_the_nearest_first() -> None:
+    def order(*, by_file: bool) -> list[str]:
+        picture = draw(mixed(), width=120, height=40, by_file=by_file)
+        return [one.label for one in entries(picture, "outgoing")]
+
+    assert order(by_file=False) == ["far", "close", "other"]
+    assert order(by_file=True) == ["close", "far", "other"]
+
+
+def test_a_picture_that_is_asked_for_nothing_more_is_as_it_was() -> None:
+    """What ``--draw`` prints, with something on every part of both sides."""
+    assert drawn(mixed(), width=60).splitlines() == [
+        "CALLERS                 FOCUS          CALLEES",
+        "",
+        "                one ─┐",
+        "             a.py:7  │              ┌─ far",
+        "                     │              │  z.py:1",
+        "                two ─┤              │",
+        "             b.py:7  ├─ focus ──────┼─ close",
+        "                     │  focus.py:1  │  focus.py:50",
+        "           ▸ 1 test ─┤              │",
+        "                     │              └┄ other",
+        "▸ 1 possible caller ┄┘                 d.py:1 (overrides it)",
+        "",
+        "not shown: classes it names only as types or to reach into;",
+        "fields it gives by keyword; files not ending in .py",
+    ]
+
+
+def test_a_picture_says_which_rows_are_about_the_whole_map() -> None:
+    found = replace(mixed(), checked=Checked("ty", ("unnamed",)))
+    picture = draw(found, width=60, height=40)
+    rows = text_of(picture).split("\n")
+    assert rows[picture.notes.start].startswith("not shown: ")
+    assert picture.notes.stop == len(rows)
+    assert "not shown" not in "\n".join(rows[: picture.notes.start])
+
+
+def test_an_entry_has_every_line_that_makes_its_link() -> None:
+    link = Link(
+        "calls", symbol("one"), FOCUSED, (9,), other_lines=(3,), possible_lines=(12,)
+    )
+    found = FunctionMap(FOCUSED, Checked("ty"), incoming=(link,))
+    (entry,) = entries(draw(found, width=120, height=40))
+    assert (entry.uses, entry.possible_uses) == ((3, 9), (12,))
+    unsure = called_by(symbol("one"), kind="possible")
+    picture = draw(unsure, width=120, height=40, opened={"incoming:possible"})
+    assert [(one.uses, one.possible_uses) for one in entries(picture)][1:] == [
+        ((), (7,))
+    ]
+
+
 @pytest.mark.parametrize("seed", range(60))
 def test_nothing_overlaps_in_a_picture_of_any_map_in_any_space(seed: int) -> None:
     chance = random.Random(seed)

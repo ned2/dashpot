@@ -29,6 +29,7 @@ class Python(Language):
         options={"untrustedWorkspace": True},
     )
     document_kind = "python"
+    highlighter = "python"
 
     @override
     def read(self, root: Path, path: Path, *, in_tests: bool = False) -> Source:

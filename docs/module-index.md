@@ -286,8 +286,10 @@ calls them. The `work` commands, which change the Work Store, are under
 | Picture of a Function Map | [`codeflow/picture.py`](../src/dashpot/codeflow/picture.py) | Draws a Function Map as data: rows of text, where each entry is, and which are next to each other. |
 | | [`codeflow/entries.py`](../src/dashpot/codeflow/entries.py) | What the picture lists on each side, in which order and groups, and what it says in words. |
 | | [`codeflow/canvas.py`](../src/dashpot/codeflow/canvas.py) | Text at its places in terminal cells, cut or wrapped to a width, and the lines that join it. |
+| Code of an entry | [`codeflow/passage.py`](../src/dashpot/codeflow/passage.py) | Which lines of a file an entry is about, and those lines read from it, made safe to draw and cut where they are too long. |
+| | [`ui/code_pane.py`](../src/dashpot/ui/code_pane.py) | Shows those lines under the map, coloured and wrapped, and says where they are from. |
 | Map to move over | [`codeflow/reader.py`](../src/dashpot/codeflow/reader.py) | Reads the Function Maps of one checkout while a map is open: one language server, what it answered, and when files changed. |
-| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The widget: moving, going in and back, reading ahead, and what it says under the picture. |
+| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The widget: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
 | Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |

@@ -366,6 +366,10 @@ after an edit.
 | `map.go-in` | `Enter` | [The map of a function](#move-over-the-map) | Go into the selected entry |
 | `map.go-back` | `Backspace` | The map of a function | Go back to the one before |
 | `map.read-again` | `r` | The map of a function | Read the map again, with what is opened in it |
+| `map.open-group` | `Space` | The map of a function | Open or close a group, or what is past an entry |
+| `map.filter` | `/` | The map of a function | Filter by name or path |
+| `map.change-order` | `o` | The map of a function | Change the order of what the function uses |
+| `map.show-code` | `c` | The map of a function | Show or hide the code |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -1013,18 +1017,41 @@ dashpot map src/shop/app.py:42
 ```
 
 The selected name is in brackets, as in `[read_rows]`, and the line under the
-picture says what it is and where.
+picture says what it is and where. Under that is its code.
 
 | Key | What it does |
 | --- | --- |
 | Arrows | Select the next entry that way. On an entry at the outer edge, the arrow outwards opens what is past it, beside the map as it is |
 | `Enter` | Go into the selected entry: it becomes the Focus. On the Focus, read the map again, as `r` does |
 | `Backspace` | Go back to the map before, with the same entry selected. While an entry is being read, stop waiting for it instead |
-| `r` | Read the map again after an edit. The selected entry, and those opened, stay so where they still exist |
+| `r` | Read the map again after an edit. The selected entry, and the entries and groups opened, stay so where they still exist |
+| `Space` | Open or close the selected group. On any other entry, open what is past it, or close all that was opened there |
+| `/` | Filter by name or path. `Enter` keeps the filter and returns to the map, and `Esc` clears it |
+| `o` | List what the function uses by file, with the nearest first, or again in the order it uses them |
+| `c` | Hide the code, or show it |
+| `PageDown`, `PageUp` | Scroll the code |
 | `q` | Quit |
 
-`Enter`, `Backspace`, `r` and `q` can be [changed](#change-the-dashboards-keys).
-Groups do not open here yet: `--print` lists what is in one.
+The arrows, `PageDown`, `PageUp` and `Esc` stay as they are, and the other keys
+can be [changed](#change-the-dashboards-keys).
+
+Many callers in one file, all tests, values and possible uses are each folded into
+a group, which says how many it holds. `Enter` opens and closes one as `Space`
+does, and so does the arrow outwards, which then goes into it.
+
+A filter shows only the entries with its text in their name or path, in any case,
+and opens every group so that none hides a match. Under each side it says how many
+it hides. It stays on as you go in and back, until you clear it.
+
+The code of the selected entry is under the map, over its whole width. Over it are
+the file and lines, and where the link is: `→` marks the lines of a caller that use
+the function and `?` those that only may, and for what a function uses,
+`used at app.py:12` names the line. The
+code is read from the file as it now is, and the line over it says so if files
+changed since the map was read. Hiding the code moves nothing but what has to
+scroll, and a terminal too short for both shows the map alone. Of a very long
+function only the 1,000 lines on either side of the link are shown, and of a very
+long line the first 500 columns.
 
 `›` or `‹` beside an entry says that it leads further. Up to 40 entries of a map
 are looked at before you ask, and one that was not says `not read past yet` when

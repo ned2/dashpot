@@ -430,7 +430,8 @@ def test_a_theme_colour_of_the_terminal_is_taken_whole_and_others_are_mixed() ->
 
 # The map that ``dashpot map`` opens, which the dashboard does not hold.
 _MAP_MODULES = frozenset(
-    f"dashpot.ui.{name}" for name in ("function_map", "map_app", "picture_view")
+    f"dashpot.ui.{name}"
+    for name in ("code_pane", "function_map", "map_app", "picture_view")
 )
 
 

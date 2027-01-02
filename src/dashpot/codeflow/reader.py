@@ -112,6 +112,7 @@ class LinkReader:
     ) -> None:
         self.root = root
         self.server_name = language.server.name
+        self.highlighter = language.highlighter
         # How many times files were found changed since the first read.
         self.changes = 0
         self._language = language
@@ -122,6 +123,11 @@ class LinkReader:
         # Held by the one read that is going on.
         self._reading = threading.Lock()
         self._held: _Held | None = None
+        # All of one name, in order, by one that a map was read of and how many
+        # changes had been met: an edit can put one where another was.
+        self._namesakes: OrderedDict[tuple[int, Symbol], tuple[Symbol, ...]] = (
+            OrderedDict()
+        )
         self._server: _Server | None = None
         # Held while a server is being stopped, so that no one goes on before it has.
         self._stopping = threading.Lock()
@@ -146,16 +152,20 @@ class LinkReader:
     def of(self, symbol: Symbol) -> FunctionMap:
         """The map of a symbol read before, wherever edits have since moved it."""
         with self.together() as read:
-            return read(symbol)
+            return read(symbol, None)
 
     @contextmanager
-    def together(self) -> Generator[Callable[[Symbol], FunctionMap]]:
+    def together(self) -> Generator[Callable[[Symbol, int | None], FunctionMap]]:
         """Read several maps that were asked for as one, as ``of`` reads each.
 
+        What it gives takes a symbol, and how many ``changes`` there had been when
+        its map was read, where that is known: it tells it from others of its name.
         Any later read is asked for after all of them, and ends them all.
         """
         with self._asking():
-            yield lambda symbol: self._read(lambda checkout: _current(checkout, symbol))
+            yield lambda symbol, since: self._read(
+                lambda checkout: self._current(checkout, symbol, since)
+            )
 
     def ahead_of(self, symbol: Symbol) -> FunctionMap:
         """The map of a symbol that nobody has asked for yet.
@@ -166,7 +176,7 @@ class LinkReader:
         turn = self._asked
         with self._reading:
             self._turn = turn
-            return self._read(lambda checkout: _current(checkout, symbol), attempts=1)
+            return self._read(lambda checkout: _nearest(checkout, symbol), attempts=1)
 
     def has_changed(self, path: Path) -> bool:
         """Whether a file is no longer as it was when last looked at for a read."""
@@ -233,9 +243,26 @@ class LinkReader:
                     # Some of the answers may be of the text after an edit.
                     continue
             held.keep(symbol, found)
+            alike = _namesakes_of(held.checkout, symbol)
+            if len(alike) > 1 and symbol in alike:
+                self._namesakes[self.changes, symbol] = alike
+                if len(self._namesakes) > MAX_MAPS:
+                    self._namesakes.popitem(last=False)
             return found
         said = "files of the checkout changed while they were read"
         raise PutOffError(said) if attempts == 1 else CodeMapError(said)
+
+    def _current(self, checkout: Checkout, symbol: Symbol, since: int | None) -> Symbol:
+        """A symbol as its file now has it, wherever an edit has moved it.
+
+        It is the same one of as many of its name, where those it had are known
+        from ``since``, else the nearest to where it was.
+        """
+        if since is not None and (before := self._namesakes.get((since, symbol))):
+            now = _namesakes_of(checkout, symbol)
+            if len(before) == len(now):
+                return now[before.index(symbol)]
+        return _nearest(checkout, symbol)
 
     def _links_around(self, checkout: Checkout, symbol: Symbol) -> FunctionMap:
         try:
@@ -318,14 +345,22 @@ def _symbol_at(source: Source, line: int) -> Symbol:
     return found
 
 
-def _current(checkout: Checkout, symbol: Symbol) -> Symbol:
-    """A symbol as its file now has it: the nearest of its name to where it was."""
+def _named_as(checkout: Checkout, symbol: Symbol) -> list[Symbol]:
+    """Every symbol that its file now has of its name."""
     source = checkout.source(symbol.path) or checkout.read(symbol.path)
-    named = [
-        one
-        for one in {*source.symbols, *source.set_on_self.values()}
-        if one.name == symbol.name
-    ]
+    every = {*source.symbols, *source.set_on_self.values()}
+    return [one for one in every if one.name == symbol.name]
+
+
+def _namesakes_of(checkout: Checkout, symbol: Symbol) -> tuple[Symbol, ...]:
+    """Those of its name and kind that its file now has, in order."""
+    alike = [one for one in _named_as(checkout, symbol) if one.kind == symbol.kind]
+    return tuple(sorted(alike, key=lambda one: (one.name_line, one.column)))
+
+
+def _nearest(checkout: Checkout, symbol: Symbol) -> Symbol:
+    """The one of its name that is now nearest to where a symbol was."""
+    named = _named_as(checkout, symbol)
     if not named:
         raise CodeMapError(f"{symbol.name} is no longer in {symbol.path.as_posix()}")
     return min(

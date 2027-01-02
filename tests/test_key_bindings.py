@@ -112,6 +112,10 @@ SHIPPED_KEYS = {
     "map.go-in": "enter",
     "map.go-back": "backspace",
     "map.read-again": "r",
+    "map.open-group": "space",
+    "map.filter": "slash",
+    "map.change-order": "o",
+    "map.show-code": "c",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
 # a removal dialog's tick boxes and buttons or a Function Map's entries.
@@ -121,6 +125,7 @@ FIXED_BINDINGS = {
     ("CleanupScreen", "escape"),
     ("FinishedRemovalScreen", "escape"),
     *(("FunctionMapView", key) for key in ("down", "left", "right", "up")),
+    *(("FunctionMapView", key) for key in ("escape", "pagedown", "pageup")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),
     ("IssueScreen", "escape"),
@@ -430,7 +435,7 @@ def test_only_dashpots_own_ids_are_filled() -> None:
 
 def rebound() -> dict[str, str]:
     """A free key of its own for every action, none of them built in."""
-    letters = iter("ABCDEFGHIJKLMNOPQRSTUVWYZbhijkmtuvwz0345")
+    letters = iter("ABCDEFGHIJKLMNOPQRSTUVWYZbhijkmtuvwz03456789")
     return {
         name: "f7"
         if name == "app.previous-peer"
@@ -611,16 +616,14 @@ async def test_the_finished_worktrees_name_the_fetch_key_in_effect() -> None:
 
 @pytest.mark.asyncio
 async def test_the_legend_shows_the_character_a_key_types() -> None:
-    app = app_with(
-        overriding(app__legend="€", app__refresh="ctrl+k", app__quit="space")
-    )
+    app = app_with(overriding(app__legend="€", app__refresh="ctrl+k", app__quit="f7"))
     async with app.run_test(size=(160, 50)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await pilot.press("euro_sign")
         await await_screen(app, LegendScreen)
         shown = legend_keys_text(app)
         assert re.search(r"^\s*€ +Legend", shown, re.M)
-        assert re.search(r"^\s*space +Quit", shown, re.M)
+        assert re.search(r"^\s*f7 +Quit", shown, re.M)
         assert re.search(r"^\s*\^k +Refresh", shown, re.M)
         assert r"Previous Row" in shown
 

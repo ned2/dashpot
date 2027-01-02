@@ -11,9 +11,11 @@ import subprocess
 import sys
 import sysconfig
 import termios
+import threading
 import time
 from collections.abc import AsyncGenerator, Callable, Generator
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, override
 
@@ -25,14 +27,16 @@ from textual.widgets import Input, Static
 
 from code_server import APP, LIB, CodeServer, wait_for
 from dashpot.cli import main
+from dashpot.codeflow.passage import Passage
 from dashpot.codeflow.picture import FOCUS
 from dashpot.codeflow.reader import LinkReader
-from dashpot.ui import function_map, map_app
+from dashpot.ui import code_pane, function_map, map_app
+from dashpot.ui.code_pane import CodeLines, CodePane, coloured
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.picture_view import PictureView
-from helpers import required, settled, wait_until
+from helpers import required, reread, settled, wait_until
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.pseudo_terminal import Step, drive, shown_text
@@ -76,6 +80,19 @@ class Shown:
     @property
     def status(self) -> str:
         return str(self.map.query_one("#map-status", Static).render())
+
+    @property
+    def title(self) -> str:
+        """What is said over the code."""
+        return str(self.map.query_one("#code-title", Static).render())
+
+    @property
+    def code(self) -> list[str]:
+        """What is in view of the code, as text."""
+        lines = self.map.query_one(CodeLines)
+        return [
+            lines.render_line(row).text.rstrip() for row in range(lines.size.height)
+        ]
 
     @property
     def selected(self) -> str:
@@ -198,7 +215,7 @@ async def test_a_function_that_calls_itself_leads_back_to_the_focus(
 
 
 @pytest.mark.asyncio
-async def test_code_in_no_function_and_groups_say_why_they_do_not_open(
+async def test_code_in_no_function_says_why_it_does_not_open(
     server: CodeServer,
 ) -> None:
     server.write("app.py", APP + "\n\nstart()\nLIMIT = 1\n\ndef most():\n    LIMIT\n")
@@ -210,14 +227,6 @@ async def test_code_in_no_function_and_groups_say_why_they_do_not_open(
             await shown.press(key)
             assert "it has no map of its own" in shown.status
         assert shown.focus == "start"
-
-    async with opened(server, 20) as shown:
-        await shown.read()
-        await shown.press("right")
-        assert "1 value used" in shown.selected
-        for key in ("right", "enter"):
-            await shown.press(key)
-            assert "does not open here yet" in shown.status
 
 
 # --- What is read before it is asked for ---------------------------------------
@@ -602,12 +611,16 @@ async def test_an_edit_while_a_map_is_read_again_is_in_all_of_it(
     server: CodeServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     draw = function_map.draw
-    later = ["\n" + APP.replace("    save()", "    unused()")]
+    drawings = 0
 
     def edited_once(*asked: Any, **how: Any) -> Any:
-        # The Focus has been read by now, and what was opened in it has not.
-        if later:
-            server.write("app.py", later.pop())
+        nonlocal drawings
+        drawings += 1
+        # The first is of the map as it was. By the second the Focus has been
+        # read, and what was opened in it has not.
+        if drawings == 2:
+            text = APP.replace("    save()", "    unused()")
+            server.write("app.py", "\n" + text)
         return draw(*asked, **how)
 
     async with opened(server, 4) as shown:
@@ -792,15 +805,16 @@ class Host(App[None]):
 
     CSS = "#beside { width: 30; }"
 
-    def __init__(self, server: CodeServer) -> None:
+    def __init__(self, server: CodeServer, line: int = 10) -> None:
         super().__init__()
         self.reader = server.reader()
+        self.line = line
 
     @override
     def compose(self) -> ComposeResult:
         with Horizontal():
             yield Input(id="beside")
-            yield FunctionMapView(self.reader, Path("app.py"), 10)
+            yield FunctionMapView(self.reader, Path("app.py"), self.line)
 
 
 @pytest.mark.asyncio
@@ -851,6 +865,831 @@ async def test_it_can_be_removed_as_soon_as_it_is_there(
         await added.remove()
         await shown.pilot.press("a")
         assert app.query_one(Input).value == "a"
+
+
+# --- Groups, the filter and the order -------------------------------------------
+
+GROUPED = """\
+from lib import load
+A = 1
+B = 2
+
+
+def most():
+    load()
+    return A + B
+
+
+def low():
+    most()
+"""
+
+
+@pytest.mark.asyncio
+async def test_a_group_opens_and_closes_and_keeps_the_selection(
+    server: CodeServer,
+) -> None:
+    server.write("app.py", GROUPED)
+    async with opened(server, 6) as shown:
+        await shown.read()
+        await shown.press("right", "down")
+        assert "2 values used" in shown.selected
+        assert "2 values used  ·  Space opens it" in shown.status
+        assert "no code" in shown.title
+        await shown.press("space")
+        assert "▾ 2 values used" in shown.text
+        assert "Space closes it" in shown.status
+        await shown.press("space")
+        assert "▸ 2 values used" in shown.text
+        # Enter does the same, and the arrow outwards opens it, then goes in.
+        await shown.press("enter")
+        assert "▾" in shown.text
+        await shown.press("enter", "right")
+        assert "▾" in shown.text
+        await shown.press("right")
+        assert shown.selected == "▸ app.py  2"
+        await shown.press("right", "right")
+        assert shown.selected == "A"
+        # It is as it was after going in and back.
+        await shown.press("enter")
+        assert shown.focus == "A"
+        await shown.press("backspace")
+        assert shown.selected == "A"
+        # Folded from under the selection, the group has it.
+        position = required(shown.map._position)
+        position.opened.clear()
+        shown.map._show()
+        await shown.read()
+        assert "2 values used" in shown.selected
+
+
+@pytest.mark.asyncio
+async def test_space_closes_what_an_entry_was_opened_onto(server: CodeServer) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        before = shown.rows
+        await shown.press("right", "space")
+        assert shown.selected == "parse"
+        await shown.press("space")
+        assert (shown.selected, "↺" in shown.text) == ("load", True)
+        # All that was opened past it closes with it.
+        await shown.press("left", "left", "space")
+        assert shown.selected == "load"
+        assert "parse" not in shown.text
+        await shown.press("space")
+        assert "↺" not in shown.text
+        await shown.press("left", "space", "left")
+        assert shown.selected == "start"
+        await shown.read_ahead()
+        assert shown.rows == before
+
+
+@pytest.mark.asyncio
+async def test_a_filter_hides_counts_and_gives_way_to_escape(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        before, size = shown.rows, shown.view.outer_size
+        await shown.press("right", "up")
+        assert shown.selected == "start"
+        await shown.press("slash", *"SA")
+        # What was selected is hidden, so what it hung from is.
+        assert shown.selected == "main"
+        assert "save" in shown.text
+        assert "start" not in shown.text
+        assert "+ 1 hidden by the filter" in shown.text
+        assert shown.view.outer_size == size
+        assert "only what has “SA”" in shown.status
+
+        await shown.press("enter", "right")
+        assert shown.selected == "save"
+        assert "only what has “SA”" in shown.status
+        # It goes on with the map that is gone in to, until it is cleared.
+        await shown.press("slash", *"zz", "enter")
+        assert shown.selected == "main"
+        assert "+ 2 hidden by the filter" in shown.text
+        assert "found none" not in shown.text
+        await shown.press("escape")
+        await shown.read_ahead()
+        assert "only what has" not in shown.status
+        assert shown.rows == before
+        # Cleared as it is typed, too.
+        await shown.press("slash", *"q", "escape")
+        assert shown.app.focused is shown.view
+        assert shown.rows == before
+
+
+@pytest.mark.asyncio
+async def test_what_a_filter_hides_past_an_entry_is_not_said_to_be_none(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.press("slash", *"load", "enter", "right", "right")
+        assert shown.selected == "load"
+        assert shown.status.startswith("the filter hides all there is past load")
+        assert "nothing found" not in shown.status
+        # A group of a filter folds, and another filter opens it again.
+    server.write("app.py", GROUPED)
+    async with opened(server, 6) as shown:
+        await shown.read()
+        await shown.press("slash", *"app.py", "enter", "right", "up")
+        assert "[▾ 2 values used]" in shown.text
+        await shown.press("space")
+        assert "▸ 2 values used" in shown.text
+        await shown.press("slash", "end", "backspace", "enter")
+        assert "▾ 2 values used" in shown.text
+
+
+@pytest.mark.asyncio
+async def test_callees_are_in_the_order_of_use_or_by_file(server: CodeServer) -> None:
+    swapped = APP.replace("    start()\n    save()", "    save()\n    start()")
+    server.write("app.py", "\n" + swapped)
+    async with opened(server, 5) as shown:
+        await shown.read()
+        await shown.press("right", "up")
+        assert shown.selected == "save"
+        before = shown.text.index("save"), shown.text.index("start")
+        await shown.press("o")
+        assert "by file, the nearest first" in shown.status
+        # The same entry stays selected where it goes.
+        assert shown.selected == "save"
+        after = shown.text.index("save"), shown.text.index("start")
+        assert before[0] < before[1]
+        assert after[0] > after[1]
+        await shown.press("o")
+        assert "as they are used" in shown.status
+
+
+@pytest.mark.asyncio
+async def test_what_is_hidden_on_the_way_back_leaves_what_it_hung_from(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.press("right", "right", "enter")
+        assert shown.focus == "parse"
+        await shown.press("slash", *"load", "enter", "backspace")
+        assert (shown.focus, shown.selected) == ("start", "load")
+
+
+@pytest.mark.asyncio
+async def test_an_entry_with_nothing_past_it_has_nothing_to_close(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "down")
+        for _ in range(3):
+            await shown.press("space")
+            assert shown.status.startswith("nothing found past save")
+
+
+@pytest.mark.asyncio
+async def test_the_filter_is_put_away_as_another_widget_takes_the_keys(
+    server: CodeServer,
+) -> None:
+    app = Host(server)
+    async with opened(server, app=app) as shown:
+        await shown.read()
+        shown.view.focus()
+        await shown.press("slash", *"lo")
+        # Not as the person looks at another window, and comes back to type on.
+        app.app_focus = False
+        await shown.read()
+        app.app_focus = True
+        await shown.press("a")
+        assert shown.map.query_one("#map-filter", Input).value == "loa"
+        app.query_one("#beside", Input).focus()
+        await shown.read()
+        assert not shown.map.has_class("-filtering")
+        assert app.focused is app.query_one("#beside")
+        assert "only what has “loa”" in shown.status
+
+
+HELPED = """\
+from app import low
+
+
+def helper():
+    low()
+
+
+def test_it():
+    helper()
+"""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [("r",), ("enter", "backspace")])
+async def test_all_that_is_held_for_a_map_outlasts_an_edit(
+    server: CodeServer, keys: tuple[str, ...]
+) -> None:
+    server.write("app.py", GROUPED)
+    async with opened(server, 11) as shown:
+        await shown.read()
+        await shown.press("right", "right", "down", "space")
+        assert shown.selected == "▾ 2 values used"
+        await shown.press("o", "c", "down", "space", "down")
+        assert shown.selected == "A"
+        # Every key has another line in it now.
+        server.write("app.py", "\n\n" + GROUPED)
+        await shown.press(*keys)
+        assert (shown.focus, shown.selected) == ("low", "A")
+        assert "files changed" not in shown.status
+        assert "▾ 2 values used" in shown.text
+        assert not shown.map.query_one(CodePane).display
+        assert shown.map._by_file
+
+        # A filter has groups of its own, and what it hides stays open.
+        await shown.press("slash", *"app.py", "enter", "up", "up", "space")
+        assert shown.selected == "▸ 2 values used"
+        server.write("app.py", GROUPED)
+        await shown.press("r")
+        assert shown.selected == "▸ 2 values used"
+        await shown.press("slash", "end", *"zz", "enter", "r")
+        assert shown.selected == "low"
+        server.write("app.py", "\n" + GROUPED)
+        await shown.press("r")
+        assert "only what has “app.pyzz”" in shown.status
+        await shown.press("escape")
+        assert "most" in shown.text
+        assert "▾ 2 values used" in shown.text
+
+
+@pytest.mark.asyncio
+async def test_enter_on_the_focus_keeps_what_is_open_in_a_folded_group(
+    server: CodeServer,
+) -> None:
+    server.write("app.py", GROUPED)
+    server.write("test_app.py", HELPED)
+    async with opened(server, 11) as shown:
+        await shown.read()
+        await shown.press("left", "space", "left")
+        while shown.selected != "helper":
+            await shown.press("left")
+        await shown.press("left", "space")
+        assert "test_it" in shown.text
+        await shown.press("right")
+        while "1 test" not in shown.selected:
+            await shown.press("up")
+        await shown.press("space")
+        assert "helper" not in shown.text
+        # Nobody sees it, and it is read again with the rest.
+        server.write("test_app.py", "\n" + HELPED.replace("test_it", "test_on"))
+        await shown.press("right", "enter")
+        assert (shown.focus, shown.selected) == ("low", "low")
+        await shown.press("left", "space")
+        assert "helper" in shown.text
+        assert "test_on" in shown.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("keys", [("r",), ("left", "enter"), ("enter", "backspace")])
+async def test_an_entry_that_cannot_be_read_again_takes_nothing_else_along(
+    server: CodeServer, keys: tuple[str, ...]
+) -> None:
+    server.write("app.py", GROUPED)
+    async with opened(server, 11) as shown:
+        await shown.read()
+        await shown.press("right", "right", "down", "space", "left", "o", "c")
+        assert shown.selected == "most"
+        if "enter" in keys:
+            await shown.press("slash", *"app.py", "enter")
+        # Only the map of what was opened asks about it.
+        *before, last = keys
+        await shown.press(*before)
+        server.write("app.py", "\n" + GROUPED)
+        server.behave("die load")
+        await shown.press(last)
+        assert shown.focus == "low"
+        assert "most" in shown.text
+        assert "values used" not in shown.text
+        assert shown.map._by_file
+        assert not shown.map.query_one(CodePane).display
+        assert ("only what has" in shown.status) == ("enter" in keys)
+
+        # Another edit, with the entry closed, keeps its groups too.
+        server.behave("")
+        server.write("app.py", "\n\n" + GROUPED)
+        await shown.press("r")
+        await shown.press("escape")
+        if shown.selected == "low":
+            await shown.press("right")
+        assert shown.selected == "most"
+        await shown.press("right")
+        assert "▾ 2 values used" in shown.text
+
+
+@pytest.mark.asyncio
+async def test_an_entry_can_be_opened_while_the_map_is_read_again(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        await shown.press("right", "up")
+        assert shown.selected == "start"
+        later = "\n" + APP.replace("    save()", "    unused()")
+
+        async def held(*keys: str) -> None:
+            server.behave("wait main")
+            await shown.pilot.press("r")
+            await shown.until(lambda: server.has_met)
+            await shown.pilot.press(*keys)
+
+        server.write("app.py", later)
+        await held("right")
+        assert "asking ty about start…" in shown.status
+        server.behave("")
+        await shown.read()
+        # Both were done: the map has the edit, and the entry is open.
+        assert (shown.focus, shown.selected) == ("main", "load")
+        assert "unused" in shown.text
+        assert "files changed" not in shown.status
+
+        # Given up, the map is read again all the same.
+        await shown.press("left", "space")
+        assert "load" not in shown.text
+        server.write("app.py", APP)
+        await held("right", "backspace")
+        assert "asking ty about main…" in shown.status
+        server.behave("")
+        await shown.read()
+        assert shown.status.startswith("no longer opening start")
+        assert shown.selected == "start"
+        assert "save" in shown.text
+        assert "load" not in shown.text
+
+        # What was closed meanwhile stays closed.
+        await shown.press("right", "left")
+        server.write("app.py", later)
+        await held("space")
+        server.behave("")
+        await shown.read()
+        assert "unused" in shown.text
+        assert "load" not in shown.text
+
+        # An entry that is gone by then says that it did not open.
+        server.write("app.py", later.replace("    start()\n", ""))
+        await held("right")
+        server.behave("")
+        await shown.read()
+        assert shown.selected == "main"
+        assert shown.status.startswith("start was not opened")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("again", [("r",), ("down", "right"), ("left", "enter")])
+async def test_what_was_to_open_still_does_as_more_is_asked_for(
+    server: CodeServer, again: tuple[str, ...]
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        await shown.press("right", "up")
+        assert shown.selected == "start"
+        server.write("app.py", "\n" + APP)
+        server.behave("wait main")
+        await shown.pilot.press("r")
+        await shown.until(lambda: server.has_met)
+        # Pressed twice, it is opened once.
+        await shown.pilot.press("right", "right", *again)
+        assert len(required(shown.map._wish).opening) == (2 if "down" in again else 1)
+        server.behave("")
+        await shown.read()
+        assert "load" in shown.text
+        assert "files changed" not in shown.status
+
+
+@pytest.mark.asyncio
+async def test_an_entry_that_was_opening_still_does_as_the_map_is_read_again(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        await shown.press("right", "up")
+        server.write("app.py", "\n" + APP)
+        server.behave("wait start")
+        await shown.pilot.press("right")
+        await shown.until(lambda: server.has_met)
+        await shown.pilot.press("r")
+        server.behave("")
+        await shown.read()
+        assert shown.selected == "load"
+        assert "files changed" not in shown.status
+
+
+TWICE = """\
+def work():
+    quick()
+
+
+def work():
+    slow()
+
+
+def quick():
+    pass
+
+
+def slow():
+    pass
+
+
+def both():
+    work()
+"""
+
+
+@pytest.mark.asyncio
+async def test_the_same_of_two_definitions_of_a_name_stays_selected(
+    server: CodeServer,
+) -> None:
+    server.write("app.py", TWICE)
+    async with opened(server, 17) as shown:
+        await shown.read()
+        await shown.press("right")
+        while "app.py:5" not in shown.status.partition("  ")[0]:
+            await shown.press("down")
+        await shown.press("right", "left")
+        assert "slow" in shown.text
+        # The first is now where this one was.
+        server.write("app.py", "\n" * 4 + TWICE)
+        await shown.press("r")
+        assert shown.selected == "work"
+        assert "app.py:9" in shown.status
+        assert "slow" in shown.text
+        assert "quick" not in shown.text
+        # The first is taken for itself, where the other was before.
+        await shown.read_ahead()
+        await shown.press("up")
+        assert "app.py:5" in shown.status
+        await shown.press("right")
+        assert "quick" in shown.text
+        await shown.press("left", "enter")
+        assert "app.py:5" in shown.status
+        assert "quick" in shown.text
+        assert "slow" not in shown.text
+        await shown.press("backspace")
+        if "app.py:5" in shown.status:
+            await shown.press("down")
+        assert "app.py:9" in shown.status
+        # So does the Focus, which has no other to be told from on the screen.
+        await shown.press("enter")
+        assert "slow" in shown.text
+        server.write("app.py", "\n" * 8 + TWICE)
+        await shown.press("r")
+        assert "app.py:13" in shown.status
+        assert "slow" in shown.text
+        assert "quick" not in shown.text
+        await shown.press("backspace")
+        assert (shown.focus, shown.selected) == ("both", "work")
+        assert "app.py:13" in shown.status
+        # With one gone, it is the one left.
+        server.write("app.py", TWICE.replace("def work():\n    quick()", ""))
+        await shown.press("r")
+        assert shown.selected == "work"
+
+
+# --- The code -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_the_code_of_the_selection_says_where_the_link_is(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.until(lambda: shown.title.startswith("app.py:9-10"))
+        assert shown.code[:2] == ["  9 def start():", " 10     load()"]
+        await shown.press("left")
+        await shown.until(lambda: shown.title.startswith("app.py:4-6"))
+        assert "→ where it uses start" in shown.title
+        assert shown.code[:3] == [" 4 def main():", "→5     start()", " 6     save()"]
+        await shown.press("right", "right")
+        await shown.until(lambda: shown.title.startswith("lib.py:1-2"))
+        assert "used at app.py:10" in shown.title
+        assert "used at" not in shown.status
+        await shown.press("c")
+        assert "used at app.py:10" in shown.status
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(110, 34), (80, 24), (100, 16)])
+async def test_showing_the_code_moves_nothing_in_the_map(
+    server: CodeServer, size: tuple[int, int]
+) -> None:
+    async with opened(server, size=size) as shown:
+        await shown.read()
+        await shown.press("right")
+        pane = shown.map.query_one(CodePane)
+        assert pane.display
+        assert pane.region.y >= shown.view.region.bottom
+        assert pane.region.width == shown.map.region.width
+        before = shown.rows
+        await shown.press("c")
+        assert not reread(lambda: pane.display)
+        assert shown.rows[: len(before)] == before
+        await shown.press("c")
+        assert reread(lambda: pane.display)
+        assert shown.rows == before
+
+
+@pytest.mark.asyncio
+async def test_a_short_terminal_shows_the_map_alone_and_says_why(
+    server: CodeServer,
+) -> None:
+    async with opened(server, size=(100, 9)) as shown:
+        await shown.read()
+        assert not shown.map.query_one(CodePane).display
+        await shown.press("c", "c")
+        assert "no room for the code" in shown.status
+
+
+@pytest.mark.asyncio
+async def test_the_title_says_which_lines_there_are_and_which_are_shown(
+    server: CodeServer,
+) -> None:
+    server.write("app.py", APP + "\n\nstart()\n")
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.press("left", "down")
+        assert shown.selected == "<module>"
+        # The text ends in a new line, and there is no line after that.
+        await shown.until(lambda: shown.title.startswith("app.py:1-17  ·  →"))
+
+    filler = "".join(f"    x{one} = {one}\n" for one in range(1500))
+    server.write("app.py", f"def low():\n    pass\n{filler}")
+    async with opened(server, 1) as shown:
+        await shown.read()
+        await shown.until(lambda: "app.py:1-1502" in shown.title)
+        assert "only 1-1001 here" in shown.title
+
+
+@pytest.mark.asyncio
+async def test_long_code_opens_at_its_link_and_scrolls(server: CodeServer) -> None:
+    filler = "".join(f"    x{one} = {one}\n" for one in range(60))
+    server.write(
+        "app.py", f"def main():\n{filler}    low()\n\n\ndef low():\n    pass\n"
+    )
+    async with opened(server, 65) as shown:
+        await shown.read()
+        await shown.press("left")
+        await shown.until(lambda: any("→62     low()" in one for one in shown.code))
+        await shown.press(*["pageup"] * 12)
+        await shown.until(lambda: shown.code[0] == "  1 def main():")
+        await shown.press("pagedown")
+        assert shown.code[0] != "  1 def main():"
+        await shown.press("c")
+        # With no code to scroll the key is left to whatever is around the map.
+        assert not shown.map.check_action("scroll_code", (1,))
+
+
+@pytest.mark.asyncio
+async def test_a_use_that_is_only_possible_is_not_said_to_be_one(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        position = required(shown.map._position)
+        (used,), (uses,) = position.found.incoming, position.found.outgoing
+        position.found = replace(
+            position.found,
+            incoming=(replace(used, possible_lines=(6,)),),
+            outgoing=(replace(uses, possible_lines=(12,)),),
+        )
+        shown.map._show()
+        await shown.press("left")
+        await shown.until(lambda: shown.title.startswith("app.py:4-6"))
+        assert "→ where it uses start  ·  ? where it may use start" in shown.title
+        assert shown.code[1:3] == ["→5     start()", "?6     save()"]
+        await shown.press("right", "right")
+        await shown.until(lambda: shown.title.startswith("lib.py:1-2"))
+        assert "used at app.py:10, possibly at 12" in shown.title
+
+        position.found = replace(
+            position.found, outgoing=(replace(uses, kind="possible"),)
+        )
+        shown.map._show()
+        await shown.press("right", "space", "down")
+        await shown.until(lambda: "possibly used at app.py:10" in shown.title)
+
+
+@pytest.mark.asyncio
+async def test_the_line_of_the_link_stays_in_view_as_the_size_changes(
+    server: CodeServer,
+) -> None:
+    filler = "".join(f"    x{one} = {one}\n" for one in range(60))
+    server.write(
+        "app.py", f"def main():\n{filler}    low()\n\n\ndef low():\n    pass\n"
+    )
+
+    def is_seen() -> bool:
+        return any("→62     low()" in one for one in shown.code)
+
+    async with opened(server, 65, size=(80, 30)) as shown:
+        await shown.read()
+        await shown.press("left")
+        await shown.until(is_seen)
+        for size in ((80, 16), (200, 80), (80, 30), (40, 30)):
+            await shown.pilot.resize_terminal(*size)
+            await shown.read()
+            assert is_seen()
+        # Once a person has scrolled away from it, that is where it stays.
+        await shown.press(*["pageup"] * 12)
+        await shown.pilot.resize_terminal(80, 16)
+        await shown.read()
+        assert shown.code[0] == "  1 def main():"
+
+
+@pytest.mark.asyncio
+async def test_the_code_of_another_entry_never_stays_on_show(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    read, going = code_pane.read_passage, threading.Event()
+
+    def slow(
+        root: Path, passage: Passage, is_wanted: Callable[[], bool]
+    ) -> tuple[str, ...]:
+        if passage.path.name == "lib.py":
+            going.wait(10)
+            raise MemoryError("too long")
+        return read(root, passage, is_wanted)
+
+    monkeypatch.setattr(code_pane, "read_passage", slow)
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.until(lambda: shown.title.startswith("app.py:9"))
+        await shown.press("right")
+        await shown.until(lambda: shown.title == "reading lib.py…")
+        assert not any(shown.code)
+        # An answer that comes late is not of what is selected now.
+        await shown.press("left")
+        await shown.until(lambda: shown.title.startswith("app.py:9"))
+        going.set()
+        await shown.until(lambda: not shown.map.query_one(CodePane).workers._workers)
+        await shown.read()
+        assert shown.title.startswith("app.py:9")
+        await shown.press("right")
+        await shown.until(lambda: shown.title == "no code: MemoryError: too long")
+
+
+@pytest.mark.asyncio
+async def test_a_slow_read_keeps_the_place_and_ends_with_the_map(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filler = "".join(f"    x{one} = {one}\n" for one in range(60))
+    server.write(
+        "app.py", f"def main():\n{filler}    low()\n\n\ndef low():\n    pass\n"
+    )
+    read, going = code_pane.read_passage, threading.Event()
+    going.set()
+    waiting: list[bool] = []
+
+    def slow(
+        root: Path, passage: Passage, is_wanted: Callable[[], bool]
+    ) -> tuple[str, ...]:
+        waiting.append(True)
+        end = time.monotonic() + 20
+        while is_wanted() and not going.wait(0.01) and time.monotonic() < end:
+            pass
+        waiting.pop()
+        return read(root, passage, is_wanted)
+
+    monkeypatch.setattr(code_pane, "read_passage", slow)
+    app = Host(server, 65)
+    async with opened(server, app=app) as shown:
+        await shown.read()
+        shown.view.focus()
+        await shown.press("left")
+        await shown.until(lambda: any("→62" in one for one in shown.code))
+        await shown.press(*["pageup"] * 12)
+        going.clear()
+        # The same code is read again, for longer than another would wait.
+        await shown.press("o")
+        await asyncio.sleep(0.5)
+        assert waiting
+        assert shown.code[0] == "  1 def main():"
+        going.set()
+        await shown.until(lambda: not waiting)
+        await shown.read()
+        assert shown.code[0] == "  1 def main():"
+
+        going.clear()
+        await shown.press("right")
+        await shown.until(lambda: bool(waiting))
+        await shown.map.remove()
+        await shown.until(lambda: not waiting)
+
+
+@pytest.mark.asyncio
+async def test_code_that_changed_or_went_since_is_told_of(server: CodeServer) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.until(lambda: shown.title.startswith("app.py"))
+        assert "files changed" not in shown.title
+        server.write("lib.py", "# new\n" + LIB)
+        await shown.press("right")
+        await shown.until(lambda: shown.title.startswith("lib.py"))
+        assert "files changed since the map was read" in shown.title
+        assert shown.code[0] == " 1 # new"
+        await shown.press("left")
+        (server.root / "lib.py").unlink()
+        await shown.press("right")
+        await shown.until(lambda: "cannot read lib.py" in shown.title)
+        assert not any(shown.code)
+
+
+@pytest.mark.asyncio
+async def test_code_is_text_whatever_it_looks_like(server: CodeServer) -> None:
+    body = '    x = "[red]no[/red] \x1b[31m \x9b2J"\n    y = "' + "ab" * 150 + '"\n'
+    server.write("app.py", f"def main():\n{body}")
+    async with opened(server, 1, size=(80, 40)) as shown:
+        await shown.read()
+        await shown.until(lambda: shown.title.startswith("app.py"))
+        text = "\n".join(shown.code)
+        assert "[red]no[/red]" in text
+        assert "\x1b" not in text
+        assert "\x9b" not in text
+        # A long line goes on in the rows under it, whole.
+        assert "ab" * 150 in "".join(one[3:] for one in shown.code)
+        assert all(len(one) <= 80 for one in shown.code)
+
+
+def test_code_is_coloured_by_what_its_language_names_or_is_plain() -> None:
+    lines = ["", "def a():", "    return 'x'", "", ""]
+    found = coloured(lines, "python")
+    assert [one.plain for one in found] == lines
+    assert any(one.spans for one in found)
+    for highlighter in ("", "no such lexer"):
+        plain = coloured(lines, highlighter)
+        assert [one.plain for one in plain] == lines
+        assert not any(one.spans for one in plain)
+    assert not any(one.spans for one in coloured(["x = 1"] * 30_000, "python"))
+
+
+@pytest.mark.asyncio
+async def test_what_is_not_shown_is_repeated_only_while_it_is_out_of_view(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        assert "not shown" in shown.text
+        assert "not shown" not in shown.status
+        await shown.pilot.resize_terminal(WIDE[0], 7)
+        await shown.read()
+        assert "not shown" not in shown.text
+        await shown.until(lambda: "not shown" in shown.status)
+        await shown.pilot.resize_terminal(*WIDE)
+        await shown.until(lambda: "not shown" not in shown.status)
+
+
+@pytest.mark.asyncio
+async def test_all_of_it_works_beside_another_widget(server: CodeServer) -> None:
+    app = Host(server)
+    async with opened(server, 4, app=app) as shown:
+        await shown.read()
+        shown.view.focus()
+        await shown.press("slash", *"load", "enter", "right", "o", "c")
+        assert shown.selected == "load"
+        assert app.query_one("#beside", Input).value == ""
+        await shown.press("c", "pagedown", "escape", "space")
+        assert "main" in shown.text
+        await shown.until(lambda: shown.title.startswith("lib.py"))
+        # A filter there is not takes no Escape from the host.
+        assert not shown.map.check_action("clear_filter", ())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["left", "o", "c", "space", "escape", "resize"])
+async def test_it_can_be_removed_at_any_moment_after_a_key(
+    server: CodeServer, key: str
+) -> None:
+    app = Host(server)
+    async with opened(server, app=app) as shown:
+        for turns in range(24):
+            await shown.map.remove()
+            added = FunctionMapView(server.reader(), Path("app.py"), 10)
+            await app.query_one(Horizontal).mount(added)
+            shown.map, shown.view = added, added.query_one(PictureView)
+            await shown.until(lambda: bool(shown.focus))
+            shown.view.focus()
+            if key == "escape":
+                await shown.pilot.press("slash", "l")
+            if key == "resize":
+                await shown.pilot.resize_terminal(80 + turns, 20 + turns % 9)
+            else:
+                app.simulate_key(key)
+            for _ in range(turns):
+                await asyncio.sleep(0)
+        await shown.map.remove()
+        assert app.is_running
 
 
 # --- The command ---------------------------------------------------------------
