@@ -175,7 +175,7 @@ async def test_it_opens_on_what_changed_and_comes_back_to_it_as_it_was(
         await shown.at(ChangesView)
         assert shown.selected == "  main"
         await shown.press("backspace")
-        assert "nothing to go back to; m shows every import" in shown.status
+        assert "nothing to go back to; m shows every import" in shown.message
         await shown.press("i")
         await shown.at(ImportMapView)
         assert shown.selected == "app.py"
@@ -192,14 +192,14 @@ async def test_space_closes_what_holds_the_selection(
         assert shown.selected == "▸ app.py"
         assert "changed function" not in shown.text
         await shown.press("down", "space")
-        assert "no function, class or value is new or changed in it" in shown.status
+        assert "no function, class or value is new or changed in it" in shown.message
         await shown.press("down", "v")
-        assert "the tests are in no one place" in shown.status
+        assert "the tests are in no one place" in shown.message
         # Enter opens the tests, which no map of a file is of.
         await shown.press("enter")
         assert shown.selected == "▾ tests"
         await shown.press("down", "down", "v")
-        assert "asked for test_app.py:1 in an editor" in shown.status
+        assert "asked for test_app.py:1 in an editor" in shown.message
         await shown.press("pageup")
         assert shown.selected == "▸ app.py"
         await shown.press("pagedown", "pagedown")
@@ -213,7 +213,7 @@ async def test_where_nothing_changed_every_import_is_shown_and_it_says_so(
     changes.found = Changes("main, uncommitted only")
     async with opened(tmp_path, changes, reads) as shown:
         await shown.at(ImportMapView)
-        assert shown.status.startswith(
+        assert shown.message.startswith(
             "nothing changed in main, uncommitted only; every import is shown instead"
         )
         assert shown.app.focused is shown.step.keys
@@ -227,22 +227,22 @@ async def test_why_it_could_not_be_told_is_said_over_the_imports(
     changes.found = CodeMapError("no [base]")
     async with opened(tmp_path, changes, reads) as shown:
         await shown.at(ImportMapView)
-        assert shown.status.startswith("could not tell what changed: no [base]; every")
+        assert shown.message.startswith("could not tell what changed: no [base]; every")
         # What was there stays where a later read fails.
         changes.found = CHANGES
         shown.whole.show_changes(changes)
         await shown.at(ChangesView)
         changes.found = CodeMapError("gone")
         await shown.press("r")
-        await shown.until(lambda: "could not tell what changed: gone" in shown.status)
+        await shown.until(lambda: "could not tell what changed: gone" in shown.message)
         assert shown.selected == "▾ app.py"
         # One that succeeds says no more of it.
         changes.found = CHANGES
         before = changes.count
         shown.whole.show_changes(changes)
         await shown.until(lambda: changes.count > before and "app.py" in shown.status)
-        await shown.until(lambda: "reading" not in shown.status)
-        assert "could not tell" not in shown.status
+        await shown.until(lambda: "reading" not in shown.message)
+        assert "could not tell" not in shown.message
         # And once nothing is left, the map it was come to from is there again.
         changes.found = Changes("x")
         shown.whole.show_changes(changes)
@@ -274,8 +274,8 @@ async def test_what_was_nothing_out_of_sight_is_not_said_of_a_later_list(
         await wait_until(lambda: left._commands is None)
         changes.found = CHANGES
         await shown.press("backspace")
-        await shown.until(lambda: shown.step is left and "reading" not in shown.status)
-        assert "nothing changed" not in shown.status
+        await shown.until(lambda: shown.step is left and "reading" not in shown.message)
+        assert "nothing changed" not in shown.message
         assert "1 changed, code outside  ·  app.py" in shown.status
 
 
@@ -298,14 +298,14 @@ async def test_backspace_gives_up_the_read_and_stops_what_it_runs(
     changes.instead = sleeps
     async with opened(tmp_path, changes, reads) as shown:
         await wait_until(started.is_set)
-        await shown.until(lambda: "3 of 7 files" in shown.status)
-        assert "reading what changed…" in shown.status
+        await shown.until(lambda: "3 of 7 files" in shown.message)
+        assert "reading what changed…" in shown.message
         # No key does anything to a list that is not there.
         await shown.press("down", "pagedown", "enter", "space")
         assert isinstance(shown.step, ChangesView)
         await shown.press("backspace")
         await shown.at(ImportMapView)
-        assert "no longer reading what changed" in shown.status
+        assert "no longer reading what changed" in shown.message
         assert stopped.wait(10)
         assert wanted == [False]
 
@@ -327,8 +327,8 @@ async def test_a_place_that_was_sent_outlasts_a_list_of_nothing(
         await wait_until(lambda: server.has_met, timeout=15)
         may_answer.set()
         await shown.at(ImportMapView)
-        assert "about app.py:10…" in shown.status
-        assert "nothing changed in x" in shown.status
+        assert "about app.py:10…" in shown.message
+        assert "nothing changed in x" in shown.message
         server.behave("")
         await shown.at(FunctionMapView)
         await shown.press("backspace")
@@ -456,10 +456,10 @@ async def test_m_on_an_unchanged_worktree_shows_the_imports(project: Path) -> No
         shown.app.query_one(WorktreeTable).focus()
         await shown.pilot.press("m")
         await shown.until(
-            lambda: bool(shown.screen.query(CodeMapView)) and "nothing" in shown.status
+            lambda: bool(shown.screen.query(CodeMapView)) and "nothing" in shown.message
         )
         assert isinstance(shown.map.step, ImportMapView)
-        assert "uncommitted only; every import is shown instead" in shown.status
+        assert "uncommitted only; every import is shown instead" in shown.message
 
 
 @pytest.mark.asyncio
@@ -476,8 +476,8 @@ async def test_what_is_left_of_a_removed_worktree_is_not_the_checkout_around_it(
         await shown.leave()
         shown.app.query_one(WorktreeTable).focus()
         await shown.pilot.press("m")
-        await shown.until(lambda: shown.is_shown and "could not tell" in shown.status)
-        assert "no Worktree is checked out at" in shown.status
+        await shown.until(lambda: shown.is_shown and "could not tell" in shown.message)
+        assert "no Worktree is checked out at" in shown.message
         assert isinstance(shown.map.step, ImportMapView)
 
 
@@ -497,8 +497,8 @@ async def test_changes_of_the_checkout_around_a_removed_worktree_do_not_stay(
         await shown.leave()
         shown.app.query_one(WorktreeTable).focus()
         await shown.pilot.press("m")
-        await shown.until(lambda: shown.is_shown and "could not tell" in shown.status)
-        assert "no Worktree is checked out at" in shown.status
+        await shown.until(lambda: shown.is_shown and "could not tell" in shown.message)
+        assert "no Worktree is checked out at" in shown.message
         assert isinstance(shown.map.step, ImportMapView)
 
 
@@ -515,10 +515,11 @@ async def test_what_was_listed_of_a_worktree_stays_once_that_is_gone(
         shown.app.query_one(WorktreeTable).focus()
         await shown.pilot.press("m")
         await shown.until(
-            lambda: shown.is_shown and "the checkout is gone" in shown.status
+            lambda: shown.is_shown and "the checkout is gone" in shown.message
         )
         assert shown.map.step is changes
         assert changes.selected_path == Path("app.py")
+        await shown.press("down", "up")
         await shown.until(lambda: "the map is as last read" in shown.head)
 
 
@@ -545,9 +546,9 @@ async def test_without_a_base_it_says_so_over_the_imports(project: Path) -> None
         shown.app.query_one(WorktreeTable).focus()
         await shown.pilot.press("m")
         await shown.until(
-            lambda: bool(shown.screen.query(CodeMapView)) and "no com" in shown.status
+            lambda: bool(shown.screen.query(CodeMapView)) and "no com" in shown.message
         )
-        assert "has no commits yet; every import is shown instead" in shown.status
+        assert "has no commits yet; every import is shown instead" in shown.message
 
 
 @pytest.mark.asyncio
@@ -611,7 +612,7 @@ async def test_what_m_shows_has_the_keys_after_the_terminal_was_left(
         await shown.until(lambda: shown.app.focused is None)
         may_answer.set()
         said = "1 changed" if is_changed else "nothing changed"
-        await shown.until(lambda: said in shown.status)
+        await shown.until(lambda: said in f"{shown.status} {shown.message}")
         step = shown.map.step
         assert isinstance(step, ChangesView if is_changed else ImportMapView)
         shown.app.post_message(events.AppFocus())

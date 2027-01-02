@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from itertools import groupby
 from pathlib import Path
 from typing import Literal
@@ -41,7 +41,7 @@ _TOP = Path()
 # Said of a box that nothing imports, as a place to start reading.
 _START = "◆"
 # Said of a box that may import more than is known.
-_UNREAD = "?"
+_UNREAD = "!"
 _LEGEND = (
     "imports point down, loops aside · side by side, neither imports the other · "
     f"{_START} nothing here imports it"
@@ -89,6 +89,8 @@ class ImportPicture:
     heading: int | None = None
     # The rows that say what the boxes do not show.
     notes: range = range(0)
+    # What is not drawn as only what is marked is wanted, which the notes say too.
+    unmarked: str = ""
 
     def box(self, path: Path | None) -> Box | None:
         """The box of a directory or file, if it is drawn."""
@@ -128,12 +130,13 @@ def draw_imports(
     """
     width = max(width, 20)
     plan = _Plan.of(found, boxed, selected, deep=deep, only=only)
-    notes = list(_notes(found, tests=boxed.tests))
+    notes, unmarked = list(_notes(found, tests=boxed.tests)), ""
     if plan.left_out and selected is not None:
         link = "way along imports" if deep else "import"
         others = counted(plan.left_out, "other")
         named = shown(selected.as_posix())
-        notes.insert(0, f"left out: {others}, with no {link} to or from {named}")
+        unmarked = f"{others}, with no {link} to or from {named}"
+        notes.insert(0, f"left out: {unmarked}")
     drawn = _Canvas(plan, width, _SIZES[0])
     for size in _SIZES:
         drawn = _Canvas(plan, width, size)
@@ -142,23 +145,32 @@ def draw_imports(
             break
     if selected is not None and selected in plan.linked:
         drawn.join(selected)
-    return drawn.picture()
+    return replace(drawn.picture(), unmarked=unmarked)
 
 
 def _notes(found: ImportMap, *, tests: bool) -> Iterator[str]:
     """What the boxes do not show."""
     if found.tests and not tests:
-        yield f"left out: {counted(len(found.tests), 'test file')}, and what they import"
+        yield f"left out: {tests_left_out(found)}"
     for path in sorted(found.imports.unread):
         yield f"not all it imports could be read: {path.as_posix()}"
-    unlisted = sorted(found.imports.unlisted)
-    if unlisted:
-        named = ", ".join(one.as_posix() for one in unlisted)
-        yield (
-            "imported and not drawn, since Git ignores them or the Code Map does not "
-            f"read them: {named}"
-        )
+    if found.imports.unlisted:
+        yield not_drawn(found)
     yield from found.imports.notes
+
+
+def tests_left_out(found: ImportMap) -> str:
+    """How many tests a map without them leaves out."""
+    return f"{counted(len(found.tests), 'test file')}, and what they import"
+
+
+def not_drawn(found: ImportMap) -> str:
+    """Which files are imported and have no box, and why."""
+    named = ", ".join(one.as_posix() for one in sorted(found.imports.unlisted))
+    return (
+        "imported and not drawn, since Git ignores them or the Code Map does not "
+        f"read them: {named}"
+    )
 
 
 @dataclass(frozen=True, slots=True)

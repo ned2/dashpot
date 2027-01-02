@@ -443,13 +443,13 @@ def test_what_could_not_be_read_is_never_said_to_import_nothing() -> None:
 
     lines = draw_imports(found, boxed(found), width=200, height=0).lines()
 
-    assert "? not all it imports could be read" in " ".join(lines)
-    assert any("low.py ?" in one and "far/ 1  " in one for one in lines)
+    assert "! not all it imports could be read" in " ".join(lines)
+    assert any("low.py !" in one and "far/ 1  " in one for one in lines)
     assert "these import nothing else here, as far as they could be read" in lines
     apart = lines.index("no imports to or from the rest")
     unknown = lines.index("not read in full, so what they import is not known")
     assert "lone.py" in lines[apart + 1]
-    assert "bad.py ?" in lines[unknown + 1]
+    assert "bad.py !" in lines[unknown + 1]
     # Named even where its box is closed, or is a test's and left out.
     assert [one for one in lines if one.startswith("not all it imports")] == [
         "not all it imports could be read: bad.py",

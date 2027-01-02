@@ -256,28 +256,18 @@ PeerBody > #alert {
     dock: bottom;
 }
 
-/* One row that names the mapped checkout, with the alert at its end while there is
-   one: on the last row it would cover what the map says that it lacks. */
-#code-map-head {
-    height: 1;
-    background: $surface;
-}
-
-#code-map-checkout {
-    width: 1fr;
-    height: 1;
-    padding: 0 1;
-    text-wrap: nowrap;
-    text-overflow: ellipsis;
-}
-
-#code-map-head > #alert {
-    width: auto;
-    max-width: 60%;
-}
-
+/* The alert is over the right end of the title row, whose text keeps clear of it: on
+   the last row it would cover what the map says that it lacks. */
 #code-map-body {
     height: 1fr;
+    layers: base readout;
+}
+
+#code-map-body > #alert {
+    layer: readout;
+    dock: right;
+    width: auto;
+    max-width: 60%;
 }
 
 #code-map-said {
@@ -369,16 +359,13 @@ Footer > FooterKey {
 Footer > FooterKey.-command-palette {
     width: auto;
 }
-/* Each key whole: what there is no room for is left out. */
-CodeMapFooter > FooterKey,
-CodeMapFooter > FooterKey.-command-palette {
+/* Each key whole, as what there is no room for is left out. */
+CodeMapFooter FooterKey,
+CodeMapFooter FooterKey.-command-palette {
     width: auto;
     dock: none;
     border: none;
     padding: 0;
-}
-CodeMapFooter > FooterKey.-left-out {
-    display: none;
 }
 
 Screen.-compact #diagnostics {

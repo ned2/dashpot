@@ -24,11 +24,11 @@ _NAMES = 40
 _BETWEEN = 2
 # The fewest cells that what is said under the list is given.
 _NOTE = 20
-_LEFT_OUT = (
-    "not listed: what the file imports, values local to a function, what sets or "
+LEFT_OUT = (
+    "what the file imports, values local to a function, what sets or "
     "deletes a property, and what is set other than by a plain assignment"
 )
-_NO_MAP = "code in no function or class has no map of its own"
+NO_MAP = "code in no function or class has no map of its own"
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,7 +94,7 @@ def draw_outline(outline: Outline, *, width: int) -> Picture:
     start = spans[-1].row + 1
     if not nodes:
         say(["this file defines no function, class or value"])
-    say([_LEFT_OUT, _NO_MAP])
+    say([f"not listed: {LEFT_OUT}", NO_MAP])
     height = spans[-1].row + 1
     return Picture(
         max(one.end for one in spans),

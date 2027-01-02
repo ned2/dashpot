@@ -336,7 +336,7 @@ after an edit.
 | `app.previous-peer` | `Ctrl+Shift+Left` | Every Peer Screen | Move to the previous Peer Screen |
 | `app.next-peer` | `Ctrl+Shift+Right` | Every Peer Screen | Move to the next Peer Screen |
 | `app.quit` | `q` | Everywhere but in a dialog | Quit |
-| `app.legend` | `?` | Everywhere but in a dialog | Open the Legend, and close it again |
+| `app.legend` | `?` | Everywhere but in a dialog | Open the Legend, or on every map its [information screen](#read-what-a-map-says-of-itself), and close it again |
 | `app.refresh` | `r` | Everywhere but in a dialog, and on the Code Map, where `r` reads the map again | Refresh everything |
 | `app.runtime-events` | `e` | Every Peer Screen | Open the Runtime screen on its Events tab |
 | `app.runtime-stats` | `s` | Every Peer Screen | Open the Runtime screen on its Stats tab |
@@ -383,6 +383,7 @@ after an edit.
 | `map.show-tests` | `t` | The map of the imports | Show or hide the tests |
 | `map.search` | `/` | The map of the imports | Search for a file or directory |
 | `map.list-imports` | `c` | The map of the imports | List what the selected one imports and what imports it, or hide that |
+| `map.show-marks` | `l` | Every map | Show or hide [what the marks mean](#read-what-a-map-says-of-itself) |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -913,7 +914,7 @@ uv tool install ty
 ### Explore the code in the dashboard
 
 Press `3` in the dashboard, or click `Code Map` in its status bar, for the same map of
-the imports as `dashpot map` opens. It names the checkout that it shows
+the imports as `dashpot map` opens. It names the Worktree that it shows
 at the top: the one you started `dashpot` in, also with `--workspace`, until you
 press [`m` on a row](#see-what-changed-in-a-worktree) of another Worktree.
 
@@ -937,8 +938,8 @@ The [keys of the map](#move-over-the-imports) work here as in the terminal:
   shown it, and switches to it from the other two screens. While something else is open
   over them, such as a Cleanup to confirm, `--goto` is refused and says so.
 
-In a narrow terminal the last row leaves out the least used keys. They work all the
-same, and `?` lists every one.
+In a narrow terminal the last row leaves out the least used keys, here and in
+`dashpot map`. They work all the same, and `?` lists every one.
 
 The language server starts when you first go into a function, and there is never more
 than one. It can hold hundreds of megabytes, so it is stopped when nothing was asked of
@@ -952,6 +953,34 @@ with `kill` and its process ID, or quit the dashboard.
 Where there is no map to show, such as outside a Git checkout, the screen says why,
 and `r` tries again. If the checkout is removed, the map stays as it was last read,
 and says that when you come back to it.
+
+### Read what a map says of itself
+
+The top row of every map names the Worktree, and says in a few words what the marks on
+the map mean:
+
+```text
+dashpot    ◆ unimported here  ← imports [it]  → [it] imports  ↔ both  ! partly read
+```
+
+In a narrow terminal the name is cut, and then some of the marks are left out. `l` hides
+them all, and shows them again. That holds for every map until you quit.
+
+The same row says what is being read, what came of the last key, and why something
+failed. Such a message stays until your next key. If it is too long for the row, it ends
+with `? has all of it`.
+
+`?` opens the information screen of the map that is shown. `?` or `Escape` closes it. It
+has in full:
+
+- the message of the top row, such as a command to copy from it;
+- the path of the checkout, and what this map leaves out, what on it is in doubt, file by
+  file, and anything else to know of it;
+- what each mark and colour means, how to read the map, and what it can never see;
+- the keys that work where you are.
+
+While you type in a search or filter, `?` is a character like any other. Press `Enter` or
+`Escape` first.
 
 ### See what changed in a Worktree
 
@@ -993,13 +1022,14 @@ the Code Map does not read, and any that could not be compared, are named under 
 | `i`, `m` | Show the file among [the imports](#move-over-the-imports), or all imports |
 | `Backspace` | Go back. From anything you went to from the list, it comes back to the list, which is then read again |
 | `r` | Read again what changed |
+| `?` | Open [all there is to know of the list](#read-what-a-map-says-of-itself) |
 
 `m` on the row of a Worktree that the Code Map has already keeps what you opened there:
 the changes as they now are come on top, and `Backspace` goes back. On a row of another
 Worktree the Code Map goes to that one, and starts anew.
 
 Where nothing changed, or that could not be told, the map of the imports is shown
-instead, and the line under it says why. If a later read fails, the list from before
+instead, and the top row says why. If a later read fails, the list from before
 stays.
 
 ### Move over the imports
@@ -1077,14 +1107,16 @@ imports it and `→` what it imports. An import can be missing or wrong, and the
 | `r` | Read the imports again after an edit. What is opened and selected stays so where it still exists |
 | `Tab` | With the list shown, go to it, to [select an import](#see-where-an-import-is) |
 | `v` | [Open the selected file in your editor](#open-a-place-in-your-editor), or the line of the import selected in the list |
+| `l`, `?` | Show or hide what the marks mean, and open [all there is to know of the map](#read-what-a-map-says-of-itself) |
 | `q` | Quit |
 
-Everything that the map leaves out or is unsure of is said without that list: under
-the map, or in the two lines at the bottom, which say how much there is to read and
-where. `c` has the doubts about the selected box in full, up to 20 of them: open a
-directory to have those of each file. The list is beside the map in a wide terminal and under
-it in any other. A short pane keeps two rows of the map over it, with the selected
-box, and the arrows still move.
+Everything that the map leaves out or is unsure of is said without that list: under the
+map, or in the two lines at the bottom, which say how much there is to read and where.
+`?` has [all of it](#read-what-a-map-says-of-itself), for every file. `c` has the doubts
+about the selected box in full, up to 20 of them: open a directory to have those of each
+file. The list is beside the map in a wide terminal and under it in any other. A short
+pane keeps two rows of the map over it, with the selected box, and the arrows still
+move.
 
 With `a`, what a box leads to is followed from file to file. So a directory is marked
 only if one of its files is on the way, not because some other file in it is.
@@ -1101,13 +1133,13 @@ not be read in them. They say nothing that the words and marks do not.
 
 `/` asks for part of a path, in any case, such as `view`, `ui/` or `.py`. What has it is
 selected as you type, and every directory around it is opened. `Up` and `Down` go
-through all that match, which are counted at the bottom. A file or directory with that
-very name comes first, then those whose name starts with it. `Enter` stays at what
-you found, and `Escape` goes back to what was opened and selected before.
+through all that match, which are counted in the top row. A file or directory with that
+very name comes first, then those whose name starts with it. `Enter` stays at what you
+found, and `Escape` goes back to what was opened and selected before.
 
 It looks at the paths of files and directories, not at the names of functions: go into a
 file for those. A test that is left out of the map, or an imported file that is not drawn,
-cannot be selected, but if its path matches the line at the bottom says so. `t` shows
+cannot be selected, but if its path matches the top row says so. `t` shows
 the tests. If Git gave a warning while it listed the files, such as of a directory it could
 not look in, a search that finds nothing says so.
 
@@ -1183,6 +1215,7 @@ picture says what it is and where. Under that is its code.
 | `i`, `m` | Show the function's file among [the imports](#move-over-the-imports), or all imports. `Backspace` comes back to the map as it was |
 | `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
 | `PageDown`, `PageUp` | Scroll the code |
+| `l`, `?` | Show or hide what the marks mean, and open [all there is to know of the map](#read-what-a-map-says-of-itself) |
 | `q` | Quit |
 
 The arrows, `PageDown`, `PageUp` and `Esc` stay as they are, and the other keys
@@ -1483,7 +1516,7 @@ and where pytest's `pythonpath` says. Then:
 - Only import statements are read. A module imported by a name made up as the
   program runs is not seen.
 
-A file that could not be read or parsed is marked `?` and named under the picture,
+A file that could not be read or parsed is marked `!` and named under the picture,
 and is never said to import nothing. So is a file that is imported but that Git
 ignores, or of a kind that the Code Map does not read, such as a `.pyi` stub with
 no module beside it. What ruff or Git complains of is shown as well.

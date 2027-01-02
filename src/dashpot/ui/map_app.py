@@ -12,8 +12,6 @@ from rich.console import RenderableType
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
-from textual.widgets import Footer
-from textual.widgets._footer import FooterKey
 
 from ..codeflow.channel import PlaceListener
 from ..codeflow.git import checkout_git, project_checkouts
@@ -35,30 +33,12 @@ from ..repository.editor_launcher import (
 from .code_map import CodeMapView
 from .endings import ENDINGS, end_on
 from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
+from .map_footer import MapFooter
 from .map_step import MapStep
 from .open_places import OpenPlaces
 
 # For an app that is given no way to open a place.
 _NO_EDITOR = refusing_opener("this map opens no editor")
-
-
-class MapFooter(Footer):
-    """The keys of what is shown, with the way out at the right.
-
-    A narrow terminal cuts off the last of the others, and never that one.
-    """
-
-    DEFAULT_CSS = """
-    MapFooter FooterKey.-quit { dock: right; margin: 0; padding-left: 1; }
-    """
-
-    @override
-    def compose(self) -> ComposeResult:
-        """The keys in the order of what has them, but for the one that quits."""
-        for one in super().compose():
-            if isinstance(one, FooterKey) and one.action == "quit":
-                one.add_class("-quit")
-            yield one
 
 
 class MapApp(App[None]):

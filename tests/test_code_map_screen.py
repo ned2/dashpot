@@ -22,6 +22,7 @@ from textual.widgets._footer import FooterKey
 
 from app_harness import (
     SequenceCollector,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -41,16 +42,18 @@ from dashpot.ui.code_map import CodeMapView
 from dashpot.ui.code_map_screen import CodeMapFooter, CodeMapScreen
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.import_map import ImportMapView
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.launch import checkout_finder
 from dashpot.ui.layers_view import LayersView
 from dashpot.ui.legend import LegendScreen
 from dashpot.ui.map_step import StepStatus
+from dashpot.ui.map_title import MapTitle
 from dashpot.ui.mapped_checkout import MappedCheckout
 from dashpot.ui.status_bar import PEER_ORDER, PeerStatusBar
 from factories import git
-from helpers import gone, required, reread, settled, wait_until
+from helpers import gone, information_text, required, reread, settled, wait_until
 from test_ui_code_map import FOUND, Reads, leave_steps_untold
 
 # A map that is shown listens for the places that are sent to it.
@@ -131,7 +134,10 @@ class Shown:
 
     @property
     def head(self) -> str:
-        return str(self.screen.query_one("#code-map-checkout", Static).render())
+        """The title row as it is on the screen, of the map or for want of one."""
+        bare = self.screen.query_one("#code-map-title", MapTitle)
+        title = bare if bare.display else self.map.step.title
+        return title.text.rstrip()
 
     @property
     def said(self) -> str:
@@ -142,6 +148,14 @@ class Shown:
     @property
     def status(self) -> str:
         return str(self.map.step.query_one(StepStatus).render())
+
+    @property
+    def message(self) -> str:
+        """What the title row says of what goes on, or what stands for a map, whole."""
+        said = self.map.step.message
+        return " ".join(
+            filter(None, (self.map.step.problem, said.text if said else ""))
+        )
 
     async def rest(self) -> None:
         await settle_screen(self.app, self.pilot, "the Code Map")
@@ -174,6 +188,14 @@ class Shown:
     async def leave(self) -> None:
         await self.pilot.press("1")
         await self.until(lambda: current_screen(self.app) is self.app.dashboard)
+
+
+async def informed(shown: Shown) -> str:
+    """All that the information screen says, as ``?`` opens it."""
+    await shown.pilot.press("question_mark")
+    screen = await await_screen(shown.app, InformationScreen)
+    await settle_screen(shown.app, shown.pilot, "the information screen")
+    return information_text(screen)
 
 
 @asynccontextmanager
@@ -288,7 +310,8 @@ async def test_it_opens_on_every_import_and_names_the_checkout(
     async with dashboard(finder) as shown:
         await shown.read()
         assert isinstance(shown.map.step, ImportMapView)
-        assert shown.head.startswith("Code Map of project  ·  experimental")
+        assert shown.head.startswith("project ")
+        assert shown.head.endswith("! partly read")
         assert shown.said == ""
         assert shown.map.step.keys.has_focus
         assert shown.screen.status_bar().active == "code-map"
@@ -369,22 +392,47 @@ async def test_the_alert_covers_nothing_that_the_map_says(finder: Finder) -> Non
         before = shown.map.region
         alert.update("a source is stale " * 10)
         alert.add_class("-visible")
+        # As the screen does where it has something to say there.
+        shown.app.call_after_refresh(shown.screen._say)
+        await shown.pilot.pause()
         await shown.rest()
-        name = shown.screen.query_one("#code-map-checkout")
+        title = shown.map.step.title
         assert alert.size.width > 0
-        assert alert.region.y == name.region.y
+        assert alert.region.y == title.region.y
         assert shown.map.region == before
-        # The name keeps enough of the row to be read.
-        assert name.size.width >= 30
+        # What the row says keeps clear of it, and the name can still be read.
+        assert shown.head.startswith("project")
+        assert title.region.x + 1 + len(shown.head) <= alert.region.x
+        # So does a message, which says where the rest of it is.
+        shown.map.step.say("it broke " * 20, is_failure=True)
+        await shown.rest()
+        assert title.region.x + 1 + len(shown.head) <= alert.region.x
+        assert shown.head.endswith(" ?")
+        alert.remove_class("-visible")
+        shown.map.step.say("")
+        shown.screen._say()
+        await shown.rest()
+        assert "→ [it] imports" in shown.head
 
 
 @pytest.mark.asyncio
-async def test_the_legend_and_the_footer_have_its_keys(finder: Finder) -> None:
+async def test_the_information_screen_and_the_footer_have_its_keys(
+    finder: Finder,
+) -> None:
     async with dashboard(finder, size=(200, 40)) as shown:
         await shown.read()
         footer = await footer_showing(shown.app, {"enter", "r", "v", "a", "q"})
         # It is the map's own read, and not the dashboard's refresh.
         assert footer["r"] == "Read"
+        assert footer["question_mark"] == "Info"
+        told = await informed(shown)
+        assert "find a file or directory by a part of its path" in told
+        # The app's own keys work here too.
+        assert "Runtime Events" in told
+        await shown.pilot.press("question_mark")
+        await shown.until(lambda: shown.is_shown)
+        # The Legend stays on the other screens, and explains a box there too.
+        await shown.leave()
         await shown.pilot.press("question_mark")
         await wait_until(
             lambda: (
@@ -397,7 +445,36 @@ async def test_the_legend_and_the_footer_have_its_keys(finder: Finder) -> None:
             assert said in keys
         whole = "\n".join(str(one.render()) for one in shown.app.screen.query(Static))
         assert "CODE MAP · boxes" in whole
-        assert "nothing in the checkout imports it" in whole
+        assert "nothing on the map imports it; tests that are left out may" in whole
+
+
+@pytest.mark.asyncio
+async def test_without_a_map_the_information_screen_says_why(finder: Finder) -> None:
+    finder.may_end.clear()
+    finder.problem = CodeMapError("git said [no]")
+    async with dashboard(finder) as shown:
+        await shown.show()
+        assert "finding the checkout…" in await informed(shown)
+        await shown.pilot.press("escape")
+        finder.may_end.set()
+        await shown.until(lambda: "no Code Map here" in shown.said)
+        told = await informed(shown)
+        assert "no Code Map here: git said [no]; r tries again" in told
+        assert "nothing on the map imports it" in told
+
+
+@pytest.mark.asyncio
+async def test_marks_that_are_hidden_stay_so_in_another_checkout(
+    finder: Finder, tmp_path: Path
+) -> None:
+    async with dashboard(finder) as shown:
+        await shown.read()
+        await shown.press("l")
+        assert shown.head == "project"
+        await shown.screen.show_checkout(tmp_path / "other")
+        await shown.until(lambda: shown.head == "other")
+        await shown.press("l")
+        assert shown.head.endswith("! partly read")
 
 
 # --- Who has the keys ------------------------------------------------------------
@@ -501,7 +578,7 @@ async def test_what_was_scrolled_to_is_still_there_after_another_screen(
             await shown.rest()
         assert reread(lambda: keys.scroll_offset) == place
         await shown.pilot.press("question_mark")
-        await shown.until(lambda: isinstance(current_screen(shown.app), LegendScreen))
+        await await_screen(shown.app, InformationScreen)
         await shown.pilot.press("escape")
         await shown.until(lambda: shown.is_shown)
         for _ in range(5):
@@ -541,9 +618,9 @@ def foot(app: DashpotApp) -> str:
 @pytest.mark.parametrize(
     ("width", "left_out"),
     [
-        (80, {"t", "r", "e", "s", "ctrl+p"}),
+        (80, {"r", "e", "s", "ctrl+p"}),
         (100, {"e", "s", "ctrl+p"}),
-        (120, {"s", "ctrl+p"}),
+        (120, {"ctrl+p"}),
         (160, set()),
     ],
 )
@@ -579,7 +656,7 @@ async def test_a_key_set_to_another_keeps_its_rank_in_the_footer(
     keys = check_key_overrides({"map.go-back": "ctrl+b"}, Path("config.toml"))
     async with dashboard(finder, size=(81, 30), effective_keys=keys) as shown:
         await shown.read()
-        await footer_showing(shown.app, {"ctrl+b", "a"}, without={"t", "e"})
+        await footer_showing(shown.app, {"ctrl+b", "a"}, without={"r", "e"})
         assert "^b Out" in foot(shown.app)
 
 
@@ -692,7 +769,7 @@ async def test_why_there_is_no_map_is_said_and_r_looks_again(finder: Finder) -> 
         await shown.show()
         await shown.until(lambda: "no Code Map here" in shown.said)
         assert "git said [no]�]52;c;all; r tries again" in shown.said
-        assert shown.head == "Code Map  ·  experimental"
+        assert shown.head == "Code Map"
         finder.problem = None
         await shown.pilot.press("r")
         await shown.until(lambda: bool(shown.screen.query(CodeMapView)))
@@ -763,7 +840,7 @@ async def test_another_checkout_closes_all_of_the_former_one(
         assert stopped.wait(10)
         with pytest.raises(CommandError):
             finder.readers[0].newer_than(finder.readers[0].found)
-        await shown.until(lambda: "Code Map of other" in shown.head)
+        await shown.until(lambda: shown.head.startswith("other "))
         await shown.until(lambda: bool(shown.screen.query(CodeMapView)))
         assert shown.map is not former
         assert shown.map.root == other
@@ -789,7 +866,7 @@ async def test_the_same_checkout_again_keeps_its_focus_and_history(
         # A checkout inside it is another one.
         inner = repository(project / "inner", {"a.py": ""})
         await shown.screen.show_checkout(inner)
-        await shown.until(lambda: "Code Map of inner" in shown.head)
+        await shown.until(lambda: shown.head.startswith("inner "))
 
 
 @pytest.mark.asyncio
@@ -820,7 +897,7 @@ async def test_one_map_is_left_however_fast_checkouts_follow_each_other(
             for _ in range(turns):
                 await asyncio.sleep(0)
         await asyncio.gather(*changes)
-        await shown.until(lambda: "Code Map of three" in shown.head)
+        await shown.until(lambda: shown.head.startswith("three "))
         await shown.until(lambda: len(shown.screen.query(CodeMapView)) == 1)
         assert shown.map.root == tmp_path / "three"
 
@@ -929,7 +1006,7 @@ async def test_what_is_found_for_a_former_choice_is_dropped(
         for _ in range(5):
             await shown.pilot.pause()
         assert shown.map.root == other
-        assert "Code Map of other" in shown.head
+        assert shown.head.startswith("other ")
 
 
 @pytest.mark.asyncio
@@ -959,10 +1036,10 @@ async def test_reading_again_sees_whether_the_checkout_is_there(
         kept = project.rename(project.with_name("kept"))
         await shown.press("r")
         # It comes first, where a long name cannot push it out of the row.
-        await shown.until(lambda: shown.head.startswith("this checkout is gone"))
+        await shown.until(lambda: "this checkout is gone; the map" in shown.head)
         kept.rename(project)
         await shown.press("r")
-        await shown.until(lambda: shown.head.startswith("Code Map of project"))
+        await shown.until(lambda: "gone" not in shown.head)
         # From the list of a file too, which reads only that file.
         while required(shown.map.step.selected_path).suffix != ".py":
             await shown.press("right")
@@ -970,7 +1047,10 @@ async def test_reading_again_sees_whether_the_checkout_is_there(
         await shown.until(lambda: isinstance(shown.map.step, FileFunctionsView))
         project.rename(project.with_name("kept"))
         await shown.press("r")
-        await shown.until(lambda: shown.head.startswith("this checkout is gone"))
+        # That it could not be read is said first, until the next key.
+        await shown.until(lambda: "could not read" in shown.head)
+        await shown.press("down")
+        await shown.until(lambda: "this checkout is gone; the map" in shown.head)
 
 
 # --- With a real checkout --------------------------------------------------------
@@ -1018,7 +1098,7 @@ async def test_a_removed_checkout_cannot_be_read_again(
         git(project, "worktree", "remove", "--", str(linked))
         await shown.press("r")
         await shown.until(
-            lambda: "could not read the imports: the checkout is gone" in shown.status
+            lambda: "could not read the imports: the checkout is gone" in shown.message
         )
 
 
@@ -1046,8 +1126,8 @@ async def test_a_project_without_python_is_told_of(
     async with dashboard(started_in) as shown:
         await shown.show()
         await shown.until(lambda: bool(shown.screen.query(CodeMapView)))
-        await shown.until(lambda: "that the Code Map reads" in shown.status)
-        assert "no files in" in shown.status
+        await shown.until(lambda: "that the Code Map reads" in shown.message)
+        assert "no files in" in shown.message
 
 
 @pytest.mark.asyncio
@@ -1066,8 +1146,8 @@ async def test_a_ruff_that_is_missing_or_the_projects_own_is_told_of(
     async with dashboard(started_in) as shown:
         await shown.show()
         await shown.until(lambda: bool(shown.screen.query(CodeMapView)))
-        await shown.until(lambda: "install it with" in shown.status)
-        assert "the project's own ruff" in shown.status
+        await shown.until(lambda: "install it with" in shown.message)
+        assert "the project's own ruff" in shown.message
     assert not ran.exists()
 
 

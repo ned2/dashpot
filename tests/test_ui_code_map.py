@@ -153,12 +153,21 @@ class Shown:
 
     @property
     def status(self) -> str:
-        if isinstance(self.step, FunctionMapView):
-            return str(self.step._status.render())
         status = self.step.query_one(StepStatus)
         # As it is on the screen, where a narrow pane cuts it.
         rows = [status.render_line(row).text for row in range(status.size.height)]
         return " ".join(one.strip() for one in rows)
+
+    @property
+    def title(self) -> str:
+        """The title row as it is on the screen."""
+        return self.step.title.text
+
+    @property
+    def message(self) -> str:
+        """What the title row says of what goes on, or what stands for a map, whole."""
+        said = self.step.message
+        return " ".join(filter(None, (self.step.problem, said.text if said else "")))
 
     @property
     def panel(self) -> str:
@@ -172,10 +181,12 @@ class Shown:
         (found,) = [row for row in self.rows if "[" in row]
         name = found.partition("[")[2].partition("]")[0]
         # What it is marked with is the picture's own test's.
-        return name.partition(" ◆")[0].partition(" ?")[0]
+        return name.partition(" ◆")[0].partition(" !")[0]
 
     async def rest(self) -> None:
-        await settled(self.pilot, lambda: (self.rows, self.status), "the map")
+        await settled(
+            self.pilot, lambda: (self.rows, self.status, self.title), "the map"
+        )
 
     async def until(self, holds: Callable[[], bool]) -> None:
         await wait_until(holds, timeout=10)
@@ -261,7 +272,7 @@ async def test_enter_goes_all_the_way_in_and_backspace_all_the_way_out(
         assert isinstance(shown.step, ImportMapView)
         assert shown.rows == layers
         await shown.press("backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
         assert (reads.count, server.starts) == (1, 1)
 
 
@@ -296,7 +307,7 @@ async def test_a_functions_file_is_shown_and_the_function_is_as_it_was_after(
         await shown.press("backspace")
         assert (shown.step, shown.selected) == (function, "load")
         await shown.press("backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
 
 
 @pytest.mark.asyncio
@@ -315,7 +326,7 @@ async def test_a_file_can_be_shown_first_and_is_left_for_the_imports(
         assert shown.selected == "app.py"
         assert reads.count == 1
         await shown.press("backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
 
 
 @pytest.mark.asyncio
@@ -375,9 +386,9 @@ async def test_a_repository_without_trust_leaves_the_map_open_and_says_what_to_d
                 shown.whole.go_to(Path("app.py"), 6)
 
         await go_in()
-        await shown.until(lambda: "could not read" in shown.status)
+        await shown.until(lambda: "could not read" in shown.message)
         # A path that is too long for a row goes on in the next.
-        said = "".join(shown.status.split())
+        said = "".join(shown.message.split())
         assert ".venv/bin/tycanrunthisproject'sowncode" in said
         assert f"`dashpottrustadd{server.root}`" in said
         assert said.endswith("`uvtoolinstallty`")
@@ -391,7 +402,7 @@ async def test_a_repository_without_trust_leaves_the_map_open_and_says_what_to_d
         assert server.starts == 1
         await shown.press("backspace")
         assert (shown.step, shown.selected) == (step, before)
-        assert "trust" not in shown.status
+        assert "trust" not in shown.message
 
 
 @pytest.mark.asyncio
@@ -422,7 +433,7 @@ async def test_a_place_from_outside_is_gone_into_from_the_imports(
         shown.whole.go_to(Path("app.py"), 10)
         await shown.until(lambda: server.has_met)
         # What is shown stays while it is read, and can be moved over.
-        assert "about app.py:10…" in shown.status
+        assert "about app.py:10…" in shown.message
         assert shown.rows == before
         server.behave("")
         await shown.at(FunctionMapView)
@@ -458,12 +469,12 @@ async def test_what_cannot_be_gone_into_moves_nothing_and_says_why(
         await shown.at(ImportMapView)
         before = shown.selected
         shown.whole.go_to(Path("gone.py"), 1)
-        await shown.until(lambda: "could not read gone.py:1" in shown.status)
+        await shown.until(lambda: "could not read gone.py:1" in shown.message)
         assert shown.selected == before
-        assert "asking" not in shown.status
+        assert "asking" not in shown.message
         assert len(shown.whole.query(FunctionMapView)) == 0
         await shown.press("right")
-        assert "could not" not in shown.status
+        assert "could not" not in shown.message
 
 
 @pytest.mark.asyncio
@@ -482,7 +493,7 @@ async def test_a_place_from_outside_is_gone_into_from_the_list_of_a_file(
         # One that no language reads is refused where the person is.
         shown.whole.go_to(Path("a.txt"), 1)
         await shown.rest()
-        assert "could not read a.txt:1" in shown.status
+        assert "could not read a.txt:1" in shown.message
         shown.whole.go_to(Path("lib.py"), 1)
         await shown.at(FunctionMapView)
         assert shown.selected == "load"
@@ -502,9 +513,9 @@ async def test_backspace_gives_up_what_is_being_read(
         server.behave("wait main")
         await shown.press("enter")
         await shown.until(lambda: server.has_met)
-        assert "about main…" in shown.status
+        assert "about main…" in shown.message
         await shown.press("backspace")
-        assert "no longer reading it" in shown.status
+        assert "no longer reading it" in shown.message
         server.behave("")
         await shown.press("down", "enter")
         await shown.at(FunctionMapView)
@@ -689,7 +700,7 @@ async def test_back_as_an_answer_comes_goes_back_from_it(
         # What was pressed on the list before it was left is acted on only now.
         functions.post_message(MapStep.GaveUp(functions))
         await shown.until(lambda: shown.step is functions)
-        assert "no longer" not in shown.status
+        assert "no longer" not in shown.message
 
 
 @pytest.mark.asyncio
@@ -700,7 +711,7 @@ async def test_back_from_the_first_map_while_it_is_read_lets_it_be_read(
     async with opened(server, reads, "app.py", 10) as shown:
         await shown.until(lambda: server.has_met)
         await shown.press("backspace")
-        assert "about app.py:10…" in shown.status
+        assert "about app.py:10…" in shown.message
         server.behave("")
         await shown.at(FunctionMapView)
         assert shown.selected == "start"
@@ -723,7 +734,7 @@ async def test_going_elsewhere_gives_up_the_function_that_is_read(
         server.behave("")
         await shown.press("backspace")
         assert isinstance(shown.step, FileFunctionsView)
-        assert "asking" not in shown.status
+        assert "asking" not in shown.message
 
 
 @pytest.mark.asyncio
@@ -740,7 +751,7 @@ async def test_only_so_many_steps_are_kept(
             await shown.at(ImportMapView)
         assert len(shown.whole.query(MapStep)) == 3
         await shown.press("backspace", "backspace", "backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
 
 
 # --- The imports -----------------------------------------------------------------
@@ -767,10 +778,10 @@ async def test_directories_open_and_close_where_they_are(
         await shown.press("backspace")
         assert shown.selected == "core/ 4"
         await shown.press("backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
         await shown.choose("lib.py")
         await shown.press("space")
-        assert shown.status.startswith("no directory holds this file")
+        assert shown.message.startswith("no directory holds this file")
         assert reads.count == 1
 
 
@@ -843,7 +854,7 @@ async def test_links_are_marked_at_all_levels_or_shown_alone(
         assert "core/" in shown.text
 
         await shown.press("t")
-        assert "tests are shown" in shown.status
+        assert "tests are shown" in shown.message
         assert "← tests/" not in shown.text
         await shown.press("a")
         assert "← tests/" in shown.text
@@ -915,7 +926,7 @@ async def test_reading_again_keeps_what_is_opened_and_selected(
         reads.may_end.clear()
         await shown.press("r")
         # The map is there while it is read, and one read is enough.
-        assert "reading every import" in shown.status
+        assert "reading every import" in shown.message
         assert shown.selected == "y.py"
         await shown.press("r")
         more = {**FILES, Path("new.py"): frozenset({Path("core/y.py")})}
@@ -929,13 +940,13 @@ async def test_reading_again_keeps_what_is_opened_and_selected(
         less[Path("core/x.py")] = frozenset()
         reads.found = ImportMap(Imports(less))
         await shown.press("r")
-        await shown.until(lambda: "core/y.py is no longer there" in shown.status)
+        await shown.until(lambda: "core/y.py is no longer there" in shown.message)
         assert shown.step.selected_path is not None
         assert shown.step.selected_path.parts[0] == "core"
 
         reads.found = CodeMapError("the reader broke")
         await shown.press("r")
-        await shown.until(lambda: "the reader broke" in shown.status)
+        await shown.until(lambda: "the reader broke" in shown.message)
         # What was read before is still there.
         assert "app.py" in shown.text
 
@@ -964,12 +975,12 @@ async def test_a_first_read_that_fails_can_be_tried_again(
 ) -> None:
     reads.found = CodeMapError("no such program")
     async with opened(server, reads) as shown:
-        await shown.until(lambda: "no such program; Enter tries again" in shown.status)
+        await shown.until(lambda: "no such program; Enter tries again" in shown.message)
         # No key needs a map to be there.
         for key in ("up", "left", "a", "f", "t", "c", "c", "v", "space"):
             await shown.press(key)
         # And the reason is still there after them.
-        assert "no such program; Enter tries again" in shown.status
+        assert "no such program; Enter tries again" in shown.message
         reads.found = FOUND
         await shown.press("enter")
         await shown.at(ImportMapView)
@@ -979,7 +990,7 @@ async def test_a_first_read_that_fails_can_be_tried_again(
 async def test_what_is_not_on_the_map_is_said(server: CodeServer, reads: Reads) -> None:
     async with opened(server, reads, "docs") as shown:
         await shown.at(ImportMapView)
-        assert shown.status.startswith("docs is not on this map")
+        assert shown.message.startswith("docs is not on this map")
 
 
 @pytest.mark.asyncio
@@ -997,12 +1008,12 @@ async def test_tests_are_shown_where_they_are_what_was_asked_for(
         await shown.at(ImportMapView)
         assert shown.selected == "test_a.py"
         await shown.press("t")
-        assert "there are only tests here" in shown.status
+        assert "there are only tests here" in shown.message
     reads.found = ImportMap(Imports({alone: frozenset()}))
     async with opened(server, reads) as shown:
         await shown.at(ImportMapView)
         await shown.press("t")
-        assert "no file here is known as a test" in shown.status
+        assert "no file here is known as a test" in shown.message
 
 
 # --- In an app -------------------------------------------------------------------
@@ -1026,10 +1037,10 @@ async def test_v_opens_a_file_and_a_function_in_the_editor(
     async with opened(server, reads, "core", host=app) as shown:
         await shown.at(ImportMapView)
         await shown.press("v")
-        assert "a directory is in no one place" in shown.status
+        assert "a directory is in no one place" in shown.message
         await shown.choose("app.py")
         await shown.press("v")
-        assert "asked for app.py in an editor" in shown.status
+        assert "asked for app.py in an editor" in shown.message
         await shown.press("enter")
         await shown.at(FileFunctionsView)
         await shown.press("down", "v")
@@ -1208,7 +1219,7 @@ async def test_it_is_resized_left_and_removed_while_the_imports_are_read(
         shown.step.keys.focus()
         await shown.press("i")
         await shown.until(lambda: reads.count == 1)
-        assert "reading every import" in shown.status
+        assert "reading every import" in shown.message
         await shown.pilot.resize_terminal(90, 20)
         await shown.press("backspace")
         assert isinstance(shown.step, FunctionMapView)
@@ -1263,7 +1274,7 @@ def test_closing_stops_the_program_that_reads_the_imports(tmp_path: Path) -> Non
 async def test_a_file_is_listed_again_as_it_is_now(
     server: CodeServer, reads: Reads
 ) -> None:
-    async with opened(server, reads, "app.py", size=(60, 9)) as shown:
+    async with opened(server, reads, "app.py", size=(60, 10)) as shown:
         await shown.at(ImportMapView)
         await shown.press("enter")
         await shown.at(FileFunctionsView)
@@ -1281,8 +1292,8 @@ async def test_a_file_is_listed_again_as_it_is_now(
 
         (server.root / "app.py").write_text("def (")
         await shown.press("r")
-        await shown.until(lambda: "could not read app.py" in shown.status)
-        assert "r tries again" in shown.status
+        await shown.until(lambda: "could not read app.py" in shown.message)
+        assert "r tries again" in shown.message
         server.write("app.py", "print()\n")
         await shown.press("r")
         await shown.until(lambda: "defines no function" in shown.text)
@@ -1298,9 +1309,9 @@ async def test_a_file_that_cannot_be_read_at_first_says_why_until_it_can(
     async with opened(server, reads, "app.py") as shown:
         await shown.at(ImportMapView)
         await shown.press("enter")
-        await shown.until(lambda: "could not read app.py" in shown.status)
+        await shown.until(lambda: "could not read app.py" in shown.message)
         await shown.press("down", "v", "down")
-        assert "could not read app.py" in shown.status
+        assert "could not read app.py" in shown.message
         server.write("app.py", "def go():\n    pass\n")
         await shown.press("enter")
         await shown.at(FileFunctionsView)
@@ -1337,14 +1348,16 @@ async def test_a_search_selects_what_has_the_text_and_opens_what_holds_it(
         layers = shown.rows
 
         await shown.press("slash")
-        assert "type part of the path" in shown.status
+        assert shown.title.strip() == "project"
         # The map keeps its size, and the keys that are typed are no keys of it.
         assert len(shown.rows) == len(layers)
         await shown.press("i", "n", "slash")
-        assert "1 of 2  ·  core/in/w.py" in shown.status
+        assert shown.title.endswith("  1 of 2")
+        assert shown.status.startswith("core/in/w.py")
         assert shown.selected == "w.py"
         await shown.press("down")
-        assert "2 of 2  ·  core/in/z.py" in shown.status
+        assert shown.title.endswith("  2 of 2")
+        assert shown.status.startswith("core/in/z.py")
         assert shown.selected == "z.py"
         await shown.press("down")
         assert shown.selected == "z.py"
@@ -1373,7 +1386,7 @@ async def test_a_search_that_is_dropped_leaves_the_map_as_it_was(
         # What no longer matches is not left selected.
         await shown.press("q")
         assert shown.selected == "lib.py"
-        assert "none has that in its path" in shown.status
+        assert shown.title.endswith("  none")
         await shown.press("backspace")
         assert shown.selected == "z.py"
         await shown.press("escape")
@@ -1392,14 +1405,13 @@ async def test_a_search_says_what_matches_and_is_not_on_the_map(
     async with opened(server, reads, "lib.py") as shown:
         await shown.at(ImportMapView)
         await shown.press("slash", *"test_")
-        assert shown.status == (
-            "none on the map, but these match: 1 test left out of the map"
-        )
+        assert shown.title.endswith("  none on the map · 1 test matches")
         await shown.press(*["backspace"] * 5, *"app")
-        said = "also match: 1 test left out of the map, 1 imported file not drawn"
-        assert shown.status == f"1 of 1  ·  {said}  ·  app.py"
+        said = "1 of 1 · 1 test matches · 1 undrawn file matches"
+        assert shown.title.endswith(f"  {said}")
         await shown.press("escape", "t", "slash", *"test_")
-        assert shown.status == "1 of 1  ·  tests/test_app.py"
+        assert shown.title.endswith("  1 of 1")
+        assert shown.status.startswith("tests/test_app.py")
 
 
 @pytest.mark.asyncio
@@ -1410,10 +1422,10 @@ async def test_a_search_goes_on_in_what_is_read_meanwhile(
         await shown.at(ImportMapView)
         reads.may_end.clear()
         await shown.press("r", "slash", "n", "e", "w")
-        assert "none has that in its path" in shown.status
+        assert shown.title.endswith("  none")
         reads.found = ImportMap(Imports({**FILES, **files(core__new="")}))
         reads.may_end.set()
-        await shown.until(lambda: "1 of 1" in shown.status)
+        await shown.until(lambda: "1 of 1" in shown.title)
         assert shown.selected == "new.py"
         # Going elsewhere keeps what was found.
         shown.step.keys.focus()
@@ -1430,9 +1442,10 @@ async def test_a_read_that_fails_in_a_search_is_said_until_the_next_key(
         await shown.press("r", "slash", "z")
         reads.found = CodeMapError("it broke")
         reads.may_end.set()
-        await shown.until(lambda: "it broke" in shown.status)
+        await shown.until(lambda: "it broke" in shown.message)
         await shown.press("down")
-        assert shown.status == "1 of 1  ·  core/in/z.py"
+        assert shown.title.endswith("  1 of 1")
+        assert shown.status.startswith("core/in/z.py")
 
 
 @pytest.mark.asyncio
@@ -1443,8 +1456,7 @@ async def test_a_search_says_where_git_could_not_look_everywhere(
     async with opened(server, reads, "app.py", size=(80, 24)) as shown:
         await shown.at(ImportMapView)
         await shown.press("slash", *"hidden")
-        said = "Git gave a warning: see the notes under the map  ·  none has that"
-        assert shown.status.startswith(said)
+        assert shown.title.endswith("  none · Git gave a warning")
 
 
 @pytest.mark.asyncio
@@ -1456,7 +1468,7 @@ async def test_what_is_typed_right_behind_the_key_of_a_search_is_searched(
         typed = [("slash", "/"), ("q", "q"), ("backspace", "\x7f"), ("z", "z")]
         for key, character in typed:
             shown.app.post_message(events.Key(key, character))
-        await shown.until(lambda: "1 of 1" in shown.status)
+        await shown.until(lambda: "1 of 1" in shown.title)
         assert shown.selected == "z.py"
         await shown.press("escape")
         # The focus comes between two keys.
@@ -1500,7 +1512,7 @@ async def test_nothing_is_searched_before_the_imports_are_read(
     reads.may_end.clear()
     async with opened(server, reads) as shown:
         await shown.press("slash")
-        assert "nothing to search before the imports are read" in shown.status
+        assert "nothing to search before the imports are read" in shown.message
         reads.may_end.set()
         await shown.at(ImportMapView)
 
@@ -1594,7 +1606,7 @@ async def test_an_import_with_no_known_line_opens_nothing(
         await shown.press("tab")
         assert "only supposed: if it is installed" in shown.status
         await shown.press("v")
-        assert "no line is known for this import" in shown.status
+        assert "no line is known for this import" in shown.message
 
 
 @pytest.mark.asyncio
@@ -1639,8 +1651,8 @@ async def test_why_no_line_could_be_read_is_said(
     async with opened(server, reads, "app.py") as shown:
         await shown.at(ImportMapView)
         await shown.press("c")
-        await shown.until(lambda: "could not read the lines" in shown.status)
-        assert "the disk is gone" in shown.status
+        await shown.until(lambda: "could not read the lines" in shown.message)
+        assert "the disk is gone" in shown.message
         assert "which cannot be read" in shown.panel
 
 
@@ -1663,8 +1675,12 @@ async def test_a_narrow_terminal_says_every_key_of_the_imports_and_the_way_out(
         await shown.at(ImportMapView)
         await shown.until(lambda: "q Quit" in foot(shown))
         said = ("In", "Out", "Search", "List", "Edit", "Open", "Only", "Deep")
-        places = [foot(shown).index(one) for one in (*said, "Tests", "Read", "q Quit")]
+        places = [
+            foot(shown).index(one) for one in (*said, "Tests", "? Info", "q Quit")
+        ]
         assert places == sorted(places)
+        # There is no room for this one, which the information screen has.
+        assert "Read" not in foot(shown)
 
         await shown.press("slash")
         await shown.until(lambda: "esc Cancel" in foot(shown))
@@ -1677,8 +1693,9 @@ async def test_a_narrow_terminal_says_every_key_of_the_imports_and_the_way_out(
         await shown.at(FunctionMapView)
         await shown.until(lambda: "q Quit" in foot(shown))
         said = ("In", "Out", "Filter", "Code", "Edit", "Open", "Order", "Read")
-        places = [foot(shown).index(one) for one in (*said, "File", "Map", "q Quit")]
+        places = [foot(shown).index(one) for one in (*said, "File", "? Info", "q Quit")]
         assert places == sorted(places)
+        assert "Map" not in foot(shown)
         await shown.pilot.resize_terminal(40, 24)
         await shown.until(lambda: foot(shown).endswith("q Quit"))
 

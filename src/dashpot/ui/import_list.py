@@ -49,9 +49,9 @@ class ImportList(ScrollView, can_focus=True, inherit_bindings=False):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("up", "move(-1)", "Move", show=False),
-        Binding("down", "move(1)", "Move", show=False),
-        Binding("escape", "leave", "To the map", show=False),
+        Binding("up", "move(-1)", "Move", show=False, tooltip="select another import"),
+        Binding("down", "move(1)", "Move", show=False, tooltip="select another import"),
+        Binding("escape", "leave", "To the map", show=False, tooltip="back to the map"),
     ]
 
     @dataclass

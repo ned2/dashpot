@@ -188,6 +188,14 @@ def _drawn_name(one: ChangeRow) -> str:
 
 def notes_of(changes: Changes) -> Iterator[str]:
     """What the list leaves out, or could not tell."""
+    yield from not_listed(changes, _NAMED)
+    yield from not_compared(changes, _NAMED)
+    yield from changes.warnings
+    yield from how_compared(changes)
+
+
+def not_listed(changes: Changes, most: int | None = None) -> Iterator[str]:
+    """What changed and is in no row, of which ``most`` are named, or every one."""
     gone = [(one.path, one.deleted) for one in changes.files if one.deleted]
     gone += [(one.path, one.deleted) for one in changes.deleted if one.deleted]
     if gone:
@@ -196,18 +204,25 @@ def notes_of(changes: Changes) -> Iterator[str]:
         said = counted(number, "deleted function, class or value")
         if number != 1:
             said = f"{number} deleted functions, classes and values"
-        yield f"not listed: {said}: {_some(held)}"
+        yield f"not listed: {said}: {_some(held, most)}"
     if changes.deleted:
-        paths = _some([one.path.as_posix() for one in changes.deleted])
+        paths = _some([one.path.as_posix() for one in changes.deleted], most)
         yield f"{counted(len(changes.deleted), 'deleted file')}: {paths}"
     if changes.others:
-        paths = _some([one.as_posix() for one in changes.others])
+        paths = _some([one.as_posix() for one in changes.others], most)
         number = counted(len(changes.others), "changed file")
         yield f"{number} that the Code Map does not read: {paths}"
+
+
+def not_compared(changes: Changes, most: int | None = None) -> Iterator[str]:
+    """The files that may have changed in more than is listed, and why."""
     if changes.unread:
         held = [f"{path.as_posix()} ({why})" for path, why in changes.unread]
-        yield f"{counted(len(held), 'file')} not compared: {_some(held)}"
-    yield from changes.warnings
+        yield f"{counted(len(held), 'file')} not compared: {_some(held, most)}"
+
+
+def how_compared(changes: Changes) -> Iterator[str]:
+    """What the words of the list mean, and what it can never tell."""
     if any(one.outside and not one.is_new for one in changes.files):
         yield (
             '"code outside" is code in no function, class or value, such as an '
@@ -219,9 +234,9 @@ def notes_of(changes: Changes) -> Iterator[str]:
     )
 
 
-def _some(held: Sequence[str]) -> str:
-    more = len(held) - _NAMED
-    return ", ".join(held[:_NAMED]) + (f" and {more} more" if more > 0 else "")
+def _some(held: Sequence[str], most: int | None) -> str:
+    more = 0 if most is None else len(held) - most
+    return ", ".join(held[:most]) + (f" and {more} more" if more > 0 else "")
 
 
 def key_near(

@@ -13,10 +13,12 @@ from textual.binding import Binding, BindingType
 from textual.message import Message
 from textual.widget import Widget
 
+from ..codeflow.map_notes import MapNotes, notes_of_outline
 from ..codeflow.model import Symbol
 from ..codeflow.outline import Outline, draw_outline, read_outline
 from .key_actions import action_binding, effective_keys_of
-from .map_step import MapStep, StepStatus, outcome, why
+from .map_marks import LIST_MARKS
+from .map_step import MapStep, outcome, why
 from .picture_view import PictureView
 
 
@@ -31,13 +33,25 @@ class FileFunctionsView(MapStep):
     FileFunctionsView > PictureView { height: 1fr; }
     """
 
+    marks = LIST_MARKS
+    STATUS_ID = "functions-status"
+
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("up", "move(-1)", "Move", show=False),
-        Binding("down", "move(1)", "Move", show=False),
-        action_binding("map.go-in", "go_in", "In"),
-        action_binding("map.go-back", "go_back", "Out"),
-        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
-        action_binding("map.read-again", "read_again", "Read"),
+        Binding("up", "move(-1)", "Move", show=False, tooltip="select another"),
+        Binding("down", "move(1)", "Move", show=False, tooltip="select another"),
+        action_binding(
+            "map.go-in", "go_in", "In", explained="go to the map of the selected one"
+        ),
+        action_binding("map.go-back", "go_back", "Out", explained="go back"),
+        action_binding(
+            "map.open-in-editor",
+            "open_in_editor",
+            "Edit",
+            explained="open the selection in your editor",
+        ),
+        action_binding(
+            "map.read-again", "read_again", "Read", explained="read the file again"
+        ),
     ]
 
     @dataclass
@@ -48,24 +62,21 @@ class FileFunctionsView(MapStep):
         found: Outline | Exception
 
     def __init__(self, root: Path, path: Path) -> None:
-        super().__init__()
+        super().__init__(root)
         self._root = root
         self._path = path
         self._outline: Outline | None = None
         self._selected = ""
         # Counts the reads; an answer to any but the last is of an older file.
         self._asked = 0
-        # Why there is no list to show, until it is read again.
-        self._problem = ""
-        self._remark = ""
-        self._is_failure = False
         # Held, and not looked up, as an answer can come while this is removed.
         self._view = PictureView()
-        self._status = StepStatus(id="functions-status", markup=False)
 
     @override
     def compose(self) -> ComposeResult:
         """The list, and what is selected in it."""
+        yield self.title
+        yield self._no_map
         yield self._view
         yield self._status
 
@@ -112,7 +123,9 @@ class FileFunctionsView(MapStep):
             return
         found = message.found
         if isinstance(found, Outline):
-            self._is_failure = False
+            if self._is_failure:
+                # It was of an earlier read, or as good as.
+                self._remark, self._is_failure = "", False
             self._selected, self._outline = found.key_of(self._symbol), found
             self._show()
         else:
@@ -120,8 +133,8 @@ class FileFunctionsView(MapStep):
             said = f"could not read {self._path.as_posix()}: {why(found)}"
             said += f"; {key} tries again"
             if self._outline is None:
-                self._problem = said
-            self.say(said, is_failure=True)
+                self._problem, said = said, ""
+            self.say(said, is_failure=bool(said))
 
     def _show(self) -> None:
         if not self.children:
@@ -144,31 +157,23 @@ class FileFunctionsView(MapStep):
         message.stop()
         self._say()
 
+    @property
     @override
-    def say(self, remark: str, *, is_failure: bool = False) -> None:
-        """Say something until the next key."""
-        self._remark, self._is_failure = remark, is_failure
-        self._say()
+    def notes(self) -> MapNotes | None:
+        """What the list leaves out."""
+        return None if self._outline is None else notes_of_outline()
 
-    def _say(self) -> None:
-        if not self.children:
-            return
-        problem = self._remark if self._is_failure else self._problem
-        if problem and not self.awaited:
-            self._status.tell_failure(problem)
-        else:
-            self._status.tell(self._said(), self._lacking())
-
-    def _said(self) -> Iterator[str]:
-        if self.awaited:
-            yield self.awaited
-        elif self._remark:
-            yield self._remark
-        if self._outline is None:
+    @override
+    def _under_way(self) -> Iterator[str]:
+        if self._outline is None and not self._problem:
             yield f"reading {self._path.as_posix()}…"
-        elif (symbol := self._symbol) is not None:
+
+    @override
+    def _facts(self) -> Iterator[str]:
+        if (symbol := self._symbol) is not None:
             yield f"{symbol.kind} {symbol.name}  ·  {symbol.place}"
 
+    @override
     def _lacking(self) -> Iterator[str]:
         picture = self._view.picture
         if picture is not None and not self._view.is_in_view(picture.notes):

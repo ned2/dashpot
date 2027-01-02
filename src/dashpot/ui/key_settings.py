@@ -136,6 +136,7 @@ def key_contexts() -> tuple[KeyContext, ...]:
     from .function_map import FunctionMapView
     from .import_list import ImportList
     from .import_map import ImportMapView
+    from .information_screen import InformationScreen
     from .layers_view import LayersView
     from .map_app import MapApp
     from .picture_view import PictureView
@@ -213,6 +214,7 @@ def key_contexts() -> tuple[KeyContext, ...]:
             "functions of a file", PictureView, FileFunctionsView, CodeMapView, MapApp
         ),
         key_context("Function Map", PictureView, FunctionMapView, CodeMapView, MapApp),
+        key_context("information screen", VerticalScroll, InformationScreen),
         KeyContext(
             "a filter or menu",
             ahead_of_controls,

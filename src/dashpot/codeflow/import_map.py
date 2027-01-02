@@ -35,7 +35,11 @@ class Imports:
     # What a person has to know to read the rest rightly: what the tools that were
     # asked complained of, and what was guessed.
     notes: tuple[str, ...] = ()
-    # What is doubtful of one file, which ``notes`` says of all of them together.
+    # Those of ``notes`` that hold for every map, whatever is in it.
+    always: tuple[str, ...] = ()
+    # Those of ``notes`` that say of all files together what ``doubts`` says of each.
+    summed: tuple[str, ...] = ()
+    # What is doubtful of one file.
     doubts: Mapping[Path, tuple[str, ...]] = field(default_factory=dict)
     # Whether Git warned of something as it listed the files, such as a directory it
     # could not look in, so that there can be more. ``notes`` says what it said.

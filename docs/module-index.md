@@ -295,7 +295,13 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The map of one function after another: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
 | | [`ui/code_map.py`](../src/dashpot/ui/code_map.py) | The whole widget: the maps a person went through, from the imports into a function and back, and what they share. |
-| | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, and the two lines under it. |
+| | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, the title row, and the two lines under it. |
+| Title Row | [`ui/map_title.py`](../src/dashpot/ui/map_title.py) | The row over every view: the Worktree's name, and the Marks, a message or what is typed. |
+| Mark | [`ui/map_marks.py`](../src/dashpot/ui/map_marks.py) | What each mark means, in a few words and in full: the one place that says it. |
+| Information Screen | [`ui/information_screen.py`](../src/dashpot/ui/information_screen.py) | Shows parts of text, terms and keys in full over any screen; knows nothing of a map. |
+| | [`ui/map_information.py`](../src/dashpot/ui/map_information.py) | Puts what is known of a map into those parts. |
+| | [`codeflow/map_notes.py`](../src/dashpot/codeflow/map_notes.py) | Sorts what is said of a map, in full, into left out, in doubt, notes, and what always holds. |
+| | [`ui/map_footer.py`](../src/dashpot/ui/map_footer.py) | The key bar under a map, which leaves out whole keys where there is no room. |
 | | [`ui/endings.py`](../src/dashpot/ui/endings.py) | The signals that close the dashboard and `dashpot map` as their own key does, and the status that gives. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
 | | [`ui/mapped_checkout.py`](../src/dashpot/ui/mapped_checkout.py) | Finds the checkout that the dashboard maps, with what reads it, when the Code Map is first shown. |

@@ -45,7 +45,9 @@ can be asked there, and the map shows the command that gives trust
 **The map says all that matters by itself.** The list of imports beside it is hidden at
 first. In a trial, the lines in the picture helped far more than the list did, and the
 list took their room. What is left out or in doubt is therefore said under the map,
-and the list has the detail.
+and the list has the detail. Note of 2027-01-03: the information screen that `?` opens
+has every doubt of every file in full
+([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 
 ## Considered and rejected
 

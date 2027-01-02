@@ -13,15 +13,13 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import ClassVar, Literal, override
 
-from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.message import Message
 from textual.widget import Widget
-from textual.widgets import Input, Static
+from textual.widgets import Input
 
-from ..codeflow.canvas import shortened, shown, wrapped
 from ..codeflow.entries import (
     Side,
     leads_on,
@@ -30,6 +28,7 @@ from ..codeflow.entries import (
     notes_beside,
     titles,
 )
+from ..codeflow.map_notes import MapNotes, notes_of_function
 from ..codeflow.model import CodeMapError, FunctionMap, Symbol
 from ..codeflow.passage import Passage
 from ..codeflow.picture import FOCUS, Node, Picture, Way, draw
@@ -37,6 +36,7 @@ from ..codeflow.reader import LinkReader, PutOffError
 from ..core.text import counted
 from .code_pane import MAYBE, USE, CodePane
 from .key_actions import action_binding, effective_keys_of
+from .map_marks import FUNCTION_MARKS
 from .map_step import MapStep, outcome, why
 from .picture_view import PictureView
 
@@ -49,8 +49,9 @@ MAX_AHEAD = 40
 _SETBACKS = 3
 # How often a map is read again from the start as files change under it.
 _ATTEMPTS = 3
-# The rows under the picture, which are always there so that it keeps its size.
-_STATUS_ROWS = 2
+# The rows over the picture and under it, which are always there so that it keeps
+# its size.
+_ROWS_AROUND = 3
 # The rows the code has where there are enough, its title's included, and the
 # fewest it is shown in. The map has this many before the code has any.
 _CODE_ROWS = 9
@@ -168,37 +169,107 @@ class FunctionMapView(MapStep):
     first map leaves it.
     """
 
-    DEFAULT_CSS = f"""
-    FunctionMapView {{ height: 1fr; }}
-    FunctionMapView > PictureView {{ height: 1fr; }}
-    FunctionMapView > #map-status {{
-        height: {_STATUS_ROWS}; background: $panel; color: $text;
-    }}
-    FunctionMapView > #map-filter {{ display: none; }}
-    FunctionMapView.-filtering > #map-filter {{ display: block; }}
-    FunctionMapView.-filtering > #map-status {{ height: {_STATUS_ROWS - 1}; }}
-    FunctionMapView.-failed > #map-status {{
-        height: auto; min-height: {_STATUS_ROWS}; max-height: 50%;
-    }}
+    DEFAULT_CSS = """
+    FunctionMapView { height: 1fr; }
+    FunctionMapView > PictureView { height: 1fr; }
     """
 
+    marks = FUNCTION_MARKS
+    STATUS_ID = "map-status"
+
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("up", "move('up')", "Move", show=False),
-        Binding("down", "move('down')", "Move", show=False),
-        Binding("left", "move('left')", "Move", show=False),
-        Binding("right", "move('right')", "Move", show=False),
+        Binding(
+            "up",
+            "move('up')",
+            "Move",
+            show=False,
+            tooltip="select another; left and right also open what is past it",
+        ),
+        Binding(
+            "down",
+            "move('down')",
+            "Move",
+            show=False,
+            tooltip="select another; left and right also open what is past it",
+        ),
+        Binding(
+            "left",
+            "move('left')",
+            "Move",
+            show=False,
+            tooltip="select another; left and right also open what is past it",
+        ),
+        Binding(
+            "right",
+            "move('right')",
+            "Move",
+            show=False,
+            tooltip="select another; left and right also open what is past it",
+        ),
         # The most used first, as a narrow terminal cuts off the last.
-        action_binding("map.go-in", "go_in", "In"),
-        action_binding("map.go-back", "go_back", "Out"),
-        action_binding("map.filter", "filter", "Filter"),
-        action_binding("map.show-code", "show_code", "Code"),
-        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
-        action_binding("map.open-group", "open_group", "Open"),
-        action_binding("map.change-order", "change_order", "Order"),
-        action_binding("map.read-again", "read_again", "Read"),
-        Binding("pagedown", "scroll_code(1)", "Scroll code", show=False),
-        Binding("pageup", "scroll_code(-1)", "Scroll code", show=False),
-        Binding("escape", "clear_filter", "Clear filter", show=False),
+        action_binding(
+            "map.go-in",
+            "go_in",
+            "In",
+            explained="put the selected one in the middle, or read the one there again",
+        ),
+        action_binding(
+            "map.go-back", "go_back", "Out", explained="go back to the one before"
+        ),
+        action_binding(
+            "map.filter",
+            "filter",
+            "Filter",
+            explained="only what has some text in its name or path",
+        ),
+        action_binding(
+            "map.show-code",
+            "show_code",
+            "Code",
+            explained="show the code of the selection, or hide it",
+        ),
+        action_binding(
+            "map.open-in-editor",
+            "open_in_editor",
+            "Edit",
+            explained="open the selection in your editor, at the line that uses the other",
+        ),
+        action_binding(
+            "map.open-group",
+            "open_group",
+            "Open",
+            explained="open or close the group, or what is past the selection",
+        ),
+        action_binding(
+            "map.change-order",
+            "change_order",
+            "Order",
+            explained="list what it uses by file, or again as it is used",
+        ),
+        action_binding(
+            "map.read-again", "read_again", "Read", explained="read the map again"
+        ),
+        Binding(
+            "pagedown",
+            "scroll_code(1)",
+            "Scroll code",
+            show=False,
+            tooltip="scroll the code",
+        ),
+        Binding(
+            "pageup",
+            "scroll_code(-1)",
+            "Scroll code",
+            show=False,
+            tooltip="scroll the code",
+        ),
+        Binding(
+            "escape",
+            "clear_filter",
+            "Clear filter",
+            show=False,
+            tooltip="show again what the filter hides",
+        ),
     ]
 
     @dataclass
@@ -235,7 +306,10 @@ class FunctionMapView(MapStep):
         symbol: Symbol | None = None,
         is_step: bool = False,
     ) -> None:
-        super().__init__()
+        self._filter = Input(
+            id="map-filter", placeholder="filter by name or path", compact=True
+        )
+        super().__init__(reader.root, self._filter)
         self._reader = reader
         self._start = (path, line)
         self._symbol = symbol
@@ -246,9 +320,6 @@ class FunctionMapView(MapStep):
         self._asked = 0
         # What is being read, until its answer is here.
         self._wish: _Wish | None = None
-        # What to say of the last key, until the next.
-        self._remark = ""
-        self._is_failure = False
         self._is_reading_ahead = False
         self._setbacks = 0
         # What is looked for, in every map until it is cleared.
@@ -258,18 +329,14 @@ class FunctionMapView(MapStep):
         # Held, and not looked up, as something can still be said of the map
         # while it is removed and some of these are gone.
         self._view = PictureView()
-        # It takes a row of the status, so that the map keeps its size.
-        self._filter = Input(
-            id="map-filter", placeholder="filter by name or path", compact=True
-        )
-        self._status = Static(id="map-status")
         self._code = CodePane(reader)
 
     @override
     def compose(self) -> ComposeResult:
         """The picture, what is selected and what is not shown, and the code."""
+        yield self.title
+        yield self._no_map
         yield self._view
-        yield self._filter
         yield self._status
         yield self._code
 
@@ -306,12 +373,6 @@ class FunctionMapView(MapStep):
         return (symbol or position.found.focus).path
 
     @override
-    def say(self, remark: str, *, is_failure: bool = False) -> None:
-        """Say something until the next key."""
-        self._remark, self._is_failure = remark, is_failure
-        self._say()
-
-    @override
     def come_back(self) -> None:
         """Say whether files have changed, and go on reading ahead."""
         self._say()
@@ -331,7 +392,7 @@ class FunctionMapView(MapStep):
     @property
     def _code_rows(self) -> int:
         """The rows there are for the code: a third, or what the map can spare."""
-        rows = self.size.height - _STATUS_ROWS
+        rows = self.size.height - _ROWS_AROUND
         code = min(max(rows // 3, _CODE_ROWS), rows - _MAP_ROWS)
         return code if code >= _FEWEST_CODE_ROWS else 0
 
@@ -387,14 +448,14 @@ class FunctionMapView(MapStep):
         self._wish = None
         wish, found = message.wish, message.found
         if isinstance(found, Exception):
-            self._remark = f"could not read {wish.name}: {why(found)}"
+            said = f"could not read {wish.name}: {why(found)}"
             if self._position is None:
-                self.post_message(self.Started(self, self._remark))
+                self.post_message(self.Started(self, said))
                 key = effective_keys_of(self.app).fill("{map.go-in}")
-                self._remark += f"; {key} tries again"
-            self._is_failure = True
-            self._say()
+                self._problem, said = f"{said}; {key} tries again", ""
+            self.say(said, is_failure=bool(said))
             return
+        self._problem = ""
         self._setbacks = 0
         position = self._position
         keep = None
@@ -590,7 +651,7 @@ class FunctionMapView(MapStep):
 
     def _drawn(self, position: _Position) -> Picture:
         # As with the code shown, or showing it would move everything.
-        height = self.size.height - _STATUS_ROWS - self._code_rows
+        height = self.size.height - _ROWS_AROUND - self._code_rows
         return draw(
             position.found,
             width=self._view.room.width,
@@ -665,29 +726,37 @@ class FunctionMapView(MapStep):
         message.stop()
         self._say()
 
-    def _say(self) -> None:
-        """Say what is going on or selected, then what the map may lack."""
-        if not self.children:
-            return
-        width = max(self._status.size.width, 1)
-        has_failed = self._is_failure and self._wish is None
-        self.set_class(has_failed, "-failed")
-        if has_failed:
-            # In full, as it can end with what to do about it.
-            rows = wrapped(shown(self._remark), width)
-        else:
-            rows = ["  ·  ".join(self._said()), "  ·  ".join(self._lacking())]
-            if self._is_filtering and rows[1]:
-                # The filter is over the one row left.
-                del rows[0]
-        text = Text("\n".join(shortened(shown(one), width) for one in rows))
-        self._status.update(text)
+    @property
+    @override
+    def notes(self) -> MapNotes | None:
+        """What is to be said of the map, and of each that is opened in it."""
+        position = self._position
+        if position is None:
+            return None
+        notes = notes_of_function(position.found, position.beyond.values())
+        hidden, doubts = [], []
+        if self._matching:
+            hidden.append(f"what has no “{self._matching}” in its name or path")
+        if self._is_stale(position):
+            doubts.append("files changed since this was read")
+        picture = self._view.picture
+        for key, past in position.ahead.items():
+            node = picture.node(key) if picture is not None else None
+            if isinstance(past, str) and node is not None and node.entry is not None:
+                doubts.append(f"could not read past {node.entry.label}: {past}")
+        return replace(
+            notes,
+            left_out=(*hidden, *notes.left_out),
+            in_doubt=(*doubts, *notes.in_doubt),
+        )
 
-    def _said(self) -> Iterator[str]:
+    @override
+    def _under_way(self) -> Iterator[str]:
         if self._wish is not None:
             yield f"asking {self._reader.server_name} about {self._wish.name}…"
-        elif self._remark:
-            yield self._remark
+
+    @override
+    def _facts(self) -> Iterator[str]:
         position, node = self._position, self._node()
         if position is None or node is None:
             return
@@ -720,6 +789,7 @@ class FunctionMapView(MapStep):
             # Otherwise the code says it.
             yield at
 
+    @override
     def _lacking(self) -> Iterator[str]:
         """What a person must know of the map that may not be in view."""
         position = self._position
@@ -918,7 +988,7 @@ class FunctionMapView(MapStep):
     @property
     def _is_filtering(self) -> bool:
         """Whether the filter is there to type in."""
-        return self.has_class("-filtering")
+        return self.title.is_typing
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
@@ -934,7 +1004,7 @@ class FunctionMapView(MapStep):
         if not self.display:
             # The key was on its way here as another step took the place of this one.
             return
-        self.add_class("-filtering")
+        self.title.show_field()
         self.give_keys_to(self._filter)
         self._say()
 
@@ -989,7 +1059,7 @@ class FunctionMapView(MapStep):
 
     def _put_filter_away(self) -> None:
         if self._is_filtering:
-            self.remove_class("-filtering")
+            self.title.hide_field()
             self._say()
             self._read_ahead()
 

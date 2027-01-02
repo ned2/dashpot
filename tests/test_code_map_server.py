@@ -17,8 +17,8 @@ from pathlib import Path
 
 import pytest
 from textual import events
-from textual.widgets import Static
 
+from app_harness import await_screen
 from code_server import CodeServer, wait_for
 from dashpot.codeflow import channel
 from dashpot.codeflow.channel import send_place
@@ -34,6 +34,7 @@ from dashpot.ui import code_map as code_map_module
 from dashpot.ui.app import current_screen
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.function_map import FunctionMapView
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.legend import LegendScreen
 from factories import git, write_project_config
 from helpers import gone, required, wait_until
@@ -168,7 +169,7 @@ async def test_a_projects_own_server_waits_for_trust_given_elsewhere(
     async with dashboard(finder, size=(80, 24)) as shown:
         await to_function(shown)
         await shown.press("enter")
-        await shown.until(lambda: "dashpot trust add" in shown.status)
+        await shown.until(lambda: "dashpot trust add" in shown.message)
         assert isinstance(shown.map.step, FileFunctionsView)
         assert server.starts == 0
 
@@ -283,14 +284,11 @@ async def test_a_cleanup_stops_it_before_git_removes_its_worktree(
         assert all(gone(one) for one in running)
 
         await shown.show()
-        await shown.until(
-            lambda: shown.head.startswith("a Cleanup removed this checkout")
-        )
+        await shown.until(lambda: "a Cleanup removed this checkout" in shown.head)
         # What was read can still be looked at, and nothing starts where it was.
         assert isinstance(shown.map.step, FunctionMapView)
         await shown.press("r")
-        status = shown.map.step.query_one("#map-status", Static)
-        await shown.until(lambda: "the checkout is gone" in str(status.render()))
+        await shown.until(lambda: "the checkout is gone" in shown.message)
         assert set(server.pids) == running
 
         # A Cleanup elsewhere that Git refuses changes nothing of that.
@@ -299,7 +297,9 @@ async def test_a_cleanup_stops_it_before_git_removes_its_worktree(
         await shown.leave()
         await shown.show()
         await shown.pilot.pause(0.3)
-        assert shown.head.startswith("a Cleanup removed this checkout")
+        # That it could not be read was said until the next key.
+        await shown.press("up")
+        assert "a Cleanup removed this checkout" in shown.head
     server.assert_nothing_is_left()
 
 
@@ -346,7 +346,7 @@ async def test_where_git_keeps_the_worktree_the_next_question_starts_one(
         server.root.rename(server.root.with_name("kept"))
         await shown.leave()
         await shown.show()
-        await shown.until(lambda: shown.head.startswith("this checkout is gone"))
+        await shown.until(lambda: "this checkout is gone" in shown.head)
     server.assert_nothing_is_left()
 
 
@@ -358,7 +358,7 @@ async def test_a_first_function_waits_for_a_cleanup_to_end(
         await to_function(shown)
         with shown.app.vacated(server.root):
             await shown.press("enter")
-            await shown.until(lambda: "is being removed" in shown.status)
+            await shown.until(lambda: "is being removed" in shown.message)
         assert server.starts == 0
         await shown.press("enter")
         await shown.until(lambda: isinstance(shown.map.step, FunctionMapView))
@@ -373,7 +373,7 @@ async def test_none_is_left_in_a_checkout_that_something_else_removed(
         await shown.leave()
         server.root.rename(server.root.with_name("kept"))
         await shown.show()
-        await shown.until(lambda: shown.head.startswith("this checkout is gone"))
+        await shown.until(lambda: "this checkout is gone" in shown.head)
         await wait_until(lambda: all(gone(one) for one in server.pids), timeout=15)
 
 
@@ -467,10 +467,10 @@ async def test_goto_reaches_the_map_from_any_peer_screen(
 
         # What a person has open over it stays.
         await shown.pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(shown.app), LegendScreen))
+        information = await await_screen(shown.app, InformationScreen)
         with pytest.raises(CodeMapError, match="shows something else over the map"):
             await send(9)
-        assert isinstance(current_screen(shown.app), LegendScreen)
+        assert current_screen(shown.app) is information
         await shown.pilot.press("escape")
         await shown.until(lambda: shown.is_shown)
 

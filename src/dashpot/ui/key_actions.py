@@ -77,6 +77,7 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "map.show-tests": "t",
         "map.list-imports": "c",
         "map.search": "slash",
+        "map.show-marks": "l",
     }
 )
 
@@ -90,14 +91,20 @@ def action_binding(
     *,
     show: bool = True,
     priority: bool = False,
+    explained: str = "",
 ) -> Binding:
-    """Bind a Key Action to its built-in key, which a Key Override replaces."""
+    """Bind a Key Action to its built-in key, which a Key Override replaces.
+
+    ``explained`` says what the key does in more words than the one or two that the
+    Footer has room for.
+    """
     return Binding(
         BUILT_IN_KEYS[action_id],
         action,
         description,
         show=show,
         priority=priority,
+        tooltip=explained,
         id=action_id,
     )
 

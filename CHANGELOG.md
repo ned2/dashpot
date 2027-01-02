@@ -943,7 +943,7 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   or another file that the map leaves out. The list that `c` shows now names the line of
   each import: `Tab` goes to it, and `v` opens the selected import's line in your editor.
   The maps, their code and `--draw` can be read in light and dark themes alike, and a
-  terminal of 80 columns shows every key. This is experimental too. `[keys]` has the new
+  terminal of 80 columns shows the most used keys. This is experimental too. `[keys]` has the new
   `map.search`, which clashes with another key of that map set to `/`.
 - Explore the code of a checkout without leaving the dashboard: `3` shows the Code
   Map of the one you started it in, beside the Dashboard and Issues & Pull Requests.
@@ -964,6 +964,17 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   counted. `Enter` goes into a file or function, and `Backspace` comes back. This is
   experimental too. `[keys]` has the new `dashboard.map-changes`, which clashes with
   another key of those panes set to `m`.
+- See what the marks on the Code Map mean without leaving it, in the dashboard and in
+  `dashpot map`: a row on top names the Worktree and has a few words for each mark, which
+  `l` hides. Messages, and what you type to search or filter, are in that row too, so the
+  map no longer changes its size for them. `?` opens everything that is known of the map
+  in full: what it leaves out, what is in doubt file by file, every mark, and the keys. In
+  the dashboard `?` opens that on the Code Map in place of the Legend, which stays on the
+  other screens and in the command palette. A file that could not be read in full is
+  marked `!` and no longer `?`. This is experimental too. `[keys]` has the new
+  `map.show-marks`. If you gave `l` to another key of the map, or to an action offered on
+  every Peer Screen, it now clashes: Dashpot says so and uses its built-in keys until you
+  choose another.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

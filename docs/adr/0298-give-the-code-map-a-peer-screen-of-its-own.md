@@ -69,11 +69,16 @@ checkout is gone and that the map is as it was last read.
 ## Consequences
 
 - The alert shares the row that names the checkout, not the last row of the body, where
-  it would cover what the map says that it leaves out.
+  it would cover what the map says that it leaves out. Note of 2027-01-03: that row is now
+  the map's title row, and has the meaning of its marks or a message beside the name. The
+  checkout's path is on the information screen
+  ([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 - The map has more keys than the other Peer Screens, and a Footer that shared its row
   out among all of them cut their labels. Here each key is shown whole, and the least
   used are left out where there is no room: first the palette and the Runtime screen's,
-  then the map's own from the last declared. The Legend has them all.
+  then the map's own from the last declared. The Legend has them all. Note of 2027-01-03:
+  on this screen `?` opens an information screen instead, which has them all
+  ([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 - The Legend has the glyphs of a box, so `◆` is there twice: in the status bar for
   fresh totals, and in a box for a file that nothing imports.
 - Opening the Legend loads the map's widgets for their keys.

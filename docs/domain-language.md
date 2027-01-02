@@ -1051,6 +1051,7 @@ Glyph and whether or not an optional Issue column is currently shown; what
 is not a column — the Worktrees pane's actions, the Issue table's choice of
 columns, relationship emphasis — has a section of its own
 ([ADR 0050](adr/0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md)).
+On the Code Map `?` opens the Information Screen instead.
 _Avoid_: help screen; the Legend also lists the keys, but it explains what is
 on screen rather than how to use the app
 
@@ -1187,6 +1188,24 @@ it was not read in full, an import of it is drawn on a supposition, or a file wi
 imported name was passed over. Each is said of every file it is about, and the map
 itself always says that there is one.
 _Avoid_: warning or error; nothing failed, and the import may well be right
+
+**Mark**:
+A symbol that a picture of the Code Map draws beside a name or around it, such as `◆`
+for a file that nothing on the map imports. It is defined once, with a few words for the
+Title Row and its full meaning
+([ADR 0323](adr/0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
+_Avoid_: Glyph, which is of a pane's cell and takes its colour from a severity; icon
+
+**Title Row**:
+The row on top of every view of the Code Map: the Worktree's name, and at the other end
+what the Marks mean, or a message in their place, or what is typed to search or filter.
+_Avoid_: header; status row, which is under the map and says what is selected
+
+**Information Screen**:
+Everything that is known of the view of the Code Map that is shown, in full, opened with
+`?` and called "Info" in the key bar: what the map leaves out and doubts, its Marks, and
+its keys.
+_Avoid_: Legend, which explains the panes of the dashboard; help screen
 
 **Outline**:
 The Symbols that one file defines, in the order of the file, each class's own under
