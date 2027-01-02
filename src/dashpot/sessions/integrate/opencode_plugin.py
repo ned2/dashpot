@@ -58,7 +58,7 @@ from .releases import (
     release_line,
 )
 from .skill_copies import SKILL_FILE, is_current, is_managed
-from .writes import IntegrationError, PendingWrite, Planned, file_mode
+from .writes import IntegrationError, PendingWrite, Planned, file_found, file_mode
 
 # ``opencode --version`` prints ``opencode v2.0.22`` from v2 and a bare
 # ``1.18.30`` from v1; the service's registration names a bare release.
@@ -134,9 +134,9 @@ class OpenCodePlugin(HookInstaller):
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
         """None of the plugin's events, or all: it registers every one at once."""
         path = home / spec.hooks_file
-        if not path.is_file():
-            return None
         try:
+            if not file_found(path):
+                return None
             text = path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise IntegrationError(
@@ -240,13 +240,14 @@ class _ManagedPlugin:
         Anything there that is not Dashpot's is refused rather than
         overwritten or removed: it is the user's plugin of the same name.
         """
-        if not os.path.lexists(self.path):
-            return None
         try:
+            if not file_found(self.path):
+                return None
             text = self.path.read_text(encoding="utf-8")
         except (OSError, UnicodeDecodeError) as exc:
             raise IntegrationError(
-                f"cannot read the plugin at {self.path}: {exc}; move it and retry"
+                f"cannot read the plugin at {self.path}: {exc}; fix or move it and "
+                "retry"
             ) from exc
         if not text.startswith(self.marker):
             raise IntegrationError(

@@ -597,7 +597,9 @@ managed skill copies and agents, that `dashpot integrate` installs for one
 harness. A harness is **integrated** when every one of Dashpot's lifecycle
 hooks is registered for it, however stale its skills or agents; **partial**
 when only some are, or when a managed skill, agent or OpenCode terminal
-plugin is left without any; and **not integrated** otherwise. OpenCode's
+plugin is left without any; and **not integrated** otherwise. Hooks that are
+there but cannot be read do not tell which it is, and are never reported as
+**not integrated**. OpenCode's
 lifecycle hooks are its server plugin's alone, so an installation without the
 terminal plugin is integrated, with an update available
 ([ADR 0220](adr/0220-find-an-opencode-sessions-pane-by-a-record-its-terminal-client-keeps.md)). A hook event this release adds does not

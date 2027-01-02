@@ -31,7 +31,7 @@ from .installer import HookInstaller
 from .publisher import publisher_status
 from .registry import HOOK_COMMAND_NAMES, BundledSkill, HarnessIntegration, hook_label
 from .releases import VersionProbe, release_status
-from .writes import IntegrationError, PendingWrite, Planned
+from .writes import IntegrationError, PendingWrite, Planned, file_found
 
 # Dashpot's record of the subscriptions it registered, in the configuration
 # directory whose hooks file holds them.
@@ -94,7 +94,7 @@ class HooksFile(HookInstaller):
     @override
     def missing(self, spec: HarnessIntegration, home: Path) -> tuple[str, ...] | None:
         path = home / spec.hooks_file
-        if not path.is_file():
+        if not _hooks_file_found(spec, path):
             return None
         commands = _installed_commands(load_hooks_document(spec, path))
         if not commands:
@@ -124,7 +124,7 @@ class HooksFile(HookInstaller):
     @override
     def status_lines(self, spec: HarnessIntegration, home: Path) -> list[str]:
         path = home / spec.hooks_file
-        if not path.is_file():
+        if not _hooks_file_found(spec, path):
             return [f"not installed: no {path}"]
         commands = _installed_commands(load_hooks_document(spec, path))
         if not commands:
@@ -467,6 +467,19 @@ def _remove_hooks(spec: HarnessIntegration, home: Path) -> tuple[str, str]:
             f"could not remove the Dashpot hooks from {path}: {exc}"
         ) from exc
     return f"removed {path}; it contained only the Dashpot hooks", ""
+
+
+def _hooks_file_found(spec: HarnessIntegration, path: Path) -> bool:
+    """Whether a hooks file is at ``path``; ``False`` only when nothing is there.
+
+    Raises ``IntegrationError`` when what is there cannot be read as a file.
+    """
+    try:
+        return file_found(path)
+    except OSError as exc:
+        raise IntegrationError(
+            f"cannot read {spec.display} hooks at {path}: {exc}; fix that and retry"
+        ) from exc
 
 
 def load_hooks_document(spec: HarnessIntegration, path: Path) -> dict[str, Any]:

@@ -216,6 +216,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `--status` and its `--remove` name both paths, as `…/settings.json, a link to
   …`, so a change to a file in a dotfiles repository is not missed. The
   installation guide says why hooks in a file shared between machines break.
+- Say when a harness's hooks cannot be read. Where the hooks file, OpenCode's
+  plugin or the configuration directory is a link that leads to nothing, or the
+  file is a directory or in one you may not search, `dashpot integrate <harness>
+  --status` names the path and the reason, and `dashpot integrate --installed`
+  refuses that harness, refreshes the others and exits non-zero. Both used to call
+  it not installed or not integrated.
 - Say when Claude Code's hooks are turned off: `dashpot integrate claude-code
   --status` warns when `disableAllHooks` is true in your user settings. It does
   not read a project's settings, `--settings` or managed settings, which take

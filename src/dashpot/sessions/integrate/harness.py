@@ -6,6 +6,7 @@ or OpenCode's plugin, followed by each bundled skill's copy and agent's copy.
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import partial
@@ -39,6 +40,7 @@ from .publisher import linked_worktree_binding, linked_worktree_consequence
 from .registry import (
     BundledAgent,
     BundledSkill,
+    ConfigurationDirectory,
     HarnessIntegration,
     HookInstallerKind,
     configuration_in_use,
@@ -59,6 +61,7 @@ from .writes import (
     IncompleteRemovalError,
     IntegrationError,
     Planned,
+    found_mode,
     write_planned,
 )
 
@@ -200,6 +203,24 @@ def remove_integration(
     return messages
 
 
+def _directory_found(
+    spec: HarnessIntegration, configuration: ConfigurationDirectory
+) -> bool:
+    """Whether a harness's configuration directory is there.
+
+    Raises ``IntegrationError`` when it cannot be inspected to tell, or a link
+    to it leads to nothing.
+    """
+    try:
+        mode = found_mode(configuration.path)
+    except OSError as exc:
+        raise IntegrationError(
+            f"cannot read the {spec.display} configuration directory at "
+            f"{configuration}: {exc}; fix that and retry"
+        ) from exc
+    return mode is not None and stat.S_ISDIR(mode)
+
+
 def integration_status(
     harness: Harness,
     home: Path | None = None,
@@ -239,18 +260,18 @@ def integration_status(
     messages: list[str] = []
     if configuration.variable is not None:
         messages.append(f"{spec.display} configuration directory: {configuration}")
-    if not home.is_dir():
-        messages.append(
-            f"{spec.display} configuration directory not found: {configuration}"
-        )
-    else:
-        try:
+    try:
+        if _directory_found(spec, configuration):
             messages.extend(hooks.status_lines(spec, home))
             messages.extend(
                 hooks.approval_lines(spec, home, environment, changed=False)
             )
-        except IntegrationError as exc:
-            return [*messages, str(exc), *failed, *exposed]
+        else:
+            messages.append(
+                f"{spec.display} configuration directory not found: {configuration}"
+            )
+    except IntegrationError as exc:
+        return [*messages, str(exc), *failed, *exposed]
     destinations = _skill_copies(spec, home, environment)
     messages.extend(
         skill_status(skill, target, harness=spec.harness)
@@ -302,15 +323,16 @@ def integration_presence(
     integrated, and refreshing it is what ``--installed`` does (ADR 0197).
     Some hooks without the others, or a managed skill or agent left
     with no hook, is partial: the person's opt-in incomplete or half
-    removed. Raises ``IntegrationError`` when the hooks file or plugin
-    cannot be read to tell, or the harness's configuration directory cannot be
-    used.
+    removed. Only a hooks file or plugin that is absent is not installed:
+    raises ``IntegrationError`` when what holds the hooks, or the harness's
+    configuration directory, cannot be read to tell, or that directory cannot
+    be used.
     """
     spec = integration(harness)
     hooks = hook_installer(spec)
     configuration = configuration_in_use(spec, home, environment.environ)
     home = configuration.path
-    if not home.is_dir():
+    if not _directory_found(spec, configuration):
         return IntegrationPresence(
             "not integrated",
             f"no {spec.display} configuration directory at {configuration}",

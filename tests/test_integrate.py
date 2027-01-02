@@ -31,6 +31,7 @@ from dashpot.sessions.integrate import (
     ConfigurationDirectory,
     HarnessOutcome,
     HarnessReport,
+    IncompleteIntegrationError,
     IncompleteRemovalError,
     IntegrationEnvironment,
     IntegrationError,
@@ -2698,6 +2699,125 @@ def test_installed_refuses_a_harness_whose_hooks_cannot_be_read(
         .startswith(f"cannot read Codex hooks at {hooks}: ")
     )
     assert hooks.read_bytes() == unreadable
+
+
+@contextmanager
+def hooks_out_of_reach(
+    fault: str, harness: Harness, tmp_path: Path
+) -> Generator[tuple[Path, str]]:
+    """What holds a harness's hooks, there but unreadable: its path, and why."""
+    home = default_home(harness)
+    hooks = home / integration(harness).hooks_file
+    closed = {"a closed directory": hooks.parent, "a closed home": home}.get(fault)
+    if closed is not None:
+        integrate_one(harness, tmp_path)
+        closed.chmod(0)
+        try:
+            yield hooks, "Permission denied"
+        finally:
+            closed.chmod(0o755)
+        return
+    gone = tmp_path / "gone"
+    if fault == "a dangling home":
+        home.rmdir()
+        home.symlink_to(gone)
+        yield home, f"the link {home} leads to nothing at {gone}"
+        return
+    hooks.parent.mkdir(exist_ok=True)
+    if fault == "a directory":
+        hooks.mkdir()
+        yield hooks, "it is not a file"
+    else:
+        hooks.symlink_to(gone)
+        yield hooks, f"the link {hooks} leads to nothing at {gone}"
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "opencode"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "a dangling link",
+        "a directory",
+        "a dangling home",
+        *(
+            pytest.param(
+                closed,
+                marks=pytest.mark.skipif(
+                    os.geteuid() == 0, reason="root searches any directory"
+                ),
+            )
+            for closed in ("a closed directory", "a closed home")
+        ),
+    ],
+)
+def test_hooks_out_of_reach_are_said_to_be_unread_not_absent(
+    fault: str, harness: Harness, tmp_path: Path, user_home: Path
+) -> None:
+    other: Harness = "codex" if harness == "claude-code" else "claude-code"
+    integrate_one(other, tmp_path)
+
+    with hooks_out_of_reach(fault, harness, tmp_path) as (path, reason):
+        reports = {report.harness: report for report in refresh(tmp_path)}
+        alone = integration_status(harness, state_dir=tmp_path / "state")
+        combined = {
+            report.harness: report for report in combined_status(tmp_path).harnesses
+        }
+
+    assert reports[other].outcome == "installed"
+    assert reports[harness].outcome == "refused"
+    error = reports[harness].error
+    assert error is not None
+    assert "cannot read" in error
+    assert str(path) in error
+    assert reason in error
+    assert combined[harness].outcome == "reported"
+    for status in (alone, combined[harness].messages):
+        assert "cannot read" in status[0]
+        assert str(path) in status[0]
+        assert reason in status[0]
+        assert not any(line.startswith("not installed:") for line in status)
+        # The terminal plugin is out of reach too where its directory is closed.
+        if fault.startswith("a closed"):
+            assert not any(
+                line.startswith("terminal plugin not installed") for line in status
+            )
+        assert not any("not found" in line for line in status)
+
+
+def test_a_plugin_directory_linked_to_nothing_is_unread_and_refuses_an_install(
+    tmp_path: Path, user_home: Path
+) -> None:
+    home = default_home("opencode")
+    plugins = home / "plugins"
+    gone = tmp_path / "gone"
+    plugins.symlink_to(gone)
+    reason = f"the link {plugins} leads to nothing at {gone}"
+
+    reports = {report.harness: report for report in refresh(tmp_path)}
+    status = integration_status("opencode", state_dir=tmp_path / "state")
+    with pytest.raises(IntegrationError) as refused:
+        integrate_one("opencode", tmp_path)
+
+    assert reports["opencode"].outcome == "refused"
+    assert reason in str(reports["opencode"].error)
+    assert status[0].startswith("plugin conflict: cannot read the plugin at ")
+    assert reason in status[0]
+    assert not isinstance(refused.value, IncompleteIntegrationError)
+    assert reason in str(refused.value)
+    assert list(home.iterdir()) == [plugins]
+
+
+@pytest.mark.parametrize("harness", ["claude-code", "codex", "opencode"])
+def test_absent_hooks_still_read_as_not_installed(
+    harness: Harness, tmp_path: Path, user_home: Path
+) -> None:
+    hooks = default_home(harness) / integration(harness).hooks_file
+
+    reports = {report.harness: report for report in refresh(tmp_path)}
+
+    assert reports[harness].outcome == "not integrated"
+    status = integration_status(harness, state_dir=tmp_path / "state")
+    assert status[0] == f"not installed: no {hooks}"
 
 
 def test_one_refused_harness_does_not_stop_the_others(

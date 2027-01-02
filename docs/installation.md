@@ -2648,6 +2648,13 @@ the hooks it moved, which Codex may skip until you approve them again in
 - **Not integrated** gets one line. `--installed` never installs into a
   harness you have not integrated, even one on `PATH`.
 
+Only hooks that are absent count as not integrated. Dashpot cannot tell where
+the hooks file or plugin is there but is not valid or not a file, or where it or
+the configuration directory is behind a link that leads to nothing or in a
+directory you may not search. `--installed` then refuses that harness, still
+refreshes the others, and exits non-zero, and `--status` says that the hooks
+could not be read. Both name the path and the reason.
+
 To tell a hook event a new release adds from one you removed, `integrate`
 records the events it registers for Codex and Claude Code in
 `.dashpot-hooks.json`, beside `hooks.json` or `settings.json`
@@ -2673,10 +2680,11 @@ refuses the whole command before any harness changes. `--remove` takes
 exactly one harness.
 
 `dashpot integrate --status`, with no harness or with `--installed`,
-reports each integrated or partial harness in full, a line for each one
-not integrated, and the session record stores once. When two or more
-integrated harnesses have an update available, its last line names
-`dashpot integrate --installed` to update them together.
+reports each integrated or partial harness in full, what it could not read of
+one whose hooks cannot be read, a line for each one not integrated, and the
+session record stores once. When two or more integrated harnesses have an
+update available, its last line names `dashpot integrate --installed` to update
+them together.
 
 ## Diagnose an installation
 
