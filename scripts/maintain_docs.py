@@ -143,6 +143,10 @@ INLINE_MASK_PATTERN = re.compile(
     re.DOTALL | re.MULTILINE,
 )
 
+# The lines Git writes around a conflict. The one between the sides is left out:
+# on its own it may underline a heading.
+CONFLICT_MARKER_PATTERN = re.compile(r"^(?:<{7}|>{7})(?= |$)", re.MULTILINE)
+
 # Tokens that neither belong to a statement nor end one: a Python statement is
 # a docstring when what remains of it is one string literal.
 IGNORED_TOKEN_TYPES = frozenset(
@@ -176,9 +180,13 @@ class Problem:
 
 
 def tracked_files(*pathspecs: str) -> list[Path]:
-    """List the repository's tracked files that match any of the pathspecs."""
+    """List the repository's tracked files that match any of the pathspecs.
+
+    Each is listed once, where Git holds a conflicted file once for each side
+    and once for their base.
+    """
     completed = subprocess.run(
-        ["git", "ls-files", "-z", "--", *pathspecs],
+        ["git", "ls-files", "-z", "--deduplicate", "--", *pathspecs],
         cwd=PROJECT_ROOT,
         check=True,
         capture_output=True,
@@ -624,6 +632,7 @@ class AdrEntry:
     date: str
     filename: str
     resolved_by: tuple[str, ...]
+    conflict: int | None
 
 
 def document_title(text: str) -> str:
@@ -632,6 +641,12 @@ def document_title(text: str) -> str:
         if level == 1:
             return heading.strip()
     return ""
+
+
+def conflict_line(text: str) -> int | None:
+    """Find the line of a document's first conflict marker outside code, if any."""
+    marker = CONFLICT_MARKER_PATTERN.search(mask_blocks(text))
+    return None if marker is None else line_of(text, marker.start())
 
 
 def collect_adr_entries(paths: Sequence[Path]) -> list[AdrEntry]:
@@ -657,6 +672,7 @@ def collect_adr_entries(paths: Sequence[Path]) -> list[AdrEntry]:
                 resolved_by=tuple(
                     entry.strip() for entry in named.split(",") if entry.strip()
                 ),
+                conflict=conflict_line(text),
             )
         )
     return sorted(entries, key=lambda entry: entry.number)
@@ -716,14 +732,13 @@ def check_adr_index(paths: Sequence[Path]) -> list[Problem]:
 
     A generated index cannot go stale silently, but only if something notices
     that it was not regenerated; that is what this gate is for. An ADR the
-    generator cannot title is reported here rather than rendered as an empty
-    link, which would satisfy the comparison while saying nothing.
+    generator cannot list is reported here instead (`unlisted_problems`).
     """
-    untitled = untitled_problems(
+    unlisted = unlisted_problems(
         ADR_DIRECTORY, collect_adr_entries(paths), "the ADR index"
     )
-    if untitled:
-        return untitled
+    if unlisted:
+        return unlisted
     path = PROJECT_ROOT / ADR_INDEX_PATH
     if not path.is_file():
         return [
@@ -740,23 +755,36 @@ def check_adr_index(paths: Sequence[Path]) -> list[Problem]:
     return []
 
 
-def untitled_problems(
+def unlisted_problems(
     directory: str, entries: Iterable[AdrEntry | KindEntry], index: str
 ) -> list[Problem]:
-    """Report each document an index cannot title, for want of a level-one heading.
+    """Report each document an index cannot list: one in conflict, or with no title.
 
-    Such a document is reported rather than rendered as an empty link, which
-    would satisfy the comparison while telling a reader nothing.
+    A conflicted document's row would show whichever side its fields were read
+    from. One without a level-one heading would be an empty link, which would
+    satisfy the comparison while telling a reader nothing.
     """
-    return [
-        Problem(
-            f"{directory}/{entry.filename}",
-            1,
-            f"declares no level-one heading, so {index} cannot title it",
-        )
-        for entry in entries
-        if not entry.title
-    ]
+    problems: list[Problem] = []
+    for entry in entries:
+        path = f"{directory}/{entry.filename}"
+        if entry.conflict is not None:
+            problems.append(
+                Problem(
+                    path,
+                    entry.conflict,
+                    f"holds a conflict marker, so {index} cannot list it; "
+                    "resolve the conflict first",
+                )
+            )
+        elif not entry.title:
+            problems.append(
+                Problem(
+                    path,
+                    1,
+                    f"declares no level-one heading, so {index} cannot title it",
+                )
+            )
+    return problems
 
 
 @dataclass(frozen=True, slots=True)
@@ -767,6 +795,7 @@ class KindEntry:
     status: str
     date: str
     filename: str
+    conflict: int | None
 
 
 def kind_documents(paths: Sequence[Path], directory: str) -> list[Path]:
@@ -797,6 +826,7 @@ def collect_kind_entries(paths: Sequence[Path], directory: str) -> list[KindEntr
                 status=fields.get("status", ""),
                 date=fields.get("date", ""),
                 filename=path.name,
+                conflict=conflict_line(text),
             )
         )
     by_filename = sorted(entries, key=lambda entry: entry.filename)
@@ -900,15 +930,15 @@ def regenerate_kind_index(
 def check_kind_indexes(paths: Sequence[Path]) -> list[Problem]:
     """Require each kind index's frontmatter and table to be the ones this script generates.
 
-    As for the ADR index, a document the generator cannot title is reported
-    rather than rendered as an empty link.
+    As for the ADR index, a document the generator cannot list is reported
+    instead.
     """
     problems: list[Problem] = []
     for directory in KIND_INDEX_DIRECTORIES:
         entries = collect_kind_entries(paths, directory)
-        untitled = untitled_problems(directory, entries, "its kind index")
-        if untitled:
-            problems.extend(untitled)
+        unlisted = unlisted_problems(directory, entries, "its kind index")
+        if unlisted:
+            problems.extend(unlisted)
             continue
         outcome = regenerate_kind_index(directory, entries)
         if outcome is None:
@@ -931,20 +961,20 @@ def check_kind_indexes(paths: Sequence[Path]) -> list[Problem]:
 def write_indexes(tracked: Sequence[Path]) -> list[Problem]:
     """Rewrite every generated index, reporting each one that cannot be rewritten.
 
-    An index with a document it cannot title is left as it is rather than
-    written with an empty link, which the gate would then fail.
+    An index with a document it cannot list is left as it is rather than
+    written with a wrong row or an empty link, which the gate would then fail.
     """
     written: dict[str, str] = {}
-    problems = untitled_problems(
+    problems = unlisted_problems(
         ADR_DIRECTORY, collect_adr_entries(tracked), "the ADR index"
     )
     if not problems:
         written[ADR_INDEX_PATH] = render_adr_index(tracked)
     for directory in KIND_INDEX_DIRECTORIES:
         entries = collect_kind_entries(tracked, directory)
-        untitled = untitled_problems(directory, entries, "its kind index")
-        if untitled:
-            problems.extend(untitled)
+        unlisted = unlisted_problems(directory, entries, "its kind index")
+        if unlisted:
+            problems.extend(unlisted)
             continue
         outcome = regenerate_kind_index(directory, entries)
         if isinstance(outcome, Problem):
@@ -960,7 +990,7 @@ def write_indexes(tracked: Sequence[Path]) -> list[Problem]:
 def tracked_package_files() -> list[str]:
     """List the files the package ships, as repository-relative paths."""
     completed = subprocess.run(
-        ["git", "ls-files", "-z", "--", PACKAGE_DIRECTORY],
+        ["git", "ls-files", "-z", "--deduplicate", "--", PACKAGE_DIRECTORY],
         cwd=PROJECT_ROOT,
         check=True,
         capture_output=True,

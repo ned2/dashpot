@@ -97,6 +97,25 @@ def git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def use_made_up_signatures(root: Path, program: Path) -> None:
+    """Have Git sign with a program that needs no key, written to ``program``.
+
+    What it signs with is the text of a signature that no key made, so a commit
+    has the header of a signed one and nothing could verify it. Each text is
+    another, so a commit that is signed again always gets another name.
+    """
+    program.write_text(
+        "#!/bin/sh\n"
+        "cat > /dev/null\n"
+        "printf '\\n[GNUPG:] SIG_CREATED \\n' >&2\n"
+        "printf -- '-----BEGIN PGP SIGNATURE-----\\n\\nmade up %s\\n' $$\n"
+        "printf -- '-----END PGP SIGNATURE-----\\n'\n"
+    )
+    program.chmod(0o755)
+    git(root, "config", "gpg.format", "openpgp")
+    git(root, "config", "gpg.program", str(program))
+
+
 def replays_from_a_named_base(root: Path) -> bool:
     """Whether this Git's ``merge-tree`` takes ``--merge-base``, as from Git 2.40."""
     probe = ["git", "merge-tree", "--write-tree", "--merge-base=HEAD", "HEAD", "HEAD"]

@@ -132,9 +132,9 @@ runs the all-files pre-commit checks and gets independent review, and its PR's
 validation section records that coverage was skipped because the change is
 documentation only. Pre-push checks the pushed revision's lockfile, lint,
 formatting, types, documentation, and distributions, and refuses a local path
-in that revision or added by a commit being pushed that no remote has; it skips
-pytest. These are Dashpot development rules, not rules for Projects observed by
-the application.
+in that revision or added by a commit being pushed that no remote has, and an
+unsigned commit that no remote has; it skips pytest. These are Dashpot
+development rules, not rules for Projects observed by the application.
 
 ### Independent review before integration
 

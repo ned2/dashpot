@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+
+from factories import git
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # The maintenance script is intentionally not part of the installed package.
@@ -964,6 +967,88 @@ def test_writing_the_index_still_rejects_an_untracked_path(
 
     assert maintain_docs.main(["--write-indexes", "docs/does-not-exist.md"]) == 1
     assert not (tmp_path / maintain_docs.ADR_INDEX_PATH).exists()
+
+
+def conflict_an_adr(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Stop a rebase on an ADR and the ADR index, which both sides changed."""
+    name = "docs/adr/0001-first.md"
+    title = "Do the first thing"
+    index = root / maintain_docs.ADR_INDEX_PATH
+    monkeypatch.setattr(maintain_docs, "PROJECT_ROOT", root)
+
+    def commit(date: str) -> None:
+        adr = write_adr(root, name, title, date=date)
+        index.write_text(maintain_docs.render_adr_index([adr]), encoding="utf-8")
+        git(root, "add", "--all")
+        git(root, "commit", "-q", "-m", f"Date the ADR {date}")
+
+    commit("2026-08-26")
+    git(root, "switch", "-q", "-c", "topic")
+    commit("2026-08-27")
+    git(root, "switch", "-q", "main")
+    commit("2026-08-28")
+    git(root, "switch", "-q", "topic")
+    with pytest.raises(subprocess.CalledProcessError):
+        git(root, "rebase", "-q", "main")
+    assert git(root, "ls-files", name).splitlines() == [name] * 3
+    return root / name
+
+
+def test_writing_the_index_mid_rebase_lists_a_conflicted_adr_once(
+    monkeypatch: pytest.MonkeyPatch, git_repository: Path
+) -> None:
+    """Git lists a conflicted file once for each side and once for their base."""
+    conflict_an_adr(git_repository, monkeypatch)
+    # Resolved, and not yet added.
+    write_adr(
+        git_repository,
+        "docs/adr/0001-first.md",
+        "Do the first thing",
+        date="2026-08-28",
+    )
+
+    assert maintain_docs.main(["--write-indexes"]) == 0
+
+    index = git_repository / maintain_docs.ADR_INDEX_PATH
+    rows = index.read_text(encoding="utf-8").splitlines()
+    assert "date: 2026-08-28" in rows
+    assert [row for row in rows if "0001" in row] == [
+        "| 0001 | [Do the first thing](0001-first.md) | accepted | — |"
+    ]
+
+
+def test_an_adr_still_in_conflict_is_reported_and_leaves_the_index_alone(
+    monkeypatch: pytest.MonkeyPatch,
+    git_repository: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Its row would otherwise show whichever side was read last, and say nothing."""
+    adr = conflict_an_adr(git_repository, monkeypatch)
+    index = git_repository / maintain_docs.ADR_INDEX_PATH
+    before = index.read_text(encoding="utf-8")
+    reported = (
+        "docs/adr/0001-first.md:3: holds a conflict marker, so the ADR index "
+        "cannot list it; resolve the conflict first"
+    )
+
+    assert maintain_docs.main(["--write-indexes"]) == 1
+
+    assert capsys.readouterr().err.splitlines() == [reported]
+    assert index.read_text(encoding="utf-8") == before
+    assert [each.render() for each in maintain_docs.check_adr_index([adr])] == [
+        reported
+    ]
+
+
+def test_a_conflict_marker_quoted_in_code_is_no_conflict(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    adr = write_adr(tmp_path, "docs/adr/0001-first.md", "Do the first thing")
+    quoted = "\n```\n<<<<<<< HEAD\n=======\n>>>>>>> topic\n```\n"
+    adr.write_text(adr.read_text(encoding="utf-8") + quoted, encoding="utf-8")
+    monkeypatch.setattr(maintain_docs, "PROJECT_ROOT", tmp_path)
+
+    assert maintain_docs.write_indexes([adr]) == []
 
 
 KIND = "docs/research"
