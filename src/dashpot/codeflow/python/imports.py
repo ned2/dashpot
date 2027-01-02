@@ -40,6 +40,8 @@ _GRAPH: TypeAdapter[dict[str, list[str]]] = TypeAdapter(dict[str, list[str]])
 _TOP = Path()
 _SRC = Path("src")
 _STANDARD = sys.stdlib_module_names
+# What says that a directory holds a project, with packages to install.
+_PROJECT_FILES = ("pyproject.toml", "setup.py", "setup.cfg")
 
 # The parts of a dotted name.
 type Dotted = tuple[str, ...]
@@ -98,6 +100,15 @@ def read_imports(
         notes.append(
             "may be imports, and are not drawn, as the Python that runs Dashpot "
             f"cannot read the file that has them: {named}"
+        )
+    if settled.supposed:
+        named = ", ".join(
+            f"{to.as_posix()} by {one.as_posix()}"
+            for one, to in sorted(settled.supposed)
+        )
+        notes.append(
+            "drawn as imported, though Python finds them only if it is run from a "
+            f"directory above the file, or the file adds to sys.path: {named}"
         )
     return Imports(
         imports,
@@ -286,10 +297,14 @@ class _Settled:
     layout: _Layout
     # Files that share the name of what was imported, and were not taken for it.
     passed_over: set[Path] = field(default_factory=set)
+    # Imports that only some ways of running the file with them can find.
+    supposed: set[tuple[Path, Path]] = field(default_factory=set)
     # Files that may import another, and whose import statements Python cannot read.
     unsettled: set[tuple[Path, Path]] = field(default_factory=set)
     # Files that are imported, and that Git ignores or the Code Map does not read.
     unlisted: set[Path] = field(default_factory=set)
+    # The directories from the top down to each one, kept as they are asked for so often.
+    starts: dict[Path, tuple[Path, ...]] = field(default_factory=dict)
 
     def of(self, path: Path, targets: Collection[Path]) -> frozenset[Path]:
         """What a file imports, of what ruff says it does."""
@@ -297,14 +312,14 @@ class _Settled:
         near = layout.roots_for(path) if targets else ()
         # A program can be run from the last two, whichever files it has.
         roots = tuple(dict.fromkeys((*near, *layout.configured, _TOP, _SRC)))
-        # Those that are packages themselves, as ``src`` is in some projects.
-        within = [one for one in roots if one in layout.packages]
 
         def find(name: Dotted) -> Path | None:
-            if name[0] in _STANDARD:
-                return layout.look_up(near, name)
-            return layout.look_up(roots, name) or layout.above(path, name)
+            return layout.look_up(near if name[0] in _STANDARD else roots, name)
 
+        def above(name: Dotted) -> Path | None:
+            return None if name[0] in _STANDARD else layout.above(path, name)
+
+        text: bytes | None = None
         named: _Named | None = None
         found: set[Path] = set()
         for one in sorted(targets):
@@ -313,48 +328,68 @@ class _Settled:
             if target not in layout.files:
                 self.unlisted.add(one)
                 continue
-            start = layout.root_of(target)
-            # A package can be installed, and is then found from anywhere.
-            is_package = target.parent != start
-            inner = [one for one in within if target.is_relative_to(one)]
-            names = [_dotted(target.relative_to(one)) for one in (start, *inner)]
-            leads = [find(name) if name else target for name in names]
-            sure = (target, None) if is_package and names[0][0] not in _STANDARD else ()
-            if leads[0] in (target, *sure) and all(to == target for to in leads[1:]):
+            # Each name that could lead there. Within a package, only an import root
+            # has a name start.
+            whole = _dotted(target)
+            names = [
+                whole[at:]
+                for at, start in enumerate(self._starts(target.parent))
+                if at < len(whole) and (start in roots or start not in layout.packages)
+            ]
+            leads = [find(name) for name in names]
+            # ruff does not say which name the file has, so one in doubt is read. It
+            # takes long to parse, and seldom has the first part of a doubtful name.
+            doubted = {
+                name[0] for name, to in zip(names, leads, strict=True) if to != target
+            }
+            if doubted and text is None:
+                text = _text(self.root / path)
+            if not any(_may_name(text, one) for one in doubted):
                 found.add(target)
                 continue
-            named = named or _named(self.root, path)
+            named = named or _named(path, text)
             if target in named.relative:
                 found.add(target)
                 continue
             if not named.is_read:
+                leads += map(above, names)
                 self.unsettled |= {(path, to) for to in (*leads, target) if to}
                 continue
-            whole = _dotted(target)
-            # Within a package, only an import root has a name start.
-            meant = [
-                whole[at:]
-                for at in range(len(whole))
-                if whole[at:] in named.absolute
-                and (
-                    Path(*whole[:at]) in roots
-                    or Path(*whole[:at]) not in layout.packages
-                )
-            ]
+            meant = [name for name in names if name in named.absolute]
             if not meant:
                 # It is named in a way that only ruff can tell.
                 found.add(target)
             for name in meant:
-                to = find(name)
-                if to is not None:
+                if to := find(name):
                     found.add(to)
                 elif name[0] in _STANDARD:
                     continue
-                elif named.changes_path:
+                elif self._is_installed(target, name):
                     found.add(target)
+                elif to := above(name) or (target if named.changes_path else None):
+                    found.add(to)
+                    self.supposed |= {(path, to)} if to != path else set()
                 else:
                     self.passed_over.add(target)
         return frozenset(found - {path})
+
+    def _starts(self, directory: Path) -> tuple[Path, ...]:
+        """Where a name of a file in a directory can start, from the top down."""
+        if directory not in self.starts:
+            self.starts[directory] = (*reversed(directory.parents), directory)
+        return self.starts[directory]
+
+    def _is_installed(self, target: Path, name: Dotted) -> bool:
+        """Whether a name is of a package that a project in the checkout installs.
+
+        Any file can then import it. A package elsewhere, such as a stand-in for a
+        library among the tests, only has the name of what is imported.
+        """
+        start = self.layout.root_of(target)
+        if target.parent == start or _dotted(target.relative_to(start)) != name:
+            return False
+        place = self.root / (start.parent if start.name == "src" else start)
+        return any((place / one).is_file() for one in _PROJECT_FILES)
 
 
 @dataclass(frozen=True, slots=True)
@@ -369,13 +404,27 @@ class _Named:
     is_read: bool = True
 
 
-def _named(root: Path, path: Path) -> _Named:
+def _text(path: Path) -> bytes | None:
+    """What a file holds, if it can be opened."""
+    try:
+        return path.read_bytes()
+    except OSError:
+        return None
+
+
+def _may_name(text: bytes | None, name: str) -> bool:
+    """Whether a file can have a name, which Python reads alike in several forms."""
+    return text is None or not text.isascii() or name.encode() in text
+
+
+def _named(path: Path, text: bytes | None) -> _Named:
+    if text is None:
+        return _Named(is_read=False)
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            text = (root / path).read_bytes()
             tree = ast.parse(text)
-    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
         return _Named(is_read=False)
     absolute: set[Dotted] = set()
     relative: set[Path] = set()

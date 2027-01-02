@@ -64,6 +64,7 @@ def test_imports_are_followed_from_every_kind_of_directory(checkout: Checkout) -
             "tests/conftest.py": "",
             "tests/helpers.py": "",
             "tests/sub/test_b.py": "import helpers\nfrom app.core import go\n",
+            "libs/one/pyproject.toml": "",
             "libs/one/src/one/__init__.py": "",
             "libs/two/src/two/__init__.py": "from typing import Any\nimport one\n",
             "we*[i]rd/a.py": "import b_odd\n",
@@ -207,6 +208,82 @@ def test_each_project_of_a_checkout_has_its_own_package(
         for one in ("s/a", "s/b")
         for user in ("tests/unit/test_n.py", "scripts/run.py")
     }
+
+
+@pytest.mark.parametrize(
+    ("files", "expected"),
+    [
+        # The standard library has the whole of ``json``, whatever is beside the file.
+        ({"json/b.py": "", "json/x.py": "import json.b\n"}, {}),
+        # A file or a package found sooner hides the directory of its name.
+        (
+            {"src/a.py": "", "a/b.py": "", "a/x.py": "import a.b\n"},
+            {"a/x.py": ["src/a.py"]},
+        ),
+        (
+            {"src/b/__init__.py": "", "b/a.py": "", "b/x.py": "import b.a\n"},
+            {"b/x.py": ["src/b/__init__.py"]},
+        ),
+    ],
+)
+def test_a_neighbour_is_not_imported_by_a_name_that_leads_elsewhere(
+    checkout: Checkout, files: dict[str, str | bytes], expected: dict[str, list[str]]
+) -> None:
+    assert links(read(checkout(files))) == expected
+
+
+def test_the_first_of_two_directories_with_a_module_is_imported(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "a/x.py": "",
+            "tests/a/x.py": "",
+            "tests/a/util.py": "import a.x\n",
+        }
+    )
+
+    assert links(read(root)) == {"tests/a/util.py": ["a/x.py"]}
+
+
+def test_an_import_that_depends_on_how_a_file_is_run_is_told_of(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "b/a/x.py": "",
+            "b/a/run.py": "import a.x\n",
+            "lib/far.py": "",
+            "src/odd.py": "import sys\nsys.path.append('lib')\nimport far\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"b/a/run.py": ["b/a/x.py"], "src/odd.py": ["lib/far.py"]}
+    (supposed, _) = found.imports.notes
+    assert supposed.startswith("drawn as imported, though")
+    assert supposed.endswith(": b/a/x.py by b/a/run.py, lib/far.py by src/odd.py")
+
+
+def test_a_package_is_imported_from_afar_where_a_project_installs_it(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "libs/one/setup.py": "",
+            "libs/one/one/__init__.py": "",
+            "tests/stubs/requests/__init__.py": "",
+            "src/app/__init__.py": "",
+            "src/app/core.py": "import one, requests\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"src/app/core.py": ["libs/one/one/__init__.py"]}
+    (passed_over, _) = found.imports.notes
+    assert passed_over.endswith(": tests/stubs/requests/__init__.py")
 
 
 def test_a_file_beside_one_in_a_package_is_not_an_absolute_import(
@@ -422,6 +499,22 @@ def test_what_only_ruff_can_read_is_taken_from_it(checkout: Checkout) -> None:
     # ``lib/deep.py`` may not find this one, and is nested too deeply to look into.
     assert found.imports.notes[0].startswith("may be imports, and are not drawn")
     assert found.imports.notes[0].endswith(": lib/deep.py of tools/far.py")
+
+
+def test_a_file_that_only_ruff_could_open_is_told_of(
+    checkout: Checkout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout({"tools/far.py": "", "lib/use.py": "import far\n"})
+
+    def gone(path: Path) -> bytes:
+        raise PermissionError(13, "Permission denied", str(path))
+
+    monkeypatch.setattr(Path, "read_bytes", gone)
+    found = read(root)
+
+    assert links(found) == {}
+    assert found.imports.notes[0].startswith("may be imports, and are not drawn")
+    assert found.imports.notes[0].endswith(": lib/use.py of tools/far.py")
 
 
 def test_a_package_named_as_the_standard_library_is_not_taken_for_it(

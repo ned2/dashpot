@@ -31,21 +31,26 @@ checkout has too many of them for a command line.
 **Dashpot settles an import that may lead to the wrong file.** It reads the import
 statements of the file in question, and:
 
-- of several files with the imported name, takes the one Python would find first. A
-  package outside every Import Root of the file can be installed. Of several, the
-  nearest above the file is taken, as a checkout can hold several projects;
-- takes the name of a loose script, or of a directory without an `__init__.py`,
-  for a library's, unless it is in an Import Root of the file that imports it. Those
-  are its own directory or its package's, for a test that of a `conftest.py` above
-  it, what pytest's `pythonpath` names, and the checkout's root and `src`. A file
-  that mentions `sys.path` may have any, and a name of several parts may start in
-  any directory above the file, where its program may be run from;
+- of several files with the imported name, takes the one Python would find first;
+- takes a package that lies beside a `pyproject.toml`, `setup.py` or `setup.cfg`, or
+  in a `src` beside one, for installed, so that any file can import it;
+- takes any other name for a library's, unless it is in an Import Root of the file
+  that imports it. Those are its own directory or its package's, for a test that of
+  a `conftest.py` above it, what pytest's `pythonpath` names, and the checkout's
+  root and `src`. A file that mentions `sys.path` may have any. And a package, or a name of several parts,
+  may start in any directory above the file, or in a `src` there, where its program
+  may be run from. The nearest is taken, as a checkout can hold several projects;
 - takes a name of the standard library for the standard library, unless it is in
   the file's own directory or package's, or where pytest has a test look first.
 
 The checkout's root and `src` count for every file, since a program is often run
 from there. Counting them only for the files directly in them would lose many real
 imports, where a library's name on a file there is rare.
+
+**An import that only the last two explain is drawn, and named as supposed.**
+Nothing in a checkout tells how its programs are run. Without these links a
+checkout of several projects would lose most of its own, and a false one is rare:
+it takes a library, or nothing at all, with the name of a directory above the file.
 
 **What is passed over is named,** unless it has a name of the standard library,
 and the picture always says that Import Roots are guessed.

@@ -1312,14 +1312,20 @@ and where pytest's `pythonpath` says. Then:
 - The checkout's root and `src` count for every file, since a program can be run
   from either. So a `requests.py` or a `docker/` directory there is taken for what
   `import requests` or `import docker` means, even if that is a library. So is a
-  package, with its `__init__.py`, anywhere in the checkout. Where several have the
-  name, the one nearest above the importing file counts, or in a `src` there.
+  package, with its `__init__.py`, that lies beside a `pyproject.toml`, `setup.py`
+  or `setup.cfg`, or in a `src` beside one, since it can be installed.
+- A package or a directory of modules, as in `import tools.load`, is also found by
+  the files below the directory that holds it, or that has it in a `src`, since a
+  program may be run from there. Of several with the name, the nearest counts. And a
+  file that mentions `sys.path` may find any module. Such an import is wrong if the
+  program is never run that way, so the picture names each one.
 - A loose script anywhere else, in a directory that is no package, is found only
   by the files beside it, by tests below a `conftest.py` beside it, and by files
-  that mention `sys.path`. A module in such a directory, as in `import tools.load`,
-  is also found by the files below the directory that holds `tools/`. Any other
-  import of that name is taken for a library, and the picture names the file it
-  passed over.
+  that mention `sys.path`.
+- Any other import of the name of a script or package in the checkout is taken for a
+  library, and the picture names the file it passed over. So an import is missing
+  where a project keeps its package in a directory such as `lib/` that only its
+  build settings name.
 - A name of the standard library is taken for the standard library, unless a file
   of that name is where the importing file itself, or pytest for a test, would look first.
 - A relative import is missing in a directory whose name is no Python name, such as
