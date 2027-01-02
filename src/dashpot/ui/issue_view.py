@@ -97,19 +97,21 @@ class IssueScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "Back"),
     ]
-    # The columns of the Issue table whose coloured marks this view has too.
-    SHARED_MARKS: ClassVar[frozenset[ColumnKey]] = frozenset({"issue_state", "labels"})
+    # The columns of the Issue table whose colours this view shows too.
+    SHARED_COLUMNS: ClassVar[frozenset[ColumnKey]] = frozenset(
+        {"issue_state", "labels"}
+    )
 
     @classmethod
     def information(cls) -> ScreenInformation:
-        """Its keys, and the Issue table's word on the marks that both show."""
+        """Its keys, and the Issue table's word on the colours that both show."""
         return ScreenInformation(
             "Issue view",
             (KeyGroup("Issue view", tuple(cls.BINDINGS)),),
             tuple(
                 section
                 for section in sections_of(ISSUE_PANE_LABEL)
-                if section.key in cls.SHARED_MARKS
+                if section.key in cls.SHARED_COLUMNS
             ),
         )
 

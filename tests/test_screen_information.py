@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.style import Style
 from textual.binding import Binding
 from textual.pilot import Pilot
 from textual.screen import ModalScreen, Screen
@@ -30,7 +31,7 @@ from app_harness import (
     show_query_peer,
     workspace_snapshot,
 )
-from dashpot.ui import glyphs
+from dashpot.ui import alerts, glyphs
 from dashpot.ui.app import (
     DashboardScreen,
     DashpotApp,
@@ -39,14 +40,14 @@ from dashpot.ui.app import (
     legend_keys,
     shared_information,
 )
+from dashpot.ui.glyphs import theme_colors
 from dashpot.ui.information_screen import InformationScreen, Terms
 from dashpot.ui.issue_view import IssueScreen
 from dashpot.ui.key_actions import (
     DEFAULT_KEYS,
-    PEER_SCREEN_ACTIONS,
     EffectiveKeys,
 )
-from dashpot.ui.key_settings import check_key_overrides, key_contexts
+from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.legend import (
     CODE_MAP_GLYPHS,
     CODE_MAP_LABEL,
@@ -147,6 +148,7 @@ async def test_question_mark_explains_the_screen_it_is_pressed_on(
 
         screen = await open_information(app, pilot)
         assert screen.name_shown == name
+        shared = "every Peer Screen" if status_bar else "every screen"
         sections = extra or [
             section_heading(one, app.effective_keys)
             for one in LEGEND
@@ -155,18 +157,21 @@ async def test_question_mark_explains_the_screen_it_is_pressed_on(
         assert headings(screen) == [
             f"KEYS · {name}",
             *sections,
-            "KEYS · every screen",
+            f"KEYS · {shared}",
             *(["STATUS BAR · freshness"] if status_bar else []),
             "ALERT · DIAGNOSTICS · severity",
         ]
         # The part's heading names the screen's own keys.
         assert key_passages(screen, f"KEYS · {name}") == ["", *groups]
-        assert key_passages(screen, "KEYS · every screen") == ["", "This information"]
+        assert key_passages(screen, f"KEYS · {shared}") == ["", "This information"]
 
         # Only a Peer Screen has the keys that go to another.
         told = information_text(screen)
         assert ("Previous Peer Screen" in told) == status_bar
         assert ("Runtime Events" in told) == status_bar
+        # Tab goes through the lists of a Peer Screen, and elsewhere it only moves.
+        assert ("tab Next list" in told) == status_bar
+        assert ("tab Move the focus on" in told) != status_bar
 
         # A second ? opens no second one, and both keys go back.
         await pilot.press("question_mark")
@@ -233,43 +238,65 @@ def test_the_code_maps_own_information_has_the_marks_of_the_legend() -> None:
     assert {glyph.symbol for glyph in CODE_MAP_GLYPHS} <= marks
 
 
+def declared_screens() -> list[type[Screen[Any]]]:
+    """Every screen that a module of the dashboard declares."""
+    return [
+        value
+        for module_info in pkgutil.iter_modules(dashpot.ui.__path__, "dashpot.ui.")
+        for value in vars(importlib.import_module(module_info.name)).values()
+        if isinstance(value, type)
+        and issubclass(value, Screen)
+        and value.__module__ == module_info.name
+    ]
+
+
 def test_every_screen_that_is_no_dialog_explains_itself() -> None:
     """A new screen would have a ``?`` in its key bar that does nothing."""
-    silent = set[str]()
-    for module_info in pkgutil.iter_modules(dashpot.ui.__path__, "dashpot.ui."):
-        for value in vars(importlib.import_module(module_info.name)).values():
-            if (
-                isinstance(value, type)
-                and issubclass(value, Screen)
-                and not issubclass(value, ModalScreen)
-                and value.__module__ == module_info.name
-                and not issubclass(value, HasInformation)
-                and "app.legend" not in {one.id for one in own_bindings(value)}
-            ):
-                silent.add(value.__name__)
+    silent = {
+        screen.__name__
+        for screen in declared_screens()
+        if not issubclass(screen, ModalScreen)
+        and not issubclass(screen, HasInformation)
+        and "app.legend"
+        not in {
+            one.id for one in Binding.make_bindings(vars(screen).get("BINDINGS", []))
+        }
+    }
     # Only the subclasses of this one are ever shown.
     assert silent == {"PeerScreen"}
 
 
-def own_bindings(screen: type[Screen[Any]]) -> list[Binding]:
-    return list(Binding.make_bindings(vars(screen).get("BINDINGS", [])))
+def test_every_dialog_has_its_keys_in_a_group() -> None:
+    """A dialog has no ``?``, so its keys are told with the screen it opens over."""
+    told = [group.bindings for group in legend_keys()]
+    silent = {
+        screen.__name__
+        for screen in declared_screens()
+        if issubclass(screen, ModalScreen)
+        and (own := tuple(vars(screen).get("BINDINGS", ())))
+        and any(one.show for one in Binding.make_bindings(own))
+        and own not in told
+    }
+    # What ``?`` opens tells its own keys, whatever it explains.
+    assert silent == {"InformationScreen"}
 
 
-def test_the_keys_of_a_peer_screen_alone_are_those_the_key_checks_know() -> None:
-    temporary = {
-        action
-        for context in key_contexts()
-        if context.place.startswith(("Issue view", "Runtime,"))
-        for action in context.actions
-    }
-    assert temporary
-    assert not temporary & PEER_SCREEN_ACTIONS
-    listed = {
-        binding.id
-        for group in shared_information(on_peer=False).keys
-        for binding in Binding.make_bindings(group.bindings)
-    }
-    assert listed - {None} == {"app.quit", "app.legend", "app.refresh"}
+def test_the_first_keys_are_those_that_the_title_names() -> None:
+    for one in EXPLAINED:
+        about = one.information()
+        assert about.keys[0].label == about.title
+
+
+def test_a_temporary_screen_has_only_the_global_keys_that_work_there() -> None:
+    (group,) = shared_information(on_peer=False).keys
+    bindings = list(Binding.make_bindings(group.bindings))
+    assert [one.id or one.key for one in bindings] == [
+        "app.quit",
+        "app.legend",
+        "app.refresh",
+        "tab",
+        "shift+tab",
+    ]
 
 
 # --- Keys and colours as they are in this run ---------------------------------------
@@ -322,7 +349,7 @@ async def test_every_part_has_the_keys_in_effect(name: str) -> None:
 
 @pytest.mark.parametrize("theme", ["textual-dark", "textual-light", "ansi-dark"])
 @pytest.mark.asyncio
-async def test_a_mark_has_the_colour_that_its_cell_has(
+async def test_a_glyph_has_the_colour_that_it_has_in_its_pane(
     theme: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("NO_COLOR", raising=False)
@@ -350,17 +377,32 @@ async def test_a_mark_has_the_colour_that_its_cell_has(
         assert states
         for glyph in states:
             assert (glyph.symbol, glyph.style(dark=dark)) in drawn
+        # Those of the alert have the theme's own colours, here and in the alert.
+        themed = theme_colors(app.get_css_variables(), alerts.LEGEND)
+        for glyph in alerts.LEGEND:
+            name = Style.parse(glyph.style(dark=dark, theme=themed)).color
+            assert name is not None
+            assert (glyph.symbol, name.name) in drawn
 
 
 # --- What opening it loads ------------------------------------------------------------
 
 _LOADED = """
 import asyncio, sys
-from app_harness import SequenceCollector, dashboard_app, first_load_landed
-from app_harness import issue, workspace_snapshot
-from dashpot.ui.app import current_screen
+from app_harness import SequenceCollector, await_screen, dashboard_app
+from app_harness import first_load_landed, issue, workspace_snapshot
+from dashpot.ui.app import DashboardScreen, IssuesPullRequestsScreen, current_screen
+from dashpot.ui.issue_view import IssueScreen
+from dashpot.ui.runtime_view import RuntimeScreen
 from dashpot.ui.key_settings import configure_keys
 from helpers import wait_until
+
+screens = {
+    "1": DashboardScreen,
+    "2": IssuesPullRequestsScreen,
+    "enter": IssueScreen,
+    "e": RuntimeScreen,
+}
 
 def loaded():
     heavy = ("dashpot.codeflow", "tree_sitter")
@@ -375,7 +417,7 @@ async def main():
     async with app.run_test() as pilot:
         await wait_until(lambda: first_load_landed(app))
         print("dashpot.ui.screen_information" in sys.modules)
-        for key in ("1", "2", "enter", "e"):
+        for key in screens:
             # Runtime opens over a Peer Screen, and not over the Issue view.
             if key == "e":
                 await pilot.press("escape")
@@ -383,7 +425,7 @@ async def main():
             if key == "enter":
                 app.query_screen.issue_table().focus()
             await pilot.press(key)
-            await pilot.pause()
+            await await_screen(app, screens[key])
             await pilot.press("question_mark")
             name = lambda: getattr(current_screen(app), "name_shown", "")
             await wait_until(lambda: bool(name()))
@@ -400,7 +442,7 @@ def test_explaining_a_screen_loads_nothing_of_the_code_map() -> None:
 
 
 def test_the_map_of_a_checkout_loads_nothing_of_the_dashboard() -> None:
-    """``dashpot map`` has the same information screen, and not the dashboard's marks."""
+    """``dashpot map`` has the same information screen, and not the dashboard's panes."""
     probe = """
 import sys
 import dashpot.ui.map_app

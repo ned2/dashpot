@@ -997,8 +997,9 @@ _Avoid_: deriving the default from the Worktree the command runs in
 
 **Peer Screen**:
 One of Dashpot's three long-lived primary navigation destinations of equal rank:
-Dashboard, Issues & Pull Requests, or Code Map. Issue Detail, Legend, Runtime and
-Cleanup are temporary screens over a Peer Screen rather than peers of it
+Dashboard, Issues & Pull Requests, or Code Map. Issue Detail, Legend, Runtime,
+Cleanup and the Information Screen are temporary screens over a Peer Screen
+rather than peers of it
 ([ADR 0298](adr/0298-give-the-code-map-a-peer-screen-of-its-own.md)).
 _Avoid_: tab; a Peer Screen is a full primary destination, not a pane selector
 
@@ -1207,10 +1208,10 @@ _Avoid_: header; status row, which is under the map and says what is selected
 
 **Information Screen**:
 What explains the screen that a person is on, opened with `?` and called "Info" in the key
-bar. On a screen of the dashboard it has that screen's keys, with those of its dialogs,
-then the Legend's sections for what the screen shows, and last what it shares with the
-others. On the Code Map it has all that is known of the map that is shown: what it leaves
-out and doubts, its Marks, and its keys.
+bar. On the Code Map it has all that is known of the map that is shown: what it leaves
+out and doubts, its Marks, and its keys. On every other screen it has that screen's keys,
+with those of its dialogs, then the Legend's sections for what the screen shows, and last
+what it shares with other screens.
 _Avoid_: Legend, which explains every screen at once; help screen
 
 **Outline**:

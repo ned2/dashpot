@@ -16,7 +16,7 @@ has an information screen of its own since
 
 **`?` explains the screen it is pressed on, and no other.** It opens the information
 screen of ADR 0323 everywhere, and the key bar calls it "Info". First are the screen's
-keys, then its columns and marks, and last what it shares with the other screens. The
+keys, then its columns and Glyphs, and last what it shares with the other screens. The
 keys come first because they fit on a small terminal without scrolling, and because a
 column can also be read from its header's tooltip.
 
@@ -37,7 +37,8 @@ it for the tooltip and the Legend.
 
 **Only keys that do something are listed.** The Issue view and the Runtime screen leave
 out the global keys that a Peer Screen alone has, such as `1` and `e`, and they have no
-status bar to explain.
+status bar to explain. `Tab` moves the focus there, and does not go through lists, so it
+is told in other words.
 
 **The whole Legend stays in the command palette,** under its name, for a person who looks
 for something without knowing where it is. The Key Action ID stays `app.legend`, as
@@ -54,14 +55,17 @@ load the Code Map's widgets, for their keys.
   look and its own rules for what is on a line.
 - **Going to the screen's part of the whole Legend.** The way to its keys is as long as
   before, and what is around the part belongs to other screens.
-- **Explaining the pane that has the focus.** The marks of the panes beside it are on the
-  screen too, and a person would have to move the focus to read of them.
+- **Explaining the pane that has the focus.** The Glyphs of the panes beside it are on
+  the screen too, and a person would have to move the focus to read of them.
 
 ## Consequences
 
 - A section has a key beside its heading, which is the key of its column. The Legend's
   widgets are named for their pane and that key, and no longer for their place in the
   list.
+- The Issue view has the Legend's sections for an Issue's state and labels, as it shows
+  the same colours. Their words are those of the Issue table, and so name its column and
+  its `o` key too.
 - `Line` in the information screen takes a Glyph as well as an ink of the map's. The
   module for the Glyphs is one that `dashpot map` loads already.
 - The dashboard's screens and the Code Map each list keys in their own way. The Code Map

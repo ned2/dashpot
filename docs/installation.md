@@ -324,8 +324,8 @@ worktrees.remove-finished = "F8"
 
 Each line names one action by its ID and gives it one key, which replaces its
 built-in one. Every action you leave out keeps its built-in key. The Footer,
-what `?` opens, the Legend, the header tooltips and every message that names the key show the
-one you chose. The dashboard reads the table when it opens, so restart it
+what `?` opens, the Legend, the header tooltips and every message that names the
+key show the one you chose. The dashboard reads the table when it opens, so restart it
 after an edit.
 
 | ID | Built-in key | Where | What it does |

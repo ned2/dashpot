@@ -156,6 +156,12 @@ FOCUS_CYCLE_BINDINGS: tuple[BindingType, ...] = (
     ("shift+tab", "focus_previous", "Previous list"),
 )
 
+# What the same keys do on a temporary screen, which has no lists to go through.
+FOCUS_BINDINGS: tuple[BindingType, ...] = (
+    ("tab", "focus_next", "Move the focus on"),
+    ("shift+tab", "focus_previous", "Move the focus back"),
+)
+
 # The Issue pane's frame, filter bar and one table line. The fitting
 # arithmetic holds this minimum against the Pull Requests pane rather than the
 # stylesheet holding it against the body: a body too short for the whole stack
@@ -1131,7 +1137,7 @@ class DashpotApp(App[None]):
         if not screen.is_modal:
             yield SystemCommand(
                 "Legend",
-                "Every key, column and symbol of every screen",
+                "The columns, symbols and keys of all screens",
                 self.action_legend,
             )
         if not self.is_peer_screen(screen):
@@ -1988,16 +1994,17 @@ def shared_information(*, on_peer: bool) -> ScreenInformation:
     """What ``?`` explains on every screen, after what is the screen's own.
 
     A temporary screen has neither the status bar nor the keys that a Peer Screen
-    alone offers.
+    alone offers, and no lists for Tab to go through.
     """
     keys = tuple(
         binding
         for binding in Binding.make_bindings(DashpotApp.BINDINGS)
         if on_peer or binding.id not in PEER_SCREEN_ACTIONS
     )
+    focus = FOCUS_CYCLE_BINDINGS if on_peer else FOCUS_BINDINGS
     return ScreenInformation(
-        "every screen",
-        (KeyGroup("global", (*keys, *FOCUS_CYCLE_BINDINGS), include_hidden=True),),
+        "every Peer Screen" if on_peer else "every screen",
+        (KeyGroup("global", (*keys, *focus), include_hidden=True),),
         sections_of(*((STATUS_BAR_LABEL,) if on_peer else ()), DIAGNOSTICS_LABEL),
     )
 

@@ -554,7 +554,7 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
         ):
             assert expected in sections
         assert not PLACEHOLDER.search(sections + " ".join(headings))
-        # The same key closes the Legend again.
+        # The key that explains a screen closes the Legend too.
         await pilot.press(keys["app.legend"])
         await wait_until(lambda: current_screen(app) is app.dashboard)
 

@@ -24,6 +24,7 @@ from app_harness import (
     issue,
     observation_landed,
     open_information,
+    open_legend,
     serve_snapshot,
     settle_screen,
     show_issue_states,
@@ -283,6 +284,11 @@ async def test_temporary_screens_return_to_origin_and_disable_peer_keys() -> Non
 
         await pilot.press("1", "2", "ctrl+shift+left", "ctrl+shift+right")
         assert isinstance(current_screen(app), InformationScreen)
+        await pilot.press("escape")
+        await wait_until(lambda: current_screen(app) is app.query_screen)
+        legend = await open_legend(app)
+        await pilot.press("1", "2", "ctrl+shift+left", "ctrl+shift+right", "e", "s")
+        assert current_screen(app) is legend
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
