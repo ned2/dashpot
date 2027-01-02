@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -32,6 +33,7 @@ from ..repository.cleanup import (
     CleanupReport,
     CleanupRequest,
     TargetResult,
+    Vacate,
     WorktreeCleanupRequest,
     protected_checkouts,
 )
@@ -60,6 +62,8 @@ class CleanupHost(FlowHost, Protocol):
 
     @property
     def screen(self) -> Screen[Any]: ...
+
+    def vacated(self, worktree: Path, /) -> AbstractContextManager[object]: ...
 
     @property
     def screen_stack(self) -> list[Screen[Any]]: ...
@@ -115,10 +119,13 @@ def protected_performance(
     confirmation: CleanupConfirmation,
     anchors: Sequence[Path],
     timeout: float,
+    vacated: Vacate,
 ) -> CleanupReport:
     """Perform a confirmed Cleanup off the event loop, under the same protection."""
     return cleaner.perform(
-        confirmation, protected=protected_checkouts(anchors, timeout=timeout)
+        confirmation,
+        protected=protected_checkouts(anchors, timeout=timeout),
+        vacated=vacated,
     )
 
 
@@ -510,6 +517,7 @@ class CleanupFlow:
                 confirmation,
                 self.anchors(project_id),
                 self.host.git_timeout,
+                self.host.vacated,
             ),
             partial(CleanupFinished, project_id, confirmation),
         )

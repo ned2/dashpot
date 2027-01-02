@@ -1819,7 +1819,11 @@ async def test_imports_are_read_on_the_way_back_though_textual_does_not_say_so(
     leave_steps_untold(monkeypatch)
     reads = Reads()
     shown = CodeMapView(
-        server.root, ImportReader(reads), start=Path("app.py"), opens_file=True
+        server.root,
+        ImportReader(reads),
+        lambda _: server.reader(),
+        Path("app.py"),
+        opens_file=True,
     )
 
     class OneMap(App[None]):

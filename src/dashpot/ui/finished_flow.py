@@ -22,6 +22,7 @@ from ..repository.cleanup import (
     FinishedCleanupAdapter,
     FinishedWorktree,
     FinishedWorktreeList,
+    Vacate,
     WorktreeRemoval,
     describe_removals,
     protected_checkouts,
@@ -189,6 +190,7 @@ class FinishedCleanupFlow:
                 confirmed,
                 self.cleanups.anchors(project_id),
                 self.host.git_timeout,
+                self.host.vacated,
             ),
         )
         screen = FinishedRemovalScreen(
@@ -284,6 +286,7 @@ def _remove(
     confirmed: tuple[FinishedWorktree, ...],
     anchors: tuple[Path, ...],
     timeout: float,
+    vacated: Vacate,
     stopping: Callable[[], bool],
     progress: Callable[[WorktreeRemoval], None],
 ) -> None:
@@ -292,4 +295,5 @@ def _remove(
         protected=protected_checkouts(anchors, timeout=timeout),
         stopping=stopping,
         progress=progress,
+        vacated=vacated,
     )

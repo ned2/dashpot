@@ -115,8 +115,9 @@ jobs:
       TEST_WORKERS: ${{ inputs.test-workers || '2' }}
       BENCHMARK: ${{ inputs.benchmark && ((matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14') || (matrix.os == 'macos-latest' && matrix.python-version == '3.13')) }}
     runs-on: ${{ matrix.os }}
-    # The suite has taken from 12 to over 15 minutes on macOS (issue #859).
-    timeout-minutes: ${{ inputs.benchmark && 45 || (matrix.os == 'macos-latest' && 30 || 15) }}
+    # The suite has taken from 12 to over 15 minutes on macOS (issue #859), and
+    # almost 15 on Ubuntu.
+    timeout-minutes: ${{ inputs.benchmark && 45 || (matrix.os == 'macos-latest' && 30 || 25) }}
     strategy:
       fail-fast: false
       matrix:
@@ -271,7 +272,7 @@ jobs:
     runs-on: ubuntu-latest
     container:
       image: debian:bookworm-slim@sha256:88200866dfff7ea7f5cbcb6ec7c8a701889efe6fe859fe64d6990e4b07ea4171
-    timeout-minutes: ${{ inputs.benchmark && 45 || 15 }}
+    timeout-minutes: ${{ inputs.benchmark && 45 || 25 }}
     defaults:
       run:
         shell: bash

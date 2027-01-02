@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md
 ---
 
 # Give the Code Map a Peer Screen of its own
@@ -44,7 +45,10 @@ dashboard asks no question at the terminal.
 
 **No function is mapped here yet.** `Enter` on a function says the `dashpot map`
 command that maps it, and the dashboard starts no language server. The widget takes
-what opens a reader of functions as an option, and this screen gives none.
+what opens a reader of functions as an option, and this screen gives none. Amended by
+[ADR 0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md)
+([#1019](https://github.com/ned2/dashpot/issues/1019)): `Enter` maps the function here,
+with one language server that the dashboard starts then and stops.
 
 **The checkout can go away.** A Cleanup may remove the mapped Worktree: the screen keeps
 no process in it. A person who comes back to the screen or presses `r` is told that the
@@ -73,6 +77,8 @@ checkout is gone and that the map is as it was last read.
 - The Legend has the glyphs of a box, so `◆` is there twice: in the status bar for
   fresh totals, and in a box for a file that nothing imports.
 - Opening the Legend loads the map's widgets for their keys.
-- `dashpot map FILE:LINE --goto` reaches a map in a terminal, and not this one.
+- `dashpot map FILE:LINE --goto` reaches a map in a terminal, and not this one. Amended
+  by [ADR 0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md):
+  it reaches this one too, once it was shown.
 - A checkout that goes away while the screen is shown is noticed at the next read, or
   when the screen is come back to.

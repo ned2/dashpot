@@ -523,8 +523,9 @@ class FunctionMapView(MapStep):
         """
         if self._is_reading_ahead or self._wish or not self.children:
             return
-        if not self.display:
-            # Another step is shown, which may want the server.
+        if not (self.display and self.screen.is_active):
+            # Another step is shown, which may want the server, or another screen,
+            # under which nothing is read that nobody asked for.
             return
         if self._is_filtering:
             # Each letter opens other groups. What is past them can wait.

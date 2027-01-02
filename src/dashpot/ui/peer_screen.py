@@ -136,6 +136,8 @@ class PeerScreen(Screen[None]):
     # The inputs the screen was last styled with, from when a switch leaves it
     # until it resumes; without them Textual's own choice stands.
     _left_style_inputs: StyleInputs | None = None
+    # The widget that had the keys last.
+    _had_keys: Widget | None = None
 
     @property
     def dashpot(self) -> DashpotApp:
@@ -241,6 +243,10 @@ class PeerScreen(Screen[None]):
     def on_screen_suspend(self, _: events.ScreenSuspend) -> None:
         self.show_toasts(False)
 
+    def on_descendant_focus(self, event: events.DescendantFocus) -> None:
+        """Remember which widget has the keys."""
+        self._had_keys = event.widget
+
     # Textual runs this beside a subclass's handler and before its own on
     # ``Screen``, all on the one event.
     def on_screen_resume(self, event: events.ScreenResume) -> None:
@@ -248,3 +254,14 @@ class PeerScreen(Screen[None]):
             event.refresh_styles = False
         self._left_style_inputs = None
         self.show_toasts(True)
+        had_keys = self._had_keys
+        if (
+            self.focused is None
+            and had_keys is not None
+            and had_keys.is_attached
+            and all(node.display for node in had_keys.ancestors_with_self)
+        ):
+            # The terminal lost the focus here and got it back on another screen, as
+            # where a place was sent meanwhile. Textual would take the first widget.
+            # It may still be without the focus, and then this is the one to get it.
+            self.set_focus(had_keys, scroll_visible=False)

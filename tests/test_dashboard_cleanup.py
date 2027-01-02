@@ -54,6 +54,7 @@ from dashpot.repository.cleanup import (
     IntegrationFact,
     TargetKind,
     TargetResult,
+    Vacate,
     WorktreeCleanupRequest,
     inspect_cleanup,
     perform_cleanup,
@@ -292,6 +293,7 @@ class FakeCleaner:
         self.requests: list[CleanupRequest] = []
         self.protected: list[tuple[Path, ...]] = []
         self.confirmations: list[CleanupConfirmation] = []
+        self.vacated: Vacate | None = None
         self.release = Event()
         self.release.set()
 
@@ -306,9 +308,14 @@ class FakeCleaner:
         return answer
 
     def perform(
-        self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
+        self,
+        confirmation: CleanupConfirmation,
+        *,
+        protected: Sequence[Path],
+        vacated: Vacate,
     ) -> CleanupReport:
         self.confirmations.append(confirmation)
+        self.vacated = vacated
         self.release.wait(timeout=RELEASE_TIMEOUT)
         answer = self.reports.pop(0)
         if isinstance(answer, Exception):
@@ -407,6 +414,7 @@ async def test_x_on_a_branch_row_previews_selects_performs_and_notifies() -> Non
         assert cleaner.confirmations == [
             CleanupConfirmation(BRANCH_REQUEST, "0123456789abcdef", (LOCAL.identity,))
         ]
+        assert cleaner.vacated == app.vacated
         assert toasts(app) == ["Deleted Local Branch"]
         assert toast_titles(app) == ["Test Repository cleanup"]
         assert app.cleanups.cleaning == {}
@@ -843,13 +851,18 @@ class InspectingCleaner:
         )
 
     def perform(
-        self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
+        self,
+        confirmation: CleanupConfirmation,
+        *,
+        protected: Sequence[Path],
+        vacated: Vacate,
     ) -> CleanupReport:
         return perform_cleanup(
             confirmation,
             lookup=self.lookup,
             protected=protected,
             finished=self.finished,
+            vacated=vacated,
         )
 
 

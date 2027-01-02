@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-18
-amended-by: 0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md
+amended-by: 0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md, 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md
 ---
 
 # Interrupt observation commands at dashboard exit
@@ -14,6 +14,10 @@ signalled as its whole process group, helpers and all.
 Amended by [ADR 0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md): an exit no longer signals a
 `gh` request, which may be renewing a login. It releases the thread and leaves
 the command to finish. It also prints which mutation it waits for.
+
+Amended by [ADR 0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md):
+the dashboard also closes on `SIGINT`, `SIGTERM` and `SIGHUP`, as it does on `q`, and an exit stops the Code Map's
+language server and waits for it to end.
 
 Quitting the dashboard sometimes returned the shell prompt a second or more
 after the screen was torn down, and up to the command timeout on a slow

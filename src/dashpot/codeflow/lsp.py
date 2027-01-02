@@ -80,6 +80,8 @@ class LanguageServer:
         self.knows_subclasses = False
         self._asked = 0
         self._stopped = False
+        # Held while it ends, so that no one goes on before it has.
+        self._stopping = threading.Lock()
         try:
             self._process = subprocess.Popen(
                 argv,
@@ -180,9 +182,13 @@ class LanguageServer:
 
     def stop(self) -> None:
         """End the server and what it started, whatever state it is in."""
-        if self._stopped:
-            return
-        self._stopped = True
+        with self._stopping:
+            # Whoever comes second has waited for the first.
+            if not self._stopped:
+                self._stopped = True
+                self._end()
+
+    def _end(self) -> None:
         self._outbox.put(None)
         self._signal(signal.SIGTERM)
         with suppress(subprocess.TimeoutExpired):
@@ -190,11 +196,22 @@ class LanguageServer:
         # What the server started may not have ended with it.
         self._signal(signal.SIGKILL)
         self._process.wait()
+        # Nothing of it is left in the checkout, which may be about to be removed.
+        deadline = time.monotonic() + _STOP_GRACE
+        while self._is_left() and time.monotonic() < deadline:
+            time.sleep(0.005)
         for thread in self._threads:
             if thread.ident is not None:
                 # Each ends with its pipe, unless something that left the
                 # server's group still holds the other end.
                 thread.join(_STOP_GRACE)
+
+    def _is_left(self) -> bool:
+        try:
+            os.killpg(self._process.pid, 0)
+        except OSError:
+            return False
+        return True
 
     def _signal(self, number: signal.Signals) -> None:
         with suppress(OSError):

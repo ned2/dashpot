@@ -8,16 +8,19 @@ told of no edit, so what it holds could be of the text before one.
 from __future__ import annotations
 
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
+from contextvars import copy_context
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import override
 
 from pydantic import TypeAdapter
 
-from ..core.commands import recording_command
+from ..core.commands import RunningCommands, recording_command
+from ..core.errors import DashpotError
 from .checkout import Checkout, SourceFiles, source_files
 from .language import Language, Source
 from .links import links_around
@@ -108,7 +111,8 @@ class LinkReader:
     One that failed is stopped, and the next read starts another. A read gives
     way, with a ``PutOffError``, to any that is asked for after it. Which server
     may run is decided anew at each start, since trust can be given or taken back
-    while a map is open.
+    while a map is open. There is never more than one server, and each way of
+    stopping it returns once it has ended.
     """
 
     def __init__(self, root: Path, language: Language, *, timeout: float) -> None:
@@ -133,12 +137,19 @@ class LinkReader:
         self._server: _Server | None = None
         # Held while a server is being stopped, so that no one goes on before it has.
         self._stopping = threading.Lock()
+        # Held while one is being started, which no one else knows of at first.
+        self._starting = threading.Lock()
+        # The Git commands of a read, which end with it.
+        self._commands = RunningCommands()
         # Counts the reads somebody waits for. Any but the last is out of date.
         self._asked = 0
         self._counting = threading.Lock()
         # The count as it was when the read going on began.
         self._turn = 0
+        # When the last read ended.
+        self._last_read = time.monotonic()
         self._is_closed = False
+        self._is_vacated = False
 
     def check(
         self, path: Path, line: int, choose: Callable[[Language], Choice]
@@ -199,7 +210,45 @@ class LinkReader:
     def close(self) -> None:
         """Stop the server, which also ends a read that waits for its answer."""
         self._is_closed = True
+        self._end_programs()
+
+    @contextmanager
+    def vacated(self) -> Generator[None]:
+        """Have no program in the checkout for the block, which may remove it.
+
+        A read meanwhile is put off. One after it starts a server again.
+        """
+        self._is_vacated = True
+        try:
+            self._end_programs()
+            yield
+        finally:
+            if not self._is_closed:
+                self._commands = RunningCommands()
+            self._is_vacated = False
+
+    def stop_if_idle(self, seconds: float) -> None:
+        """Stop the server where nothing was read for a time, and keep what was.
+
+        One whose checkout is gone is stopped at once.
+        """
+        if self._server is None or not self._reading.acquire(blocking=False):
+            return
+        try:
+            is_idle = time.monotonic() - self._last_read >= seconds
+            if is_idle or not self.root.is_dir():
+                self._stop()
+        finally:
+            self._reading.release()
+
+    def _end_programs(self) -> None:
+        """Stop all that a read has started, and wait for the server to have ended."""
+        self._commands.interrupt()
         self._stop()
+        # One that was just being started ends as it is about to ask its first
+        # question, and another is not started.
+        with self._starting:
+            self._stop()
 
     @contextmanager
     def _asking(self) -> Generator[None]:
@@ -220,10 +269,16 @@ class LinkReader:
         finally:
             self._reading.release()
 
-    def _check_turn(self) -> None:
-        """Stop a read that nobody waits for any more."""
+    def _check_may_run(self) -> None:
+        """Stop a read that may start no program."""
         if self._is_closed:
             raise CodeMapError("the map was closed")
+        if self._is_vacated:
+            raise PutOffError("this checkout is being removed")
+
+    def _check_turn(self) -> None:
+        """Stop a read that nobody waits for any more."""
+        self._check_may_run()
         if self._turn != self._asked:
             raise PutOffError("something else was asked for")
 
@@ -232,14 +287,30 @@ class LinkReader:
         if self._server is not server:
             # Known before it has answered, so that it can be stopped meanwhile.
             self._server = server
-            if self._is_closed:
-                raise CodeMapError("the map was closed")
+            self._check_may_run()
             return
         self._check_turn()
 
     def _read(
         self, find: Callable[[Checkout], Symbol], *, attempts: int = _ATTEMPTS
     ) -> FunctionMap:
+        try:
+            # The thread may be a shared one, whose later commands are not this one's.
+            return copy_context().run(self._read_here, find, attempts)
+        except DashpotError:
+            # Git or the server may have been stopped to end this read.
+            self._check_may_run()
+            raise
+        finally:
+            self._last_read = time.monotonic()
+            if not self.root.is_dir():
+                # It went during the read, when no one else could stop the server.
+                self._stop()
+
+    def _read_here(
+        self, find: Callable[[Checkout], Symbol], attempts: int
+    ) -> FunctionMap:
+        self._commands.adopt()
         for _ in range(attempts):
             self._check_turn()
             held = self._up_to_date()
@@ -288,6 +359,10 @@ class LinkReader:
 
     def _up_to_date(self) -> _Held:
         """Drop what is held if any file changed, the server too, and give what is."""
+        if not self.root.is_dir():
+            # No server is to stay in a directory that is gone.
+            self._stop()
+            raise CodeMapError("the checkout is gone")
         look = self._look()
         if self._held is not None and self._held.look == look:
             return self._held
@@ -318,15 +393,17 @@ class LinkReader:
         program = choice.required(self.root)
         self.server_name = program.server.name
         directories = {one.parent for one in checkout.files}
-        # The span is of its start alone: it ends on no one thread.
-        with recording_command(program.command):
-            return _Server(
-                choice,
-                self.root,
-                timeout=self._timeout,
-                settings=self._language.settings(program.server.name, directories),
-                leave=self._before_asking,
-            )
+        with self._starting:
+            self._check_may_run()
+            # The span is of its start alone: it ends on no one thread.
+            with recording_command(program.command):
+                return _Server(
+                    choice,
+                    self.root,
+                    timeout=self._timeout,
+                    settings=self._language.settings(program.server.name, directories),
+                    leave=self._before_asking,
+                )
 
     def _stop(self) -> None:
         with self._stopping:

@@ -7,7 +7,10 @@ places, nor the command line, and reads nothing before it is shown.
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, nullcontext
+from functools import partial
 from pathlib import Path
 from typing import ClassVar, override
 
@@ -26,6 +29,11 @@ from .map_step import MapStep, why
 
 # The most steps kept to go back along.
 MAX_STEPS = 30
+# How long, in seconds, a language server is kept that nothing is asked of, and how
+# often that is looked at. It can hold hundreds of megabytes, and the next question
+# starts another.
+IDLE_TIME = 600.0
+IDLE_CHECK = 60.0
 
 
 class CodeMapView(Vertical):
@@ -35,9 +43,8 @@ class CodeMapView(Vertical):
     ``line`` the place whose function is shown first. With ``opens_file`` it is a
     file that was gone into already, out of the imports. ``open_reader`` gives the
     reader for a file's language, and no language server starts before a function is
-    shown or gone into. Without it, going into a function is left to whatever holds
-    this widget. Both readers are this widget's own from here on, and all its steps
-    share them.
+    shown or gone into. Both readers are this widget's own from here on, and all its
+    steps share them. A server that nothing is asked of for a time is stopped.
     """
 
     DEFAULT_CSS = """
@@ -53,7 +60,7 @@ class CodeMapView(Vertical):
         self,
         root: Path,
         imports: ImportReader,
-        open_reader: Callable[[Path], LinkReader] | None = None,
+        open_reader: Callable[[Path], LinkReader],
         start: Path | None = None,
         line: int | None = None,
         *,
@@ -64,6 +71,10 @@ class CodeMapView(Vertical):
         self._imports = imports
         self._open_reader = open_reader
         self._reader: LinkReader | None = None
+        # Held while there comes to be a reader, and while it is seen whether there
+        # is one to stop.
+        self._opening = threading.Lock()
+        self._is_vacated = False
         first: MapStep
         if start is not None and line is not None:
             reader = self.reader_for(start)
@@ -93,15 +104,22 @@ class CodeMapView(Vertical):
 
     def reader_for(self, path: Path) -> LinkReader:
         """The one reader of what functions use."""
-        if self._reader is None:
-            if self._open_reader is None:
-                raise CodeMapError("no function is mapped here")
-            self._reader = self._open_reader(path)
-        return self._reader
+        with self._opening:
+            if self._reader is None:
+                if self._is_vacated:
+                    raise CodeMapError("this checkout is being removed")
+                self._reader = self._open_reader(path)
+            return self._reader
 
     def on_mount(self) -> None:
-        """Learn of each time that the terminal is gone back to."""
+        """Learn when the terminal is gone back to, and when a server is of no use."""
         self.watch(self.app, "app_focus", self._hand_on_keys, init=False)
+        self.set_interval(IDLE_CHECK, self._stop_if_idle)
+
+    def _stop_if_idle(self) -> None:
+        if self._reader is not None:
+            stop = partial(self._reader.stop_if_idle, IDLE_TIME)
+            self.run_worker(stop, thread=True, exit_on_error=False)
 
     async def on_unmount(self) -> None:
         """Stop what reads, off the event loop as a server can take a second."""
@@ -112,6 +130,28 @@ class CodeMapView(Vertical):
         self._imports.close()
         if self._reader is not None:
             self._reader.close()
+
+    def stop_server(self) -> None:
+        """Stop the language server unless it is being asked; the next question starts one."""
+        if self._reader is not None:
+            self._reader.stop_if_idle(0)
+
+    @contextmanager
+    def vacated(self) -> Generator[None]:
+        """Have no language server in the checkout for the block, from any thread."""
+        with self._opening:
+            self._is_vacated = True
+            reader = self._reader
+        try:
+            with nullcontext() if reader is None else reader.vacated():
+                yield
+        finally:
+            self._is_vacated = False
+
+    def resume(self) -> None:
+        """Go on with what waits while this is out of sight, as it is shown again."""
+        if isinstance(self.step, FunctionMapView):
+            self.step.come_back()
 
     # --- Going from step to step --------------------------------------------
 
@@ -126,15 +166,7 @@ class CodeMapView(Vertical):
         if isinstance(self.step, FunctionMapView):
             self.step.go_to(path, line)
             return
-        name = f"{path.as_posix()}:{line}"
-        try:
-            reader = self.reader_for(path)
-        except CodeMapError as exc:
-            self.step.say(f"could not read {name}: {why(exc)}", is_failure=True)
-            return
-        self._await(
-            FunctionMapView(reader, path, line, is_step=True), name, reader.server_name
-        )
+        self._go_into(path, line, f"{path.as_posix()}:{line}")
 
     def on_map_step_went_into(self, message: MapStep.WentInto) -> None:
         """Show what a file defines, or the map of a function."""
@@ -143,33 +175,28 @@ class CodeMapView(Vertical):
             # The key came twice before the first was done.
             message.stop()
             return
-        if isinstance(target, Symbol) and self._open_reader is None:
-            # It goes on to whatever holds this.
-            return
         message.stop()
         if isinstance(target, Symbol):
-            reader = self.reader_for(target.path)
-            self._await(
-                FunctionMapView(
-                    reader,
-                    target.path,
-                    target.name_line,
-                    symbol=target,
-                    is_step=True,
-                ),
-                target.name,
-                reader.server_name,
-            )
+            self._go_into(target.path, target.name_line, target.name, target)
         else:
             self._enter(FileFunctionsView(self.root, target))
 
-    def _await(self, coming: FunctionMapView, name: str, server: str) -> None:
+    def _go_into(
+        self, path: Path, line: int, name: str, symbol: Symbol | None = None
+    ) -> None:
         """Read a function's map out of sight, so that a failure moves nothing."""
+        try:
+            reader = self.reader_for(path)
+        except CodeMapError as exc:
+            self.step.say(f"could not read {name}: {why(exc)}", is_failure=True)
+            return
         self._drop_coming()
-        self._coming = coming
+        self._coming = coming = FunctionMapView(
+            reader, path, line, symbol=symbol, is_step=True
+        )
         coming.display = False
         self.mount(coming)
-        self.step.wait_for(f"asking {server} about {name}…")
+        self.step.wait_for(f"asking {reader.server_name} about {name}…")
 
     def _drop_coming(self) -> None:
         if self._coming is not None:

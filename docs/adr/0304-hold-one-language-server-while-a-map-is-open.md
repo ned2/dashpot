@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-02
-amended-by: 0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md
+amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md, 0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md
 ---
 
 # Hold one language server while a map is open, and a new one after any change
@@ -49,6 +49,10 @@ a line with no function or no ty on `PATH`, ends the command.
 
 ## Consequences
 
+- Amended by
+  [ADR 0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md)
+  ([#1019](https://github.com/ned2/dashpot/issues/1019)): a server that nothing is asked
+  of for ten minutes is stopped, and the next question starts another.
 - Amended by
   [ADR 0306](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md)
   ([#1019](https://github.com/ned2/dashpot/issues/1019)): where `FunctionMapView` is

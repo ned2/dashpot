@@ -52,7 +52,10 @@ class Answer(PublishedModel):
 
 
 class PlaceListener:
-    """Hand on each place that is sent to one open map, on its event loop."""
+    """Hand on each place that is sent to one open map, on its event loop.
+
+    ``receive`` takes one, or says by a ``CodeMapError`` why it does not.
+    """
 
     def __init__(self, root: Path, receive: Callable[[Path, int], None]) -> None:
         self._root = root
@@ -128,7 +131,10 @@ class PlaceListener:
             return "that is no place"
         if not is_own or not file.is_file():
             return f"{place.path} is not a file of this checkout"
-        self._receive(file.relative_to(self._root), place.line)
+        try:
+            self._receive(file.relative_to(self._root), place.line)
+        except CodeMapError as exc:
+            return str(exc)
         self.used()
         return None
 

@@ -32,12 +32,11 @@ from .override import worktree_target as worktree_target
 from .perform import (
     CHANGED_SINCE_PREVIEW as CHANGED_SINCE_PREVIEW,
 )
-from .perform import (
-    CleanupConfirmation as CleanupConfirmation,
-)
+from .perform import CleanupConfirmation as CleanupConfirmation
 from .perform import CleanupReport as CleanupReport
 from .perform import Outcome as Outcome
 from .perform import TargetResult as TargetResult
+from .perform import Vacate as Vacate
 from .perform import cleanup_git as cleanup_git
 from .perform import (
     describe_cleanup_report as describe_cleanup_report,

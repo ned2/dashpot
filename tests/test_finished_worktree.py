@@ -1721,6 +1721,7 @@ def test_the_dashboards_check_shares_its_rate_limit_pause(
     class Dashboard:
         return_code = 0
         finished_cleanups = mock.Mock()
+        code_map_screen = mock.Mock()
         running_commands = mock.Mock(
             awaited=lambda: (AwaitedCommand("git fetch", 300.0),)
         )

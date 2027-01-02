@@ -32,7 +32,9 @@ from app_harness import (
 )
 from dashpot.codeflow.import_map import ImportMap
 from dashpot.codeflow.import_reader import ImportReader
+from dashpot.codeflow.languages import language_of
 from dashpot.codeflow.model import CodeMapError
+from dashpot.codeflow.reader import LinkReader
 from dashpot.core.commands import CommandError, run_command
 from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.code_map import CodeMapView
@@ -50,6 +52,9 @@ from dashpot.ui.status_bar import PEER_ORDER, PeerStatusBar
 from factories import git
 from helpers import gone, required, reread, settled, wait_until
 from test_ui_code_map import FOUND, Reads, leave_steps_untold
+
+# A map that is shown listens for the places that are sent to it.
+pytestmark = pytest.mark.usefixtures("runtime_directory")
 
 APP = "import lib\n\n\ndef main():\n    return lib.load()\n"
 LIB = "def load():\n    return 1\n"
@@ -97,7 +102,12 @@ class Finder:
 
         root = self.root if place is None else place
         self.readers.append(ImportReader(self.reads[-1]))
-        return MappedCheckout(root, self.readers[-1], open_place)
+        return MappedCheckout(
+            root,
+            self.readers[-1],
+            open_place,
+            lambda path: LinkReader(root, language_of(path), timeout=10),
+        )
 
 
 class Shown:
@@ -969,6 +979,8 @@ def started_in(
 ) -> Callable[[Path | None], MappedCheckout]:
     """What ``dashpot`` finds checkouts with, started in a directory of the project."""
     monkeypatch.setenv("PATH", str(Path(sys.executable).parent), prepend=":")
+    # Or the programs beside this Python could be taken for the project's own.
+    monkeypatch.delenv("UV_PROJECT_ENVIRONMENT", raising=False)
     (project / "sub").mkdir()
     monkeypatch.chdir(project / "sub")
     return checkout_finder(30)
@@ -981,34 +993,6 @@ def program(directory: Path, name: str, script: str) -> Path:
     made.write_text(f"#!/bin/sh\n{script}\n")
     made.chmod(0o755)
     return made
-
-
-@pytest.mark.asyncio
-async def test_enter_on_a_function_says_how_to_map_it_and_starts_no_server(
-    started_in: Callable[[Path | None], MappedCheckout],
-    project: Path,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    started = tmp_path / "started"
-    for name in ("ty", "basedpyright", "basedpyright-langserver"):
-        program(tmp_path / "bin", name, f"echo {name} >> {started}; sleep 30")
-    monkeypatch.setenv("PATH", str(tmp_path / "bin"), prepend=":")
-    async with dashboard(started_in) as shown:
-        await shown.read()
-        assert shown.map.root == project
-        while required(shown.map.step.selected_path) != Path("app.py"):
-            await shown.press("left")
-        await shown.press("enter")
-        await shown.until(lambda: isinstance(shown.map.step, FileFunctionsView))
-        await shown.until(lambda: "function main" in shown.status)
-        await shown.press("enter")
-        assert shown.status.endswith("dashpot map app.py:4")
-        assert isinstance(shown.map.step, FileFunctionsView)
-        # It is gone with the next key, and the way back is as it was.
-        await shown.press("backspace")
-        assert isinstance(shown.map.step, ImportMapView)
-    assert not started.exists()
 
 
 @pytest.mark.asyncio
