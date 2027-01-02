@@ -368,6 +368,9 @@ async def test_a_change_met_while_reading_ahead_marks_the_map_as_old(
         await shown.read_ahead()
 
         assert "files changed since this was read" in shown.status
+        notes = shown.map.notes
+        assert notes is not None
+        assert notes.in_doubt[0] == "files changed since this was read"
         # Nothing of the new text is mixed into the old map.
         assert LEADS_ON not in shown.text
         await shown.press("enter")
@@ -414,6 +417,17 @@ async def test_reading_ahead_rests_while_it_fails(server: CodeServer) -> None:
         assert shown.map._setbacks == 3
         await shown.press("right")
         assert "could not be read past: ty stopped before" in shown.status
+        notes = shown.map.notes
+        assert notes is not None
+        assert any("could not read past " in one for one in notes.in_doubt)
+        # What a server says can hold anything.
+        position = shown.map._position
+        assert position is not None
+        position.ahead[position.selected] = "ty said \x1b[31m"
+        notes = shown.map.notes
+        assert notes is not None
+        assert any("ty said" in one for one in notes.in_doubt)
+        assert not any("\x1b" in one for one in notes.in_doubt)
         started = server.starts
         await shown.press("down", "down")
         assert server.starts == started

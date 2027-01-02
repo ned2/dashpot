@@ -7,6 +7,7 @@ import shutil
 import threading
 from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from textual import events
 
 from app_harness import (
     SequenceCollector,
+    await_screen,
     dashboard_app,
     first_load_landed,
     footer_showing,
@@ -42,12 +44,13 @@ from dashpot.ui.code_map import CodeMapView
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.import_map import ImportMapView
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.picture_view import PictureView
 from dashpot.ui.session_table import SessionTable
 from dashpot.ui.worktree_table import WorktreeTable
 from factories import agent_run, git
-from helpers import gone, wait_until
+from helpers import gone, information_text, wait_until
 from test_code_map_screen import Finder
 from test_code_map_screen import Shown as Dashboard
 from test_code_map_server import linked_worktree
@@ -199,6 +202,47 @@ async def test_nothing_that_is_said_changes_the_size_of_the_list(
         assert shown.title.endswith((" ?", "? has all of it"))
         assert shown.step.title.region.height == 1
         assert shown.step.keys.region == before
+
+
+@pytest.mark.asyncio
+async def test_what_was_said_before_the_changes_were_asked_for_is_not_said_after(
+    tmp_path: Path, changes: ChangeReads, reads: Reads
+) -> None:
+    async with opened(tmp_path, changes, reads) as shown:
+        await shown.at(ChangesView)
+        await shown.press("m")
+        await shown.at(ImportMapView)
+        shown.step.say("it is old")
+        # Without a key of this map, as from a row of the dashboard.
+        shown.whole.show_changes(changes)
+        await shown.at(ChangesView)
+        await shown.press("backspace")
+        await shown.at(ImportMapView)
+        assert shown.step.message is None
+
+
+@pytest.mark.asyncio
+async def test_what_the_list_leaves_out_or_could_not_tell_is_on_one_key(
+    tmp_path: Path, changes: ChangeReads, reads: Reads
+) -> None:
+    changes.found = replace(
+        CHANGES,
+        unread=((Path("bad.py"), "it is no text"),),
+        others=(Path("a.toml"),),
+        warnings=("git warned",),
+    )
+    async with opened(tmp_path, changes, reads, size=(80, 24)) as shown:
+        await shown.at(ChangesView)
+        await shown.pilot.press("question_mark")
+        screen = await await_screen(shown.app, InformationScreen)
+        told = information_text(screen).splitlines()
+        left, doubt, notes, marks = (
+            told.index(one) for one in ("Left out", "In doubt", "Notes", "MARKS")
+        )
+        assert any("a.toml" in one for one in told[left:doubt])
+        assert any("bad.py (it is no text)" in one for one in told[doubt:notes])
+        assert "· git warned" in told[notes:marks]
+        assert told[marks + 1].startswith("On the lists of")
 
 
 @pytest.mark.asyncio
