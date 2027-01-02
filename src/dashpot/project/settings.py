@@ -73,7 +73,7 @@ def _key_overrides(value: object) -> Mapping[str, str]:
     dashboard to say: every hook loads the settings, and none needs Textual.
     """
     if not isinstance(value, Mapping):
-        raise ValueError("must be a table of dashboard actions and their keys")
+        raise ValueError("must be a table of actions and their keys")
     overrides: dict[str, str] = {}
     pending = [(str(name), entry) for name, entry in value.items()]
     while pending:

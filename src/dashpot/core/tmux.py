@@ -112,10 +112,10 @@ class Tmux:
         latest = max((activity for activity, _ in showing), default=None)
         candidates = [client for activity, client in showing if activity == latest]
         if not candidates:
-            raise TmuxError("No tmux client is showing this dashboard")
+            raise TmuxError("No tmux client is showing Dashpot's pane")
         if len(candidates) > 1:
             raise TmuxError(
-                "Several tmux clients show this dashboard and Dashpot cannot tell "
+                "Several tmux clients show Dashpot's pane, and it cannot tell "
                 "which one is yours"
             )
         return candidates[0]

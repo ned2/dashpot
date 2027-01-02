@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from dashpot.core.tmux import TmuxError
 from dashpot.project.settings import SettingsError, load_settings
 from dashpot.repository import editor_launcher
 from dashpot.repository.editor_launcher import (
@@ -245,6 +246,15 @@ def test_a_window_of_tmux_gets_the_name_of_any_file_whole(
         assert directory == str(checkout)
         told.unlink()
     assert not [*checkout.rglob("pwned")]
+
+
+def test_a_map_that_no_client_shows_is_called_no_dashboard(
+    checkout: Path, private_tmux: PrivateTmux, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pane = private_tmux.run("display-message", "-p", "-t", "dash", "#{pane_id}")
+    monkeypatch.setenv("TMUX", f"{private_tmux.socket},1,0")
+    with pytest.raises(TmuxError, match=r"^No tmux client is showing Dashpot's pane$"):
+        launcher(checkout, editor="cat", pane=pane)(checkout, Path("app.py"), 1)
 
 
 def test_an_editor_that_fails_in_a_window_leaves_it_to_be_read(
