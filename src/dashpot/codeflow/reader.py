@@ -140,14 +140,14 @@ class LinkReader:
 
     def check(self, path: Path, line: int) -> None:
         """Refuse a place that no map can be drawn of, before one is opened."""
-        _symbol_at(self._language.read(self.root, path), line)
+        symbol_at(self._language.read(self.root, path), line)
         find_server(self._language.server, self._checkouts)
 
     def at(self, path: Path, line: int) -> FunctionMap:
         """The map of what is at a line of a file, relative to the checkout."""
         with self._asking():
             self._named |= {path}
-            return self._read(lambda checkout: _symbol_at(checkout.read(path), line))
+            return self._read(lambda checkout: symbol_at(checkout.read(path), line))
 
     def of(self, symbol: Symbol) -> FunctionMap:
         """The map of a symbol read before, wherever edits have since moved it."""
@@ -337,7 +337,8 @@ def _stamp(path: Path) -> _Stamp:
     return found.st_mtime_ns, found.st_size
 
 
-def _symbol_at(source: Source, line: int) -> Symbol:
+def symbol_at(source: Source, line: int) -> Symbol:
+    """What a map of a line is of, or a refusal where that is no Symbol with one."""
     found = source.symbol_at(line)
     if found.kind == "module":
         place = f"{found.path.as_posix()}:{line}"

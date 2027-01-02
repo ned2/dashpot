@@ -7,6 +7,7 @@ import os
 import pty
 import select
 import signal
+import socket
 import subprocess
 import sys
 import sysconfig
@@ -30,6 +31,7 @@ from dashpot.cli import main
 from dashpot.codeflow.passage import Passage
 from dashpot.codeflow.picture import FOCUS
 from dashpot.codeflow.reader import LinkReader
+from dashpot.repository.editor_launcher import EditorError
 from dashpot.ui import code_pane, function_map, map_app
 from dashpot.ui.code_pane import CodeLines, CodePane, coloured
 from dashpot.ui.function_map import FunctionMapView
@@ -49,9 +51,14 @@ LEADS_ON = "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}"
 
 
 @pytest.fixture
-def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[CodeServer]:
+def server(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runtime_directory: Path
+) -> Generator[CodeServer]:
     found = CodeServer(tmp_path.resolve(), monkeypatch)
+    found.environment["XDG_RUNTIME_DIR"] = str(runtime_directory)
     yield found
+    # Whatever a test did, no map that ended can still be sent a place.
+    assert not [*runtime_directory.glob("*/*")]
     if found.pids:
         # Whatever a test did, closing its map left nothing behind.
         found.assert_nothing_is_left()
@@ -1692,7 +1699,360 @@ async def test_it_can_be_removed_at_any_moment_after_a_key(
         assert app.is_running
 
 
+# --- To an editor and back -----------------------------------------------------
+
+
+class Editor:
+    """An editor as the map knows it: what it was told to open, and what it said."""
+
+    def __init__(self) -> None:
+        self.opened: list[tuple[Path, str]] = []
+        self.problem = ""
+        self.is_wanted: Callable[[], bool] = lambda: True
+        self.waits = threading.Event()
+        self.waits.set()
+
+    def __call__(
+        self, root: Path, path: Path, line: int, is_wanted: Callable[[], bool]
+    ) -> None:
+        self.opened.append((root, f"{path}:{line}"))
+        self.is_wanted = is_wanted
+        assert self.waits.wait(10)
+        if self.problem:
+            raise EditorError(self.problem)
+
+
+@asynccontextmanager
+async def edited(
+    server: CodeServer, line: int = 10
+) -> AsyncGenerator[tuple[Shown, Editor]]:
+    """A map open with an editor beside it."""
+    editor = Editor()
+    app = MapApp(server.reader(), Path("app.py"), line, open_place=editor)
+    async with opened(server, app=app) as shown:
+        try:
+            yield shown, editor
+        finally:
+            editor.waits.set()
+
+
+async def goto(server: CodeServer, place: str) -> int:
+    """Ask for a place as an editor does."""
+    return await asyncio.to_thread(main, ["map", f"{server.root}/{place}", "--goto"])
+
+
+@pytest.mark.asyncio
+async def test_what_is_selected_opens_at_the_line_the_code_marks(
+    server: CodeServer,
+) -> None:
+    async with edited(server) as (shown, editor):
+        server.behave("wait start")
+        await shown.until(lambda: server.has_met)
+        # There is nothing to open yet.
+        await shown.pilot.press("v")
+        server.behave("")
+        await shown.read()
+        for keys in (["v"], ["left", "v"], ["right", "right", "v"]):
+            await shown.press(*keys)
+        await shown.until(lambda: len(editor.opened) == 3)
+        # The caller opens where it calls, and the callee where it is.
+        places = ["app.py:9", "app.py:5", "lib.py:1"]
+        assert editor.opened == [(server.root, one) for one in places]
+        assert shown.status.startswith("asked for lib.py:1 in an editor  ·")
+        assert (shown.focus, shown.selected) == ("start", "load")
+
+
+@pytest.mark.asyncio
+async def test_a_group_is_in_no_one_place(server: CodeServer) -> None:
+    uses = "".join(f"\n\ndef use{one}():\n    start()\n" for one in range(30))
+    server.write("app.py", APP + uses)
+    async with edited(server) as (shown, editor):
+        await shown.read()
+        await shown.press("left")
+        assert required(required(shown.map._node()).entry).symbol is None
+        await shown.press("v")
+        assert shown.status.startswith("a group is in no one place")
+        assert editor.opened == []
+
+
+@pytest.mark.asyncio
+async def test_an_editor_that_fails_is_told_of_and_asked_once_at_a_time(
+    server: CodeServer,
+) -> None:
+    async with edited(server) as (shown, editor):
+        await shown.read()
+        editor.problem = "no [display]\nat\x1b]52;c;all"
+        editor.waits.clear()
+        await shown.press("v", "v", "v")
+        await shown.until(lambda: len(editor.opened) == 1)
+        assert editor.is_wanted()
+        editor.waits.set()
+        await shown.until(lambda: len(shown.app._notifications) == 1)
+        (said,) = shown.app._notifications
+        assert said.message == "app.py:9 did not open: no [display]; at�]52;c;all"
+        assert said.severity == "error"
+        editor.problem = ""
+        await shown.press("v")
+        await shown.until(lambda: len(editor.opened) == 2)
+        editor.waits.clear()
+        await shown.press("v")
+        await shown.until(lambda: len(editor.opened) == 3)
+        shown.app.exit()
+        # Nothing waits for an editor as the map ends.
+        await shown.until(lambda: not editor.is_wanted())
+
+
+@pytest.mark.asyncio
+async def test_a_line_from_before_an_edit_is_said_to_be_one(
+    server: CodeServer,
+) -> None:
+    async with edited(server) as (shown, editor):
+        await shown.read()
+        server.write("app.py", "\n\n" + APP)
+        await shown.press("v")
+        assert "app.py:9 in an editor, a line from before files" in shown.status
+        await shown.press("r", "v")
+        assert shown.status.startswith("asked for app.py:11 in an editor  ·")
+        await shown.until(lambda: len(editor.opened) == 2)
+        assert [place for _, place in editor.opened] == ["app.py:9", "app.py:11"]
+
+
+@pytest.mark.asyncio
+async def test_a_map_that_is_closing_takes_no_place(server: CodeServer) -> None:
+    # It takes its time to stop, and the map waits for it.
+    server.behave("silent start")
+    async with opened(server) as shown:
+        await shown.until(lambda: server.has_met)
+        shown.app.exit()
+        assert await goto(server, "app.py:5") == 3
+
+
+@pytest.mark.asyncio
+async def test_a_place_from_an_editor_is_gone_to_and_back_from(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        await shown.press("right", "right", "left")
+        await shown.read_ahead()
+        before = shown.rows
+        assert await goto(server, "lib.py:6") == 0
+        await shown.read()
+        assert (shown.focus, shown.selected) == ("save", "save")
+        await shown.press("backspace")
+        await shown.read_ahead()
+        assert (shown.focus, shown.rows) == ("start", before)
+
+        # To what is the Focus already, it goes without reading it anew.
+        assert await goto(server, "app.py:9") == 0
+        await shown.read()
+        assert shown.selected == "start"
+        assert "parse" in shown.text
+        assert not shown.map._history
+
+
+@pytest.mark.asyncio
+async def test_a_place_shows_all_of_itself_and_the_filter_comes_back(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("slash", *"sa")
+        assert await goto(server, "app.py:9") == 0
+        await shown.read()
+        assert shown.focus == "start"
+        assert "hidden by the filter" not in shown.text
+        assert "only what has" not in shown.status
+        assert shown.app.focused is shown.view
+        await shown.press("backspace")
+        assert shown.focus == "main"
+        assert "only what has “sa”" in shown.status
+        assert "+ 1 hidden by the filter" in shown.text
+
+        # Also where it is the Focus already.
+        assert await goto(server, "app.py:4") == 0
+        await shown.read()
+        assert shown.focus == "main"
+        assert "hidden by the filter" not in shown.text
+        await shown.press("backspace")
+        assert "+ 1 hidden by the filter" in shown.text
+
+
+@pytest.mark.asyncio
+async def test_a_place_that_comes_while_the_map_reads_takes_its_turn(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        server.behave("wait start")
+        await shown.until(lambda: server.has_met)
+        assert await goto(server, "lib.py:5") == 0
+        assert await goto(server, "app.py:14") == 0
+        server.behave("")
+        await shown.read()
+        # Only what was asked for last was ever shown.
+        assert shown.focus == "unused"
+        assert not shown.map._history
+
+
+@pytest.mark.asyncio
+async def test_a_place_that_cannot_be_read_leaves_the_map_as_it_was(
+    server: CodeServer,
+) -> None:
+    async with opened(server, reader=server.reader(timeout=1)) as shown:
+        server.behave("die")
+        await shown.read()
+        assert "could not read app.py:10" in shown.status
+        # Enter then tries the place that was sent, since there is no map.
+        assert await goto(server, "app.py:5") == 0
+        await shown.read()
+        assert "could not read app.py:5" in shown.status
+        server.behave("")
+        await shown.press("enter")
+        assert shown.focus == "main"
+        await shown.read_ahead()
+
+        before = shown.rows
+        server.behave("die unused")
+        assert await goto(server, "app.py:14") == 0
+        await shown.read()
+        assert "could not read app.py:14" in shown.status
+        assert shown.rows == before
+        assert not shown.map._history
+
+
+@pytest.mark.asyncio
+async def test_a_place_in_a_file_that_changed_is_of_its_new_text(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        server.write(
+            "app.py",
+            APP.replace("def start():\n    load()", "def start():\n    save()"),
+        )
+        # The same function, though what it uses is not what is shown.
+        assert await goto(server, "app.py:10") == 0
+        await shown.read()
+        assert "save" in shown.text
+        assert "load" not in shown.text
+        assert "files changed" not in shown.status
+        await shown.press("backspace")
+        assert "load" not in shown.text
+
+
+@pytest.mark.asyncio
+async def test_a_place_reaches_the_map_whose_keys_were_used_last(
+    server: CodeServer, runtime_directory: Path
+) -> None:
+    async with opened(server) as shown:
+        await shown.read()
+        (own,) = runtime_directory.glob("*/*.sock")
+        other = own.with_name(own.name.replace(".sock", "0.sock"))
+        os.utime(own, (1, 1))
+        with socket.socket(socket.AF_UNIX) as stuck:
+            stuck.bind(str(other))
+            os.utime(other, (2, 2))
+            await shown.press("left")
+            assert own.stat().st_mtime > 2
+            assert await goto(server, "app.py:5") == 0
+            os.utime(own, (1, 1))
+            await shown.pilot.click(PictureView)
+            assert own.stat().st_mtime > 2
+        other.unlink()
+
+
+@pytest.mark.asyncio
+async def test_a_map_that_no_place_can_reach_says_so_and_works(
+    server: CodeServer, runtime_directory: Path
+) -> None:
+    (runtime_directory / "dashpot-map").mkdir(mode=0o755)
+    async with opened(server) as shown:
+        await shown.read()
+        (said,) = shown.app._notifications
+        assert said.message.startswith("--goto cannot reach this map: ")
+        await shown.press("left")
+        assert shown.selected == "main"
+
+
+@pytest.mark.asyncio
+async def test_a_place_can_come_before_the_map_is_there_and_after_it_went(
+    server: CodeServer,
+) -> None:
+    app = Host(server)
+    early = FunctionMapView(app.reader, Path("app.py"), 10)
+    early.go_to(Path("app.py"), 5)
+    assert early._start == (Path("app.py"), 5)
+    async with opened(server, app=app) as shown:
+        await shown.read()
+        # Beside another widget, it takes no keys from it.
+        shown.map.go_to(Path("lib.py"), 5)
+        await shown.read()
+        assert shown.focus == "save"
+        assert app.focused is app.query_one(Input)
+        await shown.map.remove()
+        shown.map.go_to(Path("app.py"), 5)
+        assert shown.focus == "save"
+    app.reader.close()
+
+
 # --- The command ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("place", "others", "status", "said"),
+    [
+        ("app.py:10", [], 3, "dashpot: no map is open on "),
+        ("app.py:2", [], 2, "no function, class or value"),
+        ("app.py:99", [], 2, "app.py"),
+        ("gone.py:1", [], 2, "gone.py"),
+        ("app.py:10", ["--print"], 2, "--print"),
+    ],
+)
+def test_goto_says_what_kept_it_from_a_map(
+    server: CodeServer,
+    capsys: pytest.CaptureFixture[str],
+    place: str,
+    others: list[str],
+    status: int,
+    said: str,
+) -> None:
+    assert main(["map", f"{server.root}/{place}", "--goto", *others]) == status
+    told = capsys.readouterr()
+    assert said in told.err
+    assert told.out == ""
+    assert server.starts == 0
+
+
+def test_the_command_goes_to_an_editor_and_back(
+    server: CodeServer, environment: dict[str, str], tmp_path: Path
+) -> None:
+    """The editor here sends the place on, as one would that a person works in."""
+    settings = Path(environment["HOME"]) / ".config/dashpot/config.toml"
+    settings.parent.mkdir(parents=True)
+    editor = tmp_path / "an editor"
+    editor.write_text(
+        f"#!{sys.executable}\n"
+        "import subprocess, sys\n"
+        "path, _, line = sys.argv[1].rpartition(':')\n"
+        "assert line == '5'\n"
+        "place = path.replace('app.py', 'lib.py') + ':5'\n"
+        f"sys.exit(subprocess.call([{DASHPOT!r}, 'map', place, '--goto']))\n"
+    )
+    editor.chmod(0o755)
+    settings.write_text(f'editor_command = ["{editor}", "{{path}}:{{line}}"]\n')
+
+    drive(
+        [DASHPOT, "map", "app.py:10"],
+        [
+            Step(("CALLERS", "[start]", "Editor"), "\x1b[D"),
+            Step(("[main]",), "v"),
+            Step(("[save]",), "q"),
+        ],
+        cwd=server.root,
+        environment=environment,
+    )
+
+    server.assert_nothing_is_left()
 
 
 @pytest.mark.parametrize("lacks", ["stdin", "stdout"])
@@ -1712,10 +2072,11 @@ def test_without_a_terminal_it_names_the_other_ways(
     assert server.starts == 0
 
 
-def test_only_an_opened_map_loads_textual(server: CodeServer) -> None:
+@pytest.mark.parametrize("way", ["--print", "--goto"])
+def test_only_an_opened_map_loads_textual(server: CodeServer, way: str) -> None:
     program = (
         "import sys; from dashpot.cli import main; "
-        "main(['map', 'app.py:10', '--print', *sys.argv[1:]]); "
+        f"main(['map', 'app.py:10', '{way}']); "
         "assert not {'textual', 'dashpot.ui'} & set(sys.modules)"
     )
 

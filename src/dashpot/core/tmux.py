@@ -34,8 +34,12 @@ def literal_text(text: str) -> str:
     It leaves a run of ``#`` before ``[``, a style, as written, so that run
     is not doubled.
     """
-    literal = re.sub(r"#+(?![#\[])", lambda run: run[0] * 2, text)
-    return literal[:-1] + r"\;" if literal.endswith(";") else literal
+    return literal_argument(re.sub(r"#+(?![#\[])", lambda run: run[0] * 2, text))
+
+
+def literal_argument(text: str) -> str:
+    """Escape ``text`` for a tmux argument that is not expanded, as a command's are not."""
+    return text[:-1] + r"\;" if text.endswith(";") else text
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,32 @@ class Tmux:
             detail = " ".join((result.stderr or result.stdout).split())[:500]
             raise TmuxError(f"tmux {args[0]} exited {result.returncode}: {detail}")
         return result.stdout.splitlines()
+
+    def open_window(
+        self,
+        pane: str,
+        directory: Path,
+        command: Sequence[str],
+        name: str | None = None,
+    ) -> None:
+        """Run a command in a new window beside ``pane``, which stays if it fails."""
+        # With no session named, tmux can open the window in another of a
+        # group's sessions, and move the client attached to it.
+        session = self.dashboard_client(pane).session
+        named = () if name is None else ("-n", literal_text(name))
+        self.lines(
+            *("new-window", "-t", f"{session}:", "-c", literal_text(str(directory))),
+            *named,
+            # Several arguments, which tmux gives to no shell.
+            *map(literal_argument, command),
+            # In the same call, so that a command that fails at once cannot take
+            # its window and its error away first.
+            *(";", "set-option", "-p", "remain-on-exit", "failed"),
+            # tmux's own line about the dead pane scrolls the first line of a
+            # short error, the reason, out of sight. ``-q``: tmux 3.2 has no
+            # such option.
+            *(";", "set-option", "-pq", "remain-on-exit-format", ""),
+        )
 
     def dashboard_client(self, pane: str) -> DashboardClient:
         """The client that shows the dashboard's ``pane`` and was used last.

@@ -18,7 +18,7 @@ from pathlib import Path
 from ..core.commands import CommandRunner, run_command
 from ..core.errors import DashpotError
 from ..core.git import Git, last_stderr_line
-from ..core.tmux import Tmux, enclosing_pane, literal_text
+from ..core.tmux import Tmux, enclosing_pane
 from ..project.settings import (
     REVIEW_BASE_ARGUMENT,
     WORKTREE_PATH_ARGUMENT,
@@ -122,20 +122,11 @@ class ReviewLauncher:
             raise ChangeReviewError(self.missing(hunk))
         base = review_base(Git(path, self.timeout))
         tmux = Tmux(self.timeout, self.tmux_runner)
-        # With no session named, tmux can open the window in another of a
-        # group's sessions, and move the client attached to it.
-        session = tmux.dashboard_client(self.pane).session
-        tmux.lines(
-            *("new-window", "-t", f"{session}:", "-c", literal_text(str(path))),
-            *("-n", literal_text(f"review: {base.title}")),
-            *(os.path.abspath(hunk), "diff", base.commit, "--watch"),
-            # In the same call, so that a hunk that fails at once cannot take
-            # its window and its error away first.
-            *(";", "set-option", "-p", "remain-on-exit", "failed"),
-            # tmux's own line about the dead pane scrolls the first line of a
-            # short error, hunk's reason, out of sight. ``-q``: tmux 3.2 has no
-            # such option.
-            *(";", "set-option", "-pq", "remain-on-exit-format", ""),
+        tmux.open_window(
+            self.pane,
+            path,
+            (os.path.abspath(hunk), "diff", base.commit, "--watch"),
+            f"review: {base.title}",
         )
         return base.title
 

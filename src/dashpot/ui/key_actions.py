@@ -67,6 +67,7 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "map.filter": "slash",
         "map.change-order": "o",
         "map.show-code": "c",
+        "map.open-in-editor": "v",
     }
 )
 

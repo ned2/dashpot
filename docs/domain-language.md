@@ -1111,6 +1111,12 @@ does not show and what it could not follow, so finding no use is never said as
 there being none.
 _Avoid_: unused or dead code for a Focus with no known use
 
+**Place**:
+A file of a checkout and a line in it: where a person's editor is to open, or what an
+open map is to go to. The Focus is then the innermost Symbol around it
+([ADR 0301](adr/0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md)).
+_Avoid_: location or position; selection, which is an entry of the map
+
 **Group**:
 Entries of a Function Map shown as one row with how many Symbols it holds, such as
 all tests, or the many callers in one file. A person opens and folds it. What is

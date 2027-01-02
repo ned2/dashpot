@@ -36,10 +36,16 @@ SETTINGS_FILE_NAME = "config.toml"
 WORKTREE_ROOT_VARIABLE = "DASHPOT_WORKTREE_ROOT"
 WORKTREE_PATH_ARGUMENT = "{path}"
 REVIEW_BASE_ARGUMENT = "{base}"
+EDITOR_PATH_ARGUMENT = "{path}"
+EDITOR_LINE_ARGUMENT = "{line}"
+# The arguments of ``editor_command`` that may hold the path. In any other text a
+# shell or an interpreter could take part of a file's name for code.
+EDITOR_PATH_FORMS = ("{path}", "{path}:{line}")
 # The whole arguments each launcher command replaces.
 COMMAND_PLACEHOLDERS = {
     "worktree_open_command": (WORKTREE_PATH_ARGUMENT,),
     "review_command": (WORKTREE_PATH_ARGUMENT, REVIEW_BASE_ARGUMENT),
+    "editor_command": (*EDITOR_PATH_FORMS, EDITOR_LINE_ARGUMENT),
 }
 
 
@@ -103,13 +109,14 @@ class SettingsFile(PublishedModel):
     worktree_root: NonBlankString | None = None
     worktree_open_command: LaxSequence[str] | None = None
     review_command: LaxSequence[str] | None = None
+    editor_command: LaxSequence[str] | None = None
     refresh_seconds: RefreshSeconds | None = None
     github_refresh_seconds: RefreshSeconds | None = None
     unattended_seconds: RefreshSeconds | None = None
     event_level: EventLevel | None = None
     keys: KeyOverrides | None = None
 
-    @field_validator("worktree_open_command", "review_command")
+    @field_validator("worktree_open_command", "review_command", "editor_command")
     @classmethod
     def validate_launcher_command(
         cls, value: LaxSequence[str] | None, info: ValidationInfo
@@ -129,6 +136,22 @@ class SettingsFile(PublishedModel):
             raise ValueError("explicit executable paths must be absolute")
         return value
 
+    @field_validator("editor_command")
+    @classmethod
+    def validate_editor_path(
+        cls, value: LaxSequence[str] | None
+    ) -> LaxSequence[str] | None:
+        """Require the file, in an argument that holds nothing else but its line."""
+        if value is None:
+            return value
+        holding = [arg for arg in value if EDITOR_PATH_ARGUMENT in arg]
+        if not holding or any(arg not in EDITOR_PATH_FORMS for arg in holding):
+            raise ValueError(
+                f"must name the file as an argument {' or '.join(EDITOR_PATH_FORMS)}, "
+                "with nothing else in it"
+            )
+        return value
+
 
 @dataclass(frozen=True, slots=True)
 class Settings:
@@ -138,6 +161,7 @@ class Settings:
     diagnostics: tuple[Diagnostic, ...] = ()
     worktree_open_command: tuple[str, ...] | None = None
     review_command: tuple[str, ...] | None = None
+    editor_command: tuple[str, ...] | None = None
     refresh_seconds: float | None = None
     github_refresh_seconds: float | None = None
     unattended_seconds: float | None = None
@@ -227,6 +251,7 @@ def load_settings(path: Path | None = None) -> Settings:
         diagnostics=diagnostics,
         worktree_open_command=_command(file.worktree_open_command),
         review_command=_command(file.review_command),
+        editor_command=_command(file.editor_command),
         refresh_seconds=file.refresh_seconds,
         github_refresh_seconds=file.github_refresh_seconds,
         unattended_seconds=file.unattended_seconds,

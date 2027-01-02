@@ -292,6 +292,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The widget: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
+| Place, sent by `--goto` | [`codeflow/channel.py`](../src/dashpot/codeflow/channel.py) | Sends a Place to the map open on a checkout that was used last, over a socket only the same user can reach. |
+| Place, opened on `v` | [`repository/editor_launcher.py`](../src/dashpot/repository/editor_launcher.py) | Opens a Place in the person's editor, through `editor_command` or in a tmux window; it changes nothing. |
 | Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |
 | | [`codeflow/languages.py`](../src/dashpot/codeflow/languages.py) | The languages the Code Map reads, and which one a file is in. |
 | | [`codeflow/python/language.py`](../src/dashpot/codeflow/python/language.py) | Python's files, its language server ty, and the settings ty is given. |
@@ -299,7 +301,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`codeflow/python/tests_setting.py`](../src/dashpot/codeflow/python/tests_setting.py) | Reads from pytest's settings which files of a checkout are tests. |
 | Language server | [`codeflow/lsp.py`](../src/dashpot/codeflow/lsp.py) | Starts a language server, asks it one question at a time under a time limit, and stops it with all it started. |
 | | [`codeflow/protocol.py`](../src/dashpot/codeflow/protocol.py) | The Pydantic models of the language server protocol's answers. |
-| | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Finds a language server on `PATH`, passing over any inside the Repository's Worktrees. |
+| | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Finds a language server, or another program, on `PATH`, passing over any inside the Repository's Worktrees. |
 
 ## Runtime
 

@@ -897,6 +897,10 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   function uses. This is experimental too. A `[keys]` setting that gives one of
   these keys to `app.quit` now clashes with the map's own, and is refused as any
   clash is.
+- Go from that map to your editor and back. `v` opens what is selected at its line,
+  with the `editor_command` of your settings, or in tmux with `$VISUAL` or `$EDITOR`.
+  `dashpot map FILE:LINE --goto`, which any editor can run, moves the map that is open
+  on the checkout to that place. This is experimental too.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

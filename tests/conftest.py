@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import os
+import tempfile
 import time
 from collections.abc import AsyncGenerator, Generator, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -273,6 +274,17 @@ def eager_app_tasks(monkeypatch: pytest.MonkeyPatch) -> None:
 def git_repository(tmp_path: Path) -> Path:
     """An empty Git repository at ``tmp_path / "repo"``."""
     return init_repository(tmp_path / "repo")
+
+
+@pytest.fixture
+def runtime_directory(monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Where open maps listen, apart from those of the person running the suite.
+
+    The path of a socket has a short limit, which pytest's own directories can pass.
+    """
+    with tempfile.TemporaryDirectory(prefix="dpr", dir="/tmp") as directory:
+        monkeypatch.setenv("XDG_RUNTIME_DIR", directory)
+        yield Path(directory)
 
 
 @pytest.fixture
