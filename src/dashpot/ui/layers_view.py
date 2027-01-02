@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 from typing import override
 
 from rich.segment import Segment
 from rich.style import Style
 from textual.geometry import Size
-from textual.message import Message
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
@@ -37,10 +35,6 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
     LayersView { scrollbar-size: 1 1; }
     """
 
-    @dataclass
-    class Scrolled(Message):
-        """Other rows of the picture are in view than before."""
-
     def __init__(self) -> None:
         super().__init__()
         self.picture = ImportPicture((), ())
@@ -64,12 +58,6 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
         heading = self.picture.heading
         return heading is not None and top > heading
 
-    @override
-    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
-        """Tell whoever says what is out of view."""
-        super().watch_scroll_y(old_value, new_value)
-        self.post_message(self.Scrolled())
-
     def show(self, picture: ImportPicture, selected: Path | None) -> None:
         """Paint a picture, with what was selected before on the row it was on."""
         top = self.scroll_offset.y
@@ -86,7 +74,7 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
         self.call_after_refresh(self._follow, top)
 
     def read_on(self, rows: int) -> None:
-        """Scroll past the selection, to what is said under the layers."""
+        """Scroll past the selection, to rows that have no box to select."""
         self.scroll_to(y=self.scroll_offset.y + rows, animate=False, force=True)
 
     def return_to_selection(self) -> bool:

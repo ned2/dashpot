@@ -409,59 +409,6 @@ def test_an_opened_group_of_possible_uses_folds_before_anything_is_left_out() ->
     assert [one.spelled for one in entries(picture)] == ["sure", "▸ 9 possible callers"]
 
 
-def test_what_an_entry_gone_on_from_could_not_tell_is_said() -> None:
-    near = symbol("near", line=3)
-    found = called_by(near)
-    key = named(draw(found, width=120, height=40), "near").key
-    further = FunctionMap(
-        near, Checked("ty"), run_unseen="it may run", unread=(Path("bad.py"),)
-    )
-    plain = draw(found, width=120, height=40, scrolls=True)
-
-    went = draw(found, width=120, height=40, beyond={key: further}, scrolls=True)
-
-    assert (
-        "near (a.py:3): ty found no uses in the files read; it may run; could not be read: bad.py"
-        in text_of(went)
-    )
-    assert went.nodes == plain.nodes
-    # What is said of the whole already is not said again.
-    both = replace(found, unread=further.unread)
-    text = drawn(both, beyond={key: further}, scrolls=True)
-    assert text.count("bad.py") == 1
-
-
-def test_what_several_entries_do_not_show_is_said_once_for_all_of_them() -> None:
-    one, two, out = symbol("one", line=3), symbol("two", line=9), symbol("out")
-    found = replace(
-        called_by(one, two),
-        outgoing=calling(out).outgoing,
-        checked=Checked("ty", ("unnamed",)),
-    )
-    plain = draw(found, width=200, height=40)
-    missing: dict[str, tuple[NotSought, ...]] = {
-        "one": ("unnamed", "parameters", "keywords"),
-        "two": ("unnamed", "parameters"),
-        "out": ("unnamed", "parameters", "keywords"),
-    }
-    beyond = {
-        named(plain, name).key: FunctionMap(
-            one, Checked("ty", missing[one.name], ("no such module",))
-        )
-        for name, one in (("one", one), ("two", two), ("out", out))
-    }
-
-    text = text_of(draw(found, width=200, height=40, beyond=beyond, scrolls=True))
-
-    assert "not shown of one (a.py:3), two (a.py:9), out (a.py:" in text
-    for said in (*NOT_SOUGHT.values(), "files not ending in", "no such module"):
-        assert text.count(said) == (said in text)
-    assert text.count(NOT_SOUGHT["parameters"]) == 1
-    # What goes for only some of them names only those.
-    (keywords,) = [row for row in text.split("\n") if NOT_SOUGHT["keywords"] in row]
-    assert "two" not in keywords
-
-
 def test_files_that_would_look_alike_have_their_whole_paths() -> None:
     top = symbol("top", "a.py")
     listed = entries(draw(called_by(symbol("one"), top), width=120, height=40))
@@ -682,7 +629,7 @@ def drawn_matching(found: FunctionMap, matching: str) -> str:
     return text_of(draw(found, width=120, height=40, matching=matching, scrolls=True))
 
 
-def test_what_a_filter_hides_past_an_entry_is_counted_under_its_name() -> None:
+def test_a_filter_goes_for_what_is_past_an_entry_too() -> None:
     found = calling(symbol("out"))
     past = calling(symbol("deep", "src/pkg/b.py"), focus=symbol("out"))
     key = named(draw(found, width=120, height=40), "out").key
@@ -699,7 +646,6 @@ def test_what_a_filter_hides_past_an_entry_is_counted_under_its_name() -> None:
 
     text = text_of(picture)
     assert "deep" not in text
-    assert "out (a.py:1): + 1 hidden by the filter" in text
     # It still leads on, whatever the filter hides of that.
     assert "\N{SINGLE RIGHT-POINTING ANGLE QUOTATION MARK}" in text
 
@@ -747,13 +693,16 @@ def test_a_picture_that_is_asked_for_nothing_more_is_as_it_was() -> None:
     ]
 
 
-def test_a_picture_says_which_rows_are_about_the_whole_map() -> None:
-    found = replace(mixed(), checked=Checked("ty", ("unnamed",)))
-    picture = draw(found, width=60, height=40)
-    rows = text_of(picture).split("\n")
-    assert rows[picture.notes.start].startswith("not shown: ")
-    assert picture.notes.stop == len(rows)
-    assert "not shown" not in "\n".join(rows[: picture.notes.start])
+def test_a_picture_that_something_else_explains_has_nothing_under_it() -> None:
+    found = replace(told(), unread=(Path("bad.py"),))
+    whole = text_of(draw(found, width=60, height=200))
+    bare = text_of(draw(found, width=60, height=200, is_explained=False))
+
+    # Its boxes and what is said beside them stay where they are.
+    assert whole.startswith(bare)
+    under = whole.removeprefix(bare)
+    assert "not shown: " in under and "bad.py" in under
+    assert "not shown: " not in bare and "bad.py" not in bare
 
 
 def test_an_entry_has_every_line_that_makes_its_link() -> None:

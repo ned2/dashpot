@@ -146,7 +146,7 @@ class CodeMapView(Vertical):
     def heading(self, heading: Heading) -> None:
         self._heading = heading
         # Another step takes it as it comes to be shown.
-        self.step.title.head(heading)
+        self.step.head(heading)
 
     def reader_for(self, path: Path) -> LinkReader:
         """The one reader of what functions use."""
@@ -324,7 +324,7 @@ class CodeMapView(Vertical):
     def _swap(self, before: MapStep, after: MapStep) -> None:
         # What was said of it is old by the time it is gone back to.
         before.say("")
-        after.title.head(self._heading)
+        after.head(self._heading)
         after.display = True
         if before.has_focus_within:
             # At once, as ``focus`` would let a key come between that is for nobody.
@@ -391,7 +391,13 @@ class CodeMapView(Vertical):
         if step.problem:
             parts.append(message_part(Said(step.problem, "failure")))
         parts += (
-            map_part(heading.name, shown_path(self.root), notes, heading.standing),
+            map_part(
+                heading.name,
+                shown_path(self.root),
+                notes,
+                standing=heading.standing,
+                selected=step.about_selection,
+            ),
             marks_part(step.marks, notes.always if notes is not None else ()),
             Part("KEYS", keys_of(self.app)),
         )

@@ -74,19 +74,14 @@ def test_what_a_file_defines_is_listed_in_its_order_under_its_class(
         "    lift    method :25",
         "go          function :29",
         "  inner     function :30",
-        "",
-        "not listed: what the file imports, values local to a function, what sets or",
-        "deletes a property, and what is set other than by a plain assignment",
-        "code in no function or class has no map of its own",
     ]
 
 
-def test_every_name_has_a_node_and_the_notes_their_rows(tmp_path: Path) -> None:
+def test_every_name_has_a_node(tmp_path: Path) -> None:
     found = outline(tmp_path)
     picture = draw_outline(found, width=80)
 
     assert [found.symbol(one.key) for one in picture.nodes] == list(found.symbols)
-    assert picture.notes == range(13, 16)
     (first, second, *_) = picture.nodes
     assert picture.neighbour(first, "down") == second
     assert picture.neighbour(first, "up") is None

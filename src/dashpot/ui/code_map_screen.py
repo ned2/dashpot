@@ -100,8 +100,7 @@ class CodeMapScreen(PeerScreen):
         yield PeerStatusBar("code-map")
         with Vertical(id="code-map-body"):
             # Over the title row of the map at its right end. On the last row, where
-            # the other Peer Screens have a pane's border, it would cover what the
-            # map says that it lacks.
+            # the other Peer Screens have a pane's border, it would cover the strip.
             yield Static("", id="alert", markup=False)
             # These two are there while there is no map.
             yield MapTitle("Code Map", id="code-map-title")

@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-03
-amended-by: 0324-explain-the-screen-that-the-key-is-pressed-on.md
+amended-by: 0324-explain-the-screen-that-the-key-is-pressed-on.md, 0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md
 ---
 
 # Name the marks of the Code Map in a title row, and explain the rest on one key
@@ -75,4 +75,6 @@ imports are guessed, is none of these and is said once, with how to read the map
 - The dashboard's alert lies over the right end of the title row, which keeps clear of
   it. So the words for some marks go while there is an alert.
 - The notes under the pictures, and the line above the map of the imports, stay for now.
-  Counting them in a fixed place, and taking them off the map, is a second change.
+  Counting them in a fixed place, and taking them off the map, is a second change. Note of
+  2027-01-03: that is done, and `--draw` alone has them
+  ([ADR 0325](0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).

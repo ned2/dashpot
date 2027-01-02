@@ -27,10 +27,8 @@ MOST_IN_ONE = 40
 _NAMES = 44
 # The cells between a name and what it is.
 _BETWEEN = 2
-# The fewest cells that what is said under the list is given.
-_NOTE = 20
-# The most paths that one note names.
-_NAMED = 20
+# The fewest cells that what is said over the list is given.
+_HEADING = 20
 # What a row that can be opened starts with, open and closed.
 _OPEN, _CLOSED = "▾ ", "▸ "
 
@@ -102,19 +100,24 @@ def _state(changed: ChangedSymbol) -> str:
 
 def about_file(one: FileChanges) -> str:
     """What differs in a file, in a few words."""
+    return ", ".join(said_of_file(one))
+
+
+def said_of_file(one: FileChanges) -> tuple[str, ...]:
+    """What differs in a file, each thing by itself, with the counts together."""
     said: list[str] = []
     if one.is_new:
         said.append("new file")
     if one.former is not None:
         said.append(f"moved from {shown(one.former.as_posix())}")
     new = sum(changed.is_new for changed in one.symbols)
-    for count, state in (
+    counts = (
         (len(one.symbols) - new, "changed"),
         (0 if one.is_new else new, "new"),
         (one.deleted, "deleted"),
-    ):
-        if count:
-            said.append(f"{count} {state}")
+    )
+    if counted_here := [f"{count} {state}" for count, state in counts if count]:
+        said.append(", ".join(counted_here))
     if one.is_new:
         # All of it is new, so what is outside is no news unless there is no more.
         said.append(f"{len(one.symbols)} in it" if one.symbols else "nothing to list")
@@ -124,7 +127,7 @@ def about_file(one: FileChanges) -> str:
         said.append("same text" if one.former else "only its mode")
     elif not one.symbols and not one.deleted:
         said.append("only its order or blank lines")
-    return ", ".join(said)
+    return tuple(said)
 
 
 def _tally(files: Sequence[FileChanges]) -> str:
@@ -132,11 +135,11 @@ def _tally(files: Sequence[FileChanges]) -> str:
 
 
 def draw_changes(changes: Changes, rows: Sequence[ChangeRow], *, width: int) -> Picture:
-    """The rows that are listed of some changes, and the notes under them."""
+    """The rows that are listed of some changes, under how many there are."""
     spans: list[Span] = []
 
-    def say(text: str, role: Role = "note") -> None:
-        for line in wrapped(shown(text), max(width, _NOTE)):
+    def say(text: str, role: Role) -> None:
+        for line in wrapped(shown(text), max(width, _HEADING)):
             row = spans[-1].row + 1 if spans else 0
             spans.append(Span(row, 0, line, role))
 
@@ -164,17 +167,10 @@ def draw_changes(changes: Changes, rows: Sequence[ChangeRow], *, width: int) -> 
         beside = max(place, end + _BETWEEN)
         spans.append(Span(row, beside, one.about, "place", one.key))
         nodes.append(Node(one.key, None, None, "", 0, row, column, cell_len(name)))
-    # A blank row, which the notes come after.
-    spans.append(Span(spans[-1].row + 1, 0, "", "note"))
-    start = spans[-1].row + 1
-    for text in notes_of(changes):
-        say(text)
-    height = spans[-1].row + 1
     return Picture(
         max(one.end for one in spans),
-        in_rows(spans, height),
+        in_rows(spans, spans[-1].row + 1),
         tuple(nodes),
-        range(start, height),
     )
 
 
@@ -186,16 +182,8 @@ def _drawn_name(one: ChangeRow) -> str:
     return (_OPEN if one.is_open else _CLOSED) + one.name
 
 
-def notes_of(changes: Changes) -> Iterator[str]:
-    """What the list leaves out, or could not tell."""
-    yield from not_listed(changes, _NAMED)
-    yield from not_compared(changes, _NAMED)
-    yield from changes.warnings
-    yield from how_compared(changes)
-
-
-def not_listed(changes: Changes, most: int | None = None) -> Iterator[str]:
-    """What changed and is in no row, of which ``most`` are named, or every one."""
+def not_listed(changes: Changes) -> Iterator[str]:
+    """What changed and is in no row, each thing named."""
     gone = [(one.path, one.deleted) for one in changes.files if one.deleted]
     gone += [(one.path, one.deleted) for one in changes.deleted if one.deleted]
     if gone:
@@ -204,21 +192,21 @@ def not_listed(changes: Changes, most: int | None = None) -> Iterator[str]:
         said = counted(number, "deleted function, class or value")
         if number != 1:
             said = f"{number} deleted functions, classes and values"
-        yield f"not listed: {said}: {_some(held, most)}"
+        yield f"{said}: {', '.join(held)}"
     if changes.deleted:
-        paths = _some([one.path.as_posix() for one in changes.deleted], most)
+        paths = ", ".join(one.path.as_posix() for one in changes.deleted)
         yield f"{counted(len(changes.deleted), 'deleted file')}: {paths}"
     if changes.others:
-        paths = _some([one.as_posix() for one in changes.others], most)
+        paths = ", ".join(one.as_posix() for one in changes.others)
         number = counted(len(changes.others), "changed file")
         yield f"{number} that the Code Map does not read: {paths}"
 
 
-def not_compared(changes: Changes, most: int | None = None) -> Iterator[str]:
+def not_compared(changes: Changes) -> Iterator[str]:
     """The files that may have changed in more than is listed, and why."""
     if changes.unread:
         held = [f"{path.as_posix()} ({why})" for path, why in changes.unread]
-        yield f"{counted(len(held), 'file')} not compared: {_some(held, most)}"
+        yield f"{counted(len(held), 'file')} not compared: {', '.join(held)}"
 
 
 def how_compared(changes: Changes) -> Iterator[str]:
@@ -232,11 +220,6 @@ def how_compared(changes: Changes) -> Iterator[str]:
         "compared by name within each file: what was renamed is new and deleted, and "
         "what only moved within its file is not listed"
     )
-
-
-def _some(held: Sequence[str], most: int | None) -> str:
-    more = 0 if most is None else len(held) - most
-    return ", ".join(held[:most]) + (f" and {more} more" if more > 0 else "")
 
 
 def key_near(

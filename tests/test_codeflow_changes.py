@@ -25,6 +25,8 @@ from dashpot.codeflow.changes_picture import (
     about_file,
     draw_changes,
     key_near,
+    not_compared,
+    not_listed,
     rows_of,
 )
 from dashpot.codeflow.model import CodeMapError, Symbol
@@ -416,11 +418,12 @@ def test_what_no_language_reads_is_named_and_so_is_what_cannot_be_read(
     unread = {path.name: why for path, why in found.unread}
     assert unread.keys() == {"bad.py", "bytes.py", "was_bad.py"}
     assert unread["was_bad.py"].startswith("as it was, cannot read was_bad.py")
-    drawn = "\n".join(lines(found))
-    assert "2 changed files that the Code Map does not read: README.md, link.py" in (
-        drawn
+    (not_read,) = not_listed(found)
+    assert not_read == (
+        "2 changed files that the Code Map does not read: README.md, link.py"
     )
-    assert "3 files not compared: bad.py (cannot read bad.py as" in drawn
+    (unsure,) = not_compared(found)
+    assert unsure.startswith("3 files not compared: bad.py (cannot read bad.py as")
 
 
 def test_tests_are_told_as_the_projects_settings_tell_them(root: Path) -> None:
@@ -529,7 +532,7 @@ def test_the_files_come_first_and_the_tests_are_closed() -> None:
         warnings=("git said: odd",),
     )
 
-    assert lines(found)[:8] == [
+    assert lines(found) == [
         "what changed in x since main",
         "2 new or changed in 1 file outside tests, and 3 new or changed in 1 file of tests",
         "",
@@ -537,13 +540,11 @@ def test_the_files_come_first_and_the_tests_are_closed() -> None:
         "    f1   new function :1",
         "    f2   changed function :2",
         "▸ tests  1 file, 3 new or changed",
-        "",
     ]
-    assert "not listed: 4 deleted functions, classes and values: 4 in gone.py" in (
-        lines(found)
-    )
-    assert "2 deleted files: gone.py, none.py" in lines(found)
-    assert "git said: odd" in lines(found)
+    assert [*not_listed(found)] == [
+        "4 deleted functions, classes and values: 4 in gone.py",
+        "2 deleted files: gone.py, none.py",
+    ]
     opened = lines(found, {TESTS: True, "b.py": False})
     assert opened[3:6] == [
         "▸ b.py         1 changed, 1 new",
@@ -576,13 +577,14 @@ def test_a_large_change_is_not_drawn_whole() -> None:
     assert len(rows_of(found, {"big.py": True})) == len(rows) + MOST_IN_ONE + 1
 
 
-def test_a_note_names_no_more_than_some() -> None:
+def test_a_list_of_nothing_says_so_and_every_file_it_leaves_out_has_a_name() -> None:
     found = Changes("x", others=tuple(Path(f"{at}.md") for at in range(23)))
 
     drawn = " ".join(lines(found))
 
-    assert "23 changed files that the Code Map does not read: 0.md" in drawn
-    assert "19.md and 3 more" in drawn
+    (said,) = not_listed(found)
+    assert said.startswith("23 changed files that the Code Map does not read: 0.md")
+    assert said.endswith("21.md, 22.md")
     assert "nothing that the Code Map reads is new or changed outside tests" in drawn
 
 

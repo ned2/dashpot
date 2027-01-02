@@ -951,8 +951,8 @@ is in. A Cleanup in another terminal, such as
 with `kill` and its process ID, or quit the dashboard.
 
 Where there is no map to show, such as outside a Git checkout, the screen says why,
-and `r` tries again. If the checkout is removed, the map stays as it was last read,
-and says that when you come back to it.
+and `r` tries again. If the checkout is removed, the map stays as it was last read, and
+`In doubt` under it says `checkout is gone` when you come back to it.
 
 ### Read what a map says of itself
 
@@ -969,6 +969,35 @@ them all, and shows them again. That holds for every map until you quit.
 The same row says what is being read, what came of the last key, and why something
 failed. Such a message stays until your next key. If it is too long for the row, it ends
 with `? has all of it`.
+
+The three rows under every map are always there, and never move. At the left is what is
+selected, and at the right what holds for the whole map, whatever is selected:
+
+```text
+Path         src/shop/orders.py               Left out  2 test files · t
+Imported by  1 file                           In doubt  none here · 4 on the map
+Imports      2 files                          Notes     1 · press ?
+```
+
+- `Path` is what is selected, with its line where it has one.
+- `Imported by` and `Imports` count files among the imports, and with `a` those at
+  `all levels`. In the map of a function they are `Used by` and `Uses`. The other lists
+  have `Kind` or `Change` there.
+- `Left out` is what is not on the map, with the key that shows it: tests, what `f` or a
+  filter hides, and files that are not drawn. In the map of a function it always has
+  `some uses`, since there are kinds of use that it does not look for.
+- `In doubt` is what is on the map and may be wrong or incomplete, such as
+  `18 not resolved`. Files that are not drawn are counted too: `4 in all`. In the map of a
+  function it is also `files changed` once
+  [a change was noticed](#move-over-the-map-of-a-function), with the key that reads the
+  map again.
+- `Notes` counts the other remarks on this map.
+
+`none` is said only of what was looked for. What was not read yet, or could not be read,
+says so, and `-` is for what this map does not look up. Where a value has more parts than
+there is room for, it says how many more there are. In a terminal of fewer than 76
+columns the right side is one value, such as `4 in doubt · 1 note · ?`, and in a very
+short one the three rows are one.
 
 `?` opens the information screen of the map that is shown. `?` or `Escape` closes it. It
 has in full:
@@ -1001,21 +1030,20 @@ what changed in 42-faster-orders since origin/main
 ▾ src/shop/rows.py    1 changed
     read_rows         changed function :7
 ▸ tests               1 file, 9 new or changed
-
-not listed: 1 deleted function, class or value: 1 in src/shop/orders.py
-"code outside" is code in no function, class or value, such as an import, which has no entry
-of its own
-compared by name within each file: what was renamed is new and deleted, and what only moved
-within its file is not listed
 ```
 
+`code outside` is code in no function, class or value, such as an import. Functions are
+compared by their name within each file, so a renamed one is new and deleted, and one that
+only moved within its file is not listed.
+
 The files with the most in them come first, and the tests are last, in one group that is
-closed unless nothing else changed. Of a large change not every file is open. Files that
-the Code Map does not read, and any that could not be compared, are named under the list.
+closed unless nothing else changed. Of a large change not every file is open. What was
+deleted, files that the Code Map does not read, and any that could not be compared are
+counted under the list, and `?` names each file.
 
 | Key | What it does |
 | --- | --- |
-| `Up`, `Down`, `PageUp`, `PageDown` | Select another row, and past the last, read what is said under the list |
+| `Up`, `Down`, `PageUp`, `PageDown` | Select another row |
 | `Enter` | Go into [the map of the selected one](#move-over-the-map-of-a-function), or into a file: the list of all it defines |
 | `Space` | Open or close the selected file, the file around the selected function, or the tests |
 | `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
@@ -1048,9 +1076,6 @@ A file without a line opens at the list of what it defines, and `Backspace` then
 the file among the imports.
 
 ```text
-imports point down, loops aside · side by side, neither imports the other · ◆ nothing here
-imports it
-
     ./                 src/shop/
 
 
@@ -1075,10 +1100,6 @@ no imports to or from the rest
                        ┌───────────────┐
                        │   __init__.py │
                        └───────────────┘
-
-left out: 2 test files, and what they import
-where imports start is guessed from where the files are, so an import can be missing or
-lead to the wrong file; only import statements were read
 ```
 
 Each box is above everything it imports, so what the rest builds on is at the
@@ -1094,7 +1115,7 @@ imports it and `→` what it imports. An import can be missing or wrong, and the
 | Key | What it does |
 | --- | --- |
 | `Left`, `Right` | Select the box before or after, through all of them |
-| `Up`, `Down` | Select the nearest box of the next row, and past the last, read what is said under the map |
+| `Up`, `Down` | Select the nearest box of the next row, and past the last, scroll to the end of the map |
 | `Enter` | Open a directory, or go into a file: a list of what it defines |
 | `Backspace` | Close the directory around the selected box, or go back to the map before. After `i` or `m` that leaves the directories alone that were open from the start |
 | `/` | [Search](#search-the-imports) for a file or directory by any part of its path |
@@ -1110,9 +1131,9 @@ imports it and `→` what it imports. An import can be missing or wrong, and the
 | `l`, `?` | Show or hide what the marks mean, and open [all there is to know of the map](#read-what-a-map-says-of-itself) |
 | `q` | Quit |
 
-Everything that the map leaves out or is unsure of is said without that list: under the
-map, or in the two lines at the bottom, which say how much there is to read and where.
-`?` has [all of it](#read-what-a-map-says-of-itself), for every file. `c` has the doubts
+Everything that the map leaves out or is unsure of is counted in the rows under the map,
+without that list, and `?` has [all of it](#read-what-a-map-says-of-itself), for every
+file. `c` has the doubts
 about the selected box in full, up to 20 of them: open a directory to have those of each
 file. The list is beside the map in a wide terminal and under it in any other. A short
 pane keeps two rows of the map over it, with the selected box, and the arrows still
@@ -1122,7 +1143,7 @@ With `a`, what a box leads to is followed from file to file. So a directory is m
 only if one of its files is on the way, not because some other file in it is.
 
 The list of a file has its functions, classes and values in the order of the file,
-each class's own under it, and says what it leaves out. `Enter` goes into
+each class's own under it, and `?` says what it leaves out. `Enter` goes into
 [the map of the selected one](#move-over-the-map-of-a-function). In both, `i` goes the
 other way: to the file among the imports.
 
@@ -1155,7 +1176,7 @@ Lines are read as you select a box, from the files as they are then. After an ed
 it again to have them anew. If files changed since the imports were read, an import that
 is gone is `on no line that was found`; `r` reads the imports again. An import that
 Python may not find, as where it is only found if the program is run from a certain
-directory, is `only supposed`, and the bottom line says on what supposition.
+directory, is `supposed` under `In doubt`, and `?` says on what supposition.
 
 #### When the imports are read
 
@@ -1184,9 +1205,6 @@ app.py:88  ├─ send_order ─── read_rows
            │  app.py:40      rows.py:7
  ▸ 1 test ─┘                 + 3 calls outside what is read
                              + 1 call not resolved
-
-not shown: uses that do not write its name in code; imports, exports and code that only names or replaces it; classes it
-names only as types or to reach into; fields it gives by keyword; files not ending in .py
 ```
 
 The line number of a user is that of its first call, or else of where it first
@@ -1199,8 +1217,9 @@ function itself, where it uses itself. A dashed line is for what is named, possi
 override or a value that is used, rather than called. Paths leave off the
 `src/<package>/` they share.
 
-The selected name is in brackets, as in `[read_rows]`, and the line under the
-picture says what it is and where. Under that is its code.
+The selected name is in brackets, as in `[read_rows]`. Under the map is its code, and
+under that [what uses it and what it uses](#read-what-a-map-says-of-itself), in numbers.
+An entry beside the function has those once its own map was read ahead.
 
 | Key | What it does |
 | --- | --- |
@@ -1229,7 +1248,8 @@ A filter shows only the entries with its text in their name or path, in any case
 and opens every group so that none hides a match. Under each side it says how many
 it hides. It stays on as you go in and back, until you clear it.
 
-The code of the selected entry is under the map, over its whole width. Over it are
+The code of the selected entry is between the map and the rows at the bottom, over the
+whole width. Over it are
 the file and lines, and where the link is: `→` marks the lines of a caller that use
 the function and `?` those that only may, and for what a function uses,
 `used at app.py:12` names the line. The
@@ -1253,9 +1273,8 @@ stays as it was. The next key that needs an answer starts one again.
 
 Files may change while the map is open. Anything read after a change is read from
 the files as they then are, with a new server. A map already on the screen stays as it
-was until you ask, and no more of it opens: once a change has been noticed, the
-last line says `files changed since this was read`, and `r` reads
-it again. A change is noticed when something is read, or when the file of the
+was until you ask, and no more of it opens: once a change has been noticed,
+`In doubt` under the map says `files changed`, and `r` reads it again. A change is noticed when something is read, or when the file of the
 selected entry is the one that changed.
 
 ### Open a place in your editor
@@ -1516,10 +1535,11 @@ and where pytest's `pythonpath` says. Then:
 - Only import statements are read. A module imported by a name made up as the
   program runs is not seen.
 
-A file that could not be read or parsed is marked `!` and named under the picture,
-and is never said to import nothing. So is a file that is imported but that Git
-ignores, or of a kind that the Code Map does not read, such as a `.pyi` stub with
-no module beside it. What ruff or Git complains of is shown as well.
+A file that could not be read or parsed is marked `!`, and is never said to import
+nothing. `--draw` names it under the picture, and the screen that `?` opens has it too.
+The same goes for a file that is imported and not drawn: one that Git ignores, or of a
+kind that the Code Map does not read, such as a `.pyi` stub with no module beside it.
+What ruff or Git complains of is shown as well.
 
 ruff is run with settings of Dashpot's own, kept in a temporary directory outside
 the checkout, so the project's ruff settings change nothing
@@ -1579,9 +1599,9 @@ you first go into a function, and cannot ask you then. It stays where it is and 
 For a trusted Repository it asks the project's ty, or else its basedpyright, then yours.
 It looks in the checkout's `.venv/bin` and on `PATH`. The line `ty was asked` names the
 one that answered. Where the project has a server that was not used for want of trust,
-the same line says so, as do the notes under the picture and `serverPassedOver` in the
-JSON. A server of yours that is a script finds no program on `PATH` that is in an
-untrusted checkout.
+the same line says so, as do the notes under the picture that `--draw` prints, the
+information screen of an open map, and `serverPassedOver` in the JSON. A server of yours
+that is a script finds no program on `PATH` that is in an untrusted checkout.
 
 Your answers are in `trust/` in Dashpot's state directory,
 `~/.local/state/dashpot` unless `XDG_STATE_HOME` is set, and never in the checkout. A

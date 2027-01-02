@@ -2,8 +2,9 @@
 
 A pure function, from a map to a picture of it as data. Boxes that import each
 other in a loop share a frame. Across, a box is in the column of the directory
-that holds it, where there is room for a column for each. What could not be read
-or was left out is always drawn, whatever the space.
+that holds it, where there is room for a column for each. How to read it, and what
+could not be read or was left out, is drawn with it unless whoever shows it says
+that elsewhere.
 """
 
 from __future__ import annotations
@@ -87,9 +88,8 @@ class ImportPicture:
     boxes: tuple[Box, ...]
     # The row that says which directory each column is of.
     heading: int | None = None
-    # The rows that say what the boxes do not show.
-    notes: range = range(0)
-    # What is not drawn as only what is marked is wanted, which the notes say too.
+    # How many files are not drawn as only what is marked is wanted, and in words.
+    hidden: int = 0
     unmarked: str = ""
 
     def box(self, path: Path | None) -> Box | None:
@@ -116,13 +116,16 @@ def draw_imports(
     height: int,
     deep: bool = False,
     only: bool = False,
+    is_explained: bool = True,
 ) -> ImportPicture:
     """Draw the layers, with lines from the selected box to all it imports and is imported by.
 
     ``boxed`` is the files of the same map in the boxes to draw.
     ``deep`` marks all that the selected box leads to and from in turn, by file,
     since a box between two others need not join them. ``only`` leaves out every
-    box that is not marked, and says how many.
+    box that is not marked, and the picture has how many files that is.
+    Unless it ``is_explained`` there are only the boxes, and what is said of some of
+    them: not how to read them, nor what they do not show.
 
     The boxes are as roomy as the height allows, whichever of them is selected.
     A picture can be taller than that, and never wider than ``width`` unless that
@@ -130,22 +133,22 @@ def draw_imports(
     """
     width = max(width, 20)
     plan = _Plan.of(found, boxed, selected, deep=deep, only=only)
-    notes, unmarked = list(_notes(found, tests=boxed.tests)), ""
+    notes = list(_notes(found, tests=boxed.tests)) if is_explained else []
+    unmarked = ""
     if plan.left_out and selected is not None:
         link = "way along imports" if deep else "import"
-        others = counted(plan.left_out, "other")
+        others = counted(plan.left_out, "other file")
         named = shown(selected.as_posix())
         unmarked = f"{others}, with no {link} to or from {named}"
-        notes.insert(0, f"left out: {unmarked}")
     drawn = _Canvas(plan, width, _SIZES[0])
     for size in _SIZES:
         drawn = _Canvas(plan, width, size)
-        drawn.fill(notes)
+        drawn.fill(notes, is_explained=is_explained)
         if len(drawn.rows) <= height:
             break
     if selected is not None and selected in plan.linked:
         drawn.join(selected)
-    return replace(drawn.picture(), unmarked=unmarked)
+    return replace(drawn.picture(), hidden=plan.left_out, unmarked=unmarked)
 
 
 def _notes(found: ImportMap, *, tests: bool) -> Iterator[str]:
@@ -188,7 +191,7 @@ class _Plan:
     linked: Mapping[Path, Collection[Path]]
     # Whether a box of the lowest layer may import more.
     is_bottom_unsure: bool
-    # How many boxes there are besides, with no link to the selected one.
+    # How many files there are besides, in boxes with no link to the selected one.
     left_out: int = 0
 
     @classmethod
@@ -236,7 +239,7 @@ class _Plan:
             roles=roles,
             linked=linked,
             is_bottom_unsure=bool(ordered) and not unread.isdisjoint(ordered[-1]),
-            left_out=len(aside),
+            left_out=sum(len(boxed.held[one]) for one in aside),
         )
 
 
@@ -352,8 +355,6 @@ class _Canvas:
         # For each directory with boxes, unless there is no room for them all.
         self._columns = self._planned()
         self._heading: int | None = None
-        # The row that the notes start at.
-        self._notes: int | None = None
         # The last column of any box or frame.
         self._edge = 0
         # The first line of the gap above each row of boxes, and of the last gap.
@@ -361,15 +362,18 @@ class _Canvas:
         # The ways that lines go from each cell, by what they join.
         self._ways: dict[tuple[int, int], dict[BoxRole, int]] = defaultdict(dict)
 
-    def fill(self, notes: Iterable[str]) -> None:
-        """Draw every box and note."""
+    def fill(self, notes: Iterable[str], *, is_explained: bool) -> None:
+        """Draw every box and note, under how to read them if that is to be there."""
         plan = self._plan
-        if plan.blocks:
+        if is_explained and plan.blocks:
             self._note(_LEGEND)
-        if any(_UNREAD in label.split(" ")[1:] for label in plan.labels.values()):
+        if is_explained and any(
+            _UNREAD in label.split(" ")[1:] for label in plan.labels.values()
+        ):
             self._note(_LEGEND_UNREAD)
         if self._columns:
-            self.rows.append({})
+            if is_explained:
+                self.rows.append({})
             self._heading = len(self.rows)
             for directory, column in self._columns.items():
                 said = _ending(_heading(directory), column.width)
@@ -397,8 +401,6 @@ class _Canvas:
         for number, note in enumerate(notes):
             if number == 0 and self.rows:
                 self.rows.append({})
-            if number == 0:
-                self._notes = len(self.rows)
             self._note(note)
 
     def join(self, selected: Path) -> None:
@@ -439,9 +441,7 @@ class _Canvas:
             for path, one in self._drawn.items()
         )
         rows = tuple(tuple(_pieces(one)) for one in self.rows)
-        start = len(rows) if self._notes is None else self._notes
-        notes = range(start, len(rows))
-        return ImportPicture(rows, tuple(boxes), self._heading, notes)
+        return ImportPicture(rows, tuple(boxes), self._heading)
 
     def _put(self, row: int, column: int, text: str, role: BoxRole) -> None:
         while len(self.rows) <= row:

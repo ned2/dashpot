@@ -67,7 +67,7 @@ async def to_function(shown: Shown, name: str = "main") -> None:
     await shown.press("enter")
     await shown.until(lambda: isinstance(shown.map.step, FileFunctionsView))
     for _ in range(20):
-        if f"function {name}" in shown.status:
+        if f"[{name}]" in shown.text:
             return
         await shown.press("down")
     raise AssertionError(shown.status)
@@ -284,7 +284,7 @@ async def test_a_cleanup_stops_it_before_git_removes_its_worktree(
         assert all(gone(one) for one in running)
 
         await shown.show()
-        await shown.until(lambda: "a Cleanup removed this checkout" in shown.head)
+        await shown.until(lambda: shown.strip["In doubt"] == "checkout is gone")
         # What was read can still be looked at, and nothing starts where it was.
         assert isinstance(shown.map.step, FunctionMapView)
         await shown.press("r")
@@ -299,7 +299,8 @@ async def test_a_cleanup_stops_it_before_git_removes_its_worktree(
         await shown.pilot.pause(0.3)
         # That it could not be read was said until the next key.
         await shown.press("up")
-        assert "a Cleanup removed this checkout" in shown.head
+        assert "a Cleanup removed this checkout" in shown.map.heading.standing
+        assert "checkout is gone" in shown.strip["In doubt"]
     server.assert_nothing_is_left()
 
 
@@ -346,7 +347,7 @@ async def test_where_git_keeps_the_worktree_the_next_question_starts_one(
         server.root.rename(server.root.with_name("kept"))
         await shown.leave()
         await shown.show()
-        await shown.until(lambda: "this checkout is gone" in shown.head)
+        await shown.until(lambda: "checkout is gone" in shown.strip["In doubt"])
     server.assert_nothing_is_left()
 
 
@@ -373,7 +374,7 @@ async def test_none_is_left_in_a_checkout_that_something_else_removed(
         await shown.leave()
         server.root.rename(server.root.with_name("kept"))
         await shown.show()
-        await shown.until(lambda: "this checkout is gone" in shown.head)
+        await shown.until(lambda: "checkout is gone" in shown.strip["In doubt"])
         await wait_until(lambda: all(gone(one) for one in server.pids), timeout=15)
 
 

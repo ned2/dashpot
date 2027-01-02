@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md
 ---
 
 # Show the selected code under the map, as the file now is, and count all that is hidden
@@ -16,7 +17,10 @@ the same picture, and both need to trust what it leaves out
 **The code is under the map, and has a fixed share of the rows.** A picture is wide
 and a column beside it would push names out of view. The map is laid out for the rows
 it has with the code shown, whether or not it is. So `c` moves nothing but what has
-to scroll. Where the map would have fewer than eight rows, there is no code.
+to scroll. Where the map would have fewer than eight rows, there is no code. Note of
+2027-01-03: now that no notes are under the picture, that is fewer than seven, and the
+strip that counts them is under the code
+([ADR 0325](0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
 
 **The code is the file's text at that moment.** It is read when an entry is selected,
 not kept from when the map was read. Where the file changed since, the line over the

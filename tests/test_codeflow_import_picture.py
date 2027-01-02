@@ -159,12 +159,44 @@ def test_only_what_is_linked_is_drawn_and_the_rest_is_counted(deep: bool) -> Non
     assert "aside" not in marked(picture).values()
     left_out = 3 if deep else 4
     link = "way along imports" if deep else "import"
-    said = " ".join(lines[row] for row in picture.notes)
-    assert f"left out: {left_out} others, with no {link} to or from low.py" in said
+    assert picture.hidden == left_out
+    assert (
+        picture.unmarked == f"{left_out} other files, with no {link} to or from low.py"
+    )
     assert any("these import nothing else that is shown" in one for one in lines)
     # What imports it is not drawn, and it is still no place to start.
     assert not any("mid/ 2 ◆" in one for one in lines)
     assert loose_ends(lines) == []
+
+
+def test_all_the_files_of_a_directory_that_is_not_drawn_are_counted() -> None:
+    picture = draw(CHAIN, selected="top.py", only=True)
+    assert set(marked(picture)) == {"top.py", "mid"}
+    assert picture.hidden == 5
+    picture = draw(CHAIN, selected="other.py", only=True)
+    assert set(marked(picture)) == {"other.py", "far.py"}
+    # Both files of ``mid`` are among them.
+    assert picture.hidden == 6
+
+
+def test_a_picture_that_something_else_explains_is_boxes_alone() -> None:
+    whole = ImportMap(Imports(CHAIN, notes=("ruff said so",)))
+    drawn = [
+        draw_imports(
+            whole,
+            boxed(whole),
+            Path("low.py"),
+            width=60,
+            height=0,
+            is_explained=is_explained,
+        ).lines()
+        for is_explained in (True, False)
+    ]
+    explained, bare = drawn
+    first = next(at for at, line in enumerate(explained) if line == bare[0])
+    assert first > 0
+    assert explained[first : first + len(bare)] == bare
+    assert "ruff said so" in explained[-1]
 
 
 def test_a_box_without_links_can_be_shown_alone() -> None:

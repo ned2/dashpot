@@ -6,7 +6,6 @@ the file needs no language server.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -22,8 +21,7 @@ from .picture import Node, Picture
 _NAMES = 40
 # The cells between a name and what it is.
 _BETWEEN = 2
-# The fewest cells that what is said under the list is given.
-_NOTE = 20
+# What the list leaves out of any file, and what can never be gone into from it.
 LEFT_OUT = (
     "what the file imports, values local to a function, what sets or "
     "deletes a property, and what is set other than by a plain assignment"
@@ -69,12 +67,6 @@ def draw_outline(outline: Outline, *, width: int) -> Picture:
     """The names a file defines, each under the class or function that has it."""
     spans: list[Span] = []
 
-    def say(texts: Sequence[str]) -> None:
-        for text in texts:
-            for line in wrapped(shown(text), max(width, _NOTE)):
-                row = spans[-1].row + 1 if spans else 0
-                spans.append(Span(row, 0, line, "note"))
-
     spans.append(Span(0, 0, shown(outline.path.as_posix()), "title"))
     nodes: list[Node] = []
     named = [(2 * _depth(one), shown(one.own_name)) for one in outline.symbols]
@@ -89,18 +81,13 @@ def draw_outline(outline: Outline, *, width: int) -> Picture:
         spans.append(Span(row, indent, name, "name", key, tint_of(symbol)))
         spans.append(Span(row, beside, told, "place", key))
         nodes.append(Node(key, None, None, "", 0, row, indent, cell_len(name)))
-    # A blank row, which the notes come after.
-    spans.append(Span(spans[-1].row + 1, 0, "", "note"))
-    start = spans[-1].row + 1
     if not nodes:
-        say(["this file defines no function, class or value"])
-    say([f"not listed: {LEFT_OUT}", NO_MAP])
-    height = spans[-1].row + 1
+        said = wrapped("this file defines no function, class or value", width)
+        spans += [Span(row, 0, line, "note") for row, line in enumerate(said, 2)]
     return Picture(
         max(one.end for one in spans),
-        in_rows(spans, height),
+        in_rows(spans, spans[-1].row + 1),
         tuple(nodes),
-        range(start, height),
     )
 
 
