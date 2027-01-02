@@ -24,6 +24,7 @@ from ..codeflow.map_notes import MapNotes
 from ..codeflow.model import Symbol
 from ..codeflow.places import shown_path
 from ..core.errors import DashpotError, failure_text, one_line
+from .key_actions import effective_keys_of
 from .map_marks import MarkGroup
 from .map_title import MapTitle, Said
 
@@ -182,6 +183,16 @@ class MapStep(Vertical):
     def _lacking(self) -> Iterable[str]:
         """What a person must know of the map that may not be in view."""
         return ()
+
+    @on(events.Key)
+    def _be_done_with_the_last_key(self, event: events.Key) -> None:
+        """Say no more of the last key as another comes, whatever that one does.
+
+        A key comes through here before the app looks up what it does, so what is said
+        of it then stays. The one that tells all of a message leaves it there.
+        """
+        if self._remark and event.key != effective_keys_of(self.app).key("app.legend"):
+            self.say("")
 
     def give_keys_to(self, widget: Widget) -> None:
         """Have one of this step's widgets take the keys, while this step is shown.

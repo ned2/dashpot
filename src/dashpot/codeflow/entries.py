@@ -498,6 +498,20 @@ def notes_beside(found: FunctionMap, side: Side, listing: Listing = ALL) -> list
 
 
 def _notes_of(found: FunctionMap, side: Side) -> list[str]:
+    unresolved = not_resolved(found) if side == "outgoing" else ()
+    return [*remarks_beside(found, side), *(f"+ {one}" for one in unresolved)]
+
+
+def not_resolved(found: FunctionMap) -> Iterator[str]:
+    """How much of the code of the Focus could not be told what it uses."""
+    if found.unresolved:
+        yield f"{counted(found.unresolved, 'call')} not resolved"
+    if found.unresolved_names:
+        yield f"{counted(found.unresolved_names, 'name')} not resolved"
+
+
+def remarks_beside(found: FunctionMap, side: Side) -> list[str]:
+    """What is said under a side, but for what the filter hides or is not resolved."""
     focus, server = found.focus, found.checked.server
     if side == "outgoing":
         # A class that it only names as a type is not listed, and can be there.
@@ -509,10 +523,6 @@ def _notes_of(found: FunctionMap, side: Side) -> list[str]:
             notes.append(f"+ {calls} outside what is read")
         if found.within:
             notes.append(f"+ {counted(found.within, 'use')} of its own code")
-        if found.unresolved:
-            notes.append(f"+ {counted(found.unresolved, 'call')} not resolved")
-        if found.unresolved_names:
-            notes.append(f"+ {counted(found.unresolved_names, 'name')} not resolved")
         return notes
     notes = []
     if not found.is_found_used:

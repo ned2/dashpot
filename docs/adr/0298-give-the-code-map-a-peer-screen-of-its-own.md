@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-02
-amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md
+amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md, 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
 ---
 
 # Give the Code Map a Peer Screen of its own

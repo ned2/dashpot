@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Generator
 from pathlib import Path
 from typing import override
@@ -10,7 +11,9 @@ import pytest
 from textual.app import App, ComposeResult
 from textual.widgets import Input
 
+from app_harness import await_screen, current
 from code_server import CodeServer
+from dashpot.codeflow.channel import send_place
 from dashpot.codeflow.import_map import ImportMap, Imports
 from dashpot.codeflow.model import CodeMapError
 from dashpot.ui.file_functions import FileFunctionsView
@@ -21,7 +24,7 @@ from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.map_marks import FUNCTION_MARKS, IMPORT_MARKS, MarkGroup
 from dashpot.ui.map_title import Heading, MapTitle, Said
-from helpers import information_text, wait_until
+from helpers import information_text
 from test_ui_code_map import DOUBT, FILES, Reads, Shown, opened
 
 pytestmark = pytest.mark.usefixtures("runtime_directory")
@@ -201,15 +204,7 @@ async def test_what_is_typed_has_room_beside_the_name_and_its_count(width: int) 
 async def informed(shown: Shown) -> str:
     """All that the information screen says, as ``?`` opens it."""
     await shown.pilot.press("question_mark")
-    await wait_until(
-        lambda: (
-            isinstance(shown.app.screen_stack[-1], InformationScreen)
-            and bool(shown.app.screen_stack[-1].query("#information"))
-        )
-    )
-    screen = shown.app.screen_stack[-1]
-    assert isinstance(screen, InformationScreen)
-    return information_text(screen)
+    return information_text(await await_screen(shown.app, InformationScreen))
 
 
 async def closed(shown: Shown, key: str = "question_mark") -> None:
@@ -315,12 +310,71 @@ async def test_what_the_keys_are_set_to_is_what_works_and_what_is_said(
         await shown.press("question_mark")
         assert len(shown.app.screen_stack) == 1
         await shown.pilot.press("f1")
-        await wait_until(lambda: len(shown.app.screen_stack) == 2)
-        screen = shown.app.screen_stack[-1]
-        assert isinstance(screen, InformationScreen)
-        told = information_text(screen)
+        told = information_text(await await_screen(shown.app, InformationScreen))
         assert "k show what the marks mean in the title row, or no more" in told
         await closed(shown, "f1")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key", ["pagedown", "tab", "slash", "down", "l", "z"])
+async def test_any_key_is_done_with_what_was_said_in_every_step(
+    server: CodeServer, reads: Reads, key: str
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+
+        async def look() -> None:
+            shown.step.say(FAILURE, is_failure=True)
+            await shown.rest()
+            assert shown.title.endswith("? has all of it")
+            await shown.press(key)
+            assert shown.step.message is None
+            await shown.press("escape")
+
+        await shown.at(ImportMapView)
+        await look()
+        await shown.choose("app.py")
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        await look()
+        await shown.press("enter")
+        await shown.at(FunctionMapView)
+        await shown.until(lambda: shown.step.message is None)
+        await look()
+
+
+@pytest.mark.asyncio
+async def test_leaving_the_list_is_done_with_what_was_said_too(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c", "tab", "v")
+        assert shown.title.endswith("no line is known for this import")
+        await shown.press("escape")
+        assert shown.step.message is None
+
+
+@pytest.mark.asyncio
+async def test_what_was_said_of_a_step_is_not_said_as_it_is_gone_back_to(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        await shown.press("v")
+        assert "in an editor" in shown.title
+        # Without a key, as from an editor.
+        assert await asyncio.to_thread(send_place, server.root, Path("lib.py"), 1)
+        await shown.at(FunctionMapView)
+        await shown.press("v")
+        assert "in an editor" in shown.title
+        await shown.press("m", "backspace")
+        await shown.at(FunctionMapView)
+        assert "in an editor" not in shown.title
+        await shown.press("backspace")
+        await shown.at(FileFunctionsView)
+        assert "in an editor" not in shown.title
 
 
 # --- The information screen ------------------------------------------------------
@@ -449,6 +503,63 @@ async def test_each_step_has_its_own_and_its_marks_first(
 
 
 @pytest.mark.asyncio
+async def test_it_has_what_an_opened_map_could_not_tell_and_no_raw_control_character(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", 4, size=(200, 48)) as shown:
+        await shown.at(FunctionMapView)
+        await shown.until(lambda: shown.step.message is None)
+        await shown.press("right", "right")
+        await shown.until(lambda: "ty found none here" in shown.text)
+        told = await informed(shown)
+        opened_map = [
+            one.strip() for one in shown.rows if "ty found none here, types" in one
+        ]
+        assert opened_map
+        name = opened_map[-1].partition(" (")[0]
+        assert f"· {name} (" in told
+        assert "ty found none here, types aside" in told
+        await closed(shown)
+
+        await shown.press("slash")
+        shown.step.query_one(Input).insert_text_at_cursor("a\x1b[31m")
+        await shown.rest()
+        await shown.press("enter")
+        told = await informed(shown)
+        assert "has no “a" in told
+        assert "\x1b" not in told
+
+
+@pytest.mark.asyncio
+async def test_a_place_that_is_sent_changes_no_map_under_it(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await informed(shown)
+        with pytest.raises(CodeMapError, match="shows something else over the map"):
+            await asyncio.to_thread(send_place, server.root, Path("lib.py"), 1)
+        await closed(shown)
+        assert shown.step.message is None
+        assert await asyncio.to_thread(send_place, server.root, Path("lib.py"), 1)
+        await shown.at(FunctionMapView)
+
+
+@pytest.mark.asyncio
+async def test_why_there_was_no_function_goes_as_it_is_asked_for_again(
+    server: CodeServer, reads: Reads
+) -> None:
+    server.behave("die")
+    async with opened(server, reads, "app.py", 10) as shown:
+        await shown.until(lambda: bool(shown.step.problem))
+        server.behave("silent")
+        await shown.press("enter")
+        assert "asking" in shown.title
+        assert not shown.step.problem
+        server.behave("")
+
+
+@pytest.mark.asyncio
 async def test_its_key_is_text_where_something_is_typed(
     server: CodeServer, reads: Reads
 ) -> None:
@@ -476,7 +587,7 @@ async def test_it_is_drawn_whole_in_any_theme(
         shown.app.theme = theme
         await shown.at(ImportMapView)
         await informed(shown)
-        screen = shown.app.screen_stack[-1]
+        screen = current(shown.app, InformationScreen)
         held = screen.query_one("#information")
         # It scrolls, and nothing of it is wider than it is.
         assert held.max_scroll_y > 0

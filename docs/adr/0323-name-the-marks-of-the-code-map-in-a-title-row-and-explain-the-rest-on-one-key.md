@@ -64,6 +64,8 @@ imports are guessed, is none of these and is said once, with how to read the map
 
 - `?` on the Code Map no longer opens the dashboard's Legend. It is there on the other
   screens and in the command palette.
+- While the information screen is open, `dashpot map` refuses a place that `--goto` sends,
+  as the dashboard does. The map would change under what was said of it.
 - At 80 columns the key bar has no room for every key beside "Info" and "Quit". It leaves
   out the last ones whole, and the information screen has them.
 - The dashboard's alert lies over the right end of the title row, which keeps clear of

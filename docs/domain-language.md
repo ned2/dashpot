@@ -1194,7 +1194,8 @@ A symbol that a picture of the Code Map draws beside a name or around it, such a
 for a file that nothing on the map imports. It is defined once, with a few words for the
 Title Row and its full meaning
 ([ADR 0323](adr/0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
-_Avoid_: Glyph, which is of a pane's cell and takes its colour from a severity; icon
+The Legend shows those of a Box as Glyphs, with the same meaning.
+_Avoid_: icon; Glyph outside the Legend, as that is of a pane's cell
 
 **Title Row**:
 The row on top of every view of the Code Map: the Worktree's name, and at the other end

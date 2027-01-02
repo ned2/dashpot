@@ -47,6 +47,11 @@ class MarkGroup:
         return tuple(one for one in self.marks if one.words)
 
 
+# What both a function's map and the lists tell apart by colour.
+_COLOURED = (
+    MapMark("class", "a class has this colour", ink="attention"),
+    MapMark("value", "a constant, field or property has this colour", ink="good"),
+)
 IMPORT_MARKS = MarkGroup(
     "the map of imports",
     (
@@ -79,6 +84,7 @@ IMPORT_MARKS = MarkGroup(
             1,
         ),
         MapMark("[ ]", "the selected file or directory"),
+        MapMark("▸", "the selected import, in the list beside the map"),
         MapMark("╌ ┊", "the frame of a loop: these import each other", ink="muted"),
     ),
     (
@@ -115,8 +121,7 @@ FUNCTION_MARKS = MarkGroup(
         ),
         MapMark("[ ]", "the selected function, class or value"),
         MapMark("▸ ▾", "a group of several, closed and open", ink="both"),
-        MapMark("class", "a class has this colour", ink="attention"),
-        MapMark("value", "a constant, field or property has this colour", ink="good"),
+        *_COLOURED,
         MapMark("<module>", "the code of a file in no function or class", ink="muted"),
     ),
     (
@@ -130,8 +135,7 @@ LIST_MARKS = MarkGroup(
     (
         MapMark("[ ]", "the selected one"),
         MapMark("▸ ▾", "a file or the tests, closed and open", ink="both"),
-        MapMark("class", "a class has this colour", ink="attention"),
-        MapMark("value", "a constant, field or property has this colour", ink="good"),
+        *_COLOURED,
     ),
 )
 MARK_GROUPS = (IMPORT_MARKS, FUNCTION_MARKS, LIST_MARKS)

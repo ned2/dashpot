@@ -1,7 +1,7 @@
 """All there is to know of a Code Map, as the parts of its information screen.
 
-The dashboard loads this only as a person asks for it. It loads nothing of the Code
-Map itself, so that it can also say why there is none.
+The dashboard loads this with the first map, or as a person asks why there is none. So
+it loads nothing of the Code Map itself.
 """
 
 from __future__ import annotations

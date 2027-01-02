@@ -20,6 +20,7 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Input
 
+from ..codeflow.canvas import shown
 from ..codeflow.entries import (
     Side,
     leads_on,
@@ -427,6 +428,8 @@ class FunctionMapView(MapStep):
         self._asked += 1
         number = self._asked
         self._wish = wish
+        # Where there was no map to show, this may give one.
+        self._problem = ""
 
         def work() -> None:
             # Another key may have come before this thread did.
@@ -733,17 +736,26 @@ class FunctionMapView(MapStep):
         position = self._position
         if position is None:
             return None
-        notes = notes_of_function(position.found, position.beyond.values())
+        picture = self._view.picture
+        # What is opened in a closed group, or is filtered, is not on the map.
+        drawn = [
+            (node.side, past)
+            for key, past in position.beyond.items()
+            if picture is not None
+            and (node := picture.node(key)) is not None
+            and node.side is not None
+        ]
+        notes = notes_of_function(position.found, drawn)
         hidden, doubts = [], []
         if self._matching:
-            hidden.append(f"what has no “{self._matching}” in its name or path")
+            looked_for = shown(self._matching)
+            hidden.append(f"what has no “{looked_for}” in its name or path")
         if self._is_stale(position):
             doubts.append("files changed since this was read")
-        picture = self._view.picture
         for key, past in position.ahead.items():
             node = picture.node(key) if picture is not None else None
             if isinstance(past, str) and node is not None and node.entry is not None:
-                doubts.append(f"could not read past {node.entry.label}: {past}")
+                doubts.append(shown(f"could not read past {node.entry.label}: {past}"))
         return replace(
             notes,
             left_out=(*hidden, *notes.left_out),

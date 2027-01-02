@@ -943,8 +943,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   or another file that the map leaves out. The list that `c` shows now names the line of
   each import: `Tab` goes to it, and `v` opens the selected import's line in your editor.
   The maps, their code and `--draw` can be read in light and dark themes alike, and a
-  terminal of 80 columns shows the most used keys. This is experimental too. `[keys]` has the new
-  `map.search`, which clashes with another key of that map set to `/`.
+  terminal of 80 columns shows the most used keys. This is experimental too. `[keys]`
+  has the new `map.search`, which clashes with another key of that map set to `/`.
 - Explore the code of a checkout without leaving the dashboard: `3` shows the Code
   Map of the one you started it in, beside the Dashboard and Issues & Pull Requests.
   Nothing of it is read before you first show it, and `r` there reads the map again.

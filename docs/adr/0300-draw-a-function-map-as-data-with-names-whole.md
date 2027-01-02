@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
 ---
 
 # Draw a Function Map as data, with names whole and doubts always shown

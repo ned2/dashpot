@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dashpot.codeflow.changes import Changes, DeletedFile, FileChanges
 from dashpot.codeflow.changes_picture import notes_of
-from dashpot.codeflow.entries import notes_below
+from dashpot.codeflow.entries import Paths, Side, notes_below, notes_further
 from dashpot.codeflow.import_map import ImportMap, Imports
 from dashpot.codeflow.import_picture import draw_imports
 from dashpot.codeflow.map_notes import (
@@ -106,13 +106,39 @@ def test_a_map_that_is_gone_on_to_says_by_name_only_what_is_new_of_it() -> None:
     found = replace(called_by(symbol("one")), unread=(Path("bad.py"),))
     past = replace(found, focus=symbol("past", "b.py", 7), unresolved=2)
 
-    notes = notes_of_function(found, (past, past))
+    notes = notes_of_function(found, (("outgoing", past), ("outgoing", past)))
 
     assert notes.left_out == notes_of_function(found).left_out
     assert notes.in_doubt == (
         "could not be read: bad.py",
         "past (b.py:7): 2 calls not resolved",
     )
+
+
+def test_all_that_is_said_of_an_opened_map_under_the_picture_is_there_by_its_name() -> (
+    None
+):
+    found = told()
+    # As much is unresolved in it as in the first map, which is of other calls.
+    past = replace(found, focus=symbol("past", "b.py", 7))
+    sides: tuple[Side, ...] = ("incoming", "outgoing")
+    paths = Paths.around(found, (past,))
+
+    for side in sides:
+        notes = notes_of_function(found, ((side, past),))
+        held = everything(notes)
+        for line in notes_further(found, ((side, past),), paths):
+            name, _, said = line.partition(": ")
+            assert name == "past (b.py:7)"
+            for one in said.split("; "):
+                assert f"{name}: {one.removeprefix('+ ')}" in held or (
+                    f"{name}: {one}" in held
+                )
+    both = notes_of_function(found, [(side, past) for side in sides])
+    assert "past (b.py:7): 1 call not resolved" in both.in_doubt
+    assert "past (b.py:7): 1 use only possible, listed apart" in both.in_doubt
+    assert "past (b.py:7): + 3 calls outside what is read" in both.notes
+    assert len({*everything(both)}) == len(everything(both))
 
 
 def test_the_notes_of_what_changed_name_every_file() -> None:

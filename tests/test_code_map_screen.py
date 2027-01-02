@@ -203,11 +203,15 @@ async def dashboard(
     find_checkout: Callable[[Path | None], MappedCheckout],
     *,
     size: tuple[int, int] = (120, 34),
+    release: threading.Event | None = None,
     **options: Any,
 ) -> AsyncGenerator[Shown]:
+    """The dashboard, whose one refresh is held until ``release`` is set."""
     snapshot = workspace_snapshot(issue("test/repo#1", "Issue"))
     app = dashboard_app(
-        SequenceCollector(snapshot), find_checkout=find_checkout, **options
+        SequenceCollector(snapshot, snapshot, release=release),
+        find_checkout=find_checkout,
+        **options,
     )
     async with app.run_test(size=size) as pilot:
         await wait_until(lambda: first_load_landed(app))
@@ -385,18 +389,23 @@ async def test_the_status_bar_has_room_for_three_names(
 
 @pytest.mark.asyncio
 async def test_the_alert_covers_nothing_that_the_map_says(finder: Finder) -> None:
-    async with dashboard(finder, size=(80, 24)) as shown:
+    release = threading.Event()
+    release.set()
+    async with dashboard(
+        finder,
+        size=(80, 24),
+        release=release,
+        refresh_seconds=0,
+        refresh_indicator_seconds=0.01,
+    ) as shown:
         await shown.read()
         alert = shown.screen.query_one("#alert", Static)
         assert not alert.display
         before = shown.map.region
-        alert.update("a source is stale " * 10)
-        alert.add_class("-visible")
-        # As the screen does where it has something to say there.
-        shown.app.call_after_refresh(shown.screen._say)
-        await shown.pilot.pause()
-        await shown.rest()
         title = shown.map.step.title
+        release.clear()
+        await shown.app.run_action("refresh")
+        await shown.until(lambda: alert.display and bool(title.heading.covered))
         assert alert.size.width > 0
         assert alert.region.y == title.region.y
         assert shown.map.region == before
@@ -407,12 +416,38 @@ async def test_the_alert_covers_nothing_that_the_map_says(finder: Finder) -> Non
         shown.map.step.say("it broke " * 20, is_failure=True)
         await shown.rest()
         assert title.region.x + 1 + len(shown.head) <= alert.region.x
-        assert shown.head.endswith(" ?")
-        alert.remove_class("-visible")
+        assert shown.head.endswith((" ?", "? has all of it"))
         shown.map.step.say("")
-        shown.screen._say()
-        await shown.rest()
+        release.set()
+        await shown.until(lambda: not alert.display and not title.heading.covered)
         assert "→ [it] imports" in shown.head
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(170, 48), (120, 40), (100, 30), (80, 24)])
+async def test_nothing_that_is_said_or_typed_changes_the_size_of_its_map(
+    finder: Finder, size: tuple[int, int]
+) -> None:
+    async with dashboard(finder, size=size) as shown:
+        await shown.read()
+        held = set[object]()
+        long = "the tool said why " * 30
+        for act in (
+            lambda: None,
+            lambda: shown.press("down", "right"),
+            lambda: shown.press("l"),
+            lambda: shown.press("slash", "a"),
+            lambda: shown.press("escape"),
+            lambda: shown.map.step.say(long, is_failure=True),
+        ):
+            if (done := act()) is not None:
+                await done
+            await shown.rest()
+            title = shown.map.step.title
+            assert title.region.height == 1
+            held.add((title.region, shown.map.step.keys.region))
+        assert shown.head.endswith((" ?", "? has all of it"))
+        assert len(held) == 1
 
 
 @pytest.mark.asyncio

@@ -70,7 +70,7 @@ class MapApp(App[None]):
         self._endings = endings
         self._open_place = open_place
         self._places = OpenPlaces(self)
-        self._listener = PlaceListener(code_map.root, code_map.go_to)
+        self._listener = PlaceListener(code_map.root, self._receive)
         self.effective_keys = effective_keys
         self.set_keymap(dict(effective_keys.overrides))
 
@@ -92,6 +92,12 @@ class MapApp(App[None]):
             # The map itself needs no editor.
             said = f"--goto cannot reach this map: {exc}"
             self.notify(said, severity="warning", markup=False)
+
+    def _receive(self, path: Path, line: int) -> None:
+        """Show a place that was sent, unless it would change under another screen."""
+        if len(self.screen_stack) > 1:
+            raise CodeMapError("it shows something else over the map")
+        self._map.go_to(path, line)
 
     @override
     def exit(

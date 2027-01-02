@@ -14,7 +14,15 @@ from ..core.text import counted
 from .canvas import shown
 from .changes import Changes
 from .changes_picture import how_compared, not_compared, not_listed
-from .entries import git_warned, may_be_missing, not_shown, server_passed_over
+from .entries import (
+    Side,
+    git_warned,
+    may_be_missing,
+    not_resolved,
+    not_shown,
+    remarks_beside,
+    server_passed_over,
+)
 from .import_map import ImportMap
 from .import_picture import not_drawn, tests_left_out
 from .layers import Boxed
@@ -76,34 +84,41 @@ def _doubts(found: ImportMap, boxed: Boxed, own: Collection[Path]) -> Iterator[s
 
 
 def notes_of_function(
-    found: FunctionMap, beyond: Iterable[FunctionMap] = ()
+    found: FunctionMap, beyond: Iterable[tuple[Side, FunctionMap]] = ()
 ) -> MapNotes:
     """What is to be said of a Function Map, and of each map opened ``beyond`` it.
 
-    What is said beside the boxes of one side, such as the calls of libraries, stays
-    there. What could not be resolved is a doubt as well, and so is here too.
+    Each of those is given with the side it was opened on, which is all that is drawn
+    of it. What is said beside the boxes of the first map, such as the calls of
+    libraries, stays there. An opened map has no room for that, so it is here.
     """
     left_out = not_shown(found)
-    in_doubt = [*_not_certain(found)]
+    may_lack = [*may_be_missing(found)]
+    in_doubt = [*not_resolved(found), *may_lack, *_only_possible(found)]
     notes = [*server_passed_over(found), *git_warned(found)]
-    for one in dict.fromkeys(beyond):
+    # What was said of the first map in these words goes for an opened one too. A
+    # count does not, as that is of other calls.
+    told = {*left_out, *may_lack, *notes}
+    for side, one in dict.fromkeys(beyond):
         name = f"{one.focus.name} ({one.focus.place})"
-        for said, more in (
-            (left_out, not_shown(one)),
-            (in_doubt, _not_certain(one)),
-            (notes, (*server_passed_over(one), *git_warned(one))),
+        counts = not_resolved(one) if side == "outgoing" else _only_possible(one)
+        for said, own, alike in (
+            (left_out, (), not_shown(one)),
+            (in_doubt, counts, may_be_missing(one)),
+            (
+                notes,
+                remarks_beside(one, side),
+                (*server_passed_over(one), *git_warned(one)),
+            ),
         ):
-            # What was said of the first map already goes for this one too.
-            said += [f"{name}: {text}" for text in more if text not in said]
+            new = [*own, *(text for text in alike if text not in told)]
+            lines = [f"{name}: {text}" for text in new]
+            # The same function can be opened on both sides.
+            said += [line for line in lines if line not in said]
     return MapNotes(_all_shown(left_out), _all_shown(in_doubt), _all_shown(notes))
 
 
-def _not_certain(found: FunctionMap) -> Iterator[str]:
-    if found.unresolved:
-        yield f"{counted(found.unresolved, 'call')} not resolved"
-    if found.unresolved_names:
-        yield f"{counted(found.unresolved_names, 'name')} not resolved"
-    yield from may_be_missing(found)
+def _only_possible(found: FunctionMap) -> Iterator[str]:
     if unsure := sum(one.kind == "possible" for one in found.incoming):
         yield f"{counted(unsure, 'use')} only possible, listed apart"
 

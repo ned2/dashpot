@@ -1311,7 +1311,7 @@ is one of them once you have shown it.
 | --- | --- |
 | 0 | The map has the place, and reads it. If that fails, the map says so, and stays as it was |
 | 3 | No map is open on the checkout |
-| 2 | Anything else, such as a line in no function, class or value, or a dashboard that has something open over its map. The reason is on standard error |
+| 2 | Anything else, such as a line in no function, class or value, or a map with something else open over it, such as what `?` shows. The reason is on standard error |
 
 To have a key for it in your editor, bind one to a command that:
 

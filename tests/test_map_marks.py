@@ -26,7 +26,11 @@ _UI = Path(map_marks.__file__).parent
 _DRAWN_BY = (
     (
         IMPORT_MARKS,
-        (_CODEFLOW / "import_picture.py", _UI / "layers_view.py"),
+        (
+            _CODEFLOW / "import_picture.py",
+            _UI / "layers_view.py",
+            _UI / "import_list.py",
+        ),
         # The lines of boxes and of imports, and where text is cut or joined.
         " ─│┌┐└┘├┤┬┴┼╭╮╰╯╴╵╶╷" + "·…",
     ),
@@ -42,14 +46,26 @@ _DRAWN_BY = (
     ),
     (
         LIST_MARKS,
-        (_CODEFLOW / "changes_picture.py", _CODEFLOW / "outline.py"),
+        (
+            _CODEFLOW / "changes_picture.py",
+            _CODEFLOW / "outline.py",
+            _UI / "picture_view.py",
+        ),
         "",
     ),
 )
 
 
+# What is no mark where it stands alone: it only parts or joins what is written.
+_PUNCTUATION = set(" \n,./:;()_+>")
+
+
 def symbols_written_in(path: Path) -> set[str]:
-    """Every character beyond ASCII in the text of a module, its docstrings aside."""
+    """Every character in the text of a module that can be a mark.
+
+    That is any beyond ASCII, and others where a text holds no letter or digit, as a
+    sentence can have any of them. Docstrings are left out.
+    """
     tree = ast.parse(path.read_text())
     documented = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
     docstrings = {
@@ -66,8 +82,8 @@ def symbols_written_in(path: Path) -> set[str]:
         and isinstance(node.value, str)
         and id(node) not in docstrings
         for character in node.value
-        if not character.isascii()
-    }
+        if not character.isascii() or not any(map(str.isalnum, node.value))
+    } - _PUNCTUATION
 
 
 @pytest.mark.parametrize(("group", "modules", "lines"), _DRAWN_BY)
@@ -78,8 +94,8 @@ def test_a_picture_draws_no_symbol_that_has_no_meaning(
     explained = {
         character
         for one in group.marks
-        for character in one.symbol
-        if not character.isascii()
+        if not any(map(str.isalnum, one.symbol))
+        for character in one.symbol.replace(" ", "")
     }
     assert drawn - set(lines) == explained
 

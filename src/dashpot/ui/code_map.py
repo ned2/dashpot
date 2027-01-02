@@ -322,6 +322,8 @@ class CodeMapView(Vertical):
             self._steps.pop(0).remove()
 
     def _swap(self, before: MapStep, after: MapStep) -> None:
+        # What was said of it is old by the time it is gone back to.
+        before.say("")
         after.title.head(self._heading)
         after.display = True
         if before.has_focus_within:

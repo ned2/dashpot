@@ -183,6 +183,25 @@ async def test_it_opens_on_what_changed_and_comes_back_to_it_as_it_was(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(170, 48), (120, 40), (100, 30), (80, 24)])
+async def test_nothing_that_is_said_changes_the_size_of_the_list(
+    tmp_path: Path, changes: ChangeReads, reads: Reads, size: tuple[int, int]
+) -> None:
+    async with opened(tmp_path, changes, reads, size=size) as shown:
+        await shown.at(ChangesView)
+        before = shown.step.keys.region
+        assert before.y == 1
+        for key in ("down", "l", "v"):
+            await shown.press(key)
+            assert shown.step.keys.region == before
+        shown.step.say("the tool said why " * 30, is_failure=True)
+        await shown.rest()
+        assert shown.title.endswith((" ?", "? has all of it"))
+        assert shown.step.title.region.height == 1
+        assert shown.step.keys.region == before
+
+
+@pytest.mark.asyncio
 async def test_space_closes_what_holds_the_selection(
     tmp_path: Path, changes: ChangeReads, reads: Reads
 ) -> None:
