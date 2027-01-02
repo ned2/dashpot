@@ -1224,6 +1224,136 @@ outside the checkout counts as the project's where `UV_PROJECT_ENVIRONMENT` name
 where the project is installed in it from its directory. Dashpot cannot tell any other
 from your own, so keep one that you do not trust off `PATH`.
 
+## Draw the imports of a checkout
+
+`dashpot map --draw` draws every import between the Python files of a checkout.
+It is experimental, as all of `dashpot map` is, and may change in any release.
+
+It needs [ruff](https://docs.astral.sh/ruff/) 0.8 or newer on `PATH`, which
+Dashpot does not install:
+
+```sh
+uv tool install ruff
+```
+
+```sh
+dashpot map --draw
+```
+
+Each box is above everything it imports, so what the rest builds on is at the
+bottom. Files that import each other in a loop share a layer. A column holds the
+boxes of one directory. A name that ends in `/` is a closed directory, with how
+many files are in it. Directories are opened at first only as far as the whole
+can still be taken in.
+
+Name a directory to have lines drawn from it to what it imports and what imports
+it:
+
+```sh
+dashpot map src/shop/reports --draw
+```
+
+```text
+imports point down, loops aside · side by side, neither imports the other · ◆ nothing here
+imports it
+
+    ./                 src/shop/
+
+
+    ┌──────────────┐   ┌────────────┐
+    │   tools/ 2 ◆ │   │ ← cli.py ◆ │
+    └──────────────┘   └────────────┘
+                             └────────────────┐
+                                              │
+                       ┌─────────────┐ ┌──────────────┐
+                       │   orders.py │ │   reports/ 3 │
+                       └─────────────┘ └──────────────┘
+                                              │
+                             ┌────────────────┘
+                       ┌───────────┐
+                       │ → rows.py │
+                       └───────────┘
+
+
+these import nothing else here
+
+no imports to or from the rest
+                       ┌───────────────┐
+                       │   __init__.py │
+                       └───────────────┘
+
+left out: 2 test files, and what they import
+where imports start is guessed from where the files are, so an import can be missing or
+lead to the wrong file; only import statements were read
+```
+
+The picture fits the terminal, or 120 columns by 40 rows where the output is none.
+`--size WIDTH HEIGHT` changes that. A checkout with more layers than fit is drawn
+taller.
+
+Tests are left out, and the picture says how many, unless you name a directory
+that holds nothing else. A file is a test by its name, by a `tests` directory
+around it, or by pytest's `testpaths`.
+
+### What the picture can have wrong
+
+A project does not say where its imports start, so Dashpot guesses: in the
+checkout's root, in `src`, in each directory that holds a package or a script,
+and where pytest's `pythonpath` says. Then:
+
+- An import can be missing where a project finds its modules some other way, such
+  as a `PYTHONPATH`, a path set for a type checker, an import hook, or a package
+  that is installed under another name.
+- Where several directories hold a module of the same name, the import is drawn to
+  the one Python would most likely find first, which can be the wrong one. Where
+  that one lacks a part that another has, the import of that part can be missing.
+- A module in a directory without an `__init__.py` can be missing where another
+  directory has a file or package of that directory's name.
+- The checkout's root and `src` count for every file, since a program can be run
+  from either. So a `requests.py` or a `docker/` directory there is taken for what
+  `import requests` or `import docker` means, even if that is a library.
+- A package or a directory of modules, as in `import tools.load`, is also found by
+  the files below the directory that holds it, or that has it in a `src`, since a
+  program may be run from there. Of several with the name, the nearest counts. And a
+  file that mentions `sys.path` may find any module. Such an import is wrong if the
+  program is never run that way, so the picture names what it drew on that ground.
+- Failing that, a package, with its `__init__.py`, that lies beside a
+  `pyproject.toml`, `setup.py` or `setup.cfg`, or in a `src` beside one, is found by
+  every file, since it can be installed. That is wrong if a library of the name is
+  installed instead, so the picture names these too. Where several projects have a
+  package of the name, none is drawn.
+- A loose script anywhere else, in a directory that is no package, is found only
+  by the files beside it, by tests below a `conftest.py` beside it, and by files
+  that mention `sys.path`.
+- Any other import of the name of a script or package in the checkout is taken for a
+  library, and the picture names the file it passed over. So an import is missing
+  where a project keeps its package in a directory such as `lib/` that only its
+  build settings name.
+- Of each of these lists the picture has the first 20, and says how many more there
+  are.
+- A name of the standard library is taken for the standard library, unless a file
+  of that name is where the importing file itself, or pytest for a test, would look first.
+- A relative import is missing in a directory whose name is no Python name, such as
+  `my-tool`.
+- Only import statements are read. A module imported by a name made up as the
+  program runs is not seen.
+
+A file that could not be read or parsed is marked `?` and named under the picture,
+and is never said to import nothing. So is a file that is imported but that Git
+ignores, or of a kind that the Code Map does not read, such as a `.pyi` stub with
+no module beside it. What ruff or Git complains of is shown as well.
+
+ruff is run with settings of Dashpot's own, kept in a temporary directory outside
+the checkout, so the project's ruff settings change nothing
+([ADR 0303](adr/0303-have-ruff-resolve-imports-under-dashpots-own-settings.md)).
+That ruff is always your own, and you are never asked to
+[trust](#trust-a-repository-to-run-its-own-code) the Repository. Where the project
+has a ruff of its own, on `PATH` or in its `.venv`, the picture says that it was
+passed over. A directory that pytest's `pythonpath` names outside the checkout is not
+looked in. Each run of ruff and each Git command has 30 seconds, which `--timeout`
+changes. A large checkout takes several runs, and with tens of thousands of files the
+whole can take a minute.
+
 ## Open Worktrees and copy paths
 
 With the Worktrees table focused, `Enter` opens the selected Worktree and `y`

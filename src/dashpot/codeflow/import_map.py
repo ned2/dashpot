@@ -1,0 +1,48 @@
+"""Which files of a checkout import which, in no one language's terms."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
+from pathlib import Path
+
+# The files each file imports. All are relative to the checkout's root.
+type Files = Mapping[Path, AbstractSet[Path]]
+
+
+@dataclass(frozen=True, slots=True)
+class Imports:
+    """What some files import of each other, and what is not known of that.
+
+    ``files`` has every file that was asked about, even one that imports nothing
+    or could not be read, and no other is imported in it.
+    """
+
+    files: Files
+    # The files that may import more than is said here.
+    unread: frozenset[Path] = frozenset()
+    # Files of the checkout that are imported and were not asked about.
+    unlisted: frozenset[Path] = frozenset()
+    # What a person has to know to read the rest rightly: what the tools that were
+    # asked complained of, and what was guessed.
+    notes: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ImportMap:
+    """Every import between the files of one checkout, and which files are tests."""
+
+    imports: Imports
+    tests: frozenset[Path] = frozenset()
+
+    def shown(self, *, tests: bool) -> Files:
+        """The files to draw, with the tests or without them."""
+        files = self.imports.files
+        if tests:
+            return files
+        return {
+            one: imported - self.tests
+            for one, imported in files.items()
+            if one not in self.tests
+        }

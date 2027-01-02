@@ -1,19 +1,21 @@
-"""Python's files and tests, its language server, and how that is set up."""
+"""Python's files, tests and imports, its language server, and how that is set up."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from pathlib import Path
 from typing import override
 
-from ..language import Language, ServerProgram, Source
+from ..import_map import Imports
+from ..language import ImportReader, Language, ServerProgram, Source
 from .environment import environment_owner
+from .imports import read_imports
 from .source import read_source
 from .tests_setting import configured_tests, is_test_path
 
 
 class Python(Language):
-    """Python, as ty or basedpyright sees it."""
+    """Python, as ty or basedpyright sees it, and its imports as ruff does."""
 
     name = "Python"
     suffixes = (".py",)
@@ -42,6 +44,9 @@ class Python(Language):
         knows_filled_parameters=False,
     )
     servers = (_ty, _basedpyright)
+    import_reader = ImportReader(
+        ("ruff", "analyze", "graph", "--preview"), "uv tool install ruff"
+    )
     document_kind = "python"
     highlighter = "python"
 
@@ -53,6 +58,25 @@ class Python(Language):
     def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
         named = {path for path in files if is_test_path(path)}
         return configured_tests(root, files) | named
+
+    @override
+    def imports(
+        self,
+        root: Path,
+        files: Collection[Path],
+        *,
+        command: Sequence[str],
+        search_path: str,
+        timeout: float,
+    ) -> Imports:
+        return read_imports(
+            root,
+            files,
+            self.tests(root, files),
+            command=command,
+            search_path=search_path,
+            timeout=timeout,
+        )
 
     @override
     def owner_of(
