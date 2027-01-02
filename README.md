@@ -83,6 +83,9 @@ integrate --installed`; see
 
 ## Installation
 
+New to Dashpot? [Get started](docs/getting-started.md) goes from installing it to
+seeing your own Agent Session work on an Issue.
+
 Once the first release is published, install Dashpot in an isolated tool environment:
 
 ```bash
@@ -102,6 +105,8 @@ For a repository with a GitHub `origin`, authenticate `gh`, run `dashpot init`,
 commit `.dashpot/config.json`, then run `dashpot`. For a Project
 without GitHub, create an `issues` directory and use `dashpot init --markdown
 issues`; that source uses the [Local Issue Markdown grammar](conformance/issue/local-markdown.md).
+No Agent Session appears until you run `dashpot integrate <harness>` for the
+[harness](#supported-harnesses) you use.
 
 ### GitHub authentication
 
@@ -1600,6 +1605,8 @@ on agents themselves are in [`AGENTS.md`](AGENTS.md).
 
 These `living` documents carry the detail this README points at:
 
+- [`docs/getting-started.md`](docs/getting-started.md) takes a new user from
+  installing Dashpot to seeing their first Agent Session and its Issue work.
 - [`docs/installation.md`](docs/installation.md) covers installation, support,
   configuration, diagnosis, upgrades, and removal.
 - [`docs/github-rate-limits.md`](docs/github-rate-limits.md) records GitHub's
