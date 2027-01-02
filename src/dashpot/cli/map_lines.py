@@ -22,12 +22,12 @@ _OUTGOING: tuple[tuple[LinkKind, str], ...] = (
     ("mentions", "names"),
 )
 _NOT_SOUGHT: dict[NotSought, str] = {
-    "unnamed": "uses that never write its name, as a framework's or a decorator's",
+    "unnamed": "uses that do not write its name in code, as by a string or a framework",
     "declarations": (
         "imports of it, and lists or statements that only name it, as an export does"
     ),
     "by-shape": "uses through a class that its own fits without naming it as a base",
-    "keywords": "values given or matched by its name where what takes them is unknown",
+    "keywords": "places that give or match a value by its name, and that the server does not list",
     "outside-bases": (
         "uses through a base class that is outside this checkout or could not be told"
     ),
@@ -86,7 +86,7 @@ def _outgoing(found: FunctionMap) -> Iterator[str]:
     if not found.outgoing:
         yield (
             f"{found.checked.server} found nothing that it uses in the rest of "
-            "this checkout"
+            "this checkout, apart from any types"
         )
     for kind, heading in _OUTGOING:
         links = [link for link in found.outgoing if link.kind == kind]

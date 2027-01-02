@@ -45,7 +45,9 @@ def source_files(root: Path, language: Language, timeout: float) -> SourceFiles:
     files: set[Path] = set()
     unread: set[Path] = set()
     for name in filter(None, listed.stdout.split("\0")):
-        readable = _is_readable(root / name)
+        # Git gives a name that is not UTF-8 with this in place of some of it,
+        # by which no file can be opened.
+        readable = False if "\ufffd" in name else _is_readable(root / name)
         if readable is not None:
             (files if readable else unread).add(Path(name))
     said = without_credentials(listed.stderr).splitlines()

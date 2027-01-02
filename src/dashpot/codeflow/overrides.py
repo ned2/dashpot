@@ -55,6 +55,7 @@ def _above(
     while waiting:
         one, is_replaced = waiting.pop(0)
         source = answers.source_of(one)
+        has_unread = has_unread or name_place(one) in source.nameless_bases
         for place in source.bases.get(name_place(one), ()):
             meant = answers.meaning(source, place).symbols
             bases = [base for base in meant if base.kind == "class"]

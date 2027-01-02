@@ -278,8 +278,8 @@ def test_a_propertys_functions_are_one_focus_whose_callees_are_in_order(
 
     assert (found.focus.name, found.focus.kind) == ("Child.size", "property")
     assert callees(found) == [
-        ("helper", "src/lib.py", (20,)),
         ("Child.run", "src/app.py", (20, 24)),
+        ("helper", "src/lib.py", (20,)),
     ]
 
 
@@ -326,7 +326,7 @@ def test_the_command_prints_the_calls_and_says_what_it_did_not_check(
         "1 call that could not be followed\n"
         "\n"
         "Not shown:\n"
-        "  uses that never write its name, as a framework's or a decorator's\n"
+        "  uses that do not write its name in code, as by a string or a framework\n"
         "  imports of it, and lists or statements that only name it, as an export "
         "does\n"
     )
@@ -344,7 +344,7 @@ def test_the_command_says_when_it_finds_nothing_or_less_than_it_might(
 
     lonely, size = capsys.readouterr().out.split("Child.size  ")
     assert "ty found no use of it in this checkout\n" in lonely
-    assert "ty found nothing that it uses in the rest of this checkout\n" in lonely
+    assert "in the rest of this checkout, apart from any types\n" in lonely
     assert "could not be read: src/broken.py\n" in size
     assert "read by (1)\n  Child.run  src/app.py:27\n" in size
 
@@ -492,6 +492,123 @@ def test_a_place_the_server_leaves_out_but_can_explain_is_a_use(
     }
 
 
+@pytest.mark.parametrize(
+    ("line", "by_name", "by_module"),
+    [(1, "calls", "calls"), (5, "calls", "calls"), (9, "reads", "reads")],
+)
+def test_a_use_by_another_name_that_a_package_gives_is_found(
+    checkout: Path, line: int, by_name: str, by_module: str
+) -> None:
+    added(
+        checkout,
+        "src/pkg/_impl.py",
+        "def _load():\n    pass\n\n\nclass _Impl:\n    pass\n\n\n_LIMIT = 3\n",
+    )
+    given = ["_load as load", "_Impl as Impl", "_LIMIT as LIMIT"]
+    added(checkout, "src/pkg/__init__.py", f"from ._impl import {', '.join(given)}\n")
+    added(
+        checkout, "src/again.py", "from pkg import load as l, Impl as i, LIMIT as m\n"
+    )
+    added(
+        checkout,
+        "src/uses.py",
+        "import pkg\nfrom again import i, l, m\nfrom pkg import Impl, LIMIT, load\n\n\n"
+        "def bare():\n    return load(), Impl(), (LIMIT)\n\n\n"
+        "def dotted():\n    return pkg.load(), pkg.Impl(), pkg.LIMIT\n\n\n"
+        "def twice():\n    return l(), i(), (m)\n",
+    )
+
+    assert users(mapped(checkout, "src/pkg/_impl.py", line)) == {
+        "bare": (by_name, (7,)),
+        "dotted": (by_module, (11,)),
+        "twice": (by_name, (15,)),
+    }
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        # What gives a call its arguments runs before it, and so does what it is of.
+        ("one(two(three()), four())", ["three", "two", "four", "one"]),
+        ("Box().first().last()", ["Box", "Box.first", "Box.last"]),
+        ("(Box()\n     .first()\n     .last())", ["Box", "Box.first", "Box.last"]),
+        (
+            "one(\n        two(\n        ),\n        three(),\n    )",
+            ["two", "three", "one"],
+        ),
+        ("held = one; two(); one()", ["two", "one"]),
+    ],
+)
+def test_what_is_called_is_in_the_order_it_runs(
+    checkout: Path, code: str, expected: list[str]
+) -> None:
+    given = "".join(
+        f"def {name}(*given): pass\n" for name in ("one", "two", "three", "four")
+    )
+    box = (
+        "class Box:\n    def first(self) -> 'Box': return self\n"
+        "    def last(self): pass\n"
+    )
+    added(checkout, "src/order.py", f"{given}{box}def run():\n    {code}\n")
+
+    found = around(checkout, "src/order.py", "def run")
+
+    assert [name for name, _, _ in callees(found)] == expected
+
+
+def test_a_class_is_listed_unless_it_is_named_as_a_type_or_in_passing(
+    checkout: Path,
+) -> None:
+    added(
+        checkout,
+        "src/types.py",
+        "from lib import Base\n\n\n"
+        "TABLE = {'a': Base}\n\n\n"
+        "def gives():\n    return Base\n\n\n"
+        "def typed(one: Base, two: list[Base]) -> Base:\n    it: Base = one\n\n\n"
+        "def reaches():\n    return Base.run\n",
+    )
+
+    for line in (4, 8):
+        found = mapped(checkout, "src/types.py", line)
+        assert used(found) == {"Base": ("mentions", (line,))}
+    assert used(mapped(checkout, "src/types.py", 11)) == {}
+    assert used(mapped(checkout, "src/types.py", 15)) == {
+        "Base.run": ("mentions", (16,))
+    }
+
+
+def test_where_something_is_defined_is_no_use_of_it_or_of_another(
+    checkout: Path,
+) -> None:
+    added(
+        checkout,
+        "src/twice.py",
+        "import sys\n\nif sys.argv:\n    LIMIT = 1\nelse:\n    LIMIT = 2\n\n\n"
+        "class Dog:\n    def __init__(self):\n        self.name = 1\n",
+    )
+
+    first, second = (mapped(checkout, "src/twice.py", line) for line in (4, 6))
+    init = mapped(checkout, "src/twice.py", 10)
+
+    for found in (first, second):
+        assert (found.incoming, found.outgoing) == ((), ())
+    assert (init.outgoing, init.within) == ((), 1)
+
+
+def test_a_call_that_gives_a_list_of_names_is_a_use(checkout: Path) -> None:
+    added(
+        checkout,
+        "src/gives.py",
+        "def names(): return []\n\n\n__all__ = names()\n__all__ += ['names']\n"
+        "__all__.extend(['names'])\n",
+    )
+
+    (found,) = mapped(checkout, "src/gives.py", 1).incoming
+
+    assert (found.kind, found.lines, found.other_lines) == ("calls", (4,), ())
+
+
 def test_a_name_from_what_is_not_installed_may_be_any(checkout: Path) -> None:
     added(
         checkout,
@@ -588,7 +705,7 @@ def test_a_field_shows_what_reads_and_sets_it(
     assert main(["map", f"{checkout}/src/shop.py:6", "--print"]) == 0
     printed = capsys.readouterr().out
     assert printed.startswith("Shop.rate  src/shop.py:6\n\nread by (1)\n")
-    assert "  values given or matched by its name where what takes them" in printed
+    assert "  places that give or match a value by its name" in printed
 
 
 def test_one_server_can_be_asked_about_one_symbol_after_another(
@@ -746,6 +863,20 @@ def test_a_base_that_cannot_be_read_is_told_of(
     assert "  uses through a base class that is outside this checkout" in printed
 
 
+@pytest.mark.parametrize("bases", ["made()", "*MADE", "Base, made()"])
+def test_a_base_that_has_no_name_is_told_of(checkout: Path, bases: str) -> None:
+    added(
+        checkout,
+        "src/made.py",
+        "from lib import Base\n\nMADE = (Base,)\n\n\ndef made(): return Base\n\n\n"
+        f"class Kind({bases}):\n    def run(self): pass\n",
+    )
+
+    found = mapped(checkout, "src/made.py", 10)
+
+    assert "outside-bases" in found.checked.not_sought
+
+
 def test_a_server_that_knows_no_subclasses_says_so(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -847,8 +978,8 @@ def test_the_json_document_holds_the_whole_map(
         "inTests": False,
     }
     assert [(one["kind"], one["symbol"]["name"]) for one in document["outgoing"]] == [
-        ("calls", "helper"),
         ("mentions", "passed"),
+        ("calls", "helper"),
     ]
     assert document["notListed"] == {
         "outsideCalls": 2,
@@ -983,6 +1114,13 @@ def test_zeros_before_a_line_number_do_not_make_it_too_long(
     assert main(["map", f"{checkout}/src/lib.py:{'0' * 30}6", "--print"]) == 0
 
     assert capsys.readouterr().out.startswith("helper  src/lib.py:6")
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="its names are all UTF-8")
+def test_a_file_whose_name_is_not_utf_8_is_named(checkout: Path) -> None:
+    (checkout / os.fsdecode(b"src/odd\xff.py")).write_text("")
+
+    assert mapped(checkout, "src/lib.py", 14).unread == (Path("src/odd\ufffd.py"),)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")

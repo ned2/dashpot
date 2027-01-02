@@ -6,11 +6,11 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Self
 
-from ..core.pydantic import PublishedModel
+from ..core.pydantic import ObservationModel
 from .model import FunctionMap, Link, LinkKind, NotSought, Symbol, SymbolKind
 
 
-class SymbolDocument(PublishedModel):
+class SymbolDocument(ObservationModel):
     """One Symbol. Its path is relative to the checkout, and its lines are 1-based."""
 
     name: str
@@ -36,7 +36,7 @@ class SymbolDocument(PublishedModel):
         )
 
 
-class LinkDocument(PublishedModel):
+class LinkDocument(ObservationModel):
     """One Link, by the Symbol at its other end."""
 
     kind: LinkKind
@@ -58,7 +58,7 @@ class LinkDocument(PublishedModel):
         )
 
 
-class CheckedDocument(PublishedModel):
+class CheckedDocument(ObservationModel):
     """What was looked for, what was not, and what got in the way."""
 
     server: str
@@ -69,7 +69,7 @@ class CheckedDocument(PublishedModel):
     unread_files: tuple[str, ...]
 
 
-class NotListedDocument(PublishedModel):
+class NotListedDocument(ObservationModel):
     """How many uses the Focus makes that no outgoing Link tells of."""
 
     # Calls of libraries, or of files that are not read.
@@ -81,7 +81,7 @@ class NotListedDocument(PublishedModel):
     unresolved_names: int
 
 
-class FunctionMapDocument(PublishedModel):
+class FunctionMapDocument(ObservationModel):
     """One Function Map."""
 
     focus: SymbolDocument

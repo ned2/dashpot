@@ -37,21 +37,26 @@ class Source:
     # The same for each call of something that has no name, as in ``a()()``, by
     # where what is called ends.
     nameless: Mapping[Place, Symbol]
+    # Where each call of a name ends. What is called inside another call ends
+    # first, as it runs first.
+    call_ends: Mapping[Place, Place] = field(default_factory=dict)
     # The functions that together are one symbol, as a property's or the
     # overloads of one function are, by where the first one's name is.
     joined: Mapping[Place, tuple[Symbol, ...]] = field(default_factory=dict)
     # Each name that is read or set and not called, with the innermost symbol it
     # is written in. A name that is only ever a function's own is left out.
     named: Mapping[Place, Symbol] = field(default_factory=dict)
-    # Those of them that are the whole of an argument or of a default.
-    passed: frozenset[Place] = _NO_PLACES
+    # Names of types in an annotation, and those that are only there to reach
+    # something of what they name, as ``a`` is in ``a.b``.
+    in_passing: frozenset[Place] = _NO_PLACES
     # Where a name is given a value or deleted, one in ``Point(x=1)`` included.
     stored: frozenset[Place] = _NO_PLACES
     # Every place of each name, called ones included: bare, and after a dot.
     bare: Mapping[str, frozenset[Place]] = field(default_factory=dict)
     dotted: Mapping[str, frozenset[Place]] = field(default_factory=dict)
-    # What the file calls each thing it imports by another name than its own.
-    renamed: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    # Each thing the file imports by another name than its own: where its own
+    # name is in the import, and the other.
+    renamed: Mapping[str, tuple[tuple[Place, str], ...]] = field(default_factory=dict)
     # Code that only says where names come from or are given out, which is no use
     # of them, and in it each name that an import gives.
     declaring: tuple[Span, ...] = ()
@@ -65,6 +70,8 @@ class Source:
     decorated: Mapping[Place, tuple[str, ...]] = field(default_factory=dict)
     # Where a class names each of its bases, in order, by where its name is.
     bases: Mapping[Place, tuple[Place, ...]] = field(default_factory=dict)
+    # Classes that also build on what has no name there, as what a call gives.
+    nameless_bases: frozenset[Place] = _NO_PLACES
     # Names that their class keeps to itself, so that nothing replaces them.
     private: frozenset[Place] = _NO_PLACES
     # Those the code itself says replace a base class's.

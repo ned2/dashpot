@@ -17,9 +17,11 @@ and deletes it, would be misled by exactly these
 ## Decision
 
 **Every place that has the name is asked about.** Dashpot searches the text of
-each file of the checkout for the Focus's name, and for the names that imports
-give it. It parses the files that have one, and asks the server what the name
-stands for at each place that the server did not list. There are three answers:
+each file of the checkout for the Focus's name. Where an import gives it another
+name, every file is searched for that one too, since a package can export it so. It
+parses the files that have one, and asks the server what the name stands for at
+each place that could be a use and that the server did not list. A method or field
+is looked for only after a dot. There are three answers:
 
 - It is the Focus. That is a use like any other.
 - It is something else, in the checkout or outside it. That is nothing.
@@ -50,8 +52,9 @@ and names is given.
 
 - A Focus with a common name costs a question for each place that has it.
 - Code with few annotations has many Possible Uses, and most are of something else.
-- A use that never writes the name is still not found, as by `getattr`, a framework
-  or a keyword argument of an untyped call. Each Function Map says so.
+- A use that never writes the name is still not found, as by a framework,
+  by a string, or
+  by some keyword arguments and patterns. Each Function Map says so.
 - A call through a `Protocol` is a use of the Protocol's method. A class can fit one
   without naming it, and its own method then shows no such use, which its Function
   Map says too.

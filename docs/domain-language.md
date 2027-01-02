@@ -1113,7 +1113,7 @@ _Avoid_: unused or dead code for a Focus with no known use
 **Link**:
 One Symbol's use of another: it calls it, sets it, reads it, or makes a Mention of
 it. Two Symbols have at most one Link each way, of the first of these kinds that
-applies.
+applies. Where all that is known is a Possible Use, the Link is a possible one.
 _Avoid_: edge, dependency
 
 **Mention**:

@@ -128,6 +128,10 @@ def _incoming(
             continue
         if is_in(source.declaring, place) or (file == focus.path and place in own):
             continue
+        defined = source.defined_at(place)
+        if defined not in (None, focus) and name_place(defined) == place:
+            # Another definition by the same name, as in the other branch of an if.
+            continue
         is_possible = (file, place) in left_out.possible
         kind = "possible" if is_possible else _kind(source, place, focus)
         used[source.user_at(place)][kind].add(place[0])
@@ -181,7 +185,9 @@ class _Outgoing:
     focus: Symbol
     source: Source
     used: dict[Symbol, dict[LinkKind, set[int]]] = field(default_factory=dict)
-    first: dict[Symbol, Place] = field(default_factory=dict)
+    # Where each is first used in each way. A call counts where it ends, since
+    # what is called to give it its arguments runs before it.
+    first: dict[tuple[Symbol, LinkKind], Place] = field(default_factory=dict)
     outside: int = 0
     within: int = 0
     unresolved: int = 0
@@ -203,9 +209,9 @@ class _Outgoing:
             self._use(place, targets)
 
     def links(self) -> Iterator[Link]:
-        """What it uses, in the order it first does."""
-        for target in sorted(self.used, key=self.first.__getitem__):
-            yield _link(self.focus, target, self.used[target])
+        """What it uses, in the order it first does what each link says."""
+        links = [_link(self.focus, one, lines) for one, lines in self.used.items()]
+        yield from sorted(links, key=lambda one: self.first[one.target, one.kind])
 
     def _call(self, place: Place, meaning: Meaning) -> None:
         self.outside += meaning.is_outside
@@ -215,21 +221,26 @@ class _Outgoing:
         self._use(place, meaning.symbols)
 
     def _use(self, place: Place, targets: Iterable[Symbol]) -> None:
-        others = [one for one in targets if name_place(one) != place]
-        listed = [one for one in others if not self._is_within(one, place)]
-        self.within += len(listed) < len(others)
+        found = list(targets)
+        if any(name_place(one) == place for one in found):
+            # This is where it is defined. Only a field is, inside other code.
+            self.within += self.focus not in found
+            return
+        listed = [one for one in found if not self._is_within(one, place)]
+        self.within += len(listed) < len(found)
         for target in listed:
             kind = _kind(self.source, place, target)
             lines = self.used.setdefault(target, {})
             lines.setdefault(kind, set()).add(place[0])
-            self.first[target] = min(place, self.first.get(target, place))
+            at = self.source.call_ends.get(place, place) if kind == "calls" else place
+            self.first[target, kind] = min(at, self.first.get((target, kind), at))
 
     def _is_listed(self, target: Symbol, place: Place) -> bool:
-        """Whether naming a symbol is told of: a class only where it is passed on.
+        """Whether naming a symbol is told of, as a class named in passing is not.
 
         Most names of classes are of types, and would hide what the code does.
         """
-        return target.kind != "class" or place in self.source.passed
+        return target.kind != "class" or place not in self.source.in_passing
 
     def _is_within(self, target: Symbol, place: Place) -> bool:
         """Whether what the code uses is its own.

@@ -869,7 +869,9 @@ install:
 uv tool install ty
 ```
 
-Name a file and any line of the function, class or value:
+Name a file and any line of the function, class or value. A field that only
+methods set, as `self.size = 1` does, cannot be asked for, since its line is the
+method's:
 
 ```sh
 dashpot map src/app.py:42 --print
@@ -895,7 +897,7 @@ reads (1)
 1 call that could not be followed
 
 Not shown:
-  uses that never write its name, as a framework's or a decorator's
+  uses that do not write its name in code, as by a string or a framework
   imports of it, and lists or statements that only name it, as an export does
 ```
 
@@ -904,9 +906,16 @@ What uses it is listed by what is done with it: `called by`; `set by` and
 function or class is passed along, kept or used as a type without being called.
 Each user is listed once, under the first of these that it does. Its line
 numbers are where it does that, and any after `also` are where it uses it in
-another way. What the function uses is listed the same way, by where each is
-defined and in the order they are first used. A class that it only names as a
-type is left out there.
+another way.
+
+What the function uses is listed the same way, by where each is defined and in the
+order they are first called, set, read or named. What gives a call its arguments
+is called first, so `save(load())` lists `load` before `save`. The order is that of
+the code as it is written: it does not say which branch is taken, how often a loop
+runs, that a comprehension reads what it goes through first, or that a decorator
+is applied after what it decorates is made. A class that is only named as a type,
+or to reach something in it, is left out. So are fields given a value by keyword,
+as in `Point(x=1)`.
 
 A language server says nothing of a use where it does not know the type, as in
 `order.load()` for an `order` without an annotation, or where it takes the code
@@ -927,8 +936,12 @@ unused depends on the rest of what is printed:
 - files that could not be read, and what Git or ty said was wrong; and
 - what is `Not shown`. In Python, an import line, `__all__`, and a `global` or
   `nonlocal` statement name it and are not counted, so a function that is only
-  exported again has no use here. A use that never writes the name, as by
-  `getattr` or a framework, cannot be found.
+  exported again has no use here. Nor is a line that puts something else in a
+  function's place, as `module.save = fake` does. A use that only has the name in
+  a string, as `getattr` can, or not at all, as a framework's, cannot be found.
+
+Only `.py` files are searched, and so not a script without that ending. A subclass
+is left out of `overridden by` where ty cannot tell what it builds on.
 
 A call in a decorator, a default value, an annotation or a class's list of bases
 counts for the code around the function or class, which is shown as `<module>` at

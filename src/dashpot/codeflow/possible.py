@@ -7,7 +7,7 @@ name is asked about by itself.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -29,31 +29,58 @@ class LeftOut:
 def find_left_out(
     answers: Answers, focus: Symbol, listed: Collection[tuple[Path, Place]]
 ) -> LeftOut:
-    """Ask about every place with a symbol's name that is not listed already."""
+    """Ask about every place with a name of a symbol's that is not listed already.
+
+    An import can give a symbol another name, which any file may then use.
+    """
     found = LeftOut()
-    own = {name_place(one) for one in answers.source_of(focus).parts(focus)}
-    for source in answers.naming(focus.own_name):
-        path = source.module.path
-        for place in _written(source, focus, answers):
-            if (path, place) in listed or (path == focus.path and place in own):
-                continue
-            meaning = answers.meaning(source, place)
-            if focus in meaning.symbols:
-                found.uses.add((path, place))
-            elif not meaning.is_known:
-                found.possible.add((path, place))
+    source = answers.source_of(focus)
+    own = {(focus.path, name_place(one)) for one in source.parts(focus)}
+    # What is of a class is only reached through it, and has no other name.
+    is_member = source.class_of(focus) is not None
+    names, waiting = {focus.own_name}, [focus.own_name]
+    while waiting:
+        name = waiting.pop()
+        for file in answers.naming(name):
+            if not is_member:
+                others = _other_names(answers, file, focus, name) - names
+                names |= others
+                waiting += sorted(others)
+            for place in _written(file, name, focus, is_member=is_member):
+                at = file.module.path, place
+                if at in listed or at in own:
+                    continue
+                meaning = answers.meaning(file, place)
+                if focus in meaning.symbols:
+                    found.uses.add(at)
+                elif not meaning.is_known:
+                    found.possible.add(at)
     return found
 
 
-def _written(source: Source, focus: Symbol, answers: Answers) -> Iterator[Place]:
-    """Each place of a file that writes a symbol's name where it could be a use."""
-    name = focus.own_name
-    places = set(source.dotted.get(name, ()))
-    if answers.source_of(focus).class_of(focus) is None:
-        for one in {name, *source.renamed.get(name, ())}:
-            places |= source.bare.get(one, frozenset())
-    for place in sorted(places):
-        # Setting a name is a use of what is there only where that is a value.
-        is_other = place in source.stored and not focus.is_value
-        if not is_other and not is_in(source.declaring, place):
-            yield place
+def _other_names(
+    answers: Answers, source: Source, focus: Symbol, name: str
+) -> set[str]:
+    """What a file's imports call a symbol, or what may be it, by another name."""
+    found: set[str] = set()
+    for place, other in source.renamed.get(name, ()):
+        meaning = answers.meaning(source, place)
+        if focus in meaning.symbols or not meaning.is_known:
+            found.add(other)
+    return found
+
+
+def _written(
+    source: Source, name: str, focus: Symbol, *, is_member: bool
+) -> list[Place]:
+    """Each place of a file that writes a name where it could be a use."""
+    places = source.dotted.get(name, frozenset())
+    if not is_member:
+        places |= source.bare.get(name, frozenset())
+    return [
+        place
+        for place in sorted(places)
+        # Giving a name a value is a use of what is there only if that is a value.
+        if (focus.is_value or place not in source.stored)
+        and not is_in(source.declaring, place)
+    ]

@@ -22,13 +22,14 @@ SymbolKind = Literal[
 LinkKind = Literal["calls", "writes", "reads", "mentions", "possible"]
 
 # What a Function Map does not show, and so cannot say there is none of:
-# - ``unnamed``: a use that never writes the name, as by a framework.
+# - ``unnamed``: a use that does not write the name in code, as by a framework or
+#   by a string that holds it.
 # - ``declarations``: an import, a list of exported names, or a statement that
 #   only says which variable a name is. Each names the Focus and uses it nowhere.
 # - ``by-shape``: a use through a class that the Focus's own class fits without
 #   naming it as one it builds on. It is a use of that class's own.
-# - ``keywords``: a field given or matched by name, as in ``make(size=1)``, where
-#   what is called is not known.
+# - ``keywords``: a field given or matched by name, as in ``make(size=1)``, that
+#   the server does not list.
 # - ``outside-bases``: a use through a class outside the checkout that the Focus's
 #   own class builds on, which may have one of the same name.
 # - ``overriding``: what in subclasses replaces the Focus, which this server cannot tell.
@@ -114,7 +115,8 @@ class FunctionMap:
     checked: Checked
     # Those outside tests first, then by file and line.
     incoming: tuple[Link, ...] = ()
-    # In the order the Focus first uses them. None is ``possible``.
+    # In the order the Focus first does what each says, where what gives a call its
+    # arguments comes before it. None is ``possible``.
     outgoing: tuple[Link, ...] = ()
     # What decorates the Focus, as written, on one line each.
     decorators: tuple[str, ...] = ()

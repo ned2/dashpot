@@ -68,6 +68,7 @@ class LanguageServer:
         self._answers: queue.Queue[dict[str, object] | None] = queue.Queue()
         self._outbox: queue.Queue[bytes | None] = queue.Queue()
         self._complaints: list[str] = []
+        self._opened: set[Path] = set()
         # Whether it can say which classes build on one.
         self.knows_subclasses = False
         self._asked = 0
@@ -109,7 +110,13 @@ class LanguageServer:
         self.stop()
 
     def open(self, path: Path, document_kind: str, text: str) -> None:
-        """Show the server a file, which it may need before it answers about it."""
+        """Show the server a file, which it may need before it answers about it.
+
+        A file that it has been shown is open until the server stops.
+        """
+        if path in self._opened:
+            return
+        self._opened.add(path)
         document = {
             "uri": path.as_uri(),
             "languageId": document_kind,

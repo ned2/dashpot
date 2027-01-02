@@ -10,13 +10,13 @@ from collections.abc import Collection, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from ..language import Place, Source, Span, is_in
+from ..language import Place, Source, Span, is_in, name_place
 from ..model import MODULE, CodeMapError, Symbol, SymbolKind
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-# What gives a value to what stands before it, or after ``as``.
 # Syntax that says where it is.
 type _Placed = ast.stmt | ast.expr | ast.alias
+# What gives a value to what stands before it, or after ``as``.
 type _Setting = (
     ast.Assign
     | ast.AnnAssign
@@ -64,8 +64,8 @@ class _Scope:
     # The last symbol each name was defined as, and whether the next function of
     # that name is one more overload of it.
     latest: dict[str, tuple[Symbol, bool]] = field(default_factory=dict)
-    # Names a function gives a value itself, those it takes from elsewhere with
-    # ``global``, an import or a definition, and whether either is so.
+    # Names a function gives a value itself, and those that ``global``, an import
+    # or a definition gives a meaning beyond it.
     own: set[str] = field(default_factory=set)
     shared: set[str] = field(default_factory=set)
 
@@ -119,11 +119,14 @@ class _Found:
     nameless: dict[Place, Place | None] = field(default_factory=dict)
     # Each name that is not called, with what it is part of; a bare one's text.
     named: dict[Place, tuple[_Within, str | None]] = field(default_factory=dict)
-    passed: set[Place] = field(default_factory=set)
+    call_ends: dict[Place, Place] = field(default_factory=dict)
+    in_passing: set[Place] = field(default_factory=set)
     stored: set[Place] = field(default_factory=set)
     bare: dict[str, set[Place]] = field(default_factory=lambda: defaultdict(set))
     dotted: dict[str, set[Place]] = field(default_factory=lambda: defaultdict(set))
-    renamed: dict[str, set[str]] = field(default_factory=lambda: defaultdict(set))
+    renamed: dict[str, list[tuple[Place, str]]] = field(
+        default_factory=lambda: defaultdict(list)
+    )
     declaring: list[Span] = field(default_factory=list)
     imported: list[Span] = field(default_factory=list)
     # Where the name of the class whose body has each method and field is.
@@ -136,6 +139,7 @@ class _Found:
     statements: dict[Place, Span] = field(default_factory=dict)
     decorated: dict[Place, tuple[str, ...]] = field(default_factory=dict)
     bases: dict[Place, tuple[Place, ...]] = field(default_factory=dict)
+    nameless_bases: set[Place] = field(default_factory=set)
     private: set[Place] = field(default_factory=set)
     claims_override: set[Place] = field(default_factory=set)
     used_unseen: dict[Place, str] = field(default_factory=dict)
@@ -177,15 +181,13 @@ class _Found:
             MODULE, "module", self.path, 1, len(self.lines), 1, 0, self.in_tests
         )
         wholes: dict[Place | None, Symbol] = {
-            (one.name_line, one.column): one for one in self.symbols
+            name_place(one): one for one in self.symbols
         }
         wholes[None] = module
         return Source(
             lines=self.lines,
             module=module,
-            symbols=tuple(
-                sorted(self.symbols, key=lambda one: (one.name_line, one.column))
-            ),
+            symbols=tuple(sorted(self.symbols, key=name_place)),
             called={place: wholes[by] for place, by in self.called.items()},
             nameless={place: wholes[by] for place, by in self.nameless.items()},
             joined=self.joined,
@@ -196,17 +198,19 @@ class _Found:
                 and not (bare is not None and within.runs.keeps(bare))
                 and not is_in(self.declaring, place)
             },
-            passed=frozenset(self.passed),
+            call_ends=self.call_ends,
+            in_passing=frozenset(self.in_passing),
             stored=frozenset(self.stored),
             bare=_frozen(self.bare),
             dotted=_frozen(self.dotted),
-            renamed=_frozen(self.renamed),
+            renamed={name: tuple(given) for name, given in self.renamed.items()},
             declaring=tuple(self.declaring),
             imported=tuple(self.imported),
             set_on_self=set_on_self,
             statements=self.statements,
             decorated=self.decorated,
             bases=self.bases,
+            nameless_bases=frozenset(self.nameless_bases),
             private=frozenset(self.private),
             claims_override=frozenset(self.claims_override),
             used_unseen=self.used_unseen,
@@ -217,12 +221,13 @@ class _Found:
         scope = within.runs
         match node:
             case ast.Call():
-                self._call(node.func, scope)
-                self._pass(node.args)
-                self._pass(one.value for one in node.keywords)
-            case ast.arguments():
-                self._pass(one for one in node.defaults)
-                self._pass(one for one in node.kw_defaults if one is not None)
+                self._call(node, scope)
+                if _gives_out(node.func):
+                    self._give_out(node)
+            case ast.arg() if node.annotation is not None:
+                self._annotate(node.annotation)
+            case ast.TypeVar() if node.bound is not None:
+                self._annotate(node.bound)
             case ast.keyword(arg=str()):
                 # ``Point(x=1)`` gives a field its value.
                 self.stored.add(self._place(node.lineno, node.col_offset))
@@ -236,6 +241,8 @@ class _Found:
                         scope.own.add(node.id)
             case ast.Attribute():
                 place = self._attribute_place(node)
+                if (reached := self._name_place(node.value)) is not None:
+                    self.in_passing.add(reached)
                 self.dotted[node.attr].add(place)
                 self.named[place] = within, None
                 if not isinstance(node.ctx, ast.Load):
@@ -259,26 +266,26 @@ class _Found:
             case _:
                 pass
 
-    def _pass(self, values: Iterator[ast.expr] | list[ast.expr]) -> None:
-        """Note each name that is the whole of a value given along."""
-        for value in values:
-            inner = value.value if isinstance(value, ast.Starred) else value
-            if (place := self._name_place(inner)) is not None:
-                self.passed.add(place)
-
     def _import(self, node: ast.Import | ast.ImportFrom, scope: _Scope) -> None:
         self.declaring.append(self._span(node, node))
         for one in node.names:
             self.imported.append(self._span(one, one))
             scope.shared.add(one.asname or one.name.partition(".")[0])
             if isinstance(node, ast.ImportFrom) and one.asname is not None:
-                self.renamed[one.name].add(one.asname)
+                place = self._place(one.lineno, one.col_offset)
+                self.renamed[one.name].append((place, one.asname))
 
     def _set(self, node: _Setting, scope: _Scope) -> None:
         """Add the constants and fields that one statement sets."""
         targets, end = _set_by(node)
         if not targets:
             return
+        if isinstance(node, ast.AnnAssign):
+            self._annotate(node.annotation)
+        elif isinstance(node, ast.TypeAlias):
+            self._annotate(node.value)
+        if any(_gives_out(one) for one in targets):
+            self._give_out(node)
         is_plain = isinstance(node, ast.Assign | ast.AnnAssign | ast.TypeAlias)
         first = node.context_expr if isinstance(node, ast.withitem) else targets[0]
         span = self._span(node if is_plain else first, end)
@@ -286,9 +293,6 @@ class _Found:
             if isinstance(target, ast.Name):
                 if not is_plain or scope.is_function:
                     continue
-                if scope.kind == "module" and target.id == "__all__":
-                    # It gives names out, which is no use of them.
-                    self.declaring.append(span)
                 kind: SymbolKind = "constant" if scope.kind == "module" else "field"
                 place = self._place(target.lineno, target.col_offset)
                 self._value(scope.prefix + target.id, kind, place, span)
@@ -311,7 +315,7 @@ class _Found:
         members = {
             (self.owners[place], one.own_name): one
             for one in reversed(self.symbols)
-            if (place := (one.name_line, one.column)) in self.owners
+            if (place := name_place(one)) in self.owners
         }
         found: dict[Place, Symbol] = {}
         for owner, target, span in self.set_on_self:
@@ -338,7 +342,7 @@ class _Found:
 
     def _note_name(self, symbol: Symbol) -> None:
         """Keep what Python makes of a name that starts with two underscores."""
-        name, place = symbol.own_name, (symbol.name_line, symbol.column)
+        name, place = symbol.own_name, name_place(symbol)
         if name.startswith("__") and name.endswith("__"):
             use = "read" if symbol.is_value else "call"
             self.used_unseen[place] = f"Python itself may {use} it"
@@ -353,7 +357,7 @@ class _Found:
         elif scope.kind == "class":
             kind = "property" if _is_property(node) else "method"
         symbol = self._symbol(scope.prefix + node.name, kind, node)
-        place = symbol.name_line, symbol.column
+        place = name_place(symbol)
         self._note_name(symbol)
         written = [ast.unparse(one) for one in node.decorator_list]
         self.decorated[place] = tuple(f"@{one}" for one in written)
@@ -377,14 +381,16 @@ class _Found:
         else:
             self.symbols.append(symbol)
         scope.latest[node.name] = symbol, _is_overload(node)
-        inner = _Scope(
-            kind, f"{symbol.name}.", (symbol.name_line, symbol.column), scope
-        )
+        inner = _Scope(kind, f"{symbol.name}.", name_place(symbol), scope)
         if isinstance(node, ast.ClassDef):
             named = (_without_brackets(one) for one in node.bases)
-            places = (self._name_place(one) for one in named)
+            places = [self._name_place(one) for one in named]
             self.bases[place] = tuple(filter(None, places))
+            if None in places:
+                self.nameless_bases.add(place)
             return inner
+        if node.returns is not None:
+            self._annotate(node.returns)
         taken = [*node.args.posonlyargs, *node.args.args]
         if scope.kind == "class" and taken and "staticmethod" not in written:
             inner.receiver = taken[0].arg
@@ -394,12 +400,30 @@ class _Found:
         }
         return inner
 
-    def _call(self, called: ast.expr, scope: _Scope) -> None:
+    def _annotate(self, annotation: ast.expr) -> None:
+        """Note each name in an annotation."""
+        places = (
+            self._name_place(one)
+            for one in ast.walk(annotation)
+            if isinstance(one, ast.expr)
+        )
+        self.in_passing.update(filter(None, places))
+
+    def _give_out(self, node: ast.AST) -> None:
+        """Note the strings that ``__all__`` lists, which are no use of a name."""
+        self.declaring += [
+            self._span(one, one)
+            for one in ast.walk(node)
+            if isinstance(one, ast.Constant) and isinstance(one.value, str)
+        ]
+
+    def _call(self, node: ast.Call, scope: _Scope) -> None:
         # ``Stack[int]()`` calls ``Stack``.
-        called = _without_brackets(called)
+        called = _without_brackets(node.func)
         place = self._name_place(called)
         if place is not None:
             self.called[place] = scope.place
+            self.call_ends[place] = self._span(node, node)[1]
             return
         line = called.end_lineno or called.lineno
         end = self._column(line, called.end_col_offset or 0)
@@ -424,7 +448,7 @@ class _Found:
 
     def _join(self, whole: Symbol, part: Symbol) -> Symbol:
         """Make one more function part of a symbol, which then reaches to its end."""
-        place = whole.name_line, whole.column
+        place = name_place(whole)
         longer = replace(whole, last_line=part.last_line)
         self.joined[place] = (*self.joined.get(place, (whole,)), part)
         self.symbols[self.symbols.index(whole)] = longer
@@ -475,6 +499,12 @@ def _is_overload(node: _Function | ast.ClassDef) -> bool:
 def _names_part_of(decorator: ast.expr, name: str) -> bool:
     """Whether a decorator is an attribute of what its function is a part of."""
     return ast.unparse(decorator) in {f"{name}.{one}" for one in _ADDS_TO}
+
+
+def _gives_out(node: ast.expr) -> bool:
+    """Whether it is ``__all__``, or something of it, as ``__all__.extend`` is."""
+    inner = node.value if isinstance(node, ast.Attribute) else node
+    return isinstance(inner, ast.Name) and inner.id == "__all__"
 
 
 def _without_brackets(node: ast.expr) -> ast.expr:
