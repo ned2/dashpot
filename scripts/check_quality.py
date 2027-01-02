@@ -7,8 +7,9 @@ pre-push hook skips tests because CI runs them on the pull request.
 
 A push publishes each of its commits, so under the hook the local-path check
 also reads what every commit no remote has adds, and its message, not only the
-revision's own files. The pushing checkout's `check_local_paths.py` does that,
-so it covers a Branch whose revision is older than the check.
+revision's own files. `check_signatures.py` refuses each of those commits that
+is not signed. Both are the pushing checkout's own, so they cover a Branch whose
+revision is older than the checks.
 
 pre-commit runs its pre-push hooks once, for the first ref it is given that is
 not a deletion and has something to check. So `.githooks/pre-push` runs it once
@@ -130,12 +131,14 @@ def run_pushed_revision(
         print("Skipping quality gates for a deleted ref.")
         return
 
-    paths_command = uv_run(
-        "python", "scripts/check_local_paths.py", "--pushed", revision
-    )
+    pushed = ["--pushed", revision]
     if published:
-        paths_command += ["--published", published]
-    run_gate("Local paths in the commits being pushed", paths_command)
+        pushed += ["--published", published]
+    for name, script in (
+        ("Local paths in the commits being pushed", "scripts/check_local_paths.py"),
+        ("Signatures of the commits being pushed", "scripts/check_signatures.py"),
+    ):
+        run_gate(name, uv_run("python", script, *pushed))
 
     with TemporaryDirectory(prefix="dashpot-pushed-ref-") as temporary_directory:
         checkout = Path(temporary_directory) / "checkout"

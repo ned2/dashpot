@@ -756,7 +756,8 @@ checkout:
   revision being pushed, in a temporary detached worktree. The test suite
   runs in CI, on the platforms [Continuous integration](#continuous-integration)
   gives for each kind of run. Before that it refuses
-  [a local path in any commit being pushed](#local-paths-in-a-push).
+  [a local path in any commit being pushed](#local-paths-in-a-push), and
+  [any of those commits that is unsigned](#unsigned-commits-in-a-push).
 
 Run the commit hooks across every tracked file:
 
@@ -812,6 +813,22 @@ and the message of an annotated tag.
 
 Reading fifty commits of this Repository took 0.8 seconds, and every tracked
 file 1.1 seconds, on a Linux workstation in December 2026.
+
+#### Unsigned commits in a push
+
+`main` accepts only signed commits, yet a Pull Request that holds an unsigned
+one passes every check and then reads `BLOCKED` with no reason given. So the
+pre-push gate also runs
+[`scripts/check_signatures.py`](scripts/check_signatures.py) on the
+[commits that no remote has](#local-paths-in-a-push). It names each that is
+unsigned and prints the command that signs them again. That command changes no
+file, so the coverage evidence still stands. Where a merge has to be signed
+again it is a `git filter-branch`, which keeps the old head under
+`refs/original/`, because a rebase would make the merge anew.
+
+The gate looks for a signature in the commit, and does not verify it: whether
+GitHub accepts the signature is GitHub's to decide. An unsigned commit that a
+remote already has is not reported.
 
 #### Harness acceptance runs
 

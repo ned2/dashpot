@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 import pytest
 
-from factories import git, init_repository
+from factories import git, init_repository, use_made_up_signatures
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # The maintenance script is intentionally not part of the installed package.
@@ -115,10 +115,12 @@ def test_pushed_revision_gate_runs_in_its_checkout_without_the_hook_environment(
 
     check_quality.run_pushed_revision("abc123")
 
-    commits, checkout, pushed, removal = calls
-    assert commits.name == "Local paths in the commits being pushed"
-    assert commits.command[-2:] == ["--pushed", "abc123"]
-    assert commits.cwd == check_quality.PROJECT_ROOT
+    paths, signatures, checkout, pushed, removal = calls
+    assert paths.name == "Local paths in the commits being pushed"
+    assert signatures.name == "Signatures of the commits being pushed"
+    for commits in (paths, signatures):
+        assert commits.command[-2:] == ["--pushed", "abc123"]
+        assert commits.cwd == check_quality.PROJECT_ROOT
     assert checkout.name == "Checkout pushed revision"
     assert checkout.command[-1] == "abc123"
     assert pushed.name == "Quality gates for pushed revision"
@@ -144,7 +146,7 @@ def test_a_failed_pushed_revision_gate_still_removes_its_worktree(
     with pytest.raises(subprocess.CalledProcessError):
         check_quality.run_pushed_revision("abc123")
 
-    _commits, checkout, _pushed, removal = calls
+    _paths, _signatures, checkout, _pushed, removal = calls
     assert removal.name == "Remove pushed revision worktree"
     assert removal.command == [
         "git",
@@ -163,18 +165,26 @@ def test_a_failed_checkout_removes_no_worktree(
     with pytest.raises(subprocess.CalledProcessError):
         check_quality.run_pushed_revision("abc123")
 
-    assert [gate.name for gate in calls][1:] == ["Checkout pushed revision"]
+    assert [gate.name for gate in calls][2:] == ["Checkout pushed revision"]
 
 
-def test_a_local_path_in_the_commits_stops_the_push_before_its_checkout(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    "failing",
+    [
+        "Local paths in the commits being pushed",
+        "Signatures of the commits being pushed",
+    ],
+)
+def test_a_refused_commit_stops_the_push_before_its_checkout(
+    monkeypatch: pytest.MonkeyPatch, failing: str
 ) -> None:
-    calls = record_gates(monkeypatch, failing="Local paths in the commits being pushed")
+    calls = record_gates(monkeypatch, failing=failing)
 
     with pytest.raises(subprocess.CalledProcessError):
         check_quality.run_pushed_revision("abc123")
 
-    assert len(calls) == 1
+    assert calls[-1].name == failing
+    assert "Checkout pushed revision" not in [gate.name for gate in calls]
 
 
 def test_only_the_tracked_hooks_directory_is_a_configured_hooks_path() -> None:
@@ -475,9 +485,9 @@ def test_pre_push_runs_pre_commit_once_for_each_ref_and_once_for_none(
 
 HOME = f"/home/{'realname'}"
 
-# Runs pre-commit and the two scripts for real, through the tests' own Python,
+# Runs pre-commit and the three scripts for real, through the tests' own Python,
 # and passes every other gate. A build leaves the archives the gate looks for.
-# Each ref of a push runs the scripts four times at most, and no test pushes more
+# Each ref of a push runs the scripts five times at most, and no test pushes more
 # than three, so a gate that keeps starting itself is stopped rather than left to
 # run without end.
 PUSH_UV = f"""#!/bin/sh
@@ -492,10 +502,11 @@ case "$1 $2" in
     "pre-commit hook-impl")
         shift
         exec {shlex.quote(sys.executable)} -m pre_commit "$@" ;;
-    "python scripts/check_quality.py" | "python scripts/check_local_paths.py")
+    "python scripts/check_quality.py" | "python scripts/check_local_paths.py" | \\
+    "python scripts/check_signatures.py")
         shift
         printf '%s\\n' "$*" >> "$DASHPOT_PUSH_RECORD"
-        [ "$(wc -l < "$DASHPOT_PUSH_RECORD")" -le 12 ] || exit 1
+        [ "$(wc -l < "$DASHPOT_PUSH_RECORD")" -le 15 ] || exit 1
         exec {shlex.quote(sys.executable)} "$@" ;;
 esac
 """
@@ -546,12 +557,16 @@ class PushingRepository:
         )
 
     def ran(self) -> list[str]:
-        """Each run of the two scripts the last push made, in order."""
+        """Each run of the three scripts the last push made, in order."""
         return self.record.read_text().splitlines()
 
     def pushes_read(self) -> list[str]:
         """The revision of each check of pushed commits the last push made, in order."""
-        return [line.split()[2] for line in self.ran() if "--pushed" in line]
+        return [
+            line.split()[2]
+            for line in self.ran()
+            if line.startswith("scripts/check_local_paths.py --pushed")
+        ]
 
     def at_remote(self, branch: str) -> str:
         """The commit the remote has for a Branch, or an empty string."""
@@ -567,7 +582,10 @@ class PushingRepository:
 def pushing_repository(
     git_repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> PushingRepository:
-    """A disposable checkout with ``main`` pushed, and the real gate on its hooks."""
+    """A disposable checkout with ``main`` pushed, and the real gate on its hooks.
+
+    It signs every commit unless told not to.
+    """
     bin_directory = tmp_path / "bin"
     bin_directory.mkdir()
     fake_uv = bin_directory / "uv"
@@ -581,9 +599,11 @@ def pushing_repository(
 
     shutil.copytree(PROJECT_ROOT / ".githooks", git_repository / ".githooks")
     (git_repository / "scripts").mkdir()
-    for name in ("check_quality.py", "check_local_paths.py"):
+    for name in ("check_quality.py", "check_local_paths.py", "check_signatures.py"):
         shutil.copy(PROJECT_ROOT / "scripts" / name, git_repository / "scripts" / name)
     (git_repository / ".pre-commit-config.yaml").write_text(PUSH_CONFIG)
+    use_made_up_signatures(git_repository, tmp_path / "signer")
+    git(git_repository, "config", "commit.gpgsign", "true")
     git(git_repository, "add", "--all")
     git(git_repository, "commit", "-q", "-m", "Set up the gate")
     remote = init_repository(tmp_path / "remote.git")
@@ -621,6 +641,7 @@ def test_a_new_branch_is_refused_for_a_path_an_earlier_commit_adds(
     assert repository.ran() == [
         "scripts/check_quality.py --skip-tests",
         f"scripts/check_local_paths.py --pushed {head} --published {base}",
+        f"scripts/check_signatures.py --pushed {head} --published {base}",
         "scripts/check_quality.py --skip-tests",
         "scripts/check_local_paths.py --tracked",
     ]
@@ -699,6 +720,7 @@ def test_a_push_to_a_remote_never_fetched_reads_the_revision_and_its_history(
     assert accepted.returncode == 0, accepted.stdout
     assert repository.ran()[1:] == [
         "scripts/check_local_paths.py --pushed refs/heads/topic",
+        "scripts/check_signatures.py --pushed refs/heads/topic",
         "scripts/check_quality.py --skip-tests",
         "scripts/check_local_paths.py --tracked",
     ]
@@ -740,6 +762,34 @@ def test_a_path_in_a_commit_message_is_refused(
     assert f"{HOME}/" not in refused.stdout
     assert "mark the commit `reword`" in refused.stdout
     assert repository.at_remote("topic") == ""
+
+
+def test_an_unsigned_commit_is_refused_until_it_is_signed_again(
+    pushing_repository: PushingRepository,
+) -> None:
+    repository = pushing_repository
+    repository.commit("note.md", "Clean\n")
+    git(repository.checkout, "commit", "-q", "--amend", "--no-gpg-sign", "-m", "Reword")
+    unsigned = git(repository.checkout, "rev-parse", "HEAD")
+    repository.commit("note.md", "Clean again\n")
+
+    refused = repository.push("origin", "topic")
+
+    assert refused.returncode != 0
+    assert f"commit {unsigned[:12]}: not signed\n" in refused.stdout
+    assert refused.stdout.count(": not signed") == 1
+    assert repository.at_remote("topic") == ""
+
+    base = git(repository.checkout, "rev-parse", "main")
+    command = f"git rebase --force-rebase --gpg-sign {base[:12]}"
+    assert f"    {command}\n" in refused.stdout
+    git(repository.checkout, *shlex.split(command)[1:])
+    accepted = repository.push("origin", "topic")
+
+    assert accepted.returncode == 0, accepted.stdout
+    assert repository.at_remote("topic") == git(
+        repository.checkout, "rev-parse", "HEAD"
+    )
 
 
 @pytest.mark.parametrize("arguments", [("topic", "zeta"), ("--all",)])
