@@ -21,6 +21,7 @@ from app_harness import (
     footer_showing,
     issue,
     legend_keys_text,
+    open_legend,
     settle_screen,
     show_query_peer,
     with_first_project,
@@ -32,7 +33,6 @@ from dashpot.core.runtime_events import CommandAttributes
 from dashpot.ui import event_files
 from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.event_files import EventSource, first_file_day
-from dashpot.ui.legend import LegendScreen
 from dashpot.ui.runtime_events_view import EventsPane
 from dashpot.ui.runtime_view import RuntimeScreen
 from factories import init_repository, project, session, target, workspace
@@ -866,8 +866,7 @@ async def test_the_legend_lists_the_reload_key(
 
     async with app.run_test(size=(120, 60)) as pilot:
         await files_shown(app, pilot)
-        await pilot.press("question_mark")
-        await await_screen(app, LegendScreen)
+        await open_legend(app)
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Reload Files") for line in lines)
 

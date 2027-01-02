@@ -81,6 +81,19 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
     }
 )
 
+# Offered on a Peer Screen alone, whatever screen lies over one.
+PEER_SCREEN_ACTIONS = frozenset(
+    {
+        "app.show-dashboard",
+        "app.show-issues-pull-requests",
+        "app.show-code-map",
+        "app.previous-peer",
+        "app.next-peer",
+        "app.runtime-events",
+        "app.runtime-stats",
+    }
+)
+
 _PLACEHOLDER = re.compile(r"\{([a-z-]+\.[a-z-]+)\}")
 
 

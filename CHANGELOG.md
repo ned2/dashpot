@@ -324,8 +324,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   theme too. In the dialogs `x` and `X` open, a warning and the `BLOCKED` and
   `AVAILABLE` markers now colour the box behind their text instead of the text,
   which was nearly invisible there.
-- Open the Legend (`?`) in the `ansi-dark` and `ansi-light` themes, where it
-  ended the dashboard.
+- Open the Legend in the `ansi-dark` and `ansi-light` themes, where it ended the
+  dashboard.
 - Tell the coloured symbols of the panes and the Legend from their background in
   every theme that sets one. An Issue's state block now has the same green,
   purple or grey as a Pull Request's, and red is lighter in dark themes. In the
@@ -977,13 +977,16 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `dashpot map`: a row on top names the Worktree and has a few words for each mark, which
   `l` hides. Messages, and what you type to search or filter, are in that row too, so the
   map no longer changes its size for them. `?` opens everything that is known of the map
-  in full: what it leaves out, what is in doubt file by file, every mark, and the keys. In
-  the dashboard `?` opens that on the Code Map in place of the Legend, which stays on the
-  other screens and in the command palette. A file that could not be read in full is
-  marked `!` and no longer `?`. This is experimental too. `[keys]` has the new
-  `map.show-marks`. If you gave `l` to another key of the map, or to an action offered on
-  every Peer Screen, it now clashes: Dashpot says so and uses its built-in keys until you
-  choose another.
+  in full: what it leaves out, what is in doubt file by file, every mark, and the keys.
+  A file that could not be read in full is marked `!` and no longer `?`. This is
+  experimental too. `[keys]` has the new `map.show-marks`. If you gave `l` to another
+  key of the map, or to an action offered on every Peer Screen, it now clashes: Dashpot
+  says so and uses its built-in keys until you choose another.
+- Read what the screen you are on shows, and nothing of the others: `?`, now "Info" in the
+  key bar, opens that screen's keys, then its columns and symbols, and last what every
+  screen shares. It used to open the whole Legend, with every column of every pane before
+  the first key. That is still in the command palette (`Ctrl+P`) as Legend. The key keeps its
+  ID, `app.legend`, so a `[keys]` setting for it needs no change.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

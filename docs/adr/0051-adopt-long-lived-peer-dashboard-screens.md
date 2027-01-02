@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-20
-amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md, 0298-give-the-code-map-a-peer-screen-of-its-own.md
+amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md, 0298-give-the-code-map-a-peer-screen-of-its-own.md, 0324-explain-the-screen-that-the-key-is-pressed-on.md
 ---
 
 # Adopt long-lived peer dashboard screens
@@ -146,3 +146,6 @@ representative wireframes live in
   there are three Peer Screens, the third being the Code Map on `3`. It is mounted
   only when first shown, `r` there reads the map again and refreshes nothing else, and
   its alert is beside the name of the checkout.
+- Amended 2027-01-03 by [ADR 0324](0324-explain-the-screen-that-the-key-is-pressed-on.md):
+  `?` follows the active screen, and explains that one alone. Each Peer Screen's own
+  information lists the navigation keys, as the whole Legend still does.

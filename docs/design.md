@@ -576,7 +576,7 @@ key:
 | --- | --- | --- |
 | `1`, `2`, clickable screen labels | Switch directly | Switch directly |
 | `Ctrl+Shift+Left`, `Ctrl+Shift+Right` | Move through peers with wrapping | Move through peers with wrapping |
-| `r`, `?`, `q` | Refresh, Legend, quit | Refresh, Legend, quit |
+| `r`, `?`, `q` | Refresh, what this screen shows, quit | Refresh, what this screen shows, quit |
 | `f`, `x` | Remote Fetch; Cleanup of the selected Branch or Worktree | Unavailable |
 | `X` | Cleanup of the Finished Worktrees of the Project a Worktrees row belongs to | Unavailable |
 | `/`, `o`, `n`, `p`, `g` | Unavailable | Search, lifecycle and page action of the pane that owns focus, including its controls |
@@ -596,12 +596,13 @@ names such a key holds the ID in braces until it is shown.
 against the binding declarations of every place a key can be pressed, before
 any is applied.
 
-The Footer exposes the active peer's available actions. The Legend groups
-global keys and each peer's keys rather than implying that a hidden screen's
-actions are available. Peer Screen navigation stays out of the compact Footer
-because the persistent status bar already presents the direct destinations;
-the complete Legend still lists every navigation key. Number keys keep typing
-in an editable query input, while the modified-arrow peer keys are priority
+The Footer exposes the active peer's available actions. `?`, "Info" in the
+Footer, lists the keys of the screen it is pressed on, and the Legend those of
+every screen, each group under the place where its keys are pressed. Peer
+Screen navigation stays out of the compact Footer because the persistent
+status bar already presents the direct destinations; the information screen of
+each peer and the Legend still list every navigation key. Number keys keep
+typing in an editable query input, while the modified-arrow peer keys are priority
 bindings and keep navigating from that focus; all peer keys are inactive on
 temporary screens. A Session cursor no longer opens or highlights an Issue
 across screens; relationship emphasis that is meaningful among Sessions,
@@ -624,7 +625,7 @@ from the other two in this:
 - A title row names the checkout and says what the marks on the map mean, or a message in
   their place. The alert lies over its right end, since the map's last rows say what it
   leaves out. `?` opens an information screen with everything that is known of the map in
-  full, and not the Legend. `dashpot map` has both too
+  full. `dashpot map` has both too
   ([ADR 0323](adr/0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 - Its Footer shows each key whole and leaves out the least used where there is no room
   for all, but never `q` or `?`.
@@ -867,9 +868,20 @@ and `f`
 fetches and prunes that anchor's remotes on request
 ([ADR 0014](adr/0014-fetch-remotes-on-explicit-key-press.md)).
 
-The panes trade words for Glyphs to stay narrow, and `?` opens the Legend
-that explains every column and every Glyph
-([`legend.py`](../src/dashpot/ui/legend.py)). Its sections follow the peers in
+The panes trade words for Glyphs to stay narrow, and `?` explains those of
+the screen it is pressed on
+([`screen_information.py`](../src/dashpot/ui/screen_information.py)). Each
+screen names its own part: the keys of the screen, of its panes and of its dialogs, and
+the sections of the Legend for what it shows. After that comes what it shares: the
+global keys, the status bar on a Peer Screen, and the severities of the alert
+and Diagnostics. So the Dashboard explains its three panes and the
+relationship emphasis, Issues & Pull Requests its two, Issue Detail the Issue
+state and labels, and Runtime its keys alone. A temporary screen leaves out the
+global keys that only a Peer Screen has
+([ADR 0324](adr/0324-explain-the-screen-that-the-key-is-pressed-on.md)).
+
+The Legend, which the command palette opens, has every section and every key
+at once ([`legend.py`](../src/dashpot/ui/legend.py)). Its sections follow the peers in
 reading order, starting with status-bar freshness and then one per column of
 each pane — Sessions, Worktrees, Branches, Pull Requests, and the Issue table,
 its optional columns included whether or not they are chosen — each headed by
@@ -924,7 +936,8 @@ and `MERGE` descriptions say what each observation establishes and what it
 leaves to the base Branch's protection rules. The Legend also lists every
 shipped key, grouped by where it is pressed — global keys, each peer, each
 pane table that binds keys of its own, and each temporary screen — and a test holds
-it to every `BINDINGS` under `ui/`; the Branches `INTEGRATED` description
+it to every `BINDINGS` under `ui/`, and another every section and group to the
+part of some screen; the Branches `INTEGRATED` description
 and the Worktrees actions note say what `x` checks — the `INTEGRATED` one
 distinguishing the row summary from the Cleanup preview's per-target
 checks — where the person deciding what to delete reads it. See

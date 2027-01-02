@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2026-09-18
+amended-by: 0324-explain-the-screen-that-the-key-is-pressed-on.md
 ---
 
 # Describe every pane column once for the tooltip and the Legend
@@ -101,3 +102,6 @@ the gate.
   `ListColumn` still allows `None` for a bare table, but the inventory test
   fails on any column of a shipped pane or of the Issue catalogue that
   lacks one, and on any such column missing from the Legend.
+- Amended 2027-01-03 by [ADR 0324](0324-explain-the-screen-that-the-key-is-pressed-on.md):
+  the keyboard reaches a column's description with `?` on the screen that has the column,
+  and every column at once in the Legend, from the command palette.

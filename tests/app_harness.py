@@ -80,8 +80,10 @@ from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen, current_screen
 from dashpot.ui.attendance import Attendance
 from dashpot.ui.code_map_screen import CheckoutFinder, find_nothing
 from dashpot.ui.detail_fields import detail_items_text
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.issue_view import IssueScreen, issue_metadata_items, selection_title
 from dashpot.ui.key_actions import DEFAULT_KEYS, EffectiveKeys
+from dashpot.ui.legend import LegendScreen
 from dashpot.ui.list_pane import ListPane, ListRow
 from dashpot.ui.pane_layout import PANE_MARGIN
 from helpers import required, settled, snapshot_of, wait_until
@@ -937,6 +939,18 @@ def toasts(app: DashpotApp) -> list[str]:
 def toast_titles(app: DashpotApp) -> list[str]:
     """The titles of every toast the app has shown, oldest first."""
     return [notification.title for notification in app._notifications]
+
+
+async def open_legend(app: DashpotApp) -> LegendScreen:
+    """Open the whole Legend as the command palette's entry does."""
+    await app.run_action("legend")
+    return await await_screen(app, LegendScreen)
+
+
+async def open_information(app: DashpotApp, pilot: Pilot[None]) -> InformationScreen:
+    """Open what ``?`` explains on the current screen."""
+    await pilot.press("question_mark")
+    return await await_screen(app, InformationScreen)
 
 
 def legend_keys_text(app: DashpotApp) -> str:

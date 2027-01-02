@@ -28,6 +28,7 @@ from app_harness import (
     footer_showing,
     issue,
     legend_keys_text,
+    open_legend,
     settle_screen,
     workspace_snapshot,
 )
@@ -47,7 +48,6 @@ from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.launch import checkout_finder
 from dashpot.ui.layers_view import LayersView
-from dashpot.ui.legend import LegendScreen
 from dashpot.ui.map_step import StepStatus
 from dashpot.ui.map_title import MapTitle
 from dashpot.ui.mapped_checkout import MappedCheckout
@@ -466,15 +466,9 @@ async def test_the_information_screen_and_the_footer_have_its_keys(
         assert "Runtime Events" in told
         await shown.pilot.press("question_mark")
         await shown.until(lambda: shown.is_shown)
-        # The Legend stays on the other screens, and explains a box there too.
+        # The whole Legend, which the command palette opens, explains a box too.
         await shown.leave()
-        await shown.pilot.press("question_mark")
-        await wait_until(
-            lambda: (
-                isinstance(current_screen(shown.app), LegendScreen)
-                and bool(shown.app.screen.query(".legend-keys"))
-            )
-        )
+        await open_legend(shown.app)
         keys = legend_keys_text(shown.app)
         for said in ("Code Map", "Only", "Deep", "Search"):
             assert said in keys

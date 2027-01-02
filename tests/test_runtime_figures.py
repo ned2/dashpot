@@ -12,10 +12,10 @@ from textual.pilot import Pilot
 from textual.widgets import Select
 
 from app_harness import (
-    await_screen,
     current,
     footer_showing,
     legend_keys_text,
+    open_legend,
     settle_screen,
 )
 from dashpot.core.event_filter import (
@@ -33,7 +33,6 @@ from dashpot.core.runtime_events import (
     QueryAttributes,
 )
 from dashpot.ui.app import DashpotApp, current_screen
-from dashpot.ui.legend import LegendScreen
 from dashpot.ui.marked_widgets import MarkedCheckbox
 from dashpot.ui.runtime_events_view import EventsPane
 from dashpot.ui.runtime_stats_view import RuntimeStatsPane, StatsSection
@@ -647,8 +646,7 @@ async def test_the_legend_lists_the_figure_and_filter_keys(tmp_path: Path) -> No
 
     async with app.run_test(size=(120, 60)) as pilot:
         screen = await open_runtime(app, pilot, "s")
-        await pilot.press("question_mark")
-        await await_screen(app, LegendScreen)
+        await open_legend(app)
         lines = squeezed(legend_keys_text(app))
         assert any(line.endswith("Show Events") for line in lines)
         assert any(line.endswith("Clear Filters") for line in lines)

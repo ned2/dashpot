@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-08-30
-amended-by: 0040-summarize-integration-across-a-branch-rows-refs.md, 0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md
+amended-by: 0040-summarize-integration-across-a-branch-rows-refs.md, 0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md, 0324-explain-the-screen-that-the-key-is-pressed-on.md
 ---
 
 # Derive the Legend from the Glyphs the panes render
@@ -79,6 +79,10 @@ is because its fill is the liveliness.
   the Legend derives from the panes' column definitions as well as their
   Glyph values, one section per column whether or not it renders a Glyph,
   and an inventory test holds every column of every pane to it.
+- Amended 2027-01-03 by
+  [ADR 0324](0324-explain-the-screen-that-the-key-is-pressed-on.md): `?` opens the part
+  of the Legend that is about the screen it is pressed on. The command palette opens the
+  whole.
 - The Sessions pane's `STATE_GLYPHS` and the Issue table's
   `AGENT_STATE_GLYPHS` were always one table under two names; since
   [#547](https://github.com/ned2/dashpot/issues/547) every agent-activity

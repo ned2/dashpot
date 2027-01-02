@@ -20,12 +20,13 @@ from app_harness import (
     await_screen,
     dashboard_app,
     first_load_landed,
-    footer_showing,
     issue,
     issue_metadata_text,
     issue_rows,
     observation_landed,
+    open_information,
     open_issue_view,
+    open_legend,
     pane_title,
     serve_snapshot,
     settle_screen,
@@ -976,7 +977,7 @@ def test_issue_view_renders_labels_as_tracker_coloured_chips() -> None:
 
 
 @pytest.mark.asyncio
-async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
+async def test_the_legend_explains_every_screen_and_escape_closes_it() -> None:
     app = dashboard_app(
         SequenceCollector(workspace_snapshot(issue("test/repo#1", "First")))
     )
@@ -984,10 +985,7 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
     async with app.run_test(size=(100, 40)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
-        await footer_showing(app, {"question_mark"})
-
-        await pilot.press("question_mark")
-        screen = await await_screen(app, LegendScreen)
+        screen = await open_legend(app)
         headings = [
             str(heading.render()) for heading in screen.query(".legend-heading")
         ]
@@ -1007,16 +1005,13 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
             assert glyph.symbol in rendered
             assert glyph.meaning in rendered
         keys = rendered.splitlines()
-        assert any(line.startswith("?") and line.endswith("Legend") for line in keys)
+        assert any(line.startswith("?") and line.endswith("Info") for line in keys)
         assert any(line.startswith("q") and line.endswith("Quit") for line in keys)
         # A dashboard key proves the screen's bindings reach the Legend too.
         assert any(line.startswith("o") and line.endswith("Lifecycle") for line in keys)
         # A colour-bearing Glyph shows the swatch the cell would.
         asking = SESSION_STATE_GLYPHS["asking"]
-        sessions_index = next(
-            index for index, section in enumerate(LEGEND) if asking in section.glyphs
-        )
-        sessions = screen.query_one(f"#legend-section-{sessions_index}", Static)
+        sessions = screen.query_one("#legend-section-sessions-state", Static)
         content = sessions.render()
         assert isinstance(content, Content)
         span_style = content.spans[0].style
@@ -1025,13 +1020,13 @@ async def test_question_mark_opens_the_legend_and_escape_closes_it() -> None:
         assert swatch is not None
         assert swatch.hex6.casefold() == asking.style(dark=app.current_theme.dark)
 
-        # A second ? is absorbed by the Legend rather than stacking another.
+        # A second call stacks no other, and ? closes it as Escape does.
+        await app.run_action("legend")
         await pilot.press("question_mark")
-        await wait_until(lambda: not isinstance(current_screen(app), LegendScreen))
-        await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await wait_until(lambda: current_screen(app) is app.query_screen)
+        await open_legend(app)
         await pilot.press("escape")
-        await wait_until(lambda: not isinstance(current_screen(app), LegendScreen))
+        await wait_until(lambda: current_screen(app) is app.query_screen)
         assert app.query_one("#sessions", DataTable).has_focus
 
 
@@ -1045,8 +1040,7 @@ async def test_the_legend_scrolls_through_every_column_description() -> None:
     async with app.run_test(size=(100, 30)) as pilot:
         await wait_until(lambda: first_load_landed(app))
         await show_query_peer(app, pilot)
-        await pilot.press("question_mark")
-        screen = await await_screen(app, LegendScreen)
+        screen = await open_legend(app)
         # The Legend mounts before it is laid out, and its scroll extent
         # with it.
         await settle_screen(app, pilot, "the Legend")
@@ -1122,7 +1116,7 @@ async def test_dashboard_keys_are_not_on_the_issue_views_binding_chain() -> None
 
 
 @pytest.mark.asyncio
-async def test_legend_is_reachable_from_the_issue_view() -> None:
+async def test_the_issue_view_has_information_and_the_legend_over_it() -> None:
     app = dashboard_app(
         SequenceCollector(workspace_snapshot(issue("test/repo#1", "First")))
     )
@@ -1134,7 +1128,9 @@ async def test_legend_is_reachable_from_the_issue_view() -> None:
         await pilot.press("enter")
         await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
 
-        await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await open_information(app, pilot)
+        await pilot.press("escape")
+        await wait_until(lambda: isinstance(current_screen(app), IssueScreen))
+        await open_legend(app)
         await pilot.press("escape")
         await wait_until(lambda: isinstance(current_screen(app), IssueScreen))

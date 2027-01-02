@@ -35,15 +35,18 @@ from .key_actions import (
     action_binding,
     effective_keys_of,
 )
+from .legend import KeyGroup, ScreenInformation
 from .runtime_events_view import (
     STACK_BELOW_WIDTH,
     WRAP_FILTERS_BELOW_WIDTH,
     EventsPane,
     EventsSubject,
+    EventTable,
 )
 from .runtime_stats_view import (
     RuntimeStatsPane,
     RuntimeStatsSubject,
+    StatsSection,
     buffer_since,
     covered_text,
     next_level,
@@ -89,6 +92,20 @@ class RuntimeScreen(Screen[None]):
         action_binding("runtime.change-level", "cycle_level", "Change Event Level"),
         action_binding("runtime.reload-files", "reload_files", "Reload Files"),
     ]
+
+    @classmethod
+    def information(cls) -> ScreenInformation:
+        """The keys of the screen and of both tabs; their tables explain themselves."""
+        keys = (
+            *cls.BINDINGS,
+            *EventTable.BINDINGS,
+            *EventsPane.BINDINGS,
+            *StatsSection.BINDINGS,
+            *RuntimeStatsPane.BINDINGS,
+        )
+        return ScreenInformation(
+            "Runtime", (KeyGroup("Runtime", keys, include_hidden=True),)
+        )
 
     def __init__(
         self, subject: RuntimeSubject, *, tab: RuntimeTab, update_seconds: float

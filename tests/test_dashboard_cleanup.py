@@ -30,6 +30,7 @@ from app_harness import (
     issue,
     legend_keys_text,
     mounted_screen,
+    open_legend,
     settle_screen,
     toast_titles,
     toasts,
@@ -78,7 +79,6 @@ from dashpot.ui.cleanup_view import (
     target_summary,
 )
 from dashpot.ui.key_actions import DEFAULT_KEYS
-from dashpot.ui.legend import LegendScreen
 from dashpot.ui.list_pane import ListPane
 from dashpot.ui.marked_widgets import MarkedCheckbox
 from helpers import required, reread, table_lookup, wait_until
@@ -1199,14 +1199,13 @@ async def test_x_is_listed_in_the_footer_and_the_legend() -> None:
         SequenceCollector(BEFORE), refresh_seconds=0, cleaner=FakeCleaner()
     )
 
-    async with app.run_test(size=(160, 50)) as pilot:
+    async with app.run_test(size=(160, 50)):
         await wait_until(lambda: first_load_landed(app))
 
         shown = await footer_showing(app, {"x"})
         assert shown["x"] == "Delete Branch/Worktree"
 
-        await pilot.press("question_mark")
-        await await_screen(app, LegendScreen)
+        await open_legend(app)
         assert "Delete Branch/Worktree" in legend_keys_text(app)
 
 

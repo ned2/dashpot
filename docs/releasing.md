@@ -115,7 +115,7 @@ that evidence in [#5](https://github.com/ned2/dashpot/issues/5).
 - [ ] Verify main/linked Worktree configuration discovery and ignored state
   cleanliness. Exercise Branch integration with Debian 12’s maintained Git 2.39.x package
   or the validated CI leg.
-- [ ] Open compact and wide terminals; navigate Issues, Pull Requests, Legend,
+- [ ] Open compact and wide terminals; navigate Issues, Pull Requests, `?`, Legend,
   and configuration controls, then quit cleanly.
 - [ ] For each supported harness, install and diagnose integration, verify hook
   trust and the live process adapter, and start/switch/stop Issue work from an

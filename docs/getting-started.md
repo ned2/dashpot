@@ -156,7 +156,8 @@ let Codex run the `dashpot` command outside the sandbox, or see
 
 ## 6. Find your way around
 
-Press `?` for the Legend, which explains every column, symbol and key.
+Press `?` on any screen for its keys and what its columns and symbols mean. To read
+that for every screen at once, press `Ctrl+P` and choose **Legend**.
 
 Looking is safe: only three keys change anything in your Repository.
 

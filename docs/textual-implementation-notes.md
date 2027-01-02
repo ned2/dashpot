@@ -453,7 +453,7 @@ chip and the ISSUE pane's border.
 drawn.
 
 Code that resolves a theme variable itself, as `theme_colors` in
-[`legend.py`](../src/dashpot/ui/legend.py) does, must expect a percentage after
+[`glyphs.py`](../src/dashpot/ui/glyphs.py) does, must expect a percentage after
 any colour, which `Color.parse` refuses, and the terminal's own colours in the
 ANSI themes (`ansi_default 50%`). Do not take the red, green and blue of one of
 those: `ansi_default` has zeros there, which is black whatever the terminal

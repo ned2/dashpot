@@ -24,12 +24,15 @@ ELLIPSIS = "…"
 class DescribedColumn(Protocol):
     """What one column of any pane says about itself: its Column Description.
 
-    ``label`` heads the column, ``description`` says what it shows, and
-    ``glyphs`` are the Glyphs its cells render, in Legend order. The header
-    tooltip and the Legend's section for the column are both built from
-    these fields, so neither can drift from the other. The list panes'
-    ``ListColumn`` and the Issue table's ``ColumnSpec`` both carry them.
+    ``key`` names the column within its pane, ``label`` heads it, ``description``
+    says what it shows, and ``glyphs`` are the Glyphs its cells render, in
+    Legend order. The header tooltip and the Legend's section for the column are
+    both built from these fields, so neither can drift from the other. The list
+    panes' ``ListColumn`` and the Issue table's ``ColumnSpec`` both carry them.
     """
+
+    @property
+    def key(self) -> str: ...
 
     @property
     def label(self) -> str: ...

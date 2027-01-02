@@ -26,7 +26,9 @@ from app_harness import (
     footer_showing,
     issue,
     legend_keys_text,
+    open_information,
     open_issue_view,
+    open_legend,
     settle_screen,
     show_query_peer,
     with_first_project,
@@ -57,7 +59,7 @@ from dashpot.core.runtime_events import (
 from dashpot.core.timestamps import observed_instant
 from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.detail_fields import DetailFields
-from dashpot.ui.legend import LegendScreen
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.marked_widgets import MarkedCheckbox
 from dashpot.ui.runtime_events_view import (
     EventTable,
@@ -205,11 +207,10 @@ async def test_the_runtime_screen_opens_from_either_peer_screen_and_over_no_popu
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
-        await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await open_information(app, pilot)
         await pilot.press("e", "s")
         await pilot.pause()
-        assert isinstance(current_screen(app), LegendScreen)
+        assert isinstance(current_screen(app), InformationScreen)
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
@@ -241,8 +242,7 @@ async def test_the_palette_offers_both_tabs_on_peer_screens_only(
         assert {"Theme", "Quit"} <= titles()
         await show_query_peer(app, pilot)
         assert runtime <= titles()
-        await pilot.press("question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await open_information(app, pilot)
         assert not runtime & titles()
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
@@ -764,10 +764,9 @@ async def test_the_detail_stacks_under_the_table_on_a_narrow_terminal(
 async def test_the_legend_lists_the_runtime_keys(tmp_path: Path) -> None:
     app = runtime_app(stats_log(tmp_path, Clock()))
 
-    async with app.run_test(size=(120, 60)) as pilot:
+    async with app.run_test(size=(120, 60)):
         await wait_until(lambda: first_load_landed(app))
-        await pilot.press("question_mark")
-        await await_screen(app, LegendScreen)
+        await open_legend(app)
         keys = squeezed(legend_keys_text(app))
         assert "e Runtime Events" in keys
         assert "s Runtime Stats" in keys

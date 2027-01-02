@@ -17,9 +17,9 @@ from textual.widgets import Static
 
 from app_harness import (
     SequenceCollector,
-    await_screen,
     dashboard_app,
     first_load_landed,
+    open_legend,
     settle_screen,
     workspace_snapshot,
 )
@@ -40,7 +40,7 @@ from dashpot.ui.cleanup_view import CleanupChoice, CleanupScreen, CleanupTargetV
 from dashpot.ui.finished_view import FinishedWorktreesScreen
 from dashpot.ui.focus_table import FocusCursorTable
 from dashpot.ui.glyphs import Glyph
-from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs
+from dashpot.ui.legend import LEGEND, legend_glyphs
 from dashpot.ui.peer_screen import paint_readout
 from helpers import contrast, wait_until
 from test_dashboard_cleanup import (
@@ -224,9 +224,8 @@ async def test_every_severity_is_drawn_readable_with_or_without_colour(
         # An alarm is no harder to read than the box's ordinary, muted text.
         assert min(weakest["error"], weakest["warning"]) >= weakest["info"]
 
-        await app.run_action("legend")
-        legend = await await_screen(app, LegendScreen)
-        section = legend.query_one(f"#legend-section-{len(LEGEND) - 1}", Static)
+        legend = await open_legend(app)
+        section = legend.query_one("#legend-section-alert-diagnostics-severity", Static)
         section.scroll_visible(animate=False)
         await settle_screen(app, pilot, "the Legend")
         pieces = drawn(section)
@@ -251,11 +250,11 @@ async def test_the_legend_opens_with_every_symbol_distinct_in_every_theme(
         )
         for theme in themes:
             app.theme = theme
-            await app.run_action("legend")
-            legend = await await_screen(app, LegendScreen)
+            legend = await open_legend(app)
             await settle_screen(app, pilot, f"the Legend in {theme}")
-            for index, section in enumerate(LEGEND):
-                pieces = drawn(legend.query_one(f"#legend-section-{index}", Static))
+            shown = legend.query(".legend-section").exclude(".legend-keys")
+            for section, widget in zip(LEGEND, shown.results(Static), strict=True):
+                pieces = drawn(widget)
                 for glyph in section.glyphs:
                     # A symbol without a colour of its own is drawn with its meaning.
                     styles = [

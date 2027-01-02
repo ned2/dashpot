@@ -45,6 +45,9 @@ from .issue_cells import (
     label_chips,
     label_colors,
 )
+from .issue_table import ColumnKey
+from .legend import KeyGroup, ScreenInformation, sections_of
+from .list_pane import ISSUE_PANE_LABEL
 
 EMPTY_BODY_MESSAGE = "This Issue has no description."
 
@@ -94,6 +97,23 @@ class IssueScreen(Screen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("escape", "close", "Back"),
     ]
+    # The columns of the Issue table whose colours this view shows too.
+    SHARED_COLUMNS: ClassVar[frozenset[ColumnKey]] = frozenset(
+        {"issue_state", "labels"}
+    )
+
+    @classmethod
+    def information(cls) -> ScreenInformation:
+        """Its keys, and the Issue table's word on the colours that both show."""
+        return ScreenInformation(
+            "Issue view",
+            (KeyGroup("Issue view", tuple(cls.BINDINGS)),),
+            tuple(
+                section
+                for section in sections_of(ISSUE_PANE_LABEL)
+                if section.key in cls.SHARED_COLUMNS
+            ),
+        )
 
     def __init__(self, context: IssueListRow, *, now: datetime | None = None) -> None:
         super().__init__()

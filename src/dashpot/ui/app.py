@@ -81,10 +81,24 @@ from .issue_table import COLUMNS_BY_KEY, ColumnKey, IssueTable, shown_columns
 from .issue_table_controller import IssueTableController
 from .issue_view import IssueScreen
 from .item_filter import ISSUE_LIFECYCLE_STATUSES, ItemFilterBar, next_status
-from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
+from .key_actions import (
+    DEFAULT_KEYS,
+    PEER_SCREEN_ACTIONS,
+    EffectiveKeys,
+    action_binding,
+)
 from .key_names import NAMED_KEYS, key_character
 from .keyed_table import capture_selection
-from .legend import KeyGroup, LegendScreen
+from .legend import (
+    DIAGNOSTICS_LABEL,
+    RELATED_ROWS_LABEL,
+    STATUS_BAR_LABEL,
+    HasInformation,
+    KeyGroup,
+    LegendScreen,
+    ScreenInformation,
+    sections_of,
+)
 from .list_pane import ISSUE_PANE_LABEL, ListPane
 from .list_queries import ListQueries
 from .messages import (
@@ -129,8 +143,7 @@ from .peer_screen import (
 )
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
-from .runtime_events_view import EventProject, EventsPane, EventTable
-from .runtime_stats_view import RuntimeStatsPane, StatsSection
+from .runtime_events_view import EventProject
 from .runtime_view import RuntimeScreen, RuntimeTab
 from .session_table import SessionTable
 from .status_bar import PEER_ORDER, PeerName, PeerSelected, PeerStatusBar
@@ -141,6 +154,12 @@ from .worktree_table import WorktreeTable
 FOCUS_CYCLE_BINDINGS: tuple[BindingType, ...] = (
     ("tab", "focus_next", "Next list"),
     ("shift+tab", "focus_previous", "Previous list"),
+)
+
+# What the same keys do on a temporary screen, which has no lists to go through.
+FOCUS_BINDINGS: tuple[BindingType, ...] = (
+    ("tab", "focus_next", "Move the focus on"),
+    ("shift+tab", "focus_previous", "Move the focus back"),
 )
 
 # The Issue pane's frame, filter bar and one table line. The fitting
@@ -178,6 +197,27 @@ class DashboardScreen(PeerScreen):
         action_binding("dashboard.fetch", "fetch", "Fetch & prune remotes"),
         action_binding("dashboard.cleanup", "cleanup", "Delete Branch/Worktree"),
     ]
+
+    @classmethod
+    def information(cls) -> ScreenInformation:
+        """Its keys, those of its panes and dialogs, and what its panes show."""
+        return ScreenInformation(
+            "Dashboard",
+            (
+                KeyGroup("Dashboard", tuple(cls.BINDINGS)),
+                KeyGroup("Sessions pane", tuple(SessionTable.BINDINGS)),
+                KeyGroup("Worktrees pane", tuple(WorktreeTable.BINDINGS)),
+                KeyGroup("Cleanup preview", tuple(CleanupScreen.BINDINGS)),
+                KeyGroup("Cleanup report", tuple(CleanupReportScreen.BINDINGS)),
+                KeyGroup("Finished Worktrees", tuple(FinishedWorktreesScreen.BINDINGS)),
+                KeyGroup(
+                    "Finished Worktree removals", tuple(FinishedRemovalScreen.BINDINGS)
+                ),
+            ),
+            sections_of(
+                *(spec.label for spec in DASHBOARD_PANE_SPECS), RELATED_ROWS_LABEL
+            ),
+        )
 
     @override
     def compose(self) -> ComposeResult:
@@ -428,6 +468,19 @@ class IssuesPullRequestsScreen(PeerScreen):
         # the screen would never see it. Neither owns a plain letter.
         action_binding("issues-pull-requests.first-page", "restart_page", "First page"),
     ]
+
+    @classmethod
+    def information(cls) -> ScreenInformation:
+        """Its keys, those of its table and its dialog, and what its panes show."""
+        return ScreenInformation(
+            "Issues & Pull Requests",
+            (
+                KeyGroup("Issues & Pull Requests", tuple(cls.BINDINGS)),
+                KeyGroup("Issues pane", tuple(IssueTable.BINDINGS)),
+                KeyGroup("column editor", tuple(IssueColumnEditor.BINDINGS)),
+            ),
+            sections_of(*(spec.label for spec in QUERY_PANE_SPECS), ISSUE_PANE_LABEL),
+        )
 
     def __init__(self) -> None:
         super().__init__()
@@ -801,7 +854,7 @@ class DashpotApp(App[None]):
             priority=True,
         ),
         action_binding("app.quit", "quit", "Quit"),
-        action_binding("app.legend", "legend", "Legend"),
+        action_binding("app.legend", "show_information", "Info"),
         action_binding("app.refresh", "refresh", "Refresh"),
         action_binding("app.runtime-events", "runtime_events", "Runtime Events"),
         action_binding("app.runtime-stats", "runtime_stats", "Runtime Stats"),
@@ -1084,7 +1137,7 @@ class DashpotApp(App[None]):
         if not screen.is_modal:
             yield SystemCommand(
                 "Legend",
-                "Every key, column and symbol the dashboard shows",
+                "The columns, symbols and keys of all screens",
                 self.action_legend,
             )
         if not self.is_peer_screen(screen):
@@ -1132,10 +1185,31 @@ class DashpotApp(App[None]):
             self.copy_to_clipboard(selected_text)
 
     def action_legend(self) -> None:
-        """Explain every Glyph on screen; a second ``?`` is absorbed by the Legend."""
+        """Explain every screen at once, from the command palette."""
         if isinstance(current_screen(self), LegendScreen):
             return
         self.push_screen(LegendScreen(legend_keys()))
+
+    def action_show_information(self) -> None:
+        """Explain the screen that is shown, and nothing of the others.
+
+        The Code Map answers the key itself, with what is known of its map.
+        """
+        screen = current_screen(self)
+        if not isinstance(screen, HasInformation):
+            return
+        # Nobody may ever ask, so the dashboard's start does not pay for it.
+        from .information_screen import InformationScreen
+        from .screen_information import information_parts
+
+        about = screen.information()
+        parts = information_parts(
+            about,
+            shared_information(on_peer=isinstance(screen, PeerScreen)),
+            self.effective_keys,
+            self.get_key_display,
+        )
+        self.push_screen(InformationScreen(about.title, parts))
 
     def action_runtime_events(self) -> None:
         """Show this run's recent Runtime Events."""
@@ -1916,52 +1990,42 @@ def priority_key_actions() -> Mapping[str, str]:
     }
 
 
+def shared_information(*, on_peer: bool) -> ScreenInformation:
+    """What ``?`` explains on every screen, after what is the screen's own.
+
+    A temporary screen has neither the status bar nor the keys that a Peer Screen
+    alone offers, and no lists for Tab to go through.
+    """
+    keys = tuple(
+        binding
+        for binding in Binding.make_bindings(DashpotApp.BINDINGS)
+        if on_peer or binding.id not in PEER_SCREEN_ACTIONS
+    )
+    focus = FOCUS_CYCLE_BINDINGS if on_peer else FOCUS_BINDINGS
+    return ScreenInformation(
+        "every Peer Screen" if on_peer else "every screen",
+        (KeyGroup("global", (*keys, *focus), include_hidden=True),),
+        sections_of(*((STATUS_BAR_LABEL,) if on_peer else ()), DIAGNOSTICS_LABEL),
+    )
+
+
 def legend_keys() -> tuple[KeyGroup, ...]:
     """Every shipped key, grouped by where it is pressed, for the Legend.
 
-    The global group is the app's keys and the focus cycle. Each peer,
-    each table that binds keys of its own and each temporary screen are
-    listed under their own names, wherever the Legend was opened from, so
-    Enter on a Worktree is never confused with Enter on an Issue.
+    The global group is the app's keys and the focus cycle. Each screen gives its
+    own keys, those of its tables and those of its dialogs, each under its own name,
+    so Enter on a Worktree is never confused with Enter on an Issue.
     """
     # Only the Legend needs these before the Code Map is first shown (ADR 0298).
     from .code_map import CodeMapView
     from .import_map import ImportMapView
 
     return (
-        KeyGroup(
-            "global",
-            (*DashpotApp.BINDINGS, *FOCUS_CYCLE_BINDINGS),
-            include_hidden=True,
-        ),
-        KeyGroup(
-            "Dashboard",
-            tuple(DashboardScreen.BINDINGS),
-        ),
-        KeyGroup(
-            "Issues & Pull Requests",
-            tuple(IssuesPullRequestsScreen.BINDINGS),
-        ),
-        KeyGroup("Issues pane", tuple(IssueTable.BINDINGS)),
-        KeyGroup("Sessions pane", tuple(SessionTable.BINDINGS)),
-        KeyGroup("Worktrees pane", tuple(WorktreeTable.BINDINGS)),
+        *shared_information(on_peer=True).keys,
+        *DashboardScreen.information().keys,
+        *IssuesPullRequestsScreen.information().keys,
         KeyGroup("Code Map", (*ImportMapView.BINDINGS, *CodeMapView.BINDINGS)),
-        KeyGroup("Issue view", tuple(IssueScreen.BINDINGS)),
-        KeyGroup("column editor", tuple(IssueColumnEditor.BINDINGS)),
-        KeyGroup("Cleanup preview", tuple(CleanupScreen.BINDINGS)),
-        KeyGroup("Cleanup report", tuple(CleanupReportScreen.BINDINGS)),
-        KeyGroup("Finished Worktrees", tuple(FinishedWorktreesScreen.BINDINGS)),
-        KeyGroup("Finished Worktree removals", tuple(FinishedRemovalScreen.BINDINGS)),
+        *IssueScreen.information().keys,
+        *RuntimeScreen.information().keys,
         KeyGroup("Legend", tuple(LegendScreen.BINDINGS)),
-        KeyGroup(
-            "Runtime",
-            (
-                *RuntimeScreen.BINDINGS,
-                *EventTable.BINDINGS,
-                *EventsPane.BINDINGS,
-                *StatsSection.BINDINGS,
-                *RuntimeStatsPane.BINDINGS,
-            ),
-            include_hidden=True,
-        ),
     )

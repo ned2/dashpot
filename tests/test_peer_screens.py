@@ -23,6 +23,8 @@ from app_harness import (
     footer_showing,
     issue,
     observation_landed,
+    open_information,
+    open_legend,
     serve_snapshot,
     settle_screen,
     show_issue_states,
@@ -35,9 +37,9 @@ from dashpot.ui.app import (
     IssuesPullRequestsScreen,
     current_screen,
 )
+from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.issue_table import COLUMN_KEYS
 from dashpot.ui.issue_view import IssueScreen
-from dashpot.ui.legend import LegendScreen
 from helpers import required, settled, wait_until
 
 
@@ -277,11 +279,16 @@ async def test_temporary_screens_return_to_origin_and_disable_peer_keys() -> Non
 
     async with app.run_test(size=(120, 32)) as pilot:
         await wait_until(lambda: first_load_landed(app))
-        await pilot.press("2", "question_mark")
-        await wait_until(lambda: isinstance(current_screen(app), LegendScreen))
+        await pilot.press("2")
+        await open_information(app, pilot)
 
         await pilot.press("1", "2", "ctrl+shift+left", "ctrl+shift+right")
-        assert isinstance(current_screen(app), LegendScreen)
+        assert isinstance(current_screen(app), InformationScreen)
+        await pilot.press("escape")
+        await wait_until(lambda: current_screen(app) is app.query_screen)
+        legend = await open_legend(app)
+        await pilot.press("1", "2", "ctrl+shift+left", "ctrl+shift+right", "e", "s")
+        assert current_screen(app) is legend
         await pilot.press("escape")
         await wait_until(lambda: current_screen(app) is app.query_screen)
 
