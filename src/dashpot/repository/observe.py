@@ -56,13 +56,22 @@ LOCK_HOLDER_PID = re.compile(r"\bpid (\d+)\b")
 
 
 def lock_holder(reason: str, probe: LockHolderProbe | None) -> ProcessLiveness:
-    """Whether the process a lock reason names is still running."""
+    """Whether the process a lock reason names is still running.
+
+    Unknown where the reason names none, or a number too large to be a pid.
+    """
     if probe is None:
         return "unknown"
     match = LOCK_HOLDER_PID.search(reason)
     if match is None:
         return "unknown"
-    return probe(int(match.group(1)))
+    try:
+        pid = int(match.group(1))
+    except ValueError:
+        # Python converts no number of more than 4,300 digits by default. A
+        # shorter one beyond ``pid_t`` is the probe's to answer.
+        return "unknown"
+    return probe(pid)
 
 
 def lock_diagnostic(

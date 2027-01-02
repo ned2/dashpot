@@ -522,6 +522,24 @@ def test_the_production_adapter_probes_the_lock_holder(tmp_path: Path) -> None:
     assert locked.detail == f"locked: pid {os.getpid()} (holding process {holder})"
 
 
+def test_a_lock_naming_an_enormous_pid_blocks_removal_with_an_unknown_holder(
+    tmp_path: Path,
+) -> None:
+    root = repo(tmp_path)
+    branch(root, "feat")
+    integrate(root, "feat")
+    worktree = linked(tmp_path, root, "feat")
+    # One digit more than Python converts to a number by default.
+    reason = f"pid {'9' * 4301}"
+    git(root, "worktree", "lock", "--reason", reason, str(worktree))
+
+    report = check_worktree(root, worktree)
+
+    assert report.removable is False
+    (locked,) = [one for one in report.obstacles if one.kind == "locked"]
+    assert locked.detail == f"locked: {reason} (holding process unknown)"
+
+
 def test_a_stale_locked_record_inside_is_unlocked_then_pruned(
     tmp_path: Path,
 ) -> None:
