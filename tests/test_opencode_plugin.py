@@ -75,7 +75,7 @@ process.stdin.on("end", () => {
 """
 
 DRIVER = """
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 const { default: plugin } = await import(process.argv[2]);
 const scenario = process.argv[3];
 const sleep = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -225,10 +225,13 @@ const end = (sessionID) => {
   emit("session.execution.succeeded", sessionID, { created: known.idle });
   for (const waiting of waits) if (waiting.sessionID === sessionID) waiting.resolve();
 };
-const logged = () =>
-  existsSync(process.env.STUB_LOG)
-    ? readFileSync(process.env.STUB_LOG, "utf8").trim().split("\\n").filter(Boolean).map(JSON.parse)
-    : [];
+// The requests logged so far. A helper may be writing its line as this reads,
+// so text after the last newline is left for the next read.
+const logged = () => {
+  if (!existsSync(process.env.STUB_LOG)) return [];
+  const log = readFileSync(process.env.STUB_LOG, "utf8");
+  return log.slice(0, log.lastIndexOf("\\n") + 1).split("\\n").filter(Boolean).map(JSON.parse);
+};
 const until = async (done, milliseconds = 8000) => {
   const deadline = Date.now() + milliseconds;
   while (!done(logged()) && Date.now() < deadline) await sleep(20);
@@ -410,6 +413,20 @@ if (scenario === "guard") {
   await until(count("event"));
   await until((requests) => count("event")(requests) >= 2);
   await next();
+} else if (scenario === "log-partial-line") {
+  // Each read of the log finds more of its second line, as a helper writes it.
+  const line = JSON.stringify({ kind: "event" }) + "\\n";
+  appendFileSync(process.env.STUB_LOG, line + line.slice(0, 8));
+  const rest = [line.slice(8, -1), "\\n"];
+  result.seen = [];
+  await until((requests) => {
+    result.seen.push(requests.length);
+    if (rest.length) appendFileSync(process.env.STUB_LOG, rest.shift());
+    return requests.length >= 2;
+  });
+} else if (scenario === "log-not-json") {
+  appendFileSync(process.env.STUB_LOG, "not JSON\\n");
+  await until(count("event"));
 } else if (scenario === "recover") {
   sessions.set("ses_alive", { location: "/repo" });
   broken.add("ses_broken");
@@ -1053,6 +1070,23 @@ def published(requests: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
         for request in requests
         if request["kind"] == "event"
     ]
+
+
+def test_a_scenario_counts_a_request_once_its_log_line_is_complete(
+    tmp_path: Path,
+) -> None:
+    result, requests = drive(tmp_path, "log-partial-line")
+
+    # Half a line, then all of it but its newline, and then the newline.
+    assert result["seen"] == [1, 1, 2]
+    assert kinds(requests) == ["event", "event"]
+
+
+def test_a_complete_log_line_that_is_not_json_fails_the_scenario(
+    tmp_path: Path,
+) -> None:
+    with pytest.raises(AssertionError, match="SyntaxError"):
+        drive(tmp_path, "log-not-json")
 
 
 def test_the_plugin_observes_opencode_v2_only(tmp_path: Path) -> None:
