@@ -5,7 +5,6 @@ It also tells whether any harness is integrated, for the dashboard.
 
 from __future__ import annotations
 
-import stat
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +21,7 @@ from .harness import (
 )
 from .publisher import linked_worktree_binding, linked_worktree_consequence
 from .registry import configuration_directory, integration, resolve_hook_command
-from .writes import IncompleteIntegrationError, IntegrationError, file_mode
+from .writes import IncompleteIntegrationError, IntegrationError
 
 # Several harnesses in one command run in this order, whatever order they
 # are named in: OpenCode also discovers Claude Code's and Codex's skill
@@ -96,29 +95,11 @@ def any_harness_integrated(
             state = integration_presence(harness, environment=environment).state
             if state == "integrated":
                 return True
-            if state == "partial" or not _hooks_inspected(harness, environment):
+            if state == "partial":
                 none_integrated = False
-        except (IntegrationError, OSError):
+        except IntegrationError:
             none_integrated = False
     return False if none_integrated else None
-
-
-def _hooks_inspected(harness: Harness, environment: IntegrationEnvironment) -> bool:
-    """Whether what holds a harness's hooks is absent or a file, not something unreadable.
-
-    ``integration_presence`` asks ``Path.is_file``, which answers the same for
-    a file that is absent, one behind a directory it may not search and one
-    behind a link that leads to nothing. Raises ``OSError`` for the second.
-    """
-    spec = integration(harness)
-    home = configuration_directory(spec, environment.environ).path
-    path = home / spec.hooks_file
-    mode = file_mode(path)
-    if mode is None:
-        return not any(
-            step.is_symlink() and not step.exists() for step in (path, *path.parents)
-        )
-    return stat.S_ISREG(mode)
 
 
 def install_integrations(

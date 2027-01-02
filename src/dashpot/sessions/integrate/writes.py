@@ -159,3 +159,29 @@ def file_mode(path: Path) -> int | None:
         return path.stat().st_mode
     except (FileNotFoundError, NotADirectoryError):
         return None
+
+
+def found_mode(path: Path) -> int | None:
+    """A path's mode, or ``None`` when nothing is there, read as ``file_mode`` reads it.
+
+    A link that leads to nothing is not absence, at the path or on the way to
+    it: it raises ``OSError`` too, naming the link.
+    """
+    mode = file_mode(path)
+    if mode is None:
+        for step in (path, *path.parents):
+            if step.is_symlink() and not step.exists():
+                raise OSError(f"the link {step} leads to nothing at {step.resolve()}")
+    return mode
+
+
+def file_found(path: Path) -> bool:
+    """Whether a file is at ``path``; ``False`` only when nothing is there.
+
+    Raises ``OSError`` saying why when the path cannot be inspected, or holds
+    something else. ``Path.is_file`` answers the same for each of these.
+    """
+    mode = found_mode(path)
+    if mode is not None and not stat.S_ISREG(mode):
+        raise OSError("it is not a file")
+    return mode is not None
