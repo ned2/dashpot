@@ -66,6 +66,32 @@ def closed_to(directory: Path, opened: AbstractSet[Path]) -> frozenset[Path]:
     return frozenset((opened - inside) | above)
 
 
+def opened_to(path: Path, opened: AbstractSet[Path]) -> frozenset[Path]:
+    """What is open once a file can be seen."""
+    return frozenset(opened | {one for one in path.parents if one != _TOP})
+
+
+def reached(files: Files, start: Iterable[Path], *, deep: bool) -> set[Path]:
+    """The files that some import, or with ``deep`` all those lead to in turn."""
+    found: set[Path] = set()
+    waiting = list(start)
+    while waiting:
+        fresh = files.get(waiting.pop(), frozenset()) - found
+        found.update(fresh)
+        if deep:
+            waiting += fresh
+    return found
+
+
+def reversed_imports(files: Files) -> Files:
+    """Which files import each file."""
+    found: dict[Path, set[Path]] = {one: set() for one in files}
+    for one, imported in files.items():
+        for other in imported:
+            found[other].add(one)
+    return found
+
+
 def box_imports(files: Files, opened: Collection[Path]) -> dict[Path, set[Path]]:
     """Which box imports which other."""
     boxes = {one: box_of(one, opened) for one in files}

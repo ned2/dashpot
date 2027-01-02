@@ -177,7 +177,8 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
         segments: list[Segment] = []
         at = -_MARGIN
         for one in row:
-            if one.key == self.selected and one.role in _NAMES:
+            # A piece that belongs to no node has no key, as nothing selected has none.
+            if one.key and one.key == self.selected and one.role in _NAMES:
                 before, after = _BRACKETS
                 segments += [
                     Segment(" " * (one.column - at - 1)),

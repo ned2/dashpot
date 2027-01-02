@@ -19,8 +19,8 @@ from rich.cells import cell_len
 
 from ..core.text import counted
 from .canvas import shown, wrapped
-from .import_map import ImportMap
-from .layers import box_imports, box_of, layers, loops
+from .import_map import Files, ImportMap
+from .layers import box_imports, box_of, layers, loops, reached, reversed_imports
 
 BoxRole = Literal[
     "note",
@@ -31,6 +31,7 @@ BoxRole = Literal[
     "importer",
     "imported",
     "both",
+    "aside",
     "importer line",
     "imported line",
     "both lines",
@@ -50,6 +51,8 @@ _LEGEND_UNREAD = (
     f"what is marked {_START}"
 )
 _MARKS: Mapping[BoxRole, str] = {"importer": "←", "imported": "→", "both": "↔"}
+# What is at either side of the selected name, so that no colour has to say it.
+_BRACKETS = ("[", "]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +62,11 @@ class Piece:
     column: int
     text: str
     role: BoxRole
+
+    @property
+    def end(self) -> int:
+        """The column after its last one."""
+        return self.column + cell_len(self.text)
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +87,12 @@ class ImportPicture:
     boxes: tuple[Box, ...]
     # The row that says which directory each column is of.
     heading: int | None = None
+    # The rows that say what the boxes do not show.
+    notes: range = range(0)
+
+    def box(self, path: Path | None) -> Box | None:
+        """The box of a directory or file, if it is drawn."""
+        return next((one for one in self.boxes if one.path == path), None)
 
     def lines(self) -> list[str]:
         """The rows as plain text."""
@@ -99,16 +113,27 @@ def draw_imports(
     width: int,
     height: int,
     tests: bool = False,
+    deep: bool = False,
+    only: bool = False,
 ) -> ImportPicture:
-    """Draw the layers, with lines from the selected box to all it is linked to.
+    """Draw the layers, with lines from the selected box to all it imports and is imported by.
+
+    ``deep`` marks all that the selected box leads to and from in turn, by file,
+    since a box between two others need not join them. ``only`` leaves out every
+    box that is not marked, and says how many.
 
     The boxes are as roomy as the height allows, whichever of them is selected.
     A picture can be taller than that, and never wider than ``width`` unless that
     is under 20 cells.
     """
     width = max(width, 20)
-    plan = _Plan.of(found, opened, selected, tests=tests)
+    plan = _Plan.of(found, opened, selected, tests=tests, deep=deep, only=only)
     notes = list(_notes(found, tests=tests))
+    if plan.left_out and selected is not None:
+        link = "way along imports" if deep else "import"
+        others = counted(plan.left_out, "other")
+        named = shown(selected.as_posix())
+        notes.insert(0, f"left out: {others}, with no {link} to or from {named}")
     drawn = _Canvas(plan, width, _SIZES[0])
     for size in _SIZES:
         drawn = _Canvas(plan, width, size)
@@ -151,6 +176,8 @@ class _Plan:
     linked: Mapping[Path, Collection[Path]]
     # Whether a box of the lowest layer may import more.
     is_bottom_unsure: bool
+    # How many boxes there are besides, with no link to the selected one.
+    left_out: int = 0
 
     @classmethod
     def of(
@@ -160,6 +187,8 @@ class _Plan:
         selected: Path | None,
         *,
         tests: bool,
+        deep: bool,
+        only: bool,
     ) -> _Plan:
         """Put the files in boxes, and the boxes in layers."""
         files = found.shown(tests=tests)
@@ -170,6 +199,8 @@ class _Plan:
         linked = {
             one: others for one, others in imports.items() if others or one in imported
         }
+        roles = _roles(files, opened, selected, deep=deep)
+        aside = {one for one, role in roles.items() if only and role == "aside"}
         labels: dict[Path, str] = {}
         for one, others in imports.items():
             name = shown(one.name)
@@ -177,9 +208,15 @@ class _Plan:
             label += f" {_UNREAD}" if one in unread else ""
             is_start = others and one not in imported
             labels[one] = label + (f" {_START}" if is_start else "")
+        # Where a box stands for reading is said as it is among all of them.
+        linked = {
+            one: set(others) - aside
+            for one, others in linked.items()
+            if one not in aside
+        }
         together = loops(linked)
         ordered = layers(linked)
-        alone = _by_place(one for one in imports if one not in linked)
+        alone = _by_place(one for one in imports if one not in linked.keys() | aside)
         return cls(
             blocks=tuple(
                 block for layer in ordered for block in _blocks(layer, together)
@@ -187,9 +224,10 @@ class _Plan:
             apart=[one for one in alone if one not in unread],
             unknown=[one for one in alone if one in unread],
             labels=labels,
-            roles=_roles(imports, selected),
+            roles=roles,
             linked=linked,
             is_bottom_unsure=bool(ordered) and not unread.isdisjoint(ordered[-1]),
+            left_out=len(aside),
         )
 
 
@@ -208,17 +246,23 @@ def _blocks(
 
 
 def _roles(
-    imports: Mapping[Path, Collection[Path]], selected: Path | None
+    files: Files, opened: Collection[Path], selected: Path | None, *, deep: bool
 ) -> dict[Path, BoxRole]:
-    found: dict[Path, BoxRole] = dict.fromkeys(imports, "box")
-    if selected is None or selected not in imports:
-        return found
-    for box, others in imports.items():
-        if selected in others:
-            found[box] = "importer"
-    for box in imports[selected]:
-        found[box] = "both" if found[box] == "importer" else "imported"
-    found[selected] = "selected"
+    boxes = {one: box_of(one, opened) for one in files}
+    if selected not in boxes.values():
+        return dict.fromkeys(boxes.values(), "box")
+    own = [one for one, box in boxes.items() if box == selected]
+    after = {boxes[one] for one in reached(files, own, deep=deep)}
+    back = reversed_imports(files)
+    before = {boxes[one] for one in reached(back, own, deep=deep)}
+    found: dict[Path, BoxRole] = {}
+    for box in dict.fromkeys(boxes.values()):
+        if box == selected:
+            found[box] = "selected"
+        elif box in after:
+            found[box] = "both" if box in before else "imported"
+        else:
+            found[box] = "importer" if box in before else "aside"
     return found
 
 
@@ -303,6 +347,8 @@ class _Canvas:
         # For each directory with boxes, unless there is no room for them all.
         self._columns = self._planned()
         self._heading: int | None = None
+        # The row that the notes start at.
+        self._notes: int | None = None
         # The last column of any box or frame.
         self._edge = 0
         # The first line of the gap above each row of boxes, and of the last gap.
@@ -338,12 +384,16 @@ class _Canvas:
             self._gaps.append(len(self.rows))
             self.rows += [{} for _ in range(self._size.gap)]
             unsure = ", as far as they could be read" if plan.is_bottom_unsure else ""
-            self._note(f"these import nothing else here{unsure}")
+            # What is left out may be imported too.
+            shown_here = "that is shown" if plan.left_out else "here"
+            self._note(f"these import nothing else {shown_here}{unsure}")
         self._apart("no imports to or from the rest", plan.apart)
         self._apart("not read in full, so what they import is not known", plan.unknown)
         for number, note in enumerate(notes):
             if number == 0 and self.rows:
                 self.rows.append({})
+            if number == 0:
+                self._notes = len(self.rows)
             self._note(note)
 
     def join(self, selected: Path) -> None:
@@ -384,7 +434,9 @@ class _Canvas:
             for path, one in self._drawn.items()
         )
         rows = tuple(tuple(_pieces(one)) for one in self.rows)
-        return ImportPicture(rows, tuple(boxes), self._heading)
+        start = len(rows) if self._notes is None else self._notes
+        notes = range(start, len(rows))
+        return ImportPicture(rows, tuple(boxes), self._heading, notes)
 
     def _put(self, row: int, column: int, text: str, role: BoxRole) -> None:
         while len(self.rows) <= row:
@@ -506,7 +558,9 @@ class _Canvas:
         for one in row:
             role = self._plan.roles[one.path]
             left, width = one.column, self._box_width(one.path, one.parent)
-            text = f" {_MARKS.get(role, ' ')} {self._label(one.path)} "
+            before, after = _BRACKETS if role == "selected" else (" ", " ")
+            mark = _MARKS.get(role, " ")
+            text = f" {mark}{before}{self._label(one.path)}{after}"
             right = left + width - 1
             if self._size.is_boxed:
                 inner = width - 2

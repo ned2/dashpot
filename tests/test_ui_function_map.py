@@ -28,11 +28,14 @@ from textual.widgets import Input, Static
 
 from code_server import APP, LIB, CodeServer, wait_for
 from dashpot.cli import main
+from dashpot.codeflow.import_map import ImportMap
+from dashpot.codeflow.import_reader import ImportReader
 from dashpot.codeflow.passage import Passage
 from dashpot.codeflow.picture import FOCUS
 from dashpot.codeflow.reader import LinkReader
 from dashpot.repository.editor_launcher import EditorError
 from dashpot.ui import code_pane, function_map, map_app
+from dashpot.ui.code_map import CodeMapView
 from dashpot.ui.code_pane import CodeLines, CodePane, coloured
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.key_actions import EffectiveKeys
@@ -133,6 +136,16 @@ class Shown:
         await settled(self.pilot, lambda: self.rows, "the map")
 
 
+def code_map(reader: LinkReader, line: int) -> CodeMapView:
+    """A Code Map that starts at a line of the app, and has no imports to read."""
+
+    def no_imports() -> ImportMap:
+        raise AssertionError("nobody asked for the imports")
+
+    imports = ImportReader(no_imports)
+    return CodeMapView(reader.root, imports, lambda _: reader, Path("app.py"), line)
+
+
 @asynccontextmanager
 async def opened(
     server: CodeServer,
@@ -142,7 +155,7 @@ async def opened(
     app: App[Any] | None = None,
     reader: LinkReader | None = None,
 ) -> AsyncGenerator[Shown]:
-    found = app or MapApp(reader or server.reader(), Path("app.py"), line)
+    found = app or MapApp(code_map(reader or server.reader(), line))
     async with found.run_test(size=size) as pilot:
         yield Shown(found, pilot, server)
 
@@ -1729,7 +1742,7 @@ async def edited(
 ) -> AsyncGenerator[tuple[Shown, Editor]]:
     """A map open with an editor beside it."""
     editor = Editor()
-    app = MapApp(server.reader(), Path("app.py"), line, open_place=editor)
+    app = MapApp(code_map(server.reader(), line), open_place=editor)
     async with opened(server, app=app) as shown:
         try:
             yield shown, editor
@@ -2235,6 +2248,73 @@ def test_the_command_opens_the_map_and_quits(
     server.assert_nothing_is_left()
 
 
+def test_the_command_opens_every_import_and_goes_all_the_way_in_and_out(
+    server: CodeServer, environment: dict[str, str]
+) -> None:
+    # The dev group's ruff, after the server of the test's own.
+    beside = str(Path(sys.executable).parent)
+    environment["PATH"] = os.pathsep.join([environment["PATH"], beside])
+
+    drive(
+        [DASHPOT, "map"],
+        [
+            Step(("[app.py", "lib.py", "imports 1 file", "Quit"), "\r"),
+            Step(("[main]", "not listed", "function main"), "\r"),
+            Step(("CALLERS", "CALLEES", "not shown"), "\x7f"),
+            Step(("[main]",), "\x7f"),
+            Step(("[app.py",), "q"),
+        ],
+        cwd=server.root,
+        environment=environment,
+    )
+
+    assert server.starts == 1
+    server.assert_nothing_is_left()
+
+
+def test_the_command_starts_at_the_directory_it_is_given(
+    server: CodeServer, environment: dict[str, str]
+) -> None:
+    beside = str(Path(sys.executable).parent)
+    environment["PATH"] = os.pathsep.join([environment["PATH"], beside])
+    (server.root / "parts").mkdir()
+    server.write("parts/one.py", "")
+
+    drive(
+        [DASHPOT, "map", "parts"],
+        [Step(("[parts/ 1", "parts/ (1 file)", "Quit"), "q")],
+        cwd=server.root,
+        environment=environment,
+    )
+
+
+def test_the_command_starts_at_the_functions_of_a_file_it_is_given(
+    server: CodeServer, environment: dict[str, str]
+) -> None:
+    beside = str(Path(sys.executable).parent)
+    environment["PATH"] = os.pathsep.join([environment["PATH"], beside])
+
+    drive(
+        [DASHPOT, "map", "app.py"],
+        [
+            Step(("[main]", "function main", "Quit"), "\x7f"),
+            Step(("[app.py", "imports 1 file"), "q"),
+        ],
+        cwd=server.root,
+        environment=environment,
+    )
+    assert server.starts == 0
+
+    server.write("broken.py", "def (")
+    with pytest.raises(AssertionError, match=r"code 2(?s:.*)broken\.py"):
+        drive(
+            [DASHPOT, "map", "broken.py"],
+            [Step(("Quit",), "q")],
+            cwd=server.root,
+            environment=environment,
+        )
+
+
 def test_the_command_refuses_before_it_opens(
     server: CodeServer, environment: dict[str, str]
 ) -> None:
@@ -2323,12 +2403,10 @@ async def test_settings_that_are_wrong_are_told_of(
     path.write_text('[keys]\nmap.go-in = "q"\n')
     keys, problems = map_app._keys()
     assert keys.overrides == {}
-    assert "app.quit and map.go-in are both q in Function Map" in problems[0]
+    assert "app.quit and map.go-in are both q in Import Map" in problems[0]
 
     app = MapApp(
-        server.reader(),
-        Path("app.py"),
-        10,
+        code_map(server.reader(), 10),
         effective_keys=keys,
         problems=problems,
     )

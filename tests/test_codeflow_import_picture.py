@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from rich.cells import cell_len
 
+from dashpot.codeflow.import_details import Line, details, doubts_of
 from dashpot.codeflow.import_map import Files, ImportMap, Imports
 from dashpot.codeflow.import_picture import ImportPicture, draw_imports
 from dashpot.codeflow.layers import (
@@ -37,6 +38,8 @@ def draw(
     *opened: str,
     selected: str | None = None,
     size: tuple[int, int] = (60, 0),
+    deep: bool = False,
+    only: bool = False,
 ) -> ImportPicture:
     chosen = None if selected is None else Path(selected)
     return draw_imports(
@@ -45,6 +48,8 @@ def draw(
         chosen,
         width=size[0],
         height=size[1],
+        deep=deep,
+        only=only,
     )
 
 
@@ -94,6 +99,144 @@ def test_what_a_selected_box_is_linked_to_is_marked() -> None:
     assert any("← app.py" in one for one in lines)
     assert any("→ core/ 2" in one for one in lines)
     assert not any("→ far/ 1" in one or "← far/ 1" in one for one in lines)
+
+
+def test_the_selected_box_is_told_by_brackets_and_moves_no_other() -> None:
+    plain, chosen = draw(LOOPED).lines(), draw(LOOPED, selected="alone.py").lines()
+
+    assert any("[alone.py]" in one for one in chosen)
+    assert [one.replace("[", " ").replace("]", "").rstrip() for one in chosen] == plain
+
+
+CHAIN = files(
+    top="mid__a",
+    mid__a="low",
+    mid__b="far",
+    low="last",
+    last="",
+    far="",
+    user="mid__b",
+    other="far",
+)
+
+
+def marked(picture: ImportPicture) -> dict[str, str]:
+    """The role of each box, by its path."""
+    return {
+        box.path.as_posix(): piece.role
+        for box in picture.boxes
+        for piece in picture.rows[box.row]
+        if piece.column <= box.column + 2 < piece.end
+    }
+
+
+def test_all_levels_are_followed_from_file_to_file() -> None:
+    near = marked(draw(CHAIN, selected="low.py"))
+    assert near == {
+        "low.py": "selected",
+        "mid": "importer",
+        "last.py": "imported",
+        **dict.fromkeys(("top.py", "user.py", "other.py", "far.py"), "aside"),
+    }
+
+    far = marked(draw(CHAIN, selected="low.py", deep=True))
+
+    # ``user`` leads to the directory between, and not to the file of it that matters.
+    assert far == near | {"top.py": "importer"}
+
+
+@pytest.mark.parametrize("deep", [False, True])
+def test_only_what_is_linked_is_drawn_and_the_rest_is_counted(deep: bool) -> None:
+    picture = draw(CHAIN, selected="low.py", deep=deep, only=True)
+    lines = picture.lines()
+
+    assert "aside" not in marked(picture).values()
+    left_out = 3 if deep else 4
+    link = "way along imports" if deep else "import"
+    said = " ".join(lines[row] for row in picture.notes)
+    assert f"left out: {left_out} others, with no {link} to or from low.py" in said
+    assert any("these import nothing else that is shown" in one for one in lines)
+    # What imports it is not drawn, and it is still no place to start.
+    assert not any("mid/ 2 ◆" in one for one in lines)
+    assert loose_ends(lines) == []
+
+
+def test_a_box_without_links_can_be_shown_alone() -> None:
+    picture = draw(LOOPED, selected="alone.py", only=True)
+
+    assert [one.path for one in picture.boxes] == [Path("alone.py")]
+
+
+def words(lines: list[Line]) -> str:
+    return "\n".join("".join(text for text, _ in one) for one in lines)
+
+
+def test_the_links_of_a_box_are_told_down_to_the_files() -> None:
+    found = ImportMap(Imports(LOOPED))
+
+    told = words(details(found, (), Path("ui"), order=[Path("far"), Path("core")]))
+
+    assert (
+        told
+        == """\
+ui/  2 files
+./
+
+imported by 1 file
+  app.py
+      imports a.py
+
+imports 2 files
+  core/ 2 of 2
+    x.py
+      by a.py
+    y.py
+      by b.py"""
+    )
+
+    told = words(details(found, {Path("ui")}, Path("ui/a.py")))
+
+    assert "a.py\nui/\n\nin a loop with 1 other" in told
+    assert "  app.py  in ./" in told
+    assert "imports 2 files\n  core/ 1 of 2  in ./\n    x.py\n  b.py" in told
+    assert "by a.py" not in told
+
+
+def test_long_lists_of_links_say_how_many_more_there_are() -> None:
+    many = " ".join(f"low__m{n}" for n in range(12))
+    held = files(one="", top__a=many, top__b="low__m0")
+    held = {**held, **{Path(f"low/m{n}.py"): set[Path]() for n in range(12)}}
+    found = ImportMap(
+        Imports(held, doubts={Path("top/a.py"): tuple(map(str, range(30)))})
+    )
+
+    told = words(details(found, (), Path("top")))
+
+    assert "    and 4 more" in told
+    assert "      by a.py, b.py" in told
+    assert "  a.py: 19\n  and 10 more" in told
+    assert "imported by nothing here" in told
+
+
+def test_what_is_doubtful_of_a_box_is_that_of_its_files() -> None:
+    found = ImportMap(
+        Imports(
+            files(a="", b__c="", b__d=""),
+            unread=frozenset({Path("b/d.py"), Path("a.py")}),
+            doubts={Path("b/c.py"): ("guessed",)},
+        ),
+        frozenset({Path("b/c.py")}),
+    )
+
+    def doubts(*opened: str, box: str, tests: bool = True) -> list[str]:
+        opening = {Path(one) for one in opened}
+        return doubts_of(found, opening, Path(box), tests=tests)
+
+    unread = "not all it imports could be read"
+    assert doubts(box="a.py") == [unread]
+    assert doubts(box="b") == ["c.py: guessed", f"d.py: {unread}"]
+    assert doubts(box="b", tests=False) == [f"d.py: {unread}"]
+    assert doubts("b", box="b/c.py") == ["guessed"]
 
 
 def test_opening_goes_through_directories_that_hold_only_one() -> None:

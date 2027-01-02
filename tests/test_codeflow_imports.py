@@ -241,6 +241,12 @@ def test_a_package_in_a_directory_that_is_none_is_found_by_its_whole_name(
     (passed_over, supposed, _) = found.imports.notes
     assert passed_over.endswith(": libs/one/src/ns/one/m.py")
     assert supposed.endswith(": libs/one/src/ns/one/m.py by libs/one/tests/t.py")
+    for one in found.imports.doubts.values():
+        assert all("drawn" in said or "taken" in said for said in one)
+    assert set(found.imports.doubts) == {
+        Path("libs/one/src/ns/one/m.py"),
+        Path("libs/one/tests/t.py"),
+    }
 
 
 @pytest.mark.parametrize(
@@ -297,6 +303,14 @@ def test_an_import_that_depends_on_how_a_file_is_run_is_told_of(
     (supposed, _) = found.imports.notes
     assert supposed.startswith("drawn as imported, though")
     assert supposed.endswith(": b/a/x.py by b/a/run.py, lib/far.py by src/odd.py")
+    # Each file at either end of such a link has it said of itself.
+    doubts = found.imports.doubts
+    assert set(doubts) == {
+        Path(one) for one in ("b/a/x.py", "b/a/run.py", "lib/far.py", "src/odd.py")
+    }
+    (imports,), (imported,) = doubts[Path("src/odd.py")], doubts[Path("lib/far.py")]
+    assert imports.startswith("it is taken to import lib/far.py: Python finds it only")
+    assert imported.startswith("src/odd.py is taken to import it: Python finds it only")
 
 
 def test_a_package_is_imported_from_afar_where_a_project_installs_it(
@@ -1152,8 +1166,10 @@ def test_a_directory_is_drawn_with_its_lines(
 @pytest.mark.parametrize(
     ("arguments", "said"),
     [
-        ([], "imports can only be drawn so far; add --draw"),
-        (["--print"], "so far; use --draw"),
+        ([], "the map opens in a terminal; without one, add --draw"),
+        (["docs"], "the map opens in a terminal; without one, add --draw"),
+        (["--print"], "--print is for a place, as FILE:LINE; imports can be drawn"),
+        (["--json"], "--json is for a place, as FILE:LINE; imports can be drawn"),
         (["--print", "--draw"], "--print and --draw cannot be given together"),
         (["--size", "9", "9"], "--size is for --draw"),
         (["docs", "--draw"], "reads no file in docs"),

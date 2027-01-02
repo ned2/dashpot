@@ -27,13 +27,17 @@ from .app import (
     priority_key_actions,
 )
 from .cleanup_view import CleanupChoice, CleanupScreen
+from .code_map import CodeMapView
 from .column_editor import IssueColumnEditor
+from .file_functions import FileFunctionsView
 from .finished_view import FinishedWorktreesScreen
 from .function_map import FunctionMapView
+from .import_map import ImportMapView
 from .issue_table import IssueTable
 from .issue_view import IssueScreen
 from .key_actions import BUILT_IN_KEYS, DEFAULT_KEYS, EffectiveKeys
 from .key_names import UnknownKeyError, canonical_key, key_text
+from .layers_view import LayersView
 from .legend import LegendScreen
 from .map_app import MapApp
 from .marked_widgets import MarkedSelectionList
@@ -173,7 +177,11 @@ def key_contexts() -> tuple[KeyContext, ...]:
             opened_by="worktrees.remove-finished",
         ),
         key_context("Legend", VerticalScroll, LegendScreen),
-        key_context("Function Map", PictureView, FunctionMapView, MapApp),
+        key_context("Import Map", LayersView, ImportMapView, CodeMapView, MapApp),
+        key_context(
+            "functions of a file", PictureView, FileFunctionsView, CodeMapView, MapApp
+        ),
+        key_context("Function Map", PictureView, FunctionMapView, CodeMapView, MapApp),
         KeyContext(
             "a filter or menu",
             ahead_of_controls,

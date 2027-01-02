@@ -210,5 +210,6 @@ of date.
 | 0301 | [Open a place in the person's editor, and let an editor move an open map](0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |
 | 0303 | [Have ruff resolve imports under Dashpot's own settings](0303-have-ruff-resolve-imports-under-dashpots-own-settings.md) | accepted | — |
-| 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | accepted | — |
+| 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | amended | [0306](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) |
 | 0305 | [Show the selected code under the map, as the file now is, and count all that is hidden](0305-show-the-code-under-the-map-as-the-file-now-is.md) | accepted | — |
+| 0306 | [Go from the imports to a function and back in one widget](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) | accepted | — |

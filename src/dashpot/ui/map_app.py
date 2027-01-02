@@ -1,4 +1,4 @@
-"""The Function Map alone in a terminal: what ``dashpot map`` opens."""
+"""The Code Map alone in a terminal: what ``dashpot map`` opens."""
 
 from __future__ import annotations
 
@@ -21,9 +21,12 @@ from textual.worker import get_current_worker
 from ..codeflow.canvas import shown
 from ..codeflow.channel import PlaceListener
 from ..codeflow.git import checkout_git, project_checkouts
+from ..codeflow.import_reader import ImportReader
+from ..codeflow.imports import read_import_map
 from ..codeflow.language import Language
 from ..codeflow.languages import language_of
 from ..codeflow.model import CodeMapError
+from ..codeflow.outline import read_outline
 from ..codeflow.programs import Choice
 from ..codeflow.reader import LinkReader
 from ..core.errors import failure_text, one_line
@@ -34,9 +37,9 @@ from ..repository.editor_launcher import (
     configure_editor,
     refusing_opener,
 )
-from .function_map import FunctionMapView
+from .code_map import CodeMapView
 from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
-from .picture_view import PictureView
+from .map_step import MapStep
 
 # What ends the command from outside: a request, an interrupt, and the terminal
 # going away. Each would otherwise end it before it has stopped the server.
@@ -51,10 +54,10 @@ _NO_EDITOR = refusing_opener("this map opens no editor")
 
 
 class MapApp(App[None]):
-    """One Function Map, the keys there are in it, and its ways to an editor and back.
+    """One Code Map, the keys there are in it, and its ways to an editor and back.
 
     ``open_place`` opens what the map has selected, on a thread, and a place that
-    another program sends becomes the map's Focus. ``endings`` are the signals it
+    another program sends becomes a Focus. ``endings`` are the signals it
     closes on, for a command that has the process to itself.
     """
 
@@ -73,9 +76,7 @@ class MapApp(App[None]):
 
     def __init__(
         self,
-        reader: LinkReader,
-        path: Path,
-        line: int,
+        code_map: CodeMapView,
         *,
         effective_keys: EffectiveKeys = DEFAULT_KEYS,
         problems: Collection[str] = (),
@@ -83,13 +84,13 @@ class MapApp(App[None]):
         endings: Collection[signal.Signals] = (),
     ) -> None:
         super().__init__()
-        self._map = FunctionMapView(reader, path, line)
+        self._map = code_map
         self._problems = problems
         self._endings = endings
         self._open_place = open_place
         # What an editor is being started for, as a key that is held repeats.
         self._opening: set[tuple[Path, int]] = set()
-        self._listener = PlaceListener(reader.root, self._map.go_to)
+        self._listener = PlaceListener(code_map.root, code_map.go_to)
         self.effective_keys = effective_keys
         self.set_keymap(dict(effective_keys.overrides))
 
@@ -106,7 +107,7 @@ class MapApp(App[None]):
             # It stays until the loop ends, since a second one must not cut
             # short the stopping of the server.
             loop.add_signal_handler(one, self._end, one)
-        self._map.query_one(PictureView).focus()
+        self._map.step.keys.focus()
         for one in self._problems:
             self.notify(one, severity="warning", markup=False)
         try:
@@ -139,9 +140,7 @@ class MapApp(App[None]):
         # This is the dispatch itself, so the base has to run.
         await super().on_event(event)
 
-    def on_function_map_view_open_place(
-        self, message: FunctionMapView.OpenPlace
-    ) -> None:
+    def on_map_step_open_place(self, message: MapStep.OpenPlace) -> None:
         """Open a place in the person's editor, off the event loop."""
         message.stop()
         root, path, line = message.root, message.path, message.line
@@ -182,27 +181,35 @@ class MapApp(App[None]):
 
 def run_map(
     root: Path,
-    path: Path,
-    line: int,
+    start: Path | None,
+    line: int | None,
     choose: Callable[[Language], Choice],
     *,
     timeout: float,
 ) -> int:
-    """Open the map of what is at a line, and return the status its run ends with.
+    """Open the map of a checkout, and return the status its run ends with.
 
-    ``path`` is relative to ``root``, a checkout's. What cannot be mapped is
-    refused before anything opens, and ``choose`` says then which server may be
-    asked.
+    ``start`` is relative to ``root``, the checkout's: with a ``line``, the place
+    of a function, and without one a file to go into or a directory to select among
+    the imports. What cannot be mapped is refused before anything opens, and
+    ``choose`` says then which server may be asked for a function's map.
     """
-    reader = LinkReader(root, language_of(path), timeout=timeout)
-    reader.check(path, line, choose)
+
+    def open_reader(path: Path) -> LinkReader:
+        return LinkReader(root, language_of(path), timeout=timeout)
+
     checkouts = project_checkouts(root, checkout_git(root, timeout))
+    imports = ImportReader(lambda: read_import_map(root, timeout=timeout))
     build_deferred_models()
+    is_file = start is not None and line is None and (root / start).is_file()
+    code_map = CodeMapView(root, imports, open_reader, start, line, opens_file=is_file)
+    if start is not None and line is not None:
+        code_map.reader_for(start).check(start, line, choose)
+    elif start is not None and is_file:
+        read_outline(root, start)
     keys, problems = _keys()
     app = MapApp(
-        reader,
-        path,
-        line,
+        code_map,
         effective_keys=keys,
         problems=problems,
         open_place=configure_editor(os.environ, checkouts),
@@ -212,7 +219,7 @@ def run_map(
         app.run()
     finally:
         # Where it never came to close it itself.
-        reader.close()
+        code_map.close()
     return app.return_code or 0
 
 

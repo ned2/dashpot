@@ -70,7 +70,8 @@ class PlaceListener:
             _clear(directory)
             # It gets its name once it listens: one that refuses is taken for
             # what a killed map left.
-            unready = directory / f"{name}.new"
+            # Both names are as long, so that what can listen can be reached.
+            unready = directory / f"{name}.init"
             listening = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             try:
                 listening.bind(str(unready))
@@ -184,7 +185,7 @@ def _clear(directory: Path) -> None:
         except OSError:
             # It is there, but busy, or went by itself.
             continue
-    for one in directory.glob("*.new"):
+    for one in directory.glob("*.init"):
         with suppress(OSError):
             # A map that starts has one only for a moment.
             if time.time() - one.stat().st_mtime > _STARTING_TIME:

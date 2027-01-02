@@ -35,7 +35,8 @@ def map_code(
         str | None,
         Parameter(
             help="FILE:LINE, for any line of a function, class or value; a directory, "
-            "or nothing, for every import of the checkout"
+            "or nothing, for every import of the checkout; or a file, to open what it "
+            "defines"
         ),
     ] = None,
     /,
@@ -86,9 +87,9 @@ def map_code(
 ) -> int:
     """Show what in a checkout uses a function, class or value, and what it uses.
 
-    Without an option it opens a map to move over, from one to the next. With
-    --draw and a directory or nothing, it draws how the files of the checkout
-    import each other, which needs a ruff of yours.
+    Without an option it opens a map to move over, from one to the next. With a
+    directory or nothing it starts at how the files of the checkout import each
+    other, which needs a ruff of yours, and with a file alone at what that defines.
     Experimental: it may change in any release. It reads Python, with a ty of
     yours. The project's own ty or basedpyright is used once you have said that
     you trust the Repository; `dashpot trust` does so and takes it back.
@@ -104,17 +105,31 @@ def map_code(
         raise CodeMapError(f"{' and '.join(given)} cannot be given together")
     if size is not None and not draw_:
         raise CodeMapError("--size is for --draw")
+
+    def choose(language: Language) -> Choice:
+        return chosen_server(root, language, timeout)
+
     directory = named_directory(place)
     if directory is not None:
         if goto_:
             raise CodeMapError("--goto needs a place, as FILE:LINE")
-        if not draw_:
-            way = "use" if given else "add"
-            raise CodeMapError(f"imports can only be drawn so far; {way} --draw")
+        if given and not draw_:
+            raise CodeMapError(
+                f"{given[0]} is for a place, as FILE:LINE; imports can be drawn, "
+                "with --draw"
+            )
+        if not given:
+            require_terminal("--draw")
+        root = checkout_of(directory, timeout)
+        if not given:
+            # Only an opened map needs Textual (ADR 0190).
+            from ..ui.map_app import run_map
+
+            start = directory.relative_to(root)
+            return run_map(root, start, None, choose, timeout=timeout)
         # Only a picture needs it (ADR 0190).
         from .map_imports import draw_import_map
 
-        root = checkout_of(directory, timeout)
         lines = draw_import_map(
             root,
             None if place is None else directory.relative_to(root),
@@ -123,25 +138,23 @@ def map_code(
         )
         print_lines(lines)
         return 0
-    if not given and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise CodeMapError(
-            "the map opens in a terminal; without one, add --print, --draw or --json"
-        )
+    if not given:
+        require_terminal("--print, --draw or --json")
     assert place is not None
-    file, line = split_place(place)
+    name, line = split_place(place)
+    if line is None and given:
+        raise CodeMapError(f"{place} names no line; give it as FILE:LINE")
+    file = file_named(name)
     root = checkout_of(file, timeout)
     path = file.relative_to(root)
-    if goto_:
-        return go_to(root, path, line)
-
-    def choose(language: Language) -> Choice:
-        return chosen_server(root, language, timeout)
-
     if not given:
         # Only an opened map needs Textual (ADR 0190).
         from ..ui.map_app import run_map
 
         return run_map(root, path, line, choose, timeout=timeout)
+    assert line is not None
+    if goto_:
+        return go_to(root, path, line)
     found = map_function(root, path, line, choose, timeout=timeout)
     if json_output:
         # Printing text needs none of it (ADR 0190).
@@ -155,6 +168,12 @@ def map_code(
     else:
         print_lines(function_map_lines(found))
     return 0
+
+
+def require_terminal(others: str) -> None:
+    """Refuse to open a map where there is no terminal to show it in."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CodeMapError(f"the map opens in a terminal; without one, add {others}")
 
 
 def go_to(root: Path, path: Path, line: int) -> int:
@@ -215,14 +234,19 @@ def checkout_of(path: Path, timeout: float) -> Path:
     return root
 
 
-def split_place(place: str) -> tuple[Path, int]:
-    """The file and line of ``FILE:LINE``."""
+def split_place(place: str) -> tuple[str, int | None]:
+    """The file and line of ``FILE:LINE``, or what names a file alone and no line."""
     name, _, number = place.rpartition(":")
     if not (name and number.isascii() and number.isdecimal()):
-        raise CodeMapError(f"{place} names no line; give it as FILE:LINE")
+        return place, None
     number = number.lstrip("0") or "0"
     if len(number) > MAX_LINE_DIGITS:
         raise CodeMapError(f"no file has a line of {len(number)} digits")
+    return name, int(number)
+
+
+def file_named(name: str) -> Path:
+    """The file of a name, wherever links lead, or an error that there is none."""
     file = Path(name)
     if not file.is_absolute():
         file = current_directory() / file
@@ -235,4 +259,4 @@ def split_place(place: str) -> tuple[Path, int]:
         raise CodeMapError(f"cannot read {name}: {exc.strerror}") from exc
     if not found:
         raise CodeMapError(f"no such file: {name}")
-    return file, int(number)
+    return file
