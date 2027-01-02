@@ -1586,6 +1586,38 @@ def test_a_blocker_shown_by_its_detail_ends_before_the_hint(stop):
     assert shown("refs/heads/main") == detail + stop
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["branch", "worktree"])
+async def test_each_dialog_shows_why_a_branch_could_not_be_compared(kind):
+    detail = (
+        "3 commits not reachable from origin/main, whose content could not be "
+        "compared with that of feat: fatal: unable to read blob object [1]"
+    )
+    unknown = {
+        "blockers": (CleanupBlocker(kind="unknown-integration", detail=detail),),
+        "integration": IntegrationFact(
+            integration_ref="refs/remotes/origin/main",
+            unintegrated_commits=3,
+            content_integrated=None,
+        ),
+    }
+    if kind == "branch":
+        request = BRANCH_REQUEST
+        shown = preview(kind, "feat", LOCAL.model_copy(update=unknown))
+    else:
+        request = WORKTREE_REQUEST
+        shown = preview(kind, WORKTREE, TREE, ATTACHED.model_copy(update=unknown))
+    app = dashboard_app(SequenceCollector(BEFORE), refresh_seconds=0)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await app.push_screen(CleanupScreen(request, shown))
+        await settle_screen(app, pilot, "the Cleanup preview")
+        reasons = cleanup_screen(app).query(".cleanup-blocker").results(Static)
+        hint = DEFAULT_KEYS.fill(FETCH_HINT)
+        assert f"{detail}. {hint}" in [str(one.render()) for one in reasons]
+        facts = cleanup_screen(app).query(".cleanup-fact Static").results(Static)
+        assert detail in [str(one.render()) for one in facts]
+
+
 @pytest.mark.parametrize(
     "detail",
     [

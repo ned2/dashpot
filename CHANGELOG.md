@@ -755,6 +755,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   landed. A Cleanup preview says the same; in its `--json`, such a target's
   integration `state` is now `unknown` and its blocker `unknown-integration`,
   where both were `unintegrated`; it still blocks, and still counts the commits.
+- Learn why a Branch's content could not be compared with the Integration
+  Branch. `dashpot worktree check` said only that its commits were not reachable,
+  as for work that has not landed. It now says that it cannot tell whether the
+  Branch is integrated and gives Git's reason, such as an object Git could not
+  read. The Cleanup preview, its `--json` and the dialogs give the reason too.
+  What was blocked stays blocked.
 - Read a GitHub GraphQL error typed `RATE_LIMIT` as a rate limit whatever its
   message says, as one typed `RATE_LIMITED` is.
 - Refuse a Workspace inventory whose anchor cannot be resolved, such as one in

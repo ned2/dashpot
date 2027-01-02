@@ -5,6 +5,13 @@ date: 2027-01-02
 
 # Write a comparison merge's objects to a temporary directory
 
+**Note, 2027-01-03.** `worktree check` now gives the reason when a comparison
+fails, which the last consequence below says it does not. Its `unmerged` blocker
+says that Dashpot cannot tell whether the Branch is integrated, and why, and the
+Cleanup preview adds the same reason to its own. Where a failed comparison
+keeps a Worktree from being a Finished Worktree, the reason is given there too.
+All of them still block ([#1056](https://github.com/ned2/dashpot/issues/1056)).
+
 To tell whether a Branch's content has landed, Dashpot has Git merge it and
 compares the resulting tree
 ([ADR 0017](0017-observe-branch-integration-by-content-when-commits-are-unreachable.md)).

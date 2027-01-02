@@ -1862,6 +1862,97 @@ def test_preview_and_removability_agree_on_the_integration_branch(
         assert unmerged.detail == gate.detail
 
 
+def uncomparable_worktree(tmp_path: Path) -> tuple[Path, Path, str]:
+    """A Worktree of ``feat`` whose merge needs a file of ``main`` Git has lost.
+
+    Returns the Repository, the Worktree and the reason Git gives.
+    """
+    root = repo(tmp_path)
+    git(root, "checkout", "-q", "-b", "feat")
+    commit(root, "feat", path="README.md")
+    git(root, "checkout", "-q", "main")
+    commit(root, "landed", path="README.md")
+    track(root, "main", "main")
+    worktree = tmp_path / "wt"
+    git(root, "worktree", "add", "-q", str(worktree), "feat")
+    lost = git(root, "rev-parse", "main:README.md")
+    (root / ".git" / "objects" / lost[:2] / lost[2:]).unlink()
+    merge = run_command(
+        ["git", "merge-tree", "--write-tree", "refs/remotes/origin/main", "feat"],
+        root,
+        10,
+    )
+    assert merge.returncode not in (0, 1)
+    reason = merge.stderr.strip().splitlines()[-1]
+    assert lost in reason
+    return root, worktree, reason
+
+
+def test_a_branch_git_cannot_compare_is_blocked_with_gits_reason(
+    tmp_path: Path,
+) -> None:
+    root, worktree, reason = uncomparable_worktree(tmp_path)
+    uncompared = (
+        "1 commit not reachable from origin/main, whose content could not be "
+        f"compared with that of feat: {reason}"
+    )
+
+    report = check_worktree(root, worktree)
+
+    assert report.removable is False
+    assert [one.kind for one in report.obstacles] == ["unpushed", "unmerged"]
+    unmerged = report.obstacles[1]
+    assert unmerged.detail == (
+        f"cannot tell whether Branch feat is integrated: {uncompared}"
+    )
+    assert unmerged.command == "git log --oneline refs/remotes/origin/main..feat"
+    assert f"  - unmerged: {unmerged.detail}" in describe_removability(report)
+    assert removability_document(report)["obstacles"][1]["detail"] == unmerged.detail
+
+    for preview in (preview_worktree(root, worktree), preview_branch(root, "feat")):
+        local = by_identity(preview)["local:refs/heads/feat"]
+        assert local.available is False
+        (blocker,) = [one for one in local.blockers if one.kind != "checked-out"]
+        assert blocker.kind == "unknown-integration"
+        assert blocker.detail == uncompared
+        assert (
+            f"      blocked: unknown-integration: {uncompared}"
+            in describe_cleanup_preview(preview)
+        )
+        document = cleanup_preview_document(preview)["targets"][-1]
+        assert document["blockers"][-1]["detail"] == uncompared
+
+
+def test_the_reason_a_comparison_failed_never_changes_a_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = repo(tmp_path)
+    branch(root, "feat")
+
+    def preview_failing(reason: str) -> CleanupPreview:
+        def fails(*_args: object) -> bool:
+            raise GitError(("merge-tree",), root, stderr=f"error: first\n{reason}\n")
+
+        monkeypatch.setattr(
+            "dashpot.repository.cleanup.obstacles.assess_content_integration", fails
+        )
+        return preview_branch(root, "feat")
+
+    # Git can name a file in the merge's own temporary directory.
+    one = preview_failing("fatal: cannot write /tmp/dashpot-merge-a/1")
+    other = preview_failing("fatal: cannot write /tmp/dashpot-merge-b/1")
+
+    assert (
+        one.targets[0]
+        .blockers[0]
+        .detail.endswith(
+            "with that of feat: fatal: cannot write /tmp/dashpot-merge-a/1"
+        )
+    )
+    assert other.targets[0].blockers != one.targets[0].blockers
+    assert other.fingerprint == one.fingerprint
+
+
 def test_missing_worktree_directory_is_unavailable(tmp_path: Path) -> None:
     root = repo(tmp_path)
     branch(root, "feat")

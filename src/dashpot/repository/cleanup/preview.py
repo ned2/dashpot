@@ -30,6 +30,7 @@ from .obstacles import (
     LocatedWorktree,
     integration_fact,
     locate_worktree,
+    uncompared_content,
 )
 from .override import DESPITE_SUBAGENTS_FLAG, override_offer, worktree_target
 from .sub_agents import blocker_lines, warning_lines
@@ -323,11 +324,7 @@ def _integration_blockers(fact: IntegrationFact, refname: str) -> list[CleanupBl
                 f"{short_ref(fact.integration_ref)} could not be counted"
             )
         else:
-            detail = (
-                f"{counted(fact.unintegrated_commits, 'commit')} not reachable from "
-                f"{short_ref(fact.integration_ref)}, whose content could not be "
-                f"compared with that of {short_ref(refname)}"
-            )
+            detail = uncompared_content(fact, refname)
         return [
             CleanupBlocker(
                 kind="unknown-integration",

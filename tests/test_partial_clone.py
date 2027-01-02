@@ -270,10 +270,12 @@ def test_cleanup_offers_no_deletion_of_a_branch_it_cannot_compare(
     assert target.integration is not None
     assert target.integration.state == "unknown"
     blockers = {blocker.kind: blocker.detail for blocker in target.blockers}
-    assert blockers["unknown-integration"] == (
+    detail = blockers["unknown-integration"]
+    assert detail.startswith(
         "1 commit not reachable from origin/main, whose content could not be "
-        "compared with that of landed"
+        "compared with that of landed: "
     )
+    assert detail.endswith("from promisor remote")
     assert "unintegrated" not in blockers
 
 

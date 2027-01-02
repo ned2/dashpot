@@ -323,16 +323,19 @@ def _not_integrated(
 ) -> str | None:
     """Why the Integration Branch is not known to hold the Branch's work, if it is not."""
     base = short_ref(integration_ref)
+    untold = f"Git could not tell whether {base} holds its work"
     try:
         fact: IntegrationFact = integration_fact(
             git, integration_ref, refname, committed_at
         )
     except GitError as exc:
-        return f"Git could not tell whether {base} holds its work: {exc.detail}"
+        return f"{untold}: {exc.detail}"
     if fact.state in {"integrated", "content-integrated"}:
         return None
     if fact.unintegrated_commits is None or fact.content_integrated is None:
-        return f"Git could not tell whether {base} holds its work"
+        # In brackets, since a disagreement with GitHub continues the sentence.
+        why = fact.comparison_failure
+        return f"{untold} ({why})" if why else untold
     return f"Git does not find its work on {base}"
 
 

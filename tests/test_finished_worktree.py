@@ -912,6 +912,21 @@ def test_an_integration_git_fails_to_compare_stays_blocked(
     assert "Git could not tell whether origin/main holds its work" in reason
 
 
+def test_a_comparison_git_fails_gives_its_reason_beside_githubs_answer(
+    landed: Landed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "dashpot.repository.cleanup.obstacles.assess_content_integration", _fails
+    )
+
+    assert unmet(landed.preview())["integrated"] == (
+        f"Pull Request #12 merged feat at {landed.tip[:7]} and landed on "
+        f"origin/main as {landed.landing[:7]}, but Git could not tell whether "
+        "origin/main holds its work (object store unreadable) now, which a fetch "
+        "does not change: compare the two"
+    )
+
+
 def test_refs_that_cannot_be_read_are_not_finished(
     landed: Landed, monkeypatch: pytest.MonkeyPatch
 ) -> None:
