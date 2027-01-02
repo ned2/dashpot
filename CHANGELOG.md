@@ -876,10 +876,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   `workspaces.json` instead, and `init` said that it must run inside a Git
   repository. `--timeout` now also bounds the first Git command of every command
   that takes it, which always had five seconds.
+- Print which functions of a checkout's Python code call one, and which it calls,
+  with `dashpot map FILE:LINE --print`. It needs [ty](https://docs.astral.sh/ty/),
+  which you install yourself, and never runs one that is inside the Repository's
+  Worktrees.
+  It is experimental, and may change in any release.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
-remain compatible within 0.1.x. Breaking changes require a new minor version and
+remain compatible within 0.1.x, except what is called experimental. Breaking changes require a new minor version and
 release notes. Python internals and exact terminal layout are not extension
 interfaces.
 

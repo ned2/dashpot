@@ -29,7 +29,7 @@ read-only preview and confirmed
 > Publication and real-host acceptance are tracked in
 > [#5](https://github.com/ned2/dashpot/issues/5).
 > The [release policy](docs/adr/0034-publish-an-alpha-with-patch-compatible-interfaces.md)
-> preserves documented interfaces within 0.1.x.
+> preserves documented interfaces within 0.1.x, except those called experimental.
 
 ## What it observes
 
@@ -46,6 +46,7 @@ work has landed.
   OpenCode's through an opt-in plugin
 - source freshness, failures, and last-good state
 - durable Agent Run bindings through opaque Issue Identity
+- which functions of a checkout's Python code call each other, on request
 
 Each source remains independent in the read model. A failed Pull Request
 refresh, for example, retains its last good collection without degrading a
@@ -195,12 +196,13 @@ diagnostic on stderr and exit code 2, with no traceback. Beside observation,
 the management commands `init`, `integrate`, `work start` / `relocate` /
 `stop` / `forget-subagents` / `assign` / `unassign`, `worktree create` /
 `remove`, `branch delete`, and `events remove`, and the read-only commands
-`work show`, `issue show`, `worktree check`, and `events`, are documented in
+`work show`, `issue show`, `worktree check`, `events`, and `map`, are documented in
 [Project configuration](#project-configuration),
 [Agent session observation](docs/agent-sessions.md#agent-session-observation),
 [Issue work opt-in](docs/agent-sessions.md#issue-work-opt-in),
-[Issue Worktrees](#issue-worktrees), and
-[the Event Log](docs/installation.md#read-the-event-log).
+[Issue Worktrees](#issue-worktrees),
+[the Event Log](docs/installation.md#read-the-event-log), and
+[Map the calls of a function](docs/installation.md#map-the-calls-of-a-function).
 
 ### Keys
 

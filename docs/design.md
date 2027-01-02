@@ -5,14 +5,15 @@ date: 2027-01-02
 
 # Design
 
-The leaf and domain layers live in nine packages: `core` for shared
+The leaf and domain layers live in ten packages: `core` for shared
 infrastructure and observation values, `project` for configuration and Workspace
 resolution, `github` for the gateway and wire adapters, `issues` for Issue
 Sources and resolution, `queries` for source queries and page navigation, and `sessions` for Agent
 Session observation, the Work Store, Issue work, and integration; and
 `repository` for Git observation, Remote Fetch, Worktree operations, and Cleanup;
-`observation` for coordination, stores, and read models; and `ui` for Textual
-widgets, rendering, and runners.
+`observation` for coordination, stores, and read models; `codeflow` for the
+Code Map, which reads a checkout's code; and `ui` for Textual widgets, rendering,
+and runners.
 [ADR 0042](adr/0042-group-leaf-and-domain-modules-into-subpackages.md) records
 the layout and its staged scope, and the [module index](module-index.md) lists every
 module under the domain concept it serves. Pydantic bases live in

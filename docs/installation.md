@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-01
+date: 2027-01-02
 ---
 
 # Install and maintain Dashpot
@@ -854,6 +854,63 @@ An open review blocks removing its Worktree, as any
 [process inside it](agent-sessions.md#processes-inside-a-worktree) does. hunk's
 background daemon keeps the directory of the review that started it, and can go
 on blocking the Worktree until about a minute after the last review closes.
+
+## Map the calls of a function
+
+`dashpot map` shows which functions call one, and which it calls. It is
+experimental: it reads Python only, looks for calls only, can only print them,
+and may change in any release.
+It works in any Git checkout, configured for Dashpot or not.
+
+It needs [ty](https://docs.astral.sh/ty/) on `PATH`, which Dashpot does not
+install:
+
+```sh
+uv tool install ty
+```
+
+Name a file and any line inside the function or class:
+
+```sh
+dashpot map src/app.py:42 --print
+```
+
+```text
+load_order  src/app.py:40
+
+called by (2)
+  main  src/app.py:88
+  test_an_order_is_loaded  tests/test_app.py:12, 19
+
+calls (1)
+  read_rows  src/rows.py:7
+
+3 calls of libraries, or of files that the Code Map does not read
+1 call that could not be followed
+
+Only calls were checked, and only those that ty can tell.
+Not looked for: uses as a value or a decorator, calls where the type is unknown, and calls that the language itself makes.
+```
+
+Under `called by`, each line number is a call. Under `calls`, it is where the
+function is defined, and they are in the order they are first called. So
+`ty found no calls of it` does not mean that a function is unused: it can be
+passed along, used as a decorator, called where its type is unknown, or called by
+Python itself, as `with` calls `__enter__`. A call in a decorator, a default value
+or an annotation counts for the code around the function, which is shown as
+`<module>` at the top level of a file.
+
+Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
+are not UTF-8. A file that cannot be opened is named, and where Git cannot look in
+a directory, what it says is shown. Tests are always included, even where the
+project's own ty settings exclude them.
+
+Dashpot never runs a ty that is inside one of the Repository's Worktrees, such as
+one in an activated `.venv`, since the project decides what that program does
+([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
+If that is the only one on `PATH`, it says so. ty is stopped when the command
+ends. Each of its answers, and each Git command, has 30 seconds, which
+`--timeout` changes.
 
 ## Open Worktrees and copy paths
 
@@ -2037,7 +2094,7 @@ commands name each one. The hooks contain absolute
 publisher paths, and the managed skill must match the installed version.
 `uv tool upgrade` respects the original version constraint; an installation
 pinned to an exact release must be reinstalled with the desired version. Within `0.1.x`, documented commands,
-JSON, and user configuration remain compatible; a breaking change requires a
+JSON, and user configuration remain compatible, except what is called experimental; a breaking change requires a
 new minor release and release notes. Downgrades across changed Work Store
 versions are not promised.
 

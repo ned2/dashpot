@@ -9,6 +9,7 @@ nothing at import time.
 from __future__ import annotations
 
 import ast
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -71,6 +72,7 @@ COMMAND_GROUPS = tuple(
         "events",
         "init",
         "integrate",
+        "map",
         "preflight",
         "sources",
         "work",
@@ -167,6 +169,19 @@ LIGHT_PATHS = (
             "dashpot.issues",
             "dashpot.queries",
             "dashpot.repository",
+        ),
+    ),
+    (
+        "dashpot.cli.map",
+        (
+            *without("dashpot.cli.map"),
+            *DASHBOARD,
+            *OBSERVING,
+            "dashpot.core.model",
+            "dashpot.issues",
+            "dashpot.queries",
+            "dashpot.repository",
+            "dashpot.sessions",
         ),
     ),
     (
@@ -381,6 +396,36 @@ def test_core_imports_no_other_package() -> None:
     edges = package_edges()
 
     assert [edge for edge in edges if edge[0] == "core"] == []
+
+
+def test_codeflow_imports_only_core() -> None:
+    edges = package_edges()
+
+    assert {edge[1] for edge in edges if edge[0] == "codeflow"} == {"core"}
+
+
+SHARED_CODEFLOW = sorted((SOURCE_DIR / "codeflow").glob("*.py"))
+
+
+@pytest.mark.parametrize(
+    "path",
+    [path for path in SHARED_CODEFLOW if path.name != "languages.py"],
+    ids=lambda path: path.name,
+)
+def test_what_every_language_shares_names_none(path: Path) -> None:
+    """Only ``languages.py`` names the languages, and only their own packages read them."""
+    text = path.read_text(encoding="utf-8").lower()
+    # Pydantic's own name for checking a value that is already parsed.
+    text = text.replace("validate_python", "")
+
+    named = ("python", "typescript", "javascript", "rust", "basedpyright", "ruff")
+    assert [name for name in named if name in text] == []
+    # A language's server, and a parser of its syntax.
+    assert re.search(r"[\"'`]ty[\"'`]|import ast\b|from ast\b", text) is None
+    assert not any(
+        target.startswith("dashpot.codeflow.python")
+        for _, target, _ in dashpot_imports(path, runtime_only=False)
+    )
 
 
 def private_imports(path: Path) -> list[str]:

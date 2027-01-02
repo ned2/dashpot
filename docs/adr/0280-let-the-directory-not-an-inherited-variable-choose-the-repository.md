@@ -51,6 +51,7 @@ What starts a program some other way:
 | Start | Covered | Why |
 | --- | --- | --- |
 | `worktree_open_command` and `review_command` | Yes | The review tool runs Git in the Worktree, and a terminal opened there passes the variables to the person's own Git. |
+| The language server of `dashpot map` | Yes | It works in the checkout, and may run Git or a program that does. |
 | The sandbox probe of an Arc launch profile | Yes, by the runner | The runner starts the sandbox it runs in. |
 | The process that settles a deferred session end | No need | It is Dashpot, so its own Git commands go through the runner. |
 | `ps`, `lsof` and `sysctl` | No | They never read the variables. |

@@ -1082,6 +1082,33 @@ built-in key. The key in effect is the override's, or else the built-in one,
 and it is the one every surface names.
 _Avoid_: keymap; there is no second complete set of keys, only what differs
 
+## Code Map
+
+**Code Map**:
+Dashpot's view of how the code of one checkout fits together, asked for with
+`dashpot map`. It reads the code and a language server's answers, changes
+nothing, and needs no Project
+([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
+_Avoid_: call graph for the whole; calls are one part of it. The list of
+Dashpot's own modules is the module index, not a Code Map
+
+**Symbol**:
+One named function, method, property or class of a checkout's code, or the code
+of a file that is in none of them. The functions that get, set and delete one
+property are one Symbol.
+_Avoid_: definition or node; a Symbol is not its place in a picture
+
+**Focus**:
+The Symbol a Function Map is drawn around: the innermost one around the line
+that was given.
+_Avoid_: selection; keyboard focus, which a pane or control has
+
+**Function Map**:
+One Focus with the Symbols that call it and those it calls. It names what it did
+not look for and what it could not follow, so finding no caller is never said as
+there being none.
+_Avoid_: unused or dead code for a Focus with no known caller
+
 ## Source queries
 
 **Query Source**:

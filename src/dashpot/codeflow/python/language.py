@@ -1,0 +1,46 @@
+"""Python's files, its language server, and how that is set up."""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from pathlib import Path
+from typing import override
+
+from ..language import Language, ServerProgram, Source
+from .source import read_source
+
+
+class Python(Language):
+    """Python, as ty sees it."""
+
+    name = "Python"
+    suffixes = (".py",)
+    server = ServerProgram("ty", ("server",), "uv tool install ty")
+    document_kind = "python"
+
+    @override
+    def read(self, root: Path, path: Path) -> Source:
+        return read_source(root, path)
+
+    @override
+    def settings(self, directories: Collection[Path]) -> Mapping[str, object]:
+        """Name every directory to ty.
+
+        ty leaves out what the project's own settings exclude from type
+        checking, tests above all, and would then miss their calls without
+        saying so.
+        """
+        held = {directory.as_posix() for directory in directories}
+        named = sorted(held - {"."})
+        top = sorted({Path(name).parts[0] for name in named})
+        # Naming any directory leaves out the files beside them, unless named too.
+        top += ["*.py"] if "." in held else []
+        # ty adds these to the project's own lists rather than replacing them. The
+        # project can have left out directories or files, so both are taken back.
+        source = {
+            "include": top,
+            "exclude": [*(f"!{name}" for name in named), "!**/*.py"],
+            # Git lists a tracked file that its own ignore rules match.
+            "respect-ignore-files": False,
+        }
+        return {"ty": {"configuration": {"src": source}}}

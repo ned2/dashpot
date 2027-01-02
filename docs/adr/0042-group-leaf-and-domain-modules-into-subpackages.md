@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-17
-amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md
+amended-by: 0137-hold-only-what-was-published-last-in-the-observation-store.md, 0190-load-only-what-a-command-runs-and-read-records-without-models-for-a-key.md, 0271-keep-what-is-particular-to-a-language-behind-one-seam.md
 ---
 
 # Group leaf and domain modules into subpackages
@@ -10,6 +10,9 @@ Amended by [ADR 0137](0137-hold-only-what-was-published-last-in-the-observation-
 a `ListResult` no longer carries the store revision, and the Pull Request
 list, its summary and `issues/pull_request_search.py` are gone with the
 store's local query engine.
+
+Amended by [ADR 0271](0271-keep-what-is-particular-to-a-language-behind-one-seam.md):
+a tenth package, `codeflow`, reads a checkout's code and imports only `core`.
 
 The [codebase review](../reviews/codebase-review-2026-09-13.md#proposed-subpackage-layout)
 derives a package layout from the import graph and shared domain language.

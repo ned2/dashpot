@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import sys
 from collections.abc import Iterator, Sequence
 from functools import partial
 from pathlib import Path
@@ -57,6 +58,7 @@ assert LIMITS[0] < LOCAL_GIT_TIMEOUT < LIMITS[1]
 COMMANDS: dict[str, list[str]] = {
     "": ["--json"],
     "init": ["init", "--markdown", "issues"],
+    "map": ["map", "../app.py:1", "--print"],
     "work start": ["work", "start", "arc"],
     "work assign": ["work", "assign", "2", "--worker", WORKER, "--worktree", "{first}"],
     "events": ["events"],
@@ -73,7 +75,12 @@ COMMANDS: dict[str, list[str]] = {
 MUTATING = {"worktree create", "worktree remove", "branch delete"}
 # Git commands each of these runs only for part of its work, so that the
 # Project these tests set up has to lead it there.
-REACHED = {"": "merge-tree", "branch delete": "push", "worktree create": "worktree add"}
+REACHED = {
+    "": "merge-tree",
+    "branch delete": "push",
+    "map": "ls-files",
+    "worktree create": "worktree add",
+}
 
 
 class RecordedGit:
@@ -175,6 +182,10 @@ def test_a_command_gives_git_its_own_limit_from_the_first_command_on(
         recorded.given.clear()
     if name == "init":
         (first.parent / "repo" / ".dashpot" / "config.json").unlink()
+    if name == "map":
+        (first.parent / "repo" / "app.py").write_text("def run():\n    pass\n")
+        # The dev group's ty.
+        monkeypatch.setenv("PATH", str(Path(sys.executable).parent), prepend=":")
 
     code = cli.main([*arguments, "--timeout", str(limit)])
 

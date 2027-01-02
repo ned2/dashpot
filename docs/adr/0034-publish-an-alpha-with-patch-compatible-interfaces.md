@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-11
-amended-by: 0105-raise-the-python-floor-to-3-13.md, 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md, 0240-support-only-linux-in-the-first-release.md
+amended-by: 0105-raise-the-python-floor-to-3-13.md, 0189-run-the-macos-ci-jobs-for-releases-not-for-pull-requests.md, 0240-support-only-linux-in-the-first-release.md, 0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md
 ---
 
 # Publish an alpha with patch-compatible interfaces
@@ -18,6 +18,10 @@ alone.
 Amended by [ADR 0240](0240-support-only-linux-in-the-first-release.md): the
 first release supports Linux x86-64 only. Apple Silicon macOS is planned for a
 later release, which waits for its host checklist.
+
+Amended by [ADR 0270](0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md):
+a command its documentation calls experimental is outside the guarantees below,
+and can change in any release.
 
 Dashpot's first release is `0.1.0`, with the Alpha development-status classifier.
 It establishes the first compatibility baseline; there are no existing external

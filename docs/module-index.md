@@ -25,6 +25,8 @@ why the packages are grouped as they are and the
 that `tests/test_module_boundaries.py` holds them to: `core` imports no other
 package, then `github`, `project`, `issues`, `queries`, `sessions`,
 `repository`, `observation` and `ui`, with the entry points above them all.
+`codeflow`, which reads code rather than declared work, imports only `core`
+([ADR 0271](adr/0271-keep-what-is-particular-to-a-language-behind-one-seam.md)).
 [`design.md`](design.md) describes how the pieces fit together, and the coding
 rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 
@@ -50,6 +52,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
 | | [`preflight_permissions.py`](../src/dashpot/preflight_permissions.py) | Tells whether a launch profile drops the user's own Codex permissions profile, reading only profile names, and whether `sandbox_mode` is set, from two files. |
+| | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: prints the calls in and out of one function. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
 | Hook publisher | [`hook.py`](../src/dashpot/hook.py) | What every lifecycle hook that reports an event runs: reads one hook event from standard input and publishes it. |
 | Composition | [`composition.py`](../src/dashpot/composition.py) | Builds the collector and Query Sources for an entry point, and composes Cleanup's preview, selection and execution into a report. |
@@ -266,6 +269,20 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/runtime_events_view.py`](../src/dashpot/ui/runtime_events_view.py) | The Events tab: Runtime Events, this dashboard's or the Event Log files', one per row. |
 | | [`ui/event_files.py`](../src/dashpot/ui/event_files.py) | Reads and filters a Project's Event Log files for the Events tab, off the event loop. |
 | | [`ui/runtime_stats_view.py`](../src/dashpot/ui/runtime_stats_view.py) | The Stats tab: this dashboard's Runtime Stats. |
+
+## Code Map
+
+| Concept | Module | Role |
+| --- | --- | --- |
+| Code Map, Function Map | [`codeflow/model.py`](../src/dashpot/codeflow/model.py) | The values of the Code Map: a `Symbol`, a `Call` between two, and the `FunctionMap` around a Focus. |
+| | [`codeflow/calls.py`](../src/dashpot/codeflow/calls.py) | Finds the calls in and out of a Focus, from a language server's answers and the syntax at each place. |
+| Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |
+| | [`codeflow/languages.py`](../src/dashpot/codeflow/languages.py) | The languages the Code Map reads, and which one a file is in. |
+| | [`codeflow/python/language.py`](../src/dashpot/codeflow/python/language.py) | Python's files, its language server ty, and the settings ty is given. |
+| | [`codeflow/python/source.py`](../src/dashpot/codeflow/python/source.py) | Reads the symbols and calls of a Python file with the standard library's parser. |
+| Language server | [`codeflow/lsp.py`](../src/dashpot/codeflow/lsp.py) | Starts a language server, asks it one question at a time under a time limit, and stops it with all it started. |
+| | [`codeflow/protocol.py`](../src/dashpot/codeflow/protocol.py) | The Pydantic models of the language server protocol's answers. |
+| | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Finds a language server on `PATH`, passing over any inside the Repository's Worktrees. |
 
 ## Runtime
 
