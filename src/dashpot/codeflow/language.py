@@ -199,11 +199,16 @@ def is_in(spans: Collection[Span], place: Place) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class ServerProgram:
-    """A language server, by the name of its program and how a person installs it."""
+    """A language server: its program, how a person installs it, and how it starts."""
 
     name: str
     arguments: tuple[str, ...]
     install: str
+    # What keeps it from running a program that the project names, as its settings
+    # may have it do: what is set in its environment, and what it is told as it
+    # starts.
+    environment: Mapping[str, str] = field(default_factory=dict)
+    options: Mapping[str, object] = field(default_factory=dict)
 
 
 class Language(ABC):

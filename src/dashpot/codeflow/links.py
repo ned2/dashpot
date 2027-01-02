@@ -45,7 +45,7 @@ def map_function(
     with (
         recording_command(command),
         LanguageServer(
-            language.server.name,
+            language.server,
             command,
             root,
             timeout=timeout,

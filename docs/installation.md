@@ -1009,7 +1009,9 @@ project's own ty settings exclude them.
 Dashpot never runs a ty that is inside one of the Repository's Worktrees, such as
 one in an activated `.venv`, since the project decides what that program does
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
-If that is the only one on `PATH`, it says so. ty is stopped when the command
+If that is the only one on `PATH`, it says so. Nor does it let ty run uv, even where
+the project's ty settings or `TY_UV` ask for it, since uv can run the project's build
+code and change its files. ty is stopped when the command
 ends. Each of its answers, and each Git command, has 30 seconds, which
 `--timeout` changes.
 

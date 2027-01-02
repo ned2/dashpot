@@ -19,6 +19,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from ..core.commands import inherited_environment
 from ..core.pydantic import describe_validation_error
+from .language import ServerProgram
 from .model import CodeMapError
 from .protocol import (
     INCOMING,
@@ -46,6 +47,8 @@ _STOP_GRACE = 1.0
 class LanguageServer:
     """One running language server, asked one question at a time.
 
+    ``program`` says what the server is always started with, and ``argv`` which
+    file of that name to run.
     ``settings`` are its answer to a server that asks how it is set up, by
     section. Each question is given ``timeout`` seconds. What is written to the
     server goes through a thread of its own, since a server that has stopped
@@ -54,14 +57,15 @@ class LanguageServer:
 
     def __init__(
         self,
-        name: str,
+        program: ServerProgram,
         argv: tuple[str, ...],
         root: Path,
         *,
         timeout: float,
         settings: Mapping[str, object],
     ) -> None:
-        self.name = name
+        self.name = program.name
+        self._options = program.options
         self._root = root
         self._timeout = timeout
         self._settings = settings
@@ -77,7 +81,7 @@ class LanguageServer:
             self._process = subprocess.Popen(
                 argv,
                 cwd=root,
-                env=inherited_environment(),
+                env={**inherited_environment(), **program.environment},
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -86,7 +90,7 @@ class LanguageServer:
                 start_new_session=True,
             )
         except OSError as exc:
-            raise CodeMapError(f"{name} did not start: {exc}") from exc
+            raise CodeMapError(f"{self.name} did not start: {exc}") from exc
         assert self._process.stdin is not None
         assert self._process.stdout is not None
         self._stdin: IO[bytes] = self._process.stdin
@@ -195,6 +199,7 @@ class LanguageServer:
             "processId": os.getpid(),
             "rootUri": self._root.as_uri(),
             "workspaceFolders": [folder],
+            "initializationOptions": dict(self._options),
             "capabilities": {
                 "workspace": {"configuration": True, "workspaceFolders": True},
                 "textDocument": {

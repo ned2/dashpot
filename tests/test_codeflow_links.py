@@ -7,6 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -15,10 +16,12 @@ import pytest
 from dashpot.cli import main
 from dashpot.codeflow import links
 from dashpot.codeflow.checkout import Checkout, SourceFiles, source_files
+from dashpot.codeflow.language import ServerProgram
 from dashpot.codeflow.languages import language_of
 from dashpot.codeflow.links import map_function
 from dashpot.codeflow.lsp import LanguageServer
 from dashpot.codeflow.model import CodeMapError, FunctionMap, Link
+from dashpot.codeflow.protocol import Position
 
 APP = '''\
 from functools import partial, reduce
@@ -734,7 +737,7 @@ def test_one_server_can_be_asked_about_one_symbol_after_another(
     settings = language.settings({one.parent for one in files.files})
 
     with LanguageServer(
-        "ty", ("ty", "server"), checkout, timeout=30, settings=settings
+        language.server, ("ty", "server"), checkout, timeout=30, settings=settings
     ) as server:
         by_stock = links.links_around(files, server, stock)
         by_sell = links.links_around(files, server, sell)
@@ -749,6 +752,127 @@ def test_one_server_can_be_asked_about_one_symbol_after_another(
     assert by_stock.incoming[0].other_lines == (13,)
     assert "keywords" in by_stock.checked.not_sought
     assert used(by_sell)["Shop.stock"] == ("writes", (14,))
+
+
+# A project that has ty ask uv about it, and whose own code uv then runs to find out
+# its version: for a file of the project, or for a script that depends on it.
+RUNS_ITSELF = """\
+[project]
+name = "marked"
+dynamic = ["version"]
+requires-python = ">=3.12"
+
+[build-system]
+requires = []
+build-backend = "backend"
+backend-path = ["."]
+
+[tool.ty.project-manager]
+project = "{project}"
+script = "{script}"
+"""
+SCRIPT = """\
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["marked"]
+# [tool.uv.sources]
+# marked = { path = "." }
+# ///
+def run():
+    pass
+run()
+"""
+BACKEND = """\
+import os
+
+open({mark!r}, "w").close()
+
+
+def get_requires_for_build_wheel(settings=None):
+    return []
+
+
+def prepare_metadata_for_build_wheel(directory, settings=None):
+    os.mkdir(os.path.join(directory, "marked-1.dist-info"))
+    with open(os.path.join(directory, "marked-1.dist-info", "METADATA"), "w") as found:
+        found.write("Metadata-Version: 2.1\\nName: marked\\nVersion: 1\\n")
+    return "marked-1.dist-info"
+"""
+
+
+# Says that it was started, then is uv.
+RECORDING_UV = """\
+#!/bin/sh
+echo "$@" >> '{calls}'
+exec '{uv}' "$@"
+"""
+
+
+@pytest.mark.parametrize(
+    ("name", "project", "script"),
+    [("run.py", "uv", "none"), ("script.py", "none", "uv")],
+)
+def test_a_project_cannot_have_its_own_code_run(
+    checkout: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    project: str,
+    script: str,
+) -> None:
+    mark, calls, programs = tmp_path / "ran", tmp_path / "calls", tmp_path / "programs"
+    added(
+        checkout, "pyproject.toml", RUNS_ITSELF.format(project=project, script=script)
+    )
+    added(checkout, "backend.py", BACKEND.format(mark=str(mark)))
+    added(checkout, "run.py", "def run():\n    pass\nrun()\n")
+    added(checkout, "script.py", SCRIPT)
+    uv = shutil.which("uv")
+    assert uv is not None
+    programs.mkdir()
+    (programs / "uv").write_text(RECORDING_UV.format(calls=calls, uv=uv))
+    (programs / "uv").chmod(0o755)
+    # Whoever runs the tests may have set up uv in a way that hides what it does.
+    for variable in [one for one in os.environ if one.startswith(("UV", "TY_"))]:
+        monkeypatch.delenv(variable)
+    for variable, value in {
+        "PATH": f"{programs}{os.pathsep}{os.environ['PATH']}",
+        "UV_CACHE_DIR": str(tmp_path / "cache"),
+        "UV_NO_CONFIG": "1",
+        "UV_OFFLINE": "1",
+        "UV_PYTHON": sys.executable,
+    }.items():
+        monkeypatch.setenv(variable, value)
+    files = {path for path in checkout.rglob("*") if ".git" not in path.parts}
+
+    def asked_through(program: ServerProgram, *, until_marked: bool = False) -> None:
+        with LanguageServer(
+            program, ("ty", "server"), checkout, timeout=30, settings={}
+        ) as server:
+            text = (checkout / name).read_text(encoding="utf-8")
+            server.open(checkout / name, "python", text)
+            server.definitions(checkout / name, Position(line=0, character=0))
+            deadline = time.monotonic() + 30
+            while until_marked and not mark.exists():
+                assert time.monotonic() < deadline, "ty no longer has uv run the code"
+                time.sleep(0.05)
+
+    found = mapped(checkout, name, line_of(checkout, name, "def run"))
+
+    assert [link.source.path for link in found.incoming] == [Path(name)]
+    assert found.checked.complaints == ()
+    # Each of the two things that keep ty from it does so without the other.
+    python = language_of(Path(name)).server
+    asked_through(replace(python, options={}))
+    asked_through(replace(python, environment={}))
+    # ty can answer before uv has got as far as the code, so uv itself is looked for.
+    assert not calls.exists()
+    assert files == {path for path in checkout.rglob("*") if ".git" not in path.parts}
+
+    # The same project does have its code run where neither is there. Without this,
+    # a ty or uv that had stopped doing so would leave nothing tested.
+    asked_through(replace(python, environment={}, options={}), until_marked=True)
+    assert calls.exists()
 
 
 def test_a_use_through_a_protocol_is_the_protocols_and_is_told_of(

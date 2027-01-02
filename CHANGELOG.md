@@ -882,7 +882,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   which methods override which. A use that cannot be told for certain is shown as
   possible, and what was not looked for or could not be read is said. It needs [ty](https://docs.astral.sh/ty/),
   which you install yourself, and never runs one that is inside the Repository's
-  Worktrees.
+  Worktrees. Nor does it let a project's settings have ty run uv, which could run the
+  project's own build code.
   It is experimental, and may change in any release.
 - See the same as a picture with `dashpot map FILE:LINE --draw`, with callers on
   the left and what the function uses on the right. It fits the terminal, or the
