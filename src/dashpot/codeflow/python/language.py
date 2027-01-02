@@ -16,7 +16,18 @@ class Python(Language):
 
     name = "Python"
     suffixes = (".py",)
-    server = ServerProgram("ty", ("server",), "uv tool install ty")
+    server = ServerProgram(
+        "ty",
+        ("server",),
+        "uv tool install ty",
+        # A project's own settings can have ty run uv, which can run the project's
+        # build code, write in the checkout and use the network. The variable
+        # outranks them, in every ty tried that can run uv (ADR 0270). With the
+        # option, ty says that it runs no outside program at all. A ty older than the
+        # option says that it does not know it, and works as before.
+        environment={"TY_UV": "off"},
+        options={"untrustedWorkspace": True},
+    )
     document_kind = "python"
 
     @override

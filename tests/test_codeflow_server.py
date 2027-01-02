@@ -6,6 +6,7 @@ import json
 import os
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -57,6 +58,8 @@ def ask(identity, method, params):
 waiting = []
 
 first = receive()
+with open(os.environ["FAKE_PIDS"] + ".first", "w") as said:
+    json.dump(first, said)
 if mode == "silent":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
     time.sleep(60)
@@ -99,13 +102,22 @@ def pids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return path
 
 
+FAKE = ServerProgram(
+    "fake",
+    (),
+    "uv tool install fake",
+    environment={"FAKE_RUNS": "nothing"},
+    options={"trusted": False},
+)
+
+
 def started(root: Path, mode: str, *, timeout: float = 10) -> LanguageServer:
     program = root / "fake"
     program.write_text(SERVER, encoding="utf-8")
     program.chmod(0o755)
     os.environ["FAKE_MODE"] = mode
     return LanguageServer(
-        "fake", (str(program),), root, timeout=timeout, settings={"ty": {"a": 1}}
+        FAKE, (str(program),), root, timeout=timeout, settings={"ty": {"a": 1}}
     )
 
 
@@ -185,10 +197,27 @@ def test_a_server_inherits_a_persons_settings_but_no_repository(
     assert found["GIT_SSH_COMMAND"] == "ssh -F own"
 
 
+def test_a_server_is_started_with_what_keeps_it_from_running_others(
+    tmp_path: Path, pids: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What a person has set for themselves does not undo it.
+    monkeypatch.setenv("FAKE_RUNS", "anything")
+
+    started(tmp_path, "well").stop()
+
+    assert json.loads(Path(f"{pids}.env").read_text())["FAKE_RUNS"] == "nothing"
+    first = json.loads(Path(f"{pids}.first").read_text())
+    assert first["params"]["initializationOptions"] == {"trusted": False}
+
+
 def test_a_server_that_is_no_program_is_told_of(tmp_path: Path) -> None:
     with pytest.raises(CodeMapError, match="gone did not start"):
         LanguageServer(
-            "gone", (str(tmp_path / "gone"),), tmp_path, timeout=1, settings={}
+            replace(FAKE, name="gone"),
+            (str(tmp_path / "gone"),),
+            tmp_path,
+            timeout=1,
+            settings={},
         )
 
 
