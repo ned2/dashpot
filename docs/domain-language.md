@@ -1070,10 +1070,10 @@ columns that show different facts, such as the activity column's located
 Agent Sessions and the Issue table's bound Agent Runs
 
 **Key Action**:
-A dashboard action a person can press a key for, named by a stable ID such as
-`app.refresh`. The ID is a contract with every settings file, so it is never
-renamed. Most keys that lead out of a dialog or move within a list are fixed and
-belong to no Key Action
+An action of the dashboard, or of a map open in a terminal, that a person can press a
+key for, named by a stable ID such as `app.refresh`. The ID is a contract with every
+settings file, so it is never renamed. Most keys that lead out of a dialog or move
+within a list are fixed and belong to no Key Action
 ([ADR 0217](adr/0217-override-dashboard-keys-one-action-at-a-time.md)).
 _Avoid_: binding ID or shortcut name; a binding is one place a Key Action is
 offered, and one Key Action can have several
@@ -1088,8 +1088,9 @@ _Avoid_: keymap; there is no second complete set of keys, only what differs
 
 **Code Map**:
 Dashpot's view of how the code of one checkout fits together, asked for with
-`dashpot map` or shown on the Peer Screen of that name. It reads the code and what a language server or an import reader
-says of it, changes nothing in the checkout, and needs no Project
+`dashpot map` or shown on the Peer Screen of that name. It reads the code and what a
+language server or an import reader says of it, changes nothing in the checkout, and
+needs no Project
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
 _Avoid_: call graph for the whole; calls are one part of it. The list of
 Dashpot's own modules is the module index, not a Code Map
@@ -1190,6 +1191,14 @@ The Symbols that one file defines, in the order of the file, each class's own un
 it. It is how a person goes from a file of an Import Map to a Function Map.
 _Avoid_: table of contents; the functions of a file, for the whole, which has classes
 and values too
+
+**Changed Symbol**:
+A Symbol with lines of its own that differ from those of the commit that a Worktree's
+changes are reviewed from, or whose name that commit has not in the file, which makes it
+a new one. A line is the innermost Symbol's alone, so a class has not changed because a
+method of it did. A deleted Symbol is only counted
+([ADR 0308](adr/0308-compare-changed-code-by-name-and-run-no-filter.md)).
+_Avoid_: diff or hunk, which are of lines; modified or touched function
 
 ## Source queries
 

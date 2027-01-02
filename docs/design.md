@@ -583,6 +583,7 @@ key:
 | `c` | Unavailable | Issue columns, only while the Issues pane owns focus |
 | `y` | Copies the Worktree path from the Worktrees table, and on an Orphaned Agent Run's Sessions row the command that resumes its session | Unavailable |
 | `d` | Reviews the changes of the Worktree a Sessions or Worktrees row names | Unavailable |
+| `m` | Shows those changes as functions, on [Code Map](#the-code-map-peer) | Unavailable |
 | `Enter` | Opens the Worktree from the Worktrees table, and shows the selected session's tmux pane from the Sessions table; has no Session-to-Issue action | Opens Issue Detail from an Issue row; unbound for Pull Requests |
 
 These are the built-in keys. Each action with a key has a Key Action ID, and
@@ -633,6 +634,12 @@ quit. It differs from the other two in this:
 - Its state is the widget's: the steps a person went, each with what was opened and
   selected. It lasts until another checkout is mapped
   ([`code_map_screen.py`](../src/dashpot/ui/code_map_screen.py)).
+
+`m` on a row of Sessions or Worktrees is the one way in that names a checkout: it opens
+this screen on the row's Worktree, at the Changed Symbols since the commit that `d`
+compares with ([ADR 0308](adr/0308-compare-changed-code-by-name-and-run-no-filter.md)).
+Where that Worktree is mapped already, they come on top of the steps a person went. Where
+there is nothing to list, the imports take their place, with the reason.
 
 ### Navigation summary
 

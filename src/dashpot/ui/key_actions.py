@@ -37,6 +37,7 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "dashboard.fetch": "f",
         "dashboard.cleanup": "x",
         "dashboard.review-changes": "d",
+        "dashboard.map-changes": "m",
         "sessions.show-pane": "enter",
         "sessions.copy-resume": "y",
         "worktrees.open": "enter",

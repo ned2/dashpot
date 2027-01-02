@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..codeflow.changes import Changes, read_changes
 from ..codeflow.channel import PlaceListener
 from ..codeflow.git import checkout_git, checkout_of, project_checkouts
 from ..codeflow.import_map import ImportMap
@@ -19,9 +20,12 @@ from ..codeflow.languages import language_of
 from ..codeflow.model import CodeMapError
 from ..codeflow.places import holding_checkout, shown_path
 from ..codeflow.reader import LinkReader
+from ..core.git import LOCAL_GIT_TIMEOUT
 from ..core.pydantic import build_deferred_models
 from ..core.working_directory import current_directory
+from ..repository.change_review import review_base
 from ..repository.editor_launcher import PlaceOpener, configure_editor
+from .changes_view import ChangesRead, NotThisCheckoutError
 from .code_map import CodeMapView
 
 # The fewest seconds that a language server has for an answer, as ``dashpot map``
@@ -37,6 +41,8 @@ class MappedCheckout:
     imports: ImportReader
     open_place: PlaceOpener
     open_reader: Callable[[Path], LinkReader]
+    # The seconds that each command has to read what changed.
+    timeout: float = LOCAL_GIT_TIMEOUT
 
     @property
     def name(self) -> str:
@@ -48,9 +54,37 @@ class MappedCheckout:
         """Where it is, on one line whatever is in that."""
         return shown_path(self.root)
 
-    def view(self) -> CodeMapView:
-        """The map of it, opening on every import."""
-        return CodeMapView(self.root, self.imports, self.open_reader)
+    def view(self, changes_of: Path | None = None) -> CodeMapView:
+        """The map of it, opening on every import.
+
+        With ``changes_of``, a Worktree, it opens on what changed there.
+        """
+        changes = None if changes_of is None else self.changes_of(changes_of)
+        return CodeMapView(self.root, self.imports, self.open_reader, changes=changes)
+
+    def changes_of(self, worktree: Path) -> ChangesRead:
+        """What reads what changed in a Worktree since the base of a review of it."""
+
+        def read(
+            is_wanted: Callable[[], bool], tell: Callable[[int, int], None]
+        ) -> Changes:
+            if worktree.resolve() != self.root.resolve():
+                # What is left of a removed one can be inside another checkout.
+                said = f"no Worktree is checked out at {shown_path(worktree)}"
+                raise NotThisCheckoutError(said)
+            if not self.is_there():
+                raise CodeMapError("the checkout is gone")
+            base = review_base(checkout_git(self.root, self.timeout))
+            return read_changes(
+                self.root,
+                base.commit,
+                base.title,
+                timeout=self.timeout,
+                is_wanted=is_wanted,
+                tell=tell,
+            )
+
+        return read
 
     def listener(self, receive: Callable[[Path, int], None]) -> PlaceListener:
         """What takes the places that are sent to the map of it, once opened."""
@@ -95,6 +129,7 @@ def find_checkout(
         lambda path: LinkReader(
             root, language_of(path), timeout=max(timeout, _ANSWER_TIME)
         ),
+        timeout,
     )
 
 

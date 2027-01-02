@@ -36,6 +36,16 @@ def read_source(root: Path, path: Path, *, in_tests: bool = False) -> Source:
     """Parse one file of the checkout; ``path`` is relative to its root."""
     try:
         text = (root / path).read_text(encoding="utf-8-sig")
+    except OSError as exc:
+        raise CodeMapError(f"cannot read {path}: {exc.strerror}") from exc
+    except ValueError as exc:
+        raise CodeMapError(f"cannot read {path} as Python: {exc}") from exc
+    return parse_source(path, text, in_tests=in_tests)
+
+
+def parse_source(path: Path, text: str, *, in_tests: bool = False) -> Source:
+    """Parse what a file says, or said, where every line ends in a newline alone."""
+    try:
         # Python warns on standard error of a file's odd string escapes.
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
@@ -43,8 +53,6 @@ def read_source(root: Path, path: Path, *, in_tests: bool = False) -> Source:
         # Only a newline ends a line for ``ast`` and a server, unlike ``splitlines``.
         found = _Found(path, tuple(text.split("\n")), in_tests)
         found.collect(tree)
-    except OSError as exc:
-        raise CodeMapError(f"cannot read {path}: {exc.strerror}") from exc
     except (SyntaxError, ValueError, RecursionError, MemoryError) as exc:
         raise CodeMapError(f"cannot read {path} as Python: {exc}") from exc
     return found.source()

@@ -8,7 +8,7 @@ Dashpot is a passive terminal view of declared Issues, repository state, and
 active coding-agent runs. Observation never mutates; the named management
 commands (`init`, `integrate`, `work start` / `work relocate` / `work stop` /
 `work forget-subagents` / `work assign` / `work unassign`, `branch delete`,
-`worktree create`, `worktree remove`, `events remove`)
+`worktree create`, `worktree remove`, `events remove`, `trust add`, `trust remove`)
 and the dashboard's
 mutating keys (`f`, a Remote Fetch;
 `x`, a Cleanup; `X`, a Cleanup of a Project's Finished Worktrees) mutate only
@@ -44,7 +44,12 @@ session and sends it no input
 ([what it needs](docs/installation.md#show-a-sessions-tmux-pane)).
 In either pane, `d` opens a review of the row's Worktree since it left the
 Integration Branch, fetching nothing and writing no state
-([review contract](docs/installation.md#review-a-worktrees-changes)).
+([review contract](docs/installation.md#review-a-worktrees-changes)),
+and `m` shows the same changes as functions in the Code Map, the third Peer
+Screen. `3` opens it on the checkout the dashboard was started in, until `m`
+has mapped another. The Code Map only reads, and runs a Project's own programs
+only once a person has trusted its Repository
+([guide](docs/installation.md#explore-a-checkouts-code)).
 
 ## Issue work lifecycle
 

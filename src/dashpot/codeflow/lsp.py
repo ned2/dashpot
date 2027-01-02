@@ -17,7 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
-from ..core.commands import inherited_environment
+from ..core.commands import group_runs, inherited_environment
 from ..core.pydantic import describe_validation_error
 from .language import ServerProgram
 from .model import CodeMapError
@@ -42,6 +42,10 @@ from .protocol import (
 
 # How long a server told to stop has before it is killed.
 _STOP_GRACE = 1.0
+# How long what was killed is given to go before every process is looked at, which
+# takes some milliseconds, and how long there is then between two looks.
+_KILL_TIME = 0.03
+_LOOK_INTERVAL = 0.05
 
 
 class LanguageServer:
@@ -197,9 +201,15 @@ class LanguageServer:
         self._signal(signal.SIGKILL)
         self._process.wait()
         # Nothing of it is left in the checkout, which may be about to be removed.
-        deadline = time.monotonic() + _STOP_GRACE
-        while self._is_left() and time.monotonic() < deadline:
-            time.sleep(0.005)
+        killed = time.monotonic()
+        while self._is_left() and (waited := time.monotonic() - killed) < _STOP_GRACE:
+            if waited < _KILL_TIME:
+                time.sleep(0.005)
+            elif group_runs(self._process):
+                time.sleep(_LOOK_INTERVAL)
+            else:
+                # Only zombies, which hold nothing: some containers never reap them.
+                break
         for thread in self._threads:
             if thread.ident is not None:
                 # Each ends with its pipe, unless something that left the
@@ -207,6 +217,7 @@ class LanguageServer:
                 thread.join(_STOP_GRACE)
 
     def _is_left(self) -> bool:
+        """Whether the server's group still has a process, be it a zombie."""
         try:
             os.killpg(self._process.pid, 0)
         except OSError:

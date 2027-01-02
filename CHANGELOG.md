@@ -940,6 +940,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - Stop the dashboard with `SIGTERM`, `SIGINT` or `SIGHUP` as with `q`: it restores the
   terminal, ends what it runs, and exits with 128 and the signal's number. Like `q`, it
   waits for a fetch or a Cleanup that is under way.
+- See what changed in a Worktree as functions rather than lines: `m` on a row of the
+  Sessions or Worktrees pane lists each new or changed function, class and value by file,
+  since the commit that `d` compares with. Tests are folded, and what was deleted is
+  counted. `Enter` goes into a file or function, and `Backspace` comes back. This is
+  experimental too. `[keys]` has the new `dashboard.map-changes`, which clashes with
+  another key of those panes set to `m`.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

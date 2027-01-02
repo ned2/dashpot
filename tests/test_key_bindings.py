@@ -86,6 +86,7 @@ SHIPPED_KEYS = {
     "dashboard.fetch": "f",
     "dashboard.cleanup": "x",
     "dashboard.review-changes": "d",
+    "dashboard.map-changes": "m",
     "sessions.show-pane": "enter",
     "sessions.copy-resume": "y",
     "worktrees.open": "enter",
@@ -139,6 +140,7 @@ FIXED_BINDINGS = {
     *(("ImportMapView", key) for key in ("escape", "pagedown", "pageup")),
     *(("ImportList", key) for key in ("down", "escape", "up")),
     *(("FileFunctionsView", key) for key in ("down", "up")),
+    *(("ChangesView", key) for key in ("down", "pagedown", "pageup", "up")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),
     ("IssueScreen", "escape"),
@@ -530,6 +532,7 @@ async def test_the_footer_the_legend_and_the_status_bar_show_the_keys_in_effect(
                     "worktrees.remove-finished",
                     "worktrees.open",
                     "dashboard.review-changes",
+                    "dashboard.map-changes",
                     "worktrees.copy-path",
                 )
             )

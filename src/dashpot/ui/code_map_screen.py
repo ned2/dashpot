@@ -128,6 +128,8 @@ class CodeMapScreen(PeerScreen):
         self._listener: PlaceListener | None = None
         # The root of the map that a Cleanup was about to remove.
         self._vacated: Path | None = None
+        # The Worktree whose changes are to be shown, until they are.
+        self._changes_of: Path | None = None
         self._is_finding = False
         # Counts the checkouts asked for; what is found for any but the last is
         # dropped.
@@ -207,6 +209,15 @@ class CodeMapScreen(PeerScreen):
                 self._former = None
             self.look()
 
+    async def show_changes(self, worktree: Path) -> None:
+        """Map a Worktree, and show what changed in it, as that now is.
+
+        What was opened in the map of it stays, to be gone back to.
+        """
+        await self.show_checkout(worktree)
+        self._changes_of = worktree
+        self.look()
+
     @property
     def _is_open(self) -> bool:
         """Whether there is a screen to paint: not before its first show, nor at the end."""
@@ -235,13 +246,21 @@ class CodeMapScreen(PeerScreen):
                     partial(self._find, self._asked, self._place), exit_on_error=False
                 )
         elif self._map is None:
-            self._map = self._mapped.view()
+            changes_of, self._changes_of = self._changes_of, None
+            self._map = self._mapped.view(changes_of)
             self.run_worker(partial(self._open, self._map))
         else:
+            self._show_changes(self._map, self._mapped)
             self._check()
             self._map.resume()
             self.used()
         self._say()
+
+    def _show_changes(self, code_map: CodeMapView, mapped: MappedCheckout) -> None:
+        """Show the changes that were asked for, once the map of them is there."""
+        if self._changes_of is not None and code_map.children:
+            changes_of, self._changes_of = self._changes_of, None
+            code_map.show_changes(mapped.changes_of(changes_of))
 
     async def _find(self, asked: int, place: Path | None) -> None:
         mapped, problem = None, ""
@@ -267,8 +286,9 @@ class CodeMapScreen(PeerScreen):
             # The dashboard is being closed.
             return
         await body.mount(code_map)
-        if code_map is self._map:
+        if code_map is self._map and self._mapped is not None:
             code_map.step.give_keys_to(code_map.step.keys)
+            self._show_changes(code_map, self._mapped)
             await self._listen(code_map)
 
     def _check(self) -> None:
@@ -402,6 +422,8 @@ class CodeMapScreen(PeerScreen):
         if not self.dashpot.is_peer_screen():
             # What a person has open there, such as a Cleanup to confirm, stays.
             raise CodeMapError("its dashboard shows something else over the map")
+        # A row's changes that were not shown yet give way, as this was asked for later.
+        self._changes_of = None
         self.dashpot.show_peer("code-map")
         self._map.go_to(path, line)
 

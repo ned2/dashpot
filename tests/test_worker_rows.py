@@ -458,7 +458,7 @@ async def test_a_key_queued_behind_the_move_leaves_the_footer_right() -> None:
         await wait_until(
             lambda: pane.highlighted()[0] == worker_key("opencode:lead", 436)
         )
-        await footer_showing(app, {"r"}, without={"enter", "d", "y"})
+        await footer_showing(app, {"r"}, without={"enter", "d", "m", "y"})
 
 
 @pytest.mark.asyncio
@@ -467,7 +467,7 @@ async def test_a_worker_row_offers_no_keys_and_emphasises_no_other_row() -> None
     app = dashboard_app(
         SequenceCollector(two_leads()), pane_shower=shower, reviewer=reviewer
     )
-    offered = {"enter", "d"}
+    offered = {"enter", "d", "m"}
 
     async with app.run_test(size=(120, 40)) as pilot:
         await wait_until(lambda: first_load_landed(app))
@@ -487,7 +487,7 @@ async def test_a_worker_row_offers_no_keys_and_emphasises_no_other_row() -> None
         assert not worktrees.related_rows
         assert not app.dashboard.branches_pane().table.related_rows
         notified = toasts(app)
-        await pilot.press("enter", "d", "y")
+        await pilot.press("enter", "d", "m", "y")
         await pilot.pause()
         shower.assert_not_called()
         reviewer.assert_not_called()

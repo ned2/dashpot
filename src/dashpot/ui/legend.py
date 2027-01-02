@@ -61,11 +61,12 @@ STATUS_BAR_LABEL = "STATUS BAR"
 # choice of columns, and the emphasis the panes share. A key is named by its
 # Key Action ID, which the Legend fills with the key in effect.
 SESSION_ACTIONS_SECTION = (
-    "{sessions.show-pane} · {dashboard.review-changes} · {sessions.copy-resume}"
+    "{sessions.show-pane} · {dashboard.review-changes} · {dashboard.map-changes} · "
+    "{sessions.copy-resume}"
 )
 WORKTREE_ACTIONS_SECTION = (
     "{dashboard.cleanup} · {worktrees.remove-finished} · {worktrees.open} · "
-    "{dashboard.review-changes} · {worktrees.copy-path}"
+    "{dashboard.review-changes} · {dashboard.map-changes} · {worktrees.copy-path}"
 )
 ISSUE_COLUMNS_SECTION = "column headers"
 CODE_MAP_LABEL = "CODE MAP"
@@ -86,7 +87,9 @@ CODE_MAP_NOTE = (
     "below it, and of two side by side neither imports the other; "
     "{map.go-in} opens a directory or lists what a file defines, {map.go-back} goes "
     "back, {map.search} finds a path, {map.list-imports} lists the imports of the "
-    "selection, where Tab selects one, and "
+    "selection, where Tab selects one, "
+    "{map.open-group} opens or closes a directory, or a file in the list of what "
+    "changed, and "
     "{map.read-again} reads again what is shown, which no refresh does"
 )
 RELATED_ROWS_SECTION = "emphasis"
@@ -109,7 +112,8 @@ RELATED_ROWS_NOTE = (
 )
 REVIEW_NOTE = (
     "{dashboard.review-changes} reviews everything changed there since it left the Integration Branch, "
-    "committed or not, in hunk in a new tmux window or through review_command"
+    "committed or not, in hunk in a new tmux window or through review_command, and {dashboard.map-changes} "
+    "lists the same changes as functions in the Code Map"
 )
 SESSION_ACTIONS_NOTE = (
     "{sessions.show-pane} shows the tmux pane running the session, or says why it cannot; "

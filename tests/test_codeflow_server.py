@@ -4,13 +4,17 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import subprocess
 import sys
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+from dashpot.codeflow import lsp
 from dashpot.codeflow.language import ServerProgram
 from dashpot.codeflow.lsp import LanguageServer, from_server, path_of, to_server
 from dashpot.codeflow.model import CodeMapError
@@ -151,6 +155,71 @@ def test_a_server_that_fails_to_start_is_told_of_and_leaves_nothing(
     with pytest.raises(CodeMapError, match=said):
         started(tmp_path, mode, timeout=2 if mode == "silent" else 10)
 
+    assert_nothing_is_left(pids)
+
+
+def test_what_the_server_started_is_waited_for_while_it_runs(
+    tmp_path: Path, pids: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    send = os.killpg
+
+    def late(group: int, number: int) -> None:
+        # As where the system takes a while to end a process that was killed.
+        if number != signal.SIGKILL:
+            send(group, number)
+
+    monkeypatch.setattr(lsp, "_STOP_GRACE", 10)
+    server = started(tmp_path, "well")
+    _, child = (int(one) for one in pids.read_text().split())
+    was_running = threading.Event()
+
+    def kill() -> None:
+        was_running.set()
+        os.kill(child, signal.SIGKILL)
+
+    killing = threading.Timer(0.3, kill)
+    monkeypatch.setattr(os, "killpg", late)
+    killing.start()
+
+    server.stop()
+
+    has_waited = was_running.is_set()
+    killing.join()
+    assert has_waited
+    assert_nothing_is_left(pids)
+
+
+# Adopts what the server leaves behind, and reaps none of it, as the first process
+# of some containers does.
+NEVER_REAPS = """\
+import ctypes, os, sys, time
+from pathlib import Path
+
+assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
+sys.path.insert(0, sys.argv[1])
+from test_codeflow_server import lsp, started
+
+lsp._STOP_GRACE = 20
+server = started(Path(sys.argv[2]), "well")
+began = time.monotonic()
+server.stop()
+took = time.monotonic() - began
+# The group is still there, or nothing was shown.
+os.killpg(server._process.pid, 0)
+assert took < 10, took
+"""
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux has such adoption")
+def test_a_server_whose_children_nothing_reaps_is_not_waited_for(
+    tmp_path: Path, pids: Path
+) -> None:
+    here = str(Path(__file__).parent)
+    command = [sys.executable, "-c", NEVER_REAPS, here, str(tmp_path)]
+
+    result = subprocess.run(command, capture_output=True, text=True, timeout=60)
+
+    assert result.returncode == 0, result.stderr
     assert_nothing_is_left(pids)
 
 

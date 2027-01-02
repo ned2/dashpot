@@ -387,6 +387,12 @@ class DashboardScreen(PeerScreen):
         """Review the Worktree that the Sessions or Worktrees row named."""
         self.dashpot.request_review(event.worktree)
 
+    def on_review_table_changes_requested(
+        self, event: ReviewTable.ChangesRequested
+    ) -> None:
+        """Show the changed functions of the Worktree that a row named."""
+        self.dashpot.map_changes(event.worktree)
+
     def on_session_table_resume_copy_requested(
         self, event: SessionTable.ResumeCopyRequested
     ) -> None:
@@ -1517,6 +1523,23 @@ class DashpotApp(App[None]):
             partial(self.reviewer, worktree),
             ReviewOpened,
         )
+
+    def map_changes(self, worktree: Path | None) -> None:
+        """Show what changed at ``worktree`` in the Code Map."""
+        if worktree is None:
+            self.notify(
+                "This session is outside the Project, so there is no Worktree to map",
+                title="Map changes",
+                severity="warning",
+            )
+            return
+        # The screen is told first, or it would look for another checkout as it opens.
+        self.run_worker(partial(self._map_changes, worktree), exit_on_error=False)
+
+    async def _map_changes(self, worktree: Path) -> None:
+        await self.code_map_screen.show_changes(worktree)
+        if current_screen(self) is self.dashboard:
+            self.show_peer("code-map")
 
     def review_tables(self) -> tuple[SessionTable, WorktreeTable]:
         """The tables that offer a review; one request at a time serves both."""

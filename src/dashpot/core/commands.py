@@ -626,12 +626,12 @@ def _leave_running(
         if stream is not None:
             stream.close()
     runs_on = process.poll() is None
-    if runs_on or _group_runs(process):
+    if runs_on or group_runs(process):
         left_running.add(process, started=started, group_asked=group_asked)
     return runs_on
 
 
-def _group_runs(process: subprocess.Popen[bytes]) -> bool:
+def group_runs(process: subprocess.Popen[bytes]) -> bool:
     """Whether any of the group that ``process`` led, itself aside, still runs.
 
     Only for a command that is reaped and had its own session. The system gives
@@ -743,7 +743,7 @@ class LeftRunning:
         """Reap what ended and ask what is overdue to stop, with the lock held."""
         now = time.monotonic()
         for process, ask_at in list(self._ask_at.items()):
-            if process.poll() is not None and not _group_runs(process):
+            if process.poll() is not None and not group_runs(process):
                 del self._ask_at[process]
             elif now >= ask_at:
                 with suppress(ProcessLookupError, PermissionError):

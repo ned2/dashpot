@@ -21,10 +21,11 @@ from textual.containers import Vertical
 from ..codeflow.import_reader import ImportReader
 from ..codeflow.model import CodeMapError, Symbol
 from ..codeflow.reader import LinkReader
+from .changes_view import ChangesRead, ChangesView
 from .file_functions import FileFunctionsView
 from .function_map import FunctionMapView
 from .import_map import ImportMapView
-from .key_actions import action_binding
+from .key_actions import action_binding, effective_keys_of
 from .map_step import MapStep, why
 
 # The most steps kept to go back along.
@@ -43,8 +44,10 @@ class CodeMapView(Vertical):
     ``line`` the place whose function is shown first. With ``opens_file`` it is a
     file that was gone into already, out of the imports. ``open_reader`` gives the
     reader for a file's language, and no language server starts before a function is
-    shown or gone into. Both readers are this widget's own from here on, and all its
-    steps share them. A server that nothing is asked of for a time is stopped.
+    shown or gone into. With ``changes`` it opens on what that reads to have changed
+    instead, and ``start`` is of no use. Both readers are this widget's own from here
+    on, and all its steps share them. A server that nothing is asked of for a time is
+    stopped.
     """
 
     DEFAULT_CSS = """
@@ -65,6 +68,7 @@ class CodeMapView(Vertical):
         line: int | None = None,
         *,
         opens_file: bool = False,
+        changes: ChangesRead | None = None,
     ) -> None:
         super().__init__()
         self.root = root
@@ -76,13 +80,15 @@ class CodeMapView(Vertical):
         self._opening = threading.Lock()
         self._is_vacated = False
         first: MapStep
-        if start is not None and line is not None:
+        if changes is not None:
+            first = ChangesView(root, changes)
+        elif start is not None and line is not None:
             reader = self.reader_for(start)
             first = FunctionMapView(reader, start, line, is_step=True)
         else:
             first = ImportMapView(imports, root, start)
         self._steps: list[MapStep] = [first]
-        if start is not None and line is None and opens_file:
+        if changes is None and start is not None and line is None and opens_file:
             # The imports are not read before they are gone back to.
             first.display = False
             self._steps.append(FileFunctionsView(root, start))
@@ -167,6 +173,40 @@ class CodeMapView(Vertical):
             self.step.go_to(path, line)
             return
         self._go_into(path, line, f"{path.as_posix()}:{line}")
+
+    def show_changes(self, changes: ChangesRead) -> None:
+        """Show what changed, as it now is, with what was shown kept to go back to."""
+        step = self.step
+        if isinstance(step, ChangesView):
+            self._drop_coming()
+            step.read_from(changes)
+            return
+        last = next(
+            (one for one in reversed(self._steps) if isinstance(one, ChangesView)), None
+        )
+        self._enter(ChangesView(self.root, changes, like=last))
+
+    def on_changes_view_nothing_to_list(
+        self, message: ChangesView.NothingToList
+    ) -> None:
+        """Show every import in the place of a step that has nothing, and say why."""
+        message.stop()
+        left = message.step
+        if left is not self.step:
+            # It says so itself once it is gone back to.
+            return
+        self._steps.pop()
+        if not (self._steps and isinstance(self.step, ImportMapView)):
+            imports = ImportMapView(self._imports, self.root, is_first=not self._steps)
+            self._steps.append(imports)
+            self.mount(imports)
+        self._put_away(left)
+        # A place that was sent meanwhile is still gone into.
+        self.step.wait_for(left.awaited)
+        self.step.say(
+            f"{message.said}; every import is shown instead",
+            is_failure=message.is_failure,
+        )
 
     def on_map_step_went_into(self, message: MapStep.WentInto) -> None:
         """Show what a file defines, or the map of a function."""
@@ -273,14 +313,24 @@ class CodeMapView(Vertical):
             self.step.action_go_back()
             return
         if len(self._steps) == 1:
-            self.step.say("nothing to go back to")
+            said = "nothing to go back to"
+            if not isinstance(self.step, ImportMapView):
+                key = effective_keys_of(self.app).fill("{map.show-all-imports}")
+                said += f"; {key} shows every import"
+            self.step.say(said)
             return
         left = self._steps.pop()
+        self._put_away(left)
+        self.step.come_back()
+
+    def _put_away(self, left: MapStep) -> None:
+        """Show the last step there is in the place of one that was left."""
         self._swap(left, self.step)
+        if isinstance(left, ChangesView):
+            left.give_up()
         if self._left is not None:
             self._left.remove()
         self._left = left
-        self.step.come_back()
 
     # --- Keys ---------------------------------------------------------------
 
