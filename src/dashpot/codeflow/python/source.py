@@ -401,13 +401,15 @@ class _Found:
         return inner
 
     def _annotate(self, annotation: ast.expr) -> None:
-        """Note each name in an annotation."""
-        places = (
-            self._name_place(one)
-            for one in ast.walk(annotation)
-            if isinstance(one, ast.expr)
-        )
-        self.in_passing.update(filter(None, places))
+        """Note each name of a type in an annotation, and none given to a call."""
+        waiting: list[ast.AST] = [annotation]
+        while waiting:
+            one = waiting.pop()
+            if isinstance(one, ast.Call):
+                continue
+            if isinstance(one, ast.expr) and (place := self._name_place(one)):
+                self.in_passing.add(place)
+            waiting += ast.iter_child_nodes(one)
 
     def _give_out(self, node: ast.AST) -> None:
         """Note the strings that ``__all__`` lists, which are no use of a name."""

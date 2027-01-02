@@ -796,6 +796,8 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
         "server",
         "linkKinds",
         "notSought",
+        "outgoingNotSought",
+        "suffixes",
         "serverComplaints",
         "listingWarnings",
         "unreadFiles",

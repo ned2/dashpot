@@ -128,10 +128,6 @@ def _incoming(
             continue
         if is_in(source.declaring, place) or (file == focus.path and place in own):
             continue
-        defined = source.defined_at(place)
-        if defined not in (None, focus) and name_place(defined) == place:
-            # Another definition by the same name, as in the other branch of an if.
-            continue
         is_possible = (file, place) in left_out.possible
         kind = "possible" if is_possible else _kind(source, place, focus)
         used[source.user_at(place)][kind].add(place[0])
@@ -223,8 +219,9 @@ class _Outgoing:
     def _use(self, place: Place, targets: Iterable[Symbol]) -> None:
         found = list(targets)
         if any(name_place(one) == place for one in found):
-            # This is where it is defined. Only a field is, inside other code.
-            self.within += self.focus not in found
+            # This is where it is defined, which is a use of it only where a
+            # method sets a field of its object.
+            self.within += place in self.source.set_on_self
             return
         listed = [one for one in found if not self._is_within(one, place)]
         self.within += len(listed) < len(found)

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 
+from ..codeflow.languages import language_of
 from ..codeflow.model import FunctionMap, Link, LinkKind, NotSought, Symbol
 from ..core.text import counted
 
@@ -24,7 +25,8 @@ _OUTGOING: tuple[tuple[LinkKind, str], ...] = (
 _NOT_SOUGHT: dict[NotSought, str] = {
     "unnamed": "uses that do not write its name in code, as by a string or a framework",
     "declarations": (
-        "imports of it, and lists or statements that only name it, as an export does"
+        "imports of it, lists that only name it, as an export does, and code that "
+        "puts something else in its place"
     ),
     "by-shape": "uses through a class that its own fits without naming it as a base",
     "keywords": "places that give or match a value by its name, and that the server does not list",
@@ -55,6 +57,9 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     yield "Not shown:"
     for reason in found.checked.not_sought:
         yield f"  {_NOT_SOUGHT[reason]}"
+    yield "  what it only names as a type, and fields it gives a value by keyword"
+    suffixes = ", ".join(language_of(found.focus.path).suffixes)
+    yield f"  anything in a file whose name does not end in {suffixes}"
 
 
 def _replaced(found: FunctionMap) -> Iterator[str]:
@@ -68,7 +73,7 @@ def _replaced(found: FunctionMap) -> Iterator[str]:
 
 def _incoming(found: FunctionMap) -> Iterator[str]:
     if not found.is_found_used:
-        yield f"{found.checked.server} found no use of it in this checkout"
+        yield f"{found.checked.server} found no use of it in the files that the Code Map reads"
     for kind, heading in _INCOMING:
         links = [link for link in found.incoming if link.kind == kind]
         if links:
@@ -86,7 +91,7 @@ def _outgoing(found: FunctionMap) -> Iterator[str]:
     if not found.outgoing:
         yield (
             f"{found.checked.server} found nothing that it uses in the rest of "
-            "this checkout, apart from any types"
+            "this checkout"
         )
     for kind, heading in _OUTGOING:
         links = [link for link in found.outgoing if link.kind == kind]

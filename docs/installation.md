@@ -898,7 +898,9 @@ reads (1)
 
 Not shown:
   uses that do not write its name in code, as by a string or a framework
-  imports of it, and lists or statements that only name it, as an export does
+  imports of it, lists that only name it, as an export does, and code that puts something else in its place
+  what it only names as a type, and fields it gives a value by keyword
+  anything in a file whose name does not end in .py
 ```
 
 What uses it is listed by what is done with it: `called by`; `set by` and
@@ -912,8 +914,9 @@ What the function uses is listed the same way, by where each is defined and in t
 order they are first called, set, read or named. What gives a call its arguments
 is called first, so `save(load())` lists `load` before `save`. The order is that of
 the code as it is written: it does not say which branch is taken, how often a loop
-runs, that a comprehension reads what it goes through first, or that a decorator
-is applied after what it decorates is made. A class that is only named as a type,
+runs, that a comprehension reads what it goes through first, that the test of
+`a() if b() else c()` runs before `a`, that a value is worked out before it is set,
+or that a decorator is applied after what it decorates is made. A class that is only named as a type,
 or to reach something in it, is left out. So are fields given a value by keyword,
 as in `Point(x=1)`.
 
@@ -924,7 +927,7 @@ each place. One that it cannot explain is listed under `possibly used by`, or
 after `possibly` beside the other lines of the same user. Many of those are of
 something else with the same name.
 
-`ty found no use of it` is said where nothing is known to use it. Whether it is
+`ty found no use of it in the files that the Code Map reads` is said where nothing is known to use it. Whether it is
 unused depends on the rest of what is printed:
 
 - what may use it, under `possibly used by`;
@@ -936,8 +939,8 @@ unused depends on the rest of what is printed:
 - files that could not be read, and what Git or ty said was wrong; and
 - what is `Not shown`. In Python, an import line, `__all__`, and a `global` or
   `nonlocal` statement name it and are not counted, so a function that is only
-  exported again has no use here. Nor is a line that puts something else in a
-  function's place, as `module.save = fake` does. A use that only has the name in
+  exported again has no use here. Nor is a line counted that puts something else
+  in a function's place, as `module.save = fake` does. A use that only has the name in
   a string, as `getattr` can, or not at all, as a framework's, cannot be found.
 
 Only `.py` files are searched, and so not a script without that ending. A subclass
@@ -950,7 +953,8 @@ itself.
 
 `--json` prints the same as one JSON document in place of the text. Its
 `checked` says which kinds of link were looked for (`linkKinds`), what is not
-shown (`notSought`), and what got in the way; `notListed` counts what the Focus
+shown (`notSought`, and `outgoingNotSought` of what the Focus uses), which files
+were searched (`suffixes`), and what got in the way; `notListed` counts what the Focus
 uses and no link tells of.
 
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that

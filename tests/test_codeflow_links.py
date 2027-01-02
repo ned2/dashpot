@@ -314,7 +314,7 @@ def test_the_command_prints_the_calls_and_says_what_it_did_not_check(
     assert capsys.readouterr().out == (
         "route  src/app.py:6\n"
         "\n"
-        "ty found no use of it in this checkout\n"
+        "ty found no use of it in the files that the Code Map reads\n"
         "\n"
         "calls (1)\n"
         "  helper  src/lib.py:6\n"
@@ -327,8 +327,10 @@ def test_the_command_prints_the_calls_and_says_what_it_did_not_check(
         "\n"
         "Not shown:\n"
         "  uses that do not write its name in code, as by a string or a framework\n"
-        "  imports of it, and lists or statements that only name it, as an export "
-        "does\n"
+        "  imports of it, lists that only name it, as an export does, and code that "
+        "puts something else in its place\n"
+        "  what it only names as a type, and fields it gives a value by keyword\n"
+        "  anything in a file whose name does not end in .py\n"
     )
 
 
@@ -343,8 +345,8 @@ def test_the_command_says_when_it_finds_nothing_or_less_than_it_might(
     assert main(["map", f"{checkout}/src/app.py:20", "--print"]) == 0
 
     lonely, size = capsys.readouterr().out.split("Child.size  ")
-    assert "ty found no use of it in this checkout\n" in lonely
-    assert "in the rest of this checkout, apart from any types\n" in lonely
+    assert "ty found no use of it in the files that the Code Map reads\n" in lonely
+    assert "in the rest of this checkout\n" in lonely
     assert "could not be read: src/broken.py\n" in size
     assert "read by (1)\n  Child.run  src/app.py:27\n" in size
 
@@ -447,7 +449,10 @@ def test_only_possible_uses_are_not_taken_for_a_use_that_was_found(
     assert main(["map", f"{checkout}/src/more.py:2", "--print"]) == 0
 
     printed = capsys.readouterr().out
-    assert "ty found no use of it in this checkout\npossibly used by (1)\n" in printed
+    assert (
+        "ty found no use of it in the files that the Code Map reads\npossibly used by (1)\n"
+        in printed
+    )
 
 
 def test_a_function_that_calls_itself_may_do_so_in_other_places(
@@ -562,11 +567,12 @@ def test_a_class_is_listed_unless_it_is_named_as_a_type_or_in_passing(
     added(
         checkout,
         "src/types.py",
-        "from lib import Base\n\n\n"
+        "from lib import Base, helper; from typing import Annotated\n\n\n"
         "TABLE = {'a': Base}\n\n\n"
         "def gives():\n    return Base\n\n\n"
         "def typed(one: Base, two: list[Base]) -> Base:\n    it: Base = one\n\n\n"
-        "def reaches():\n    return Base.run\n",
+        "def reaches():\n    return Base.run\n\n\n"
+        "def given(one: Annotated[int, helper(Base, 1)]): pass\n",
     )
 
     for line in (4, 8):
@@ -576,9 +582,10 @@ def test_a_class_is_listed_unless_it_is_named_as_a_type_or_in_passing(
     assert used(mapped(checkout, "src/types.py", 15)) == {
         "Base.run": ("mentions", (16,))
     }
+    assert used(mapped(checkout, "src/types.py", 19)) == {"Base": ("mentions", (19,))}
 
 
-def test_where_something_is_defined_is_no_use_of_it_or_of_another(
+def test_where_something_is_defined_is_no_use_by_it_and_a_second_place_sets_it(
     checkout: Path,
 ) -> None:
     added(
@@ -592,7 +599,8 @@ def test_where_something_is_defined_is_no_use_of_it_or_of_another(
     init = mapped(checkout, "src/twice.py", 10)
 
     for found in (first, second):
-        assert (found.incoming, found.outgoing) == ((), ())
+        assert (found.outgoing, found.within) == ((), 0)
+    assert users(first) == {"<module>": ("writes", (6,))}
     assert (init.outgoing, init.within) == ((), 1)
 
 
@@ -628,7 +636,7 @@ def test_neither_an_import_nor_a_list_of_names_is_a_use_and_both_are_told_of(
 
     assert mapped(checkout, "src/lib.py", 14).incoming == ()
     assert main(["map", f"{checkout}/src/lib.py:14", "--print"]) == 0
-    assert "  imports of it, and lists or statements that" in capsys.readouterr().out
+    assert "  imports of it, lists that only name it" in capsys.readouterr().out
 
 
 SHOP = """\
@@ -988,6 +996,8 @@ def test_the_json_document_holds_the_whole_map(
         "unresolvedNames": 0,
     }
     assert document["checked"]["notSought"] == ["unnamed", "declarations"]
+    assert document["checked"]["outgoingNotSought"] == ["types", "keywords"]
+    assert document["checked"]["suffixes"] == [".py"]
 
 
 @pytest.mark.parametrize(

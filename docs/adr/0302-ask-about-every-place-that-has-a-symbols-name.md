@@ -52,9 +52,9 @@ and names is given.
 
 - A Focus with a common name costs a question for each place that has it.
 - Code with few annotations has many Possible Uses, and most are of something else.
-- A use that never writes the name is still not found, as by a framework,
-  by a string, or
-  by some keyword arguments and patterns. Each Function Map says so.
+- A use that only has the name in a string, as `getattr` can, or not at all, as a
+  framework's, is still not found. Nor are some keyword arguments and patterns. Each
+  Function Map says so.
 - A call through a `Protocol` is a use of the Protocol's method. A class can fit one
   without naming it, and its own method then shows no such use, which its Function
   Map says too.

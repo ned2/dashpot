@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from pathlib import Path
-from typing import Self
+from typing import Literal, Self
 
 from ..core.pydantic import ObservationModel
+from .languages import language_of
 from .model import FunctionMap, Link, LinkKind, NotSought, Symbol, SymbolKind
+
+# What outgoing Links leave out: a class that the Focus only names as a type or to
+# reach something in it, and a field that it gives a value by keyword.
+type OutgoingNotSought = Literal["types", "keywords"]
 
 
 class SymbolDocument(ObservationModel):
@@ -63,7 +68,11 @@ class CheckedDocument(ObservationModel):
 
     server: str
     link_kinds: tuple[LinkKind, ...]
+    # What ``incoming`` leaves out, and what ``outgoing`` does.
     not_sought: tuple[NotSought, ...]
+    outgoing_not_sought: tuple[OutgoingNotSought, ...]
+    # The endings of the files that were searched.
+    suffixes: tuple[str, ...]
     server_complaints: tuple[str, ...]
     listing_warnings: tuple[str, ...]
     unread_files: tuple[str, ...]
@@ -117,6 +126,8 @@ class FunctionMapDocument(ObservationModel):
                 server=found.checked.server,
                 link_kinds=("calls", "writes", "reads", "mentions", "possible"),
                 not_sought=found.checked.not_sought,
+                outgoing_not_sought=("types", "keywords"),
+                suffixes=language_of(found.focus.path).suffixes,
                 server_complaints=found.checked.complaints,
                 listing_warnings=found.listing_warnings,
                 unread_files=_paths(found.unread),

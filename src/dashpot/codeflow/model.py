@@ -25,7 +25,8 @@ LinkKind = Literal["calls", "writes", "reads", "mentions", "possible"]
 # - ``unnamed``: a use that does not write the name in code, as by a framework or
 #   by a string that holds it.
 # - ``declarations``: an import, a list of exported names, or a statement that
-#   only says which variable a name is. Each names the Focus and uses it nowhere.
+#   only says which variable a name is. Each names the Focus and uses it nowhere. So
+#   does one that gives a function's or class's name another value.
 # - ``by-shape``: a use through a class that the Focus's own class fits without
 #   naming it as one it builds on. It is a use of that class's own.
 # - ``keywords``: a field given or matched by name, as in ``make(size=1)``, that
@@ -115,8 +116,8 @@ class FunctionMap:
     checked: Checked
     # Those outside tests first, then by file and line.
     incoming: tuple[Link, ...] = ()
-    # In the order the Focus first does what each says, where what gives a call its
-    # arguments comes before it. None is ``possible``.
+    # In the order the Focus first does what each says, where a call counts as where
+    # it ends, and all else as where it is written. None is ``possible``.
     outgoing: tuple[Link, ...] = ()
     # What decorates the Focus, as written, on one line each.
     decorators: tuple[str, ...] = ()
