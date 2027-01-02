@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -76,6 +77,9 @@ from .targets import (
     TargetKind,
     WorktreeCleanupRequest,
 )
+
+# Keeps what Dashpot itself runs in a Worktree out of it for a block, given its path.
+type Vacate = Callable[[Path], AbstractContextManager[object]]
 
 # What became of one target: the same four words its Runtime Event records.
 Outcome = CleanupOutcome
@@ -204,6 +208,7 @@ def perform_cleanup(
     scan: ProcessScan | None = None,
     finished: FinishedCheck | None = None,
     starting: Callable[[CleanupPreview], None] | None = None,
+    vacated: Vacate = contextlib.nullcontext,
 ) -> CleanupReport:
     """Perform a confirmed Cleanup after re-inspecting it, or say why not.
 
@@ -230,7 +235,8 @@ def perform_cleanup(
     (ADR 0214).
 
     ``starting`` is given the re-inspected preview just before the first step,
-    and is not called when nothing is attempted.
+    and is not called when nothing is attempted. A Worktree is removed inside
+    ``vacated``, entered once every check before that step has passed.
     """
     adapter = git if git is not None else cleanup_git(confirmation.request, timeout)
     preview = inspect_cleanup(
@@ -310,11 +316,13 @@ def perform_cleanup(
                 timeout=timeout,
                 scan=scan,
             )
-        result = (
-            _perform(scoped, target)
-            if problem is None
-            else _result(target, "refused", f"not attempted: {problem}")
-        )
+        if problem is not None:
+            result = _result(target, "refused", f"not attempted: {problem}")
+        elif target.kind == "worktree" and target.path is not None:
+            with vacated(Path(target.path)):
+                result = _perform(scoped, target)
+        else:
+            result = _perform(scoped, target)
         results.append(result)
         if target.kind == "worktree":
             vouched = None

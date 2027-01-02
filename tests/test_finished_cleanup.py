@@ -56,6 +56,7 @@ from dashpot.repository.cleanup import (
     FinishedWorktreeList,
     SubagentWarning,
     UnfinishedWorktree,
+    Vacate,
     WorktreeCleanupRequest,
     WorktreeRemoval,
     adapter,
@@ -150,6 +151,7 @@ class FakeFinishedCleaner:
         self.listed: list[tuple[Path, ...]] = []
         self.protected: list[tuple[Path, ...]] = []
         self.confirmed: list[tuple[FinishedWorktree, ...]] = []
+        self.vacated: Vacate | None = None
         self.failure: Exception | None = None
         # Set, every removal goes ahead; a test clears it to hold one open.
         self.release = Event()
@@ -172,8 +174,10 @@ class FakeFinishedCleaner:
         protected: Sequence[Path],
         stopping: Callable[[], bool],
         progress: Callable[[WorktreeRemoval], None],
+        vacated: Vacate,
     ) -> tuple[WorktreeRemoval, ...]:
         self.confirmed.append(tuple(confirmed))
+        self.vacated = vacated
         self.protected.append(tuple(protected))
         removals: list[WorktreeRemoval] = []
         for one in confirmed:
@@ -251,6 +255,7 @@ async def test_one_confirmation_removes_exactly_what_is_left_selected() -> None:
         await wait_until(lambda: removing.finished)
 
         ((first, last),) = cleaner.confirmed
+        assert cleaner.vacated == app.vacated
         assert (first.path, last.path) == (
             "/repo.worktrees/one",
             "/repo.worktrees/zed",
@@ -694,6 +699,7 @@ def test_the_command_settles_the_removals_once_the_dashboard_is_gone(
     class Dashboard:
         return_code = 0
         running_commands = RunningCommands()
+        code_map_screen = mock.Mock()
 
         def __init__(self, _collector: object, **options: object) -> None:
             built.update(options)

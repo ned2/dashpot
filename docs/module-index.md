@@ -296,6 +296,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
 | | [`ui/code_map.py`](../src/dashpot/ui/code_map.py) | The whole widget: the maps a person went through, from the imports into a function and back, and what they share. |
 | | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, and the two lines under it. |
+| | [`ui/endings.py`](../src/dashpot/ui/endings.py) | The signals that close the dashboard and `dashpot map` as their own key does, and the status that gives. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
 | | [`ui/mapped_checkout.py`](../src/dashpot/ui/mapped_checkout.py) | Finds the checkout that the dashboard maps, with what reads it, when the Code Map is first shown. |
 | | [`ui/open_places.py`](../src/dashpot/ui/open_places.py) | Opens the Places that a map asks for, each once at a time, and says why one did not open. |

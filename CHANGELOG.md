@@ -927,13 +927,19 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   The maps, their code and `--draw` can be read in light and dark themes alike, and a
   terminal of 80 columns shows every key. This is experimental too. `[keys]` has the new
   `map.search`, which clashes with another key of that map set to `/`.
-- Explore the imports of a checkout without leaving the dashboard: `3` shows the Code
+- Explore the code of a checkout without leaving the dashboard: `3` shows the Code
   Map of the one you started it in, beside the Dashboard and Issues & Pull Requests.
   Nothing of it is read before you first show it, and `r` there reads the map again.
-  `Enter` on a function names the `dashpot map` command that maps it, which the
-  dashboard does not do yet. This is experimental too. A `[keys]` setting that gives
-  `3` to another action of these screens or of the map, or a key of the map to an
-  action offered on every Peer Screen, now clashes, and is refused as any clash is.
+  `Enter` goes from the imports into a file and on into a function's map, and
+  `dashpot map FILE:LINE --goto` reaches this map too. The language server starts with
+  the first function, and is stopped after ten minutes without a question, before a
+  Cleanup removes its Worktree, and when Dashpot ends. This is experimental too. A
+  `[keys]` setting that gives `3` to another action of these screens or of the map, or a
+  key of the map to an action offered on every Peer Screen, now clashes, and is refused
+  as any clash is.
+- Stop the dashboard with `SIGTERM`, `SIGINT` or `SIGHUP` as with `q`: it restores the
+  terminal, ends what it runs, and exits with 128 and the signal's number. Like `q`, it
+  waits for a fetch or a Cleanup that is under way.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

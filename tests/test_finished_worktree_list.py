@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -31,6 +32,7 @@ from dashpot.repository.cleanup import (
     FinishedCheck,
     FinishedWorktree,
     FinishedWorktreeList,
+    Vacate,
     WorktreeCleanupRequest,
     WorktreeRemoval,
     describe_removals,
@@ -179,6 +181,7 @@ class Finished:
         scan: ProcessScan | None = None,
         stopping: Callable[[], bool] = lambda: False,
         progress: Callable[[WorktreeRemoval], None] = lambda _removal: None,
+        vacated: Vacate = nullcontext,
     ) -> tuple[WorktreeRemoval, ...]:
         return remove_finished_worktrees(
             confirmed,
@@ -187,6 +190,7 @@ class Finished:
             scan=scan or scan_of(),
             stopping=stopping,
             progress=progress,
+            vacated=vacated,
         )
 
 
@@ -819,6 +823,25 @@ def test_listed_ignored_content_goes_with_its_worktree(three: Finished) -> None:
     _ignored(three)
 
     assert came_to(three.remove(three.list().worktrees))[1] == ("two", "removed")
+
+
+def test_only_a_worktree_about_to_be_removed_is_vacated(three: Finished) -> None:
+    found = three.list()
+    _dirty(three)
+    told: list[tuple[str, bool]] = []
+
+    @contextmanager
+    def vacate(path: Path) -> Generator[None]:
+        told.append((path.name, path.is_dir()))
+        try:
+            yield
+        finally:
+            told.append((path.name, path.is_dir()))
+
+    three.remove(found.worktrees, vacated=vacate)
+
+    # The dirty one is refused before its turn to be removed.
+    assert told == [("one", True), ("one", False), ("zed", True), ("zed", False)]
 
 
 def test_an_agent_may_not_confirm_what_a_person_listed(three: Finished) -> None:

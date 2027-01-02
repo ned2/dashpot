@@ -11,6 +11,7 @@ on (ADR 0214).
 from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Literal, NoReturn
@@ -36,6 +37,7 @@ from .perform import (
     CHANGED_SINCE_PREVIEW,
     CleanupConfirmation,
     CleanupReport,
+    Vacate,
     perform_cleanup,
     result_lines,
 )
@@ -372,6 +374,7 @@ def remove_finished_worktrees(
     scan: ProcessScan | None = None,
     stopping: Callable[[], bool] = lambda: False,
     progress: Callable[[WorktreeRemoval], None] = lambda _removal: None,
+    vacated: Vacate = nullcontext,
 ) -> tuple[WorktreeRemoval, ...]:
     """Remove each confirmed Worktree in turn, and say what became of every one.
 
@@ -381,7 +384,8 @@ def remove_finished_worktrees(
     others go on, except once GitHub cannot be asked, ``stopping`` says to
     end, or a removal fails in a way no Cleanup reports: the rest are then
     left in place. A Worktree is never left between two of its steps for
-    ``stopping``. ``progress`` is given each outcome as it is known.
+    ``stopping``. ``progress`` is given each outcome as it is known, and each
+    Worktree is removed inside ``vacated``, as a single Cleanup removes it.
     """
     removals: list[WorktreeRemoval] = []
     halted: str | None = None
@@ -399,6 +403,7 @@ def remove_finished_worktrees(
                 timeout=timeout,
                 git=git,
                 scan=scan,
+                vacated=vacated,
             )
         removals.append(removal)
         progress(removal)
@@ -414,6 +419,7 @@ def _remove(
     timeout: float,
     git: Git | None,
     scan: ProcessScan | None,
+    vacated: Vacate,
 ) -> tuple[WorktreeRemoval, str | None]:
     """Remove one Worktree; the second value is why the rest must not be tried."""
     unasked: list[MergeLookupError] = []
@@ -444,6 +450,7 @@ def _remove(
             git=git,
             scan=scan,
             finished=replace(finished, merged=merged, required=True),
+            vacated=vacated,
         )
     except (CleanupError, GitError) as exc:
         return WorktreeRemoval(path, "skipped", _told(exc)), None

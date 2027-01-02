@@ -624,6 +624,12 @@ quit. It differs from the other two in this:
   say what it leaves out.
 - Its Footer shows each key whole and leaves out the least used where there is no room
   for all, but never `q` or `?`.
+- A function's map asks a language server, the only process that the dashboard keeps
+  running. There is at most one. It starts with the first function, and has ended before
+  another checkout is mapped, before a Cleanup removes its Worktree, and before Dashpot
+  exits. It is also stopped after ten minutes without a question
+  ([ADR 0299](adr/0299-run-one-language-server-from-the-dashboard-and-see-it-end.md)).
+- Nothing is read ahead while another screen is shown.
 - Its state is the widget's: the steps a person went, each with what was opened and
   selected. It lasts until another checkout is mapped
   ([`code_map_screen.py`](../src/dashpot/ui/code_map_screen.py)).

@@ -270,7 +270,7 @@ def test_closing_ends_a_read_that_waits_for_an_answer(
 
     links.close()
 
-    with pytest.raises(CodeMapError, match="ty stopped before answering"):
+    with pytest.raises(CodeMapError, match="the map was closed"):
         waiting.result(timeout=10)
     server.assert_nothing_is_left()
     # Closing it again does nothing.

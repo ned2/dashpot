@@ -7,8 +7,8 @@ loads is therefore only named here in annotations.
 from __future__ import annotations
 
 import asyncio
-import shlex
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
@@ -22,13 +22,14 @@ from textual.theme import Theme
 from textual.widgets import Static
 from textual.widgets._footer import FooterKey
 
-from ..core.errors import failure_text, one_line
+from ..core.errors import DashpotError, failure_text, one_line
 from .key_actions import action_binding, effective_keys_of
 from .open_places import OpenPlaces
 from .peer_screen import PeerFooter, PeerScreen
 from .status_bar import PeerStatusBar
 
 if TYPE_CHECKING:
+    from ..codeflow.channel import PlaceListener
     from .code_map import CodeMapView
     from .map_step import MapStep
     from .mapped_checkout import MappedCheckout
@@ -103,7 +104,9 @@ class CodeMapScreen(PeerScreen):
 
     It has one focus and one history for as long as the checkout stays the same.
     What is being read as the screen is left ends by itself, and nothing else of the
-    map runs until it is shown again: no refresh of the dashboard's reaches it.
+    map runs until it is shown again: no refresh of the dashboard's reaches it. A
+    language server that a function's map started stays for the next question, until
+    it is idle, its checkout is left or removed, or the dashboard ends.
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -120,6 +123,11 @@ class CodeMapScreen(PeerScreen):
         self._place: Path | None = None
         self._mapped: MappedCheckout | None = None
         self._map: CodeMapView | None = None
+        # The map of the checkout before, until all that it started has ended.
+        self._former: CodeMapView | None = None
+        self._listener: PlaceListener | None = None
+        # The root of the map that a Cleanup was about to remove.
+        self._vacated: Path | None = None
         self._is_finding = False
         # Counts the checkouts asked for; what is found for any but the last is
         # dropped.
@@ -186,13 +194,17 @@ class CodeMapScreen(PeerScreen):
                 return
             self._place = place
             self._asked += 1
-            former = self._map
-            self._mapped = self._map = None
+            self._former = self._map
+            self._mapped = self._map = self._vacated = None
+            self.stop_listening()
             self._is_finding = self._is_gone = False
             self._problem = ""
-            if former is not None and former.is_attached:
-                # Returns once everything that the map started has been stopped.
-                await former.remove()
+            try:
+                if self._former is not None and self._former.is_attached:
+                    # Returns once everything that the map started has been stopped.
+                    await self._former.remove()
+            finally:
+                self._former = None
             self.look()
 
     @property
@@ -212,6 +224,10 @@ class CodeMapScreen(PeerScreen):
         if not (self._is_open and self.is_current):
             # The next resume looks, if there is one.
             return
+        if self._former is not None:
+            # No other map is opened before its server has ended.
+            self._say()
+            return
         if self._mapped is None:
             if not self._is_finding:
                 self._is_finding, self._problem = True, ""
@@ -223,6 +239,8 @@ class CodeMapScreen(PeerScreen):
             self.run_worker(partial(self._open, self._map))
         else:
             self._check()
+            self._map.resume()
+            self.used()
         self._say()
 
     async def _find(self, asked: int, place: Path | None) -> None:
@@ -251,6 +269,7 @@ class CodeMapScreen(PeerScreen):
         await body.mount(code_map)
         if code_map is self._map:
             code_map.step.give_keys_to(code_map.step.keys)
+            await self._listen(code_map)
 
     def _check(self) -> None:
         """See whether the mapped checkout is still there."""
@@ -264,9 +283,13 @@ class CodeMapScreen(PeerScreen):
 
     async def _see(self, asked: int, mapped: MappedCheckout) -> None:
         is_there = await self.dashpot.off_loop(mapped.is_there)
-        if asked == self._asked:
-            self._is_gone = not is_there
-            self._say()
+        if asked != self._asked:
+            return
+        self._is_gone = not is_there
+        self._say()
+        if self._is_gone and self._map is not None:
+            # None is left in a directory that is gone, whoever removed it.
+            await self.dashpot.off_loop(self._map.stop_server)
 
     def _say(self) -> None:
         """Name the checkout, and say why there is no map where there is none."""
@@ -278,7 +301,12 @@ class CodeMapScreen(PeerScreen):
             said = [f"Code Map of {mapped.name}", "experimental", mapped.path]
             if self._is_gone:
                 # First, as a long name or the alert can leave little of the row.
-                said.insert(0, "this checkout is gone; the map is as last read")
+                gone = (
+                    "this checkout is gone"
+                    if self._vacated is None
+                    else "a Cleanup removed this checkout"
+                )
+                said.insert(0, f"{gone}; the map is as last read")
         self.query_one("#code-map-checkout", Static).update("  ·  ".join(said))
         line = self.query_one("#code-map-said", Static)
         line.display = mapped is None
@@ -299,6 +327,84 @@ class CodeMapScreen(PeerScreen):
         else:
             await self._map.step.run_action("read_again")
 
+    # --- What the map has started ------------------------------------------
+
+    def _maps(self) -> list[CodeMapView]:
+        """The map, and the one before it while that is still being closed."""
+        return [one for one in (self._former, self._map) if one is not None]
+
+    def close(self) -> None:
+        """Stop all that the map has started, and return once it has ended."""
+        for one in self._maps():
+            one.close()
+
+    @contextmanager
+    def vacated(self, worktree: Path) -> Generator[None]:
+        """Have no language server in a Worktree for the block, from any thread.
+
+        One in another checkout is left alone. Where the Worktree stays after all,
+        the next question starts a server again.
+        """
+        worktree = worktree.resolve()
+        concerned = [one for one in self._maps() if one.root.is_relative_to(worktree)]
+        with ExitStack() as held:
+            for one in concerned:
+                self._vacated = one.root
+                held.enter_context(one.vacated())
+            try:
+                yield
+            finally:
+                if concerned and worktree.is_dir():
+                    # It was kept, so whatever removes it later is no Cleanup's doing.
+                    self._vacated = None
+
+    # --- The places that are sent ------------------------------------------
+
+    async def _listen(self, code_map: CodeMapView) -> None:
+        """Take the places that ``dashpot map --goto`` sends, while this map is open."""
+        if self._mapped is None:
+            return
+        self._listener = listener = self._mapped.listener(self._receive)
+        try:
+            await listener.open()
+        except DashpotError as exc:
+            # The map itself needs no editor.
+            said = f"--goto cannot reach this map: {exc}"
+            self.app.notify(said, severity="warning", markup=False)
+        if listener is not self._listener or self.dashpot.closing:
+            # The map was left, or the dashboard began to end, as it opened.
+            listener.close()
+
+    def stop_listening(self) -> None:
+        """Take no more places."""
+        if self._listener is not None:
+            self._listener.close()
+            self._listener = None
+
+    def on_unmount(self) -> None:
+        """Take no more places, where the dashboard ends by a fault."""
+        self.stop_listening()
+
+    def used(self) -> None:
+        """Be the map that answers ``--goto`` while it is the one used last."""
+        if self._listener is not None:
+            self._listener.used()
+
+    def _receive(self, path: Path, line: int) -> None:
+        """Show a place that was sent, from whichever Peer Screen is shown."""
+        # It was loaded with the map.
+        from ..codeflow.model import CodeMapError
+
+        if self.dashpot.closing:
+            raise CodeMapError("its dashboard is closing")
+        if self._map is None or self._is_gone:
+            raise CodeMapError("its checkout is gone")
+        if not self.dashpot.is_peer_screen():
+            # What a person has open there, such as a Cleanup to confirm, stays.
+            raise CodeMapError("its dashboard shows something else over the map")
+        self.dashpot.show_peer("code-map")
+        self._map.go_to(path, line)
+
     # --- What the map asks for ----------------------------------------------
 
     def on_map_step_read_again(self, message: MapStep.ReadAgain) -> None:
@@ -313,16 +419,3 @@ class CodeMapScreen(PeerScreen):
             self._places.open(
                 self._mapped.open_place, message.root, message.path, message.line
             )
-
-    def on_map_step_went_into(self, message: MapStep.WentInto) -> None:
-        """Say how to map a function, which comes this far where the map has no reader."""
-        message.stop()
-        if isinstance(message.target, Path):
-            return
-        place = shlex.quote(message.target.place)
-        message.step.say(
-            "functions are not mapped in the dashboard yet; in a terminal, at the "
-            f"root of this checkout: dashpot map {place}",
-            # It is shown whole, and not cut where a command could not be copied.
-            is_failure=True,
-        )

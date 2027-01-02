@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import signal
 from collections.abc import Callable, Collection, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
+from contextlib import AbstractContextManager, suppress
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import cache, partial
@@ -13,6 +14,7 @@ from itertools import chain
 from pathlib import Path
 from typing import Any, ClassVar, cast, override
 
+from rich.console import RenderableType
 from textual import events, on
 from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding, BindingType
@@ -68,6 +70,7 @@ from .cleanup_flow import CleanupFlow, CleanupSelection
 from .cleanup_view import CleanupReportScreen, CleanupScreen
 from .code_map_screen import CheckoutFinder, CodeMapScreen, find_nothing
 from .column_editor import IssueColumnEditor
+from .endings import end_on
 from .event_files import EventSource
 from .fetch_flow import RemoteFetchFlow
 from .finished_flow import FinishedCleanupFlow
@@ -820,8 +823,11 @@ class DashpotApp(App[None]):
         git_timeout: float = 10,
         effective_keys: EffectiveKeys = DEFAULT_KEYS,
         find_checkout: CheckoutFinder = find_nothing,
+        endings: Collection[signal.Signals] = (),
     ) -> None:
         super().__init__()
+        # The signals this closes on, where it has the process to itself.
+        self._endings = endings
         # The key each Key Action has in this run, read once at the start;
         # Textual applies the overrides to every binding by its ID.
         self.effective_keys = effective_keys
@@ -1164,6 +1170,7 @@ class DashpotApp(App[None]):
 
     async def on_ready(self) -> None:
         self.main_loop = asyncio.get_running_loop()
+        end_on(self._endings, self)
         # Mount the two peers that list what is observed before collection starts,
         # then restore the default one. Their long-lived widgets can accept every
         # result even before a person first switches screens. The Code Map shows
@@ -1189,6 +1196,18 @@ class DashpotApp(App[None]):
                 self.timer_query_refresh,
                 name="query refresh",
             )
+
+    @override
+    def exit(
+        self,
+        result: None = None,
+        return_code: int = 0,
+        message: RenderableType | None = None,
+    ) -> None:
+        """End, and begin nothing more, as it can take a while to stop a server."""
+        self.code_map_screen.stop_listening()
+        self.finished_cleanups.stop()
+        super().exit(result, return_code, message)
 
     def on_unmount(self) -> None:
         # The process outlives the app and ends its Event Log itself; nothing
@@ -1218,6 +1237,10 @@ class DashpotApp(App[None]):
         return await asyncio.get_running_loop().run_in_executor(
             executor or self.observations.executor, carried
         )
+
+    def vacated(self, worktree: Path) -> AbstractContextManager[None]:
+        """Have the Code Map run nothing in a Worktree for a block that removes it."""
+        return self.code_map_screen.vacated(worktree)
 
     @property
     def closing(self) -> bool:
@@ -1645,6 +1668,9 @@ class DashpotApp(App[None]):
         # nothing. Pressing ``r`` to resume spends one more refresh.
         if isinstance(event, events.InputEvent) and not event.is_forwarded:
             self.note_attended()
+            is_used = isinstance(event, events.Key | events.MouseDown)
+            if is_used and self.code_map_screen.is_current:
+                self.code_map_screen.used()
         await super().on_event(event)
 
     def on_app_focus(self, event: events.AppFocus) -> None:

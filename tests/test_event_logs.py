@@ -401,6 +401,7 @@ class CrashingDashboard(App[None]):
     def __init__(self, *args: object, **kwargs: object) -> None:
         super().__init__()
         self.finished_cleanups = mock.Mock()
+        self.code_map_screen = mock.Mock()
         self.running_commands = RunningCommands()
 
     def on_mount(self) -> None:

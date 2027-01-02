@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -23,6 +24,7 @@ from ..repository.worktree_launcher import configure_worktree_launcher
 from ..sessions.session_panes import tmux_pane_switcher
 from .app import DashpotApp
 from .attendance import Attendance, tmux_attachment
+from .endings import ENDINGS
 from .key_actions import DEFAULT_KEYS
 from .key_settings import configure_keys
 
@@ -49,6 +51,12 @@ def checkout_finder(timeout: float) -> CheckoutFinder:
         return find_checkout(place, os.environ, timeout)
 
     return find
+
+
+def _tell(line: str) -> None:
+    """Print a line where there still is a terminal, which may be why the run ended."""
+    with suppress(OSError):
+        print(line, flush=True)
 
 
 def run_dashboard(
@@ -103,19 +111,22 @@ def run_dashboard(
         pane_shower=tmux_pane_switcher(os.environ, timeout),
         harness_check=harness_check,
         find_checkout=checkout_finder(timeout),
+        endings=ENDINGS,
     )
     try:
         dashboard.run()
     finally:
+        # Where the app never came to do it itself.
+        dashboard.code_map_screen.close()
         # Interpreter exit waits for these without a word of its own.
         for command in dashboard.running_commands.awaited():
-            print(
+            _tell(
                 f"Waiting for {command.name} to finish before Dashpot exits; it, "
                 f"and each command after it, may take up to {command.timeout:g}s."
             )
         # Quitting while finished Worktrees were being removed ends that after
         # the one in progress; its outcomes had nowhere left to be shown.
-        dashboard.finished_cleanups.settle(print)
+        dashboard.finished_cleanups.settle(_tell)
     # Textual prints the traceback of a handler that raised and returns
     # from ``run`` with return code 1 rather than raising, so the crash
     # reaches the shell and ``process.end`` only through this status.

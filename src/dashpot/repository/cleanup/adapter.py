@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -18,6 +19,7 @@ from .finished_worktrees import (
 from .perform import (
     CleanupConfirmation,
     CleanupReport,
+    Vacate,
     cleanup_git,
     cleanup_git_at,
     perform_cleanup,
@@ -31,6 +33,8 @@ class CleanupAdapter(Protocol):
 
     Both calls run off the event loop. ``protected`` is the checkout Dashpot
     runs from and the Project's Repository Anchors, which are never targets.
+    A Worktree is removed inside ``vacated``, which has what Dashpot itself
+    runs there end first.
     """
 
     def inspect(
@@ -38,7 +42,11 @@ class CleanupAdapter(Protocol):
     ) -> CleanupPreview: ...
 
     def perform(
-        self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
+        self,
+        confirmation: CleanupConfirmation,
+        *,
+        protected: Sequence[Path],
+        vacated: Vacate,
     ) -> CleanupReport: ...
 
 
@@ -64,7 +72,11 @@ class GitCleanupAdapter:
         )
 
     def perform(
-        self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
+        self,
+        confirmation: CleanupConfirmation,
+        *,
+        protected: Sequence[Path],
+        vacated: Vacate = nullcontext,
     ) -> CleanupReport:
         return perform_cleanup(
             confirmation,
@@ -72,6 +84,7 @@ class GitCleanupAdapter:
             timeout=self.timeout,
             git=cleanup_git(confirmation.request, self.timeout),
             finished=self.finished,
+            vacated=vacated,
         )
 
 
@@ -94,6 +107,7 @@ class FinishedCleanupAdapter(Protocol):
         protected: Sequence[Path],
         stopping: Callable[[], bool],
         progress: Callable[[WorktreeRemoval], None],
+        vacated: Vacate,
     ) -> tuple[WorktreeRemoval, ...]: ...
 
 
@@ -122,6 +136,7 @@ class GitFinishedCleanupAdapter:
         protected: Sequence[Path],
         stopping: Callable[[], bool],
         progress: Callable[[WorktreeRemoval], None],
+        vacated: Vacate = nullcontext,
     ) -> tuple[WorktreeRemoval, ...]:
         return remove_finished_worktrees(
             confirmed,
@@ -130,4 +145,5 @@ class GitFinishedCleanupAdapter:
             timeout=self.timeout,
             stopping=stopping,
             progress=progress,
+            vacated=vacated,
         )

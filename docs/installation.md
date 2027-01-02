@@ -1335,26 +1335,38 @@ the imports. It is experimental, as `dashpot map` is. It shows the checkout that
 started `dashpot` in, and names it at the top. With `--workspace` that is still the
 directory you started it in.
 
-It needs [ruff](#draw-the-imports-of-a-checkout) on `PATH`, but no language server. The
-imports are read when you first show the Code Map, so the dashboard starts as fast as
-without it. `1`, `2` and `3` go between the screens, and the map stays as you left it.
+It needs [ruff](#draw-the-imports-of-a-checkout) on `PATH`, and for the map of a function
+ty or basedpyright, as `dashpot map` does. The imports are read when you first show the
+Code Map, so the dashboard starts as fast as without it. `1`, `2` and `3` go between
+the screens, and the map stays as you left it.
 
 The [keys of the map](#move-over-the-imports) work here as in the terminal:
 
-- `Enter` opens a directory, and goes into a file to a list of what it defines. The
-  dashboard does not map a function yet: `Enter` on one shows the `dashpot map`
-  command that does, to run in a terminal at the root of the checkout.
+- `Enter` opens a directory, goes into a file to a list of what it defines, and
+  goes into one of those to its map. The dashboard asks you nothing: where only the
+  project's own language server could answer, it shows the `dashpot trust add` command
+  to [trust the Repository](#trust-a-repository-to-run-its-own-code). Run that in a
+  terminal, and press `Enter` again.
 - `r` reads the map again and refreshes nothing else of the dashboard. A refresh of
   the dashboard, by itself or from another screen, never changes the map. To refresh
   from here too, [give `map.read-again` another key](#change-the-dashboards-keys).
 - `/` finds a file or directory, and takes every character you type, `1` and `q`
   among them, until `Enter` or `Escape`.
 - `v` opens what is selected [in your editor](#open-a-place-in-your-editor).
-  `--goto` cannot come back to this map: it moves only one that `dashpot map` opened
-  in a terminal.
+  [`--goto`](#move-an-open-map-from-your-editor) moves this map too, once you have
+  shown it, and switches to it from the other two screens. While something else is open
+  over them, such as a Cleanup to confirm, `--goto` is refused and says so.
 
 In a narrow terminal the last row leaves out the least used keys. They work all the
 same, and `?` lists every one.
+
+The language server starts when you first go into a function, and there is never more
+than one. It can hold hundreds of megabytes, so it is stopped when nothing was asked of
+it for ten minutes. The map stays as it is, and the next question starts a server again,
+which can take a few seconds. It also ends when you quit Dashpot, and before a Cleanup
+in the dashboard removes the Worktree it is in. A Cleanup in another terminal, such as
+`dashpot worktree remove`, names it as a process inside the Worktree. You can end it
+with `kill` and its process ID, or quit the dashboard.
 
 Where there is no map to show, such as outside a Git checkout, the screen says why,
 and `r` tries again. If the checkout is removed, the map stays as it was last read,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import signal
 from collections.abc import Callable, Collection
@@ -34,13 +33,10 @@ from ..repository.editor_launcher import (
     refusing_opener,
 )
 from .code_map import CodeMapView
+from .endings import ENDINGS, end_on
 from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
 from .map_step import MapStep
 from .open_places import OpenPlaces
-
-# What ends the command from outside: a request, an interrupt, and the terminal
-# going away. Each would otherwise end it before it has stopped the server.
-ENDINGS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 # For an app that is given no way to open a place.
 _NO_EDITOR = refusing_opener("this map opens no editor")
@@ -106,11 +102,7 @@ class MapApp(App[None]):
 
     async def on_mount(self) -> None:
         """Give the map the keys, say what was wrong, and listen for places."""
-        loop = asyncio.get_running_loop()
-        for one in self._endings:
-            # It stays until the loop ends, since a second one must not cut
-            # short the stopping of the server.
-            loop.add_signal_handler(one, self._end, one)
+        end_on(self._endings, self)
         self._map.step.keys.focus()
         for one in self._problems:
             self.notify(one, severity="warning", markup=False)
@@ -148,10 +140,6 @@ class MapApp(App[None]):
         """Open a place in the person's editor, off the event loop."""
         message.stop()
         self._places.open(self._open_place, message.root, message.path, message.line)
-
-    def _end(self, by: signal.Signals) -> None:
-        # As a shell gives the status of a command that a signal ended.
-        self.exit(return_code=128 + by)
 
 
 def run_map(

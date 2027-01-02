@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-10-05
-amended-by: 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md, 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md
+amended-by: 0112-let-a-person-remove-a-worktree-despite-the-sub-agents-a-preview-lists.md, 0160-name-the-agent-session-a-process-inside-a-worktree-descends-from.md, 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-listed.md, 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md
 ---
 
 # Block Worktree removal while a process runs inside it
@@ -93,7 +93,10 @@ working directory inside it.
   its wrappers to detach. The shell that runs `dashpot worktree remove`
   from inside the Worktree is an ancestor and is counted: removal would
   take its working directory away. A person or agent runs the removal from
-  outside the Worktree.
+  outside the Worktree. Amended by
+  [ADR 0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md):
+  a dashboard may also run a language server in the Worktree. It is left out too, and
+  is stopped before Git removes the Worktree.
 
 `processes_inside(path, scan)` in `src/dashpot/sessions/working_directories.py`
 is the one query: every visible process inside a path, without the

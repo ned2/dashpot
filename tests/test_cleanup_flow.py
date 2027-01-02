@@ -8,6 +8,7 @@ and the confirmation need the modal, so ``test_dashboard_cleanup`` and
 from __future__ import annotations
 
 from collections.abc import Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar
@@ -36,6 +37,7 @@ from dashpot.repository.cleanup import (
     Outcome,
     TargetKind,
     TargetResult,
+    Vacate,
     WorktreeCleanupRequest,
 )
 from dashpot.ui.cleanup_flow import (
@@ -65,6 +67,9 @@ class FakeHost(FetchHost):
     screen: Any = None
     screen_stack: list[Any] = field(default_factory=list)
     pushed: list[Any] = field(default_factory=list)
+
+    def vacated(self, _worktree: Path) -> AbstractContextManager[None]:
+        return nullcontext()
 
     def push_screen(self, screen: Any, callback: Any = None) -> object:
         self.pushed.append(screen)
@@ -96,7 +101,11 @@ class FakeCleaner:
         return CleanupPreview(kind="branch", subject="feat", anchor=ANCHOR)
 
     def perform(
-        self, confirmation: CleanupConfirmation, *, protected: Sequence[Path]
+        self,
+        confirmation: CleanupConfirmation,
+        *,
+        protected: Sequence[Path],
+        vacated: Vacate,
     ) -> CleanupReport:
         raise AssertionError("no test here performs a Cleanup")
 
