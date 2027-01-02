@@ -1346,9 +1346,10 @@ no module beside it. What ruff or Git complains of is shown as well.
 ruff is run with settings of Dashpot's own, kept in a temporary directory outside
 the checkout, so the project's ruff settings change nothing
 ([ADR 0303](adr/0303-have-ruff-resolve-imports-under-dashpots-own-settings.md)).
-As with ty, Dashpot never runs a ruff that is inside one of the Repository's
-Worktrees, and says so if there is no other. Each run of ruff and each Git command
-has 30 seconds, which `--timeout` changes. A large checkout takes several runs, and
+That ruff is always your own, whether you [trust](#trust-a-repository-to-run-its-own-code) the Repository
+or not, so you are never asked. Where the project has a ruff of its own, on `PATH` or in
+its `.venv`, the picture says that it was passed over. Each run of ruff and each Git
+command has 30 seconds, which `--timeout` changes. A large checkout takes several runs, and
 with tens of thousands of files the whole can take a minute.
 
 ## Open Worktrees and copy paths

@@ -17,7 +17,6 @@ def draw_import_map(
     root: Path,
     directory: Path | None,
     *,
-    checkouts: Collection[Path],
     timeout: float,
     size: tuple[int, int] | None,
 ) -> list[str]:
@@ -26,7 +25,7 @@ def draw_import_map(
     The directory is relative to ``root``, and is none of its own when it is the
     root itself. Tests are left out, unless there is nothing else to draw there.
     """
-    found = read_import_map(root, checkouts=checkouts, timeout=timeout)
+    found = read_import_map(root, timeout=timeout)
     selected = None if directory in (None, Path()) else directory
 
     def is_drawn(files: Collection[Path]) -> bool:

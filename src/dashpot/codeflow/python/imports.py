@@ -23,12 +23,9 @@ from pydantic import TypeAdapter, ValidationError
 
 from ...core.commands import nonzero_exit_fails, run_command
 from ..import_map import Imports
-from ..language import ServerProgram
 from ..model import CodeMapError
-from ..programs import find_server
 from .tests_setting import configured_path
 
-RUFF = ServerProgram("ruff", ("analyze", "graph", "--preview"), "uv tool install ruff")
 # How many bytes of file names one ruff is given. All the arguments of a command
 # have 1 MiB on macOS, its environment included.
 MAX_NAMED = 200_000
@@ -54,11 +51,11 @@ def read_imports(
     files: Collection[Path],
     tests: frozenset[Path],
     *,
-    checkouts: Collection[Path],
+    command: Sequence[str],
+    search_path: str,
     timeout: float,
 ) -> Imports:
     """What each of some Python files of a checkout imports."""
-    command = find_server(RUFF, {root, *checkouts})
     layout = _Layout.of(frozenset(files), tests, configured_path(root))
     found: dict[Path, frozenset[Path]] = {}
     complaints: list[str] = []
@@ -69,7 +66,9 @@ def read_imports(
         for named in _batches(sorted(f"./{one.as_posix()}" for one in files)):
             asked = [*command, "--config", str(settings), "--", *named]
             with nonzero_exit_fails(CodeMapError):
-                ended = run_command(asked, root, timeout)
+                ended = run_command(
+                    asked, root, timeout, environment={"PATH": search_path}
+                )
             said = [one.strip() for one in ended.stderr.splitlines() if one.strip()]
             if ended.returncode != 0:
                 why = " ".join(said) or f"it ended with status {ended.returncode}"

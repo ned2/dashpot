@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from collections.abc import Callable
@@ -16,6 +17,7 @@ from dashpot.codeflow.imports import read_import_map
 from dashpot.codeflow.model import CodeMapError
 from dashpot.codeflow.python import imports as python_imports
 from dashpot.codeflow.python.tests_setting import configured_path, configured_tests
+from factories import git
 
 type Checkout = Callable[..., Path]
 
@@ -40,7 +42,7 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Checkout:
 
 
 def read(root: Path) -> ImportMap:
-    return read_import_map(root, checkouts=(), timeout=30)
+    return read_import_map(root, timeout=30)
 
 
 def links(found: ImportMap) -> dict[str, list[str]]:
@@ -949,24 +951,85 @@ def test_a_ruff_that_fails_is_an_error(
         read(root)
 
 
-@pytest.mark.parametrize("place", ["project", "another"])
-def test_a_ruff_of_any_checkout_is_never_run(
+def planted(path: Path, ran: Path) -> None:
+    """A program that leaves a file behind when it is run."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"#!/bin/sh\n: > {ran}\n")
+    path.chmod(0o755)
+
+
+@pytest.mark.parametrize("place", ["project", "linked"])
+def test_a_ruff_of_any_worktree_is_never_run(
     checkout: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str
 ) -> None:
-    root = checkout({"a.py": ""})
-    another = tmp_path.resolve() / "another"
-    bin_ = tmp_path.resolve() / place / ".venv" / "bin"
-    bin_.mkdir(parents=True)
-    own = bin_ / "ruff"
-    own.write_text(f"#!/bin/sh\ntouch {tmp_path}/ran\n")
-    own.chmod(0o755)
-    git = Path("/usr/bin:/bin")
-    monkeypatch.setenv("PATH", f"{own.parent}:{git}")
+    root = checkout({"a.py": "", "b.py": "import a\n"})
+    git(root, "add", ".")
+    git(root, "commit", "-qm", "one")
+    linked = tmp_path.resolve() / "linked"
+    git(root, "worktree", "add", "-q", str(linked))
+    holder = {"project": root, "linked": linked}[place]
+    own, ran = holder / ".venv/bin/ruff", tmp_path / "ran"
+    planted(own, ran)
+    monkeypatch.setenv("PATH", str(own.parent), prepend=":")
 
-    with pytest.raises(CodeMapError, match="uv tool install ruff"):
-        read_import_map(root, checkouts=[another], timeout=30)
+    found = read(root)
 
-    assert not (tmp_path / "ran").exists()
+    shown = ".venv/bin/ruff" if holder == root else str(own)
+    assert links(found) == {"b.py": ["a.py"]}
+    assert found.imports.notes[0] == (
+        f"the project's own ruff, {shown}, is not used to read imports; yours was"
+    )
+
+    # Nor is it where there is no other.
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "git").symlink_to(shutil.which("git") or "")
+    monkeypatch.setenv("PATH", f"{own.parent}:{alone}")
+    with pytest.raises(CodeMapError, match=r"no other is on PATH; .*uv tool install"):
+        read(root)
+    monkeypatch.setenv("PATH", str(alone))
+    own.unlink()
+    with pytest.raises(CodeMapError, match=r"ruff is not on PATH; .*uv tool install"):
+        read(root)
+    assert not ran.exists()
+
+
+def test_imports_are_drawn_for_an_untrusted_project_and_run_nothing_of_its(
+    checkout: Checkout,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ran = tmp_path / "ran"
+    settings = (
+        '[tool.ruff]\nrequired-version = "==0.0.1"\nextend = "gone.toml"\n'
+        '[tool.uv]\npython-preference = "only-system"\n'
+    )
+    root = checkout(
+        {"a.py": "", "b.py": "import a\n", "pyproject.toml": settings}
+        | {"sub/ruff.toml": "not settings ][", "sub/c.py": "import a\n"}
+    )
+    for directory in (".venv/bin", "tools"):
+        for name in ("ruff", "git", "ty", "uv", "python", "python3", "sh"):
+            planted(root / directory / name, ran)
+    (root / ".venv/pyvenv.cfg").write_text(f"home = {root}/tools\n")
+    git(root, "config", "core.fsmonitor", str(root / "tools/git"))
+    # A ruff of the person's that looks for others on ``PATH``, as a wrapper may.
+    real = shutil.which("ruff")
+    mine = tmp_path / "mine" / "ruff"
+    planted(mine, ran)
+    mine.write_text(f'#!/bin/sh\nuv > /dev/null 2>&1\nexec {real} "$@"\n')
+    usual = os.environ["PATH"]
+    monkeypatch.setenv("PATH", f"{root}/.venv/bin:tools::{mine.parent}:{usual}")
+    monkeypatch.chdir(root)
+
+    told = "\n".join(drawn(capsys))
+
+    assert "a.py" in told
+    assert "b.py" in told
+    assert "the project's own ruff, .venv/bin/ruff, is not used" in told
+    assert links(read(root)) == {"b.py": ["a.py"], "sub/c.py": ["a.py"]}
+    assert not ran.exists()
 
 
 def test_the_projects_test_settings_are_followed(checkout: Checkout) -> None:

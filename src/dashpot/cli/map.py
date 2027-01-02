@@ -118,7 +118,6 @@ def map_code(
         lines = draw_import_map(
             root,
             None if place is None else directory.relative_to(root),
-            checkouts=own_checkouts(root, timeout),
             timeout=timeout,
             size=size,
         )
@@ -207,7 +206,7 @@ def named_directory(place: str | None) -> Path | None:
 def checkout_of(path: Path, timeout: float) -> Path:
     """The root of the checkout that holds a file or directory."""
     start = path if path.is_dir() else path.parent
-    root = enclosing_worktree(start, Git(start, timeout))
+    root = enclosing_worktree(start, checkout_git(start, timeout))
     if root is None:
         raise CodeMapError(f"{path} is not in a Git checkout")
     if not path.is_relative_to(root):
