@@ -869,7 +869,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   inside the quotes, as in `label:"needs sort: review"`, no longer stops the
   Issue headers from sorting, and one typed after a value such as
   `milestone:"v1 (beta)"` is no longer missed, which left a header claiming an
-  order the rows did not have.
+  order the rows did not have. A `SORT:` or `Sort:` no longer stops the headers
+  either: GitHub reads only the lowercase `sort:` as an order.
 - Read one line, not a traceback, when `dashpot events --since` is given an age
   or an instant outside the possible dates, or a command is given an Issue Number
   of thousands of digits. A number of more than 18 digits matches no Issue.

@@ -1075,7 +1075,7 @@ def test_column_ordering_becomes_the_search_sort_qualifier(tmp_path):
 
 
 # GitHub orders by the first ``sort:`` that starts a word outside quotes, as
-# searches of these forms showed on 2027-01-02.
+# searches of these forms showed on 2027-01-02 and 2027-01-03.
 @pytest.mark.parametrize(
     ("query", "sorted_by_query"),
     [
@@ -1086,8 +1086,13 @@ def test_column_ordering_becomes_the_search_sort_qualifier(tmp_path):
         ('label:"a"sort:created-asc', False),
         ("-sort:created-asc", False),
         ("label:bug\N{NO-BREAK SPACE}sort:created-asc", False),
+        # GitHub takes a name that is not in lowercase as ordinary text.
+        ("SORT:created-asc", False),
+        ("Sort:created-asc", False),
+        ("(label:bug SORT:created-asc)", False),
         ("", False),
         ("sort:created-asc", True),
+        ("SORT:created-asc sort:created-asc", True),
         ('sort:"created-asc"', True),
         ('label:"needs review" sort:created-asc', True),
         ('milestone:"v1 (beta)" sort:created-asc label:"needs review"', True),
