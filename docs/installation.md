@@ -995,9 +995,9 @@ Imports      2 files                          Notes     1 · press ?
 
 `none` is said only of what was looked for. What was not read yet, or could not be read,
 says so, and `-` is for what this map does not look up. Where a value has more parts than
-there is room for, it says how many more there are. In a terminal of fewer than 76
-columns the right side is one value, such as `4 in doubt · 1 note · ?`, and in a very
-short one the three rows are one.
+there is room for, it says how many more there are, and `In doubt` gives its whole number
+in place of its parts. In a terminal of fewer than 76 columns the right side is one
+value, such as `4 in doubt · 1 note · ?`, and in a very short one the three rows are one.
 
 `?` opens the information screen of the map that is shown. `?` or `Escape` closes it. It
 has in full:
@@ -1274,8 +1274,9 @@ stays as it was. The next key that needs an answer starts one again.
 Files may change while the map is open. Anything read after a change is read from
 the files as they then are, with a new server. A map already on the screen stays as it
 was until you ask, and no more of it opens: once a change has been noticed,
-`In doubt` under the map says `files changed`, and `r` reads it again. A change is noticed when something is read, or when the file of the
-selected entry is the one that changed.
+`In doubt` under the map says `files changed`, and `r` reads it again. A change is
+noticed when something is read, or when the file of the selected entry is the one that
+changed.
 
 ### Open a place in your editor
 
