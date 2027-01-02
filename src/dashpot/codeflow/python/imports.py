@@ -200,7 +200,9 @@ class _Layout:
         first = (_TOP, _SRC, *self.configured)
         starts = {self.root_of(path) for path in self.files}
         # A directory of packages that is none itself may be part of their names.
-        others = starts.union(*(one.parents for one in starts)).difference(first)
+        # What is in a package has its name too, so no import starts there.
+        above = starts.union(*(one.parents for one in starts)) - self.packages
+        others = above.difference(first)
         roots = [*dict.fromkeys(first), *sorted(others)]
         # ruff takes each of these for a pattern, and the root of the checkout
         # with them if it has to add that itself.
@@ -409,9 +411,11 @@ class _Settled:
                 continue
             meant = [name for name in names if name in named.absolute]
             is_beside = target in named.relative
-            # Without either, it is named in a way that only ruff can tell.
-            if is_beside or not meant:
+            if is_beside:
                 found.add(target)
+            elif not meant:
+                # Only ruff can tell why it would be imported.
+                self.passed_over.add(target)
             for name in meant:
                 if to := find(name):
                     found.add(to)

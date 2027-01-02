@@ -374,6 +374,25 @@ def test_a_file_can_import_two_of_one_name(checkout: Checkout) -> None:
     }
 
 
+def test_no_import_starts_in_a_package_with_a_directory_that_is_none(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "b/__init__.py": "",
+            "b/json.py": "",
+            "b/util.py": "",
+            "b/data/x.py": "",
+            "src/use.py": "import json, util\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {}
+    assert len(found.imports.notes) == 1
+
+
 def test_a_library_can_have_the_name_of_a_file_imported_beside_it(
     checkout: Checkout,
 ) -> None:
