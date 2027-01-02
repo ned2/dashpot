@@ -18,6 +18,7 @@ from textual.color import BLACK, WHITE, Color
 from textual.widget import Widget
 
 from .glyphs import ATTENTION_COLORS, DONE_COLORS, GOOD_COLORS, MUTED_COLORS
+from .map_marks import Ink
 
 # What WCAG asks of text at an ordinary size.
 READABLE = 4.5
@@ -37,6 +38,16 @@ class Inks:
     good: Style
     attention: Style
     both: Style
+
+    def named(self, ink: Ink) -> Style:
+        """The colour that a mark says it has."""
+        return {
+            "plain": self.plain,
+            "muted": self.muted,
+            "good": self.good,
+            "attention": self.attention,
+            "both": self.both,
+        }[ink]
 
 
 @dataclass(frozen=True, slots=True)

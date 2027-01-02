@@ -93,6 +93,12 @@ class Shown:
         return str(self.map.query_one("#map-status", Static).render())
 
     @property
+    def message(self) -> str:
+        """What the title row says of what goes on, or what stands for a map, whole."""
+        said = self.map.message
+        return " ".join(filter(None, (self.map.problem, said.text if said else "")))
+
+    @property
     def title(self) -> str:
         """What is said over the code."""
         return str(self.map.query_one("#code-title", Static).render())
@@ -182,7 +188,7 @@ async def test_a_person_moves_goes_in_and_goes_back(server: CodeServer) -> None:
         await shown.press("backspace")
         assert (shown.focus, shown.selected) == ("start", "main")
         await shown.press("backspace")
-        assert shown.status.startswith("nothing to go back to")
+        assert shown.message.startswith("nothing to go back to")
         assert shown.focus == "start"
         await shown.press("escape")
         assert shown.focus == "start"
@@ -246,7 +252,7 @@ async def test_code_in_no_function_says_why_it_does_not_open(
         assert shown.selected == "<module>"
         for key in ("left", "enter"):
             await shown.press(key)
-            assert "it has no map of its own" in shown.status
+            assert "it has no map of its own" in shown.message
         assert shown.focus == "start"
 
 
@@ -279,7 +285,7 @@ async def test_a_mark_says_an_entry_leads_on_only_once_that_is_known(
         await shown.press("down")
         assert "callees: ty found none here, types aside" in shown.status
         await shown.press("right")
-        assert shown.status.startswith("nothing found past save")
+        assert shown.message.startswith("nothing found past save")
         assert "callees: ty found none here, types aside" in shown.status
 
 
@@ -362,6 +368,9 @@ async def test_a_change_met_while_reading_ahead_marks_the_map_as_old(
         await shown.read_ahead()
 
         assert "files changed since this was read" in shown.status
+        notes = shown.map.notes
+        assert notes is not None
+        assert notes.in_doubt[0] == "files changed since this was read"
         # Nothing of the new text is mixed into the old map.
         assert LEADS_ON not in shown.text
         await shown.press("enter")
@@ -408,6 +417,17 @@ async def test_reading_ahead_rests_while_it_fails(server: CodeServer) -> None:
         assert shown.map._setbacks == 3
         await shown.press("right")
         assert "could not be read past: ty stopped before" in shown.status
+        notes = shown.map.notes
+        assert notes is not None
+        assert any("could not read past " in one for one in notes.in_doubt)
+        # What a server says can hold anything.
+        position = shown.map._position
+        assert position is not None
+        position.ahead[position.selected] = "ty said \x1b[31m"
+        notes = shown.map.notes
+        assert notes is not None
+        assert any("ty said" in one for one in notes.in_doubt)
+        assert not any("\x1b" in one for one in notes.in_doubt)
         started = server.starts
         await shown.press("down", "down")
         assert server.starts == started
@@ -437,8 +457,8 @@ async def test_a_server_that_fails_is_told_of_and_the_map_stays_usable(
     async with opened(server, 14, reader=server.reader(timeout=1)) as shown:
         server.behave(mode.replace("load", "unused"))
         await shown.read()
-        assert "could not read app.py:14" in shown.status
-        assert said in shown.status.replace("\n", " ")
+        assert "could not read app.py:14" in shown.message
+        assert said in shown.message.replace("\n", " ")
         assert shown.text.strip() == ""
         # There is nowhere to move to yet.
         await shown.press("left", "down", "backspace")
@@ -450,11 +470,11 @@ async def test_a_server_that_fails_is_told_of_and_the_map_stays_usable(
         server.write("lib.py", LIB + "\n")
         before = shown.rows
         await shown.press("enter")
-        assert "could not read unused" in shown.status
+        assert "could not read unused" in shown.message
         assert shown.rows == before
         server.behave("")
         await shown.press("enter")
-        assert "could not read" not in shown.status
+        assert "could not read" not in shown.message
 
 
 @pytest.mark.asyncio
@@ -469,10 +489,10 @@ async def test_it_says_what_it_reads_and_a_person_can_give_that_up(
         await shown.press("left")
         await shown.pilot.press("enter")
         await shown.until(lambda: server.has_met)
-        assert "asking ty about main…" in shown.status
+        assert "asking ty about main…" in shown.message
 
         await shown.pilot.press("backspace")
-        assert "no longer reading main" in shown.status
+        assert "no longer reading main" in shown.message
         server.behave("")
         await shown.read_ahead()
         assert shown.focus == "start"
@@ -508,7 +528,7 @@ async def test_an_edit_is_told_of_and_read_when_asked(server: CodeServer) -> Non
 
         (server.root / "app.py").unlink()
         await shown.press("left", "enter")
-        assert "could not read start" in shown.status
+        assert "could not read start" in shown.message
         await shown.press("left")
         assert "files changed since" in shown.status
 
@@ -671,7 +691,7 @@ async def test_a_map_whose_files_keep_changing_stays_as_it_was(
         monkeypatch.setattr(function_map, "draw", edited_meanwhile)
         await shown.press("r")
         monkeypatch.undo()
-        assert "files of the checkout changed while they were read" in shown.status
+        assert "files of the checkout changed while they were read" in shown.message
         assert shown.rows == before
 
 
@@ -680,7 +700,7 @@ async def test_the_first_map_is_read_again_where_it_failed(server: CodeServer) -
     async with opened(server) as shown:
         server.behave("die start")
         await shown.read()
-        assert "could not read app.py:10" in shown.status
+        assert "could not read app.py:10" in shown.message
         server.behave("")
         await shown.press("r")
         assert shown.focus == "start"
@@ -697,7 +717,7 @@ async def test_an_entry_of_an_old_map_does_not_open_onto_new_text(
         before = shown.rows
         server.write("lib.py", LIB.replace("    parse()", "    save()"))
         await shown.press("right")
-        assert shown.status.startswith("load was not opened")
+        assert shown.message.startswith("load was not opened")
         assert "files changed since this was read" in shown.status
         assert shown.rows == before
         await shown.press("left", "enter", "right", "right")
@@ -726,7 +746,7 @@ async def test_a_fault_of_its_own_ends_neither_the_map_nor_the_app(
         await shown.read_ahead()
         monkeypatch.setattr(LinkReader, "together", fault)
         await shown.press("enter")
-        assert "could not read start: KeyError: 'lost'" in shown.status
+        assert "could not read start: KeyError: 'lost'" in shown.message
         monkeypatch.undo()
         await shown.press("left")
         assert shown.selected == "main"
@@ -1011,8 +1031,8 @@ async def test_what_a_filter_hides_past_an_entry_is_not_said_to_be_none(
         await shown.read()
         await shown.press("slash", *"load", "enter", "right", "right")
         assert shown.selected == "load"
-        assert shown.status.startswith("the filter hides all there is past load")
-        assert "nothing found" not in shown.status
+        assert shown.message.startswith("the filter hides all there is past load")
+        assert "nothing found" not in shown.message
         # A group of a filter folds, and another filter opens it again.
     server.write("app.py", GROUPED)
     async with opened(server, 6) as shown:
@@ -1035,14 +1055,14 @@ async def test_callees_are_in_the_order_of_use_or_by_file(server: CodeServer) ->
         assert shown.selected == "save"
         before = shown.text.index("save"), shown.text.index("start")
         await shown.press("o")
-        assert "by file, the nearest first" in shown.status
+        assert "by file, the nearest first" in shown.message
         # The same entry stays selected where it goes.
         assert shown.selected == "save"
         after = shown.text.index("save"), shown.text.index("start")
         assert before[0] < before[1]
         assert after[0] > after[1]
         await shown.press("o")
-        assert "as they are used" in shown.status
+        assert "as they are used" in shown.message
 
 
 @pytest.mark.asyncio
@@ -1066,7 +1086,7 @@ async def test_an_entry_with_nothing_past_it_has_nothing_to_close(
         await shown.press("right", "down")
         for _ in range(3):
             await shown.press("space")
-            assert shown.status.startswith("nothing found past save")
+            assert shown.message.startswith("nothing found past save")
 
 
 @pytest.mark.asyncio
@@ -1086,7 +1106,7 @@ async def test_the_filter_is_put_away_as_another_widget_takes_the_keys(
         assert shown.map.query_one("#map-filter", Input).value == "loa"
         app.query_one("#beside", Input).focus()
         await shown.read()
-        assert not shown.map.has_class("-filtering")
+        assert not shown.map.title.is_typing
         assert app.focused is app.query_one("#beside")
         assert "only what has “loa”" in shown.status
 
@@ -1224,7 +1244,7 @@ async def test_an_entry_can_be_opened_while_the_map_is_read_again(
 
         server.write("app.py", later)
         await held("right")
-        assert "asking ty about start…" in shown.status
+        assert "asking ty about start…" in shown.message
         server.behave("")
         await shown.read()
         # Both were done: the map has the edit, and the entry is open.
@@ -1237,10 +1257,10 @@ async def test_an_entry_can_be_opened_while_the_map_is_read_again(
         assert "load" not in shown.text
         server.write("app.py", APP)
         await held("right", "backspace")
-        assert "asking ty about main…" in shown.status
+        assert "asking ty about main…" in shown.message
         server.behave("")
         await shown.read()
-        assert shown.status.startswith("no longer opening start")
+        assert shown.message.startswith("no longer opening start")
         assert shown.selected == "start"
         assert "save" in shown.text
         assert "load" not in shown.text
@@ -1260,7 +1280,7 @@ async def test_an_entry_can_be_opened_while_the_map_is_read_again(
         server.behave("")
         await shown.read()
         assert shown.selected == "main"
-        assert shown.status.startswith("start was not opened")
+        assert shown.message.startswith("start was not opened")
 
 
 @pytest.mark.asyncio
@@ -1429,7 +1449,7 @@ async def test_a_short_terminal_shows_the_map_alone_and_says_why(
         await shown.read()
         assert not shown.map.query_one(CodePane).display
         await shown.press("c", "c")
-        assert "no room for the code" in shown.status
+        assert "no room for the code" in shown.message
 
 
 @pytest.mark.asyncio
@@ -1772,7 +1792,7 @@ async def test_what_is_selected_opens_at_the_line_the_code_marks(
         # The caller opens where it calls, and the callee where it is.
         places = ["app.py:9", "app.py:5", "lib.py:1"]
         assert editor.opened == [(server.root, one) for one in places]
-        assert shown.status.startswith("asked for lib.py:1 in an editor  ·")
+        assert shown.message.startswith("asked for lib.py:1 in an editor")
         assert (shown.focus, shown.selected) == ("start", "load")
 
 
@@ -1785,7 +1805,7 @@ async def test_a_group_is_in_no_one_place(server: CodeServer) -> None:
         await shown.press("left")
         assert required(required(shown.map._node()).entry).symbol is None
         await shown.press("v")
-        assert shown.status.startswith("a group is in no one place")
+        assert shown.message.startswith("a group is in no one place")
         assert editor.opened == []
 
 
@@ -1824,9 +1844,9 @@ async def test_a_line_from_before_an_edit_is_said_to_be_one(
         await shown.read()
         server.write("app.py", "\n\n" + APP)
         await shown.press("v")
-        assert "app.py:9 in an editor, a line from before files" in shown.status
+        assert "app.py:9 in an editor, a line from before files" in shown.message
         await shown.press("r", "v")
-        assert shown.status.startswith("asked for app.py:11 in an editor  ·")
+        assert shown.message.startswith("asked for app.py:11 in an editor")
         await shown.until(lambda: len(editor.opened) == 2)
         assert [place for _, place in editor.opened] == ["app.py:9", "app.py:11"]
 
@@ -1915,11 +1935,11 @@ async def test_a_place_that_cannot_be_read_leaves_the_map_as_it_was(
     async with opened(server, reader=server.reader(timeout=1)) as shown:
         server.behave("die")
         await shown.read()
-        assert "could not read app.py:10" in shown.status
+        assert "could not read app.py:10" in shown.message
         # Enter then tries the place that was sent, since there is no map.
         assert await goto(server, "app.py:5") == 0
         await shown.read()
-        assert "could not read app.py:5" in shown.status
+        assert "could not read app.py:5" in shown.message
         server.behave("")
         await shown.press("enter")
         assert shown.focus == "main"
@@ -1929,7 +1949,7 @@ async def test_a_place_that_cannot_be_read_leaves_the_map_as_it_was(
         server.behave("die unused")
         assert await goto(server, "app.py:14") == 0
         await shown.read()
-        assert "could not read app.py:14" in shown.status
+        assert "could not read app.py:14" in shown.message
         assert shown.rows == before
         assert not shown.map._history
 
@@ -2028,24 +2048,20 @@ async def test_trust_that_is_taken_back_ends_no_map_and_says_what_to_do(
 
         server.write("app.py", APP + "\n\nstart()\n")
         await shown.press("r")
-        said = " ".join(shown.status.split())
+        said = " ".join(shown.message.split())
         assert ".venv/bin/ty can run this project's own code" in said
-        # All of it is in view, down to the command that gives trust.
-        status = shown.map.query_one("#map-status", Static)
-        lines = [status.render_line(row).text for row in range(status.size.height)]
-        assert "`dashpot trust add" in " ".join(" ".join(lines).split())
-        assert lines[-1].rstrip().endswith("ty`")
+        assert said.endswith("ty`")
+        assert "`dashpot trust add" in said
+        # The row cuts it, and says which key has all of it. Nothing moves for that.
+        assert shown.map.title.text.endswith("? has all of it")
+        rows = shown.view.size.height
         assert (shown.focus, server.starts) == ("start", 1)
-        # A filter that is being typed cuts none of it.
-        rows = status.size.height
-        await shown.press("/")
-        assert status.size.height == rows
-        await shown.press("escape")
 
         server.trust(True)
         await shown.press("r")
         assert "<module>" in shown.text
-        assert status.size.height == 2 < rows
+        assert "trust" not in shown.message
+        assert shown.view.size.height == rows
         assert server.starts == 2
 
 

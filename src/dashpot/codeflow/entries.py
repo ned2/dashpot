@@ -498,6 +498,20 @@ def notes_beside(found: FunctionMap, side: Side, listing: Listing = ALL) -> list
 
 
 def _notes_of(found: FunctionMap, side: Side) -> list[str]:
+    unresolved = not_resolved(found) if side == "outgoing" else ()
+    return [*remarks_beside(found, side), *(f"+ {one}" for one in unresolved)]
+
+
+def not_resolved(found: FunctionMap) -> Iterator[str]:
+    """How much of the code of the Focus could not be told what it uses."""
+    if found.unresolved:
+        yield f"{counted(found.unresolved, 'call')} not resolved"
+    if found.unresolved_names:
+        yield f"{counted(found.unresolved_names, 'name')} not resolved"
+
+
+def remarks_beside(found: FunctionMap, side: Side) -> list[str]:
+    """What is said under a side, but for what the filter hides or is not resolved."""
     focus, server = found.focus, found.checked.server
     if side == "outgoing":
         # A class that it only names as a type is not listed, and can be there.
@@ -509,10 +523,6 @@ def _notes_of(found: FunctionMap, side: Side) -> list[str]:
             notes.append(f"+ {calls} outside what is read")
         if found.within:
             notes.append(f"+ {counted(found.within, 'use')} of its own code")
-        if found.unresolved:
-            notes.append(f"+ {counted(found.unresolved, 'call')} not resolved")
-        if found.unresolved_names:
-            notes.append(f"+ {counted(found.unresolved_names, 'name')} not resolved")
         return notes
     notes = []
     if not found.is_found_used:
@@ -545,7 +555,7 @@ _NOT_USED = (
 )
 
 
-def _not_shown(found: FunctionMap) -> list[str]:
+def not_shown(found: FunctionMap) -> list[str]:
     """Each kind of link that was not looked for, or is never listed."""
     suffixes = ", ".join(language_of(found.focus.path).suffixes)
     return [
@@ -557,6 +567,13 @@ def _not_shown(found: FunctionMap) -> list[str]:
 
 def _in_the_way(found: FunctionMap) -> Iterator[str]:
     """Which server was not asked, and what kept links from being found."""
+    yield from server_passed_over(found)
+    yield from may_be_missing(found, _NAMED)
+    yield from git_warned(found, _NAMED)
+
+
+def server_passed_over(found: FunctionMap) -> Iterator[str]:
+    """That another language server was asked than the project's own, if so."""
     server = found.checked.server
     if (passed_over := found.checked.passed_over) is not None:
         own = shown(" and ".join(passed_over.programs))
@@ -564,31 +581,44 @@ def _in_the_way(found: FunctionMap) -> Iterator[str]:
             f"{server} was asked, and not the project's own {own}: "
             f"{shown(passed_over.reason)}"
         )
+
+
+def may_be_missing(found: FunctionMap, most: int | None = None) -> Iterator[str]:
+    """What kept links from being found, each kind ``most`` times, or every one."""
+    server = found.checked.server
     yield from _told(
         f"possibly overridden, as {server} cannot tell what the class builds on, by ",
         [f"{one.name} ({one.place})" for one in found.possibly_overridden_by],
+        most,
     )
     yield from _told(
         f"links may be missing, as {server} says: ",
         [" ".join(one.split()) for one in found.checked.complaints],
+        most,
     )
-    yield from _told("could not be read: ", [one.as_posix() for one in found.unread])
+    unread = [one.as_posix() for one in found.unread]
+    yield from _told("could not be read: ", unread, most)
+
+
+def git_warned(found: FunctionMap, most: int | None = None) -> Iterator[str]:
+    """What Git said beside its list of files, ``most`` times, or every one."""
     yield from _told(
         "git said while listing the files: ",
         [" ".join(one.split()) for one in found.listing_warnings],
+        most,
     )
 
 
 def notes_below(found: FunctionMap) -> Iterator[str]:
     """What is said under the whole picture: what was not checked or read."""
-    yield f"not shown: {'; '.join(_not_shown(found))}"
+    yield f"not shown: {'; '.join(not_shown(found))}"
     yield from _in_the_way(found)
 
 
 def notes_added(found: FunctionMap, past: FunctionMap) -> Iterator[str]:
     """What is to be said of a map gone on to that is not said of the first."""
-    known = _not_shown(found)
-    if added := [one for one in _not_shown(past) if one not in known]:
+    known = not_shown(found)
+    if added := [one for one in not_shown(past) if one not in known]:
         yield f"not shown: {'; '.join(added)}"
     told = set(_in_the_way(found))
     yield from (one for one in _in_the_way(past) if one not in told)
@@ -605,7 +635,7 @@ def notes_further(
     A column further out has no room under it, as others are beside it.
     """
     told = set(_in_the_way(found))
-    known = set(_not_shown(found))
+    known = set(not_shown(found))
     # Each thing not shown, with every map it goes for.
     lacking: dict[str, dict[str, None]] = defaultdict(dict)
     # One function can be gone on to from several entries.
@@ -616,7 +646,7 @@ def notes_further(
         told.update(new)
         if said := [*notes_beside(one, side, listing), *new]:
             yield f"{name}: {'; '.join(said)}"
-        for note in _not_shown(one):
+        for note in not_shown(one):
             if note not in known:
                 lacking[note][name] = None
     alike: dict[tuple[str, ...], list[str]] = defaultdict(list)
@@ -626,9 +656,9 @@ def notes_further(
         yield f"not shown of {', '.join(names)}: {'; '.join(notes)}"
 
 
-def _told(before: str, said: Sequence[str]) -> Iterator[str]:
-    """The first few of many, each on its own, and how many more there are."""
-    for one in said[:_NAMED]:
+def _told(before: str, said: Sequence[str], most: int | None) -> Iterator[str]:
+    """The first ``most`` of many, each on its own, and how many more there are."""
+    for one in said[:most]:
         yield before + shown(one)
-    if len(said) > _NAMED:
-        yield f"{before}{len(said) - _NAMED} more, which --print names"
+    if most is not None and len(said) > most:
+        yield f"{before}{len(said) - most} more, which --print names"

@@ -101,13 +101,15 @@ def read_imports(
             unread.add(blamed)
     settled = _Settled(root, layout)
     imports = {path: settled.of(path, found.get(path, frozenset())) for path in files}
-    notes += settled.notes()
+    summed = tuple(settled.notes())
     return Imports(
         imports,
         frozenset(unread),
         frozenset(settled.unlisted),
-        (*notes, _GUESSED),
-        settled.doubts(),
+        (*notes, *summed, _GUESSED),
+        always=(_GUESSED,),
+        summed=summed,
+        doubts=settled.doubts(),
         supposed={
             FileImport(one, to): f"Python finds it only {why}"
             for links, why in (

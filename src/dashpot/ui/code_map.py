@@ -10,6 +10,7 @@ import asyncio
 import threading
 from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import ClassVar, override
@@ -20,13 +21,17 @@ from textual.containers import Vertical
 
 from ..codeflow.import_reader import ImportReader
 from ..codeflow.model import CodeMapError, Symbol
+from ..codeflow.places import shown_path
 from ..codeflow.reader import LinkReader
 from .changes_view import ChangesRead, ChangesView
 from .file_functions import FileFunctionsView
 from .function_map import FunctionMapView
 from .import_map import ImportMapView
+from .information_screen import InformationScreen, Part, keys_of
 from .key_actions import action_binding, effective_keys_of
+from .map_information import map_part, marks_part, message_part
 from .map_step import MapStep, why
+from .map_title import Heading, Said
 
 # The most steps kept to go back along.
 MAX_STEPS = 30
@@ -55,8 +60,31 @@ class CodeMapView(Vertical):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        action_binding("map.show-file-imports", "show_file_imports", "File"),
-        action_binding("map.show-all-imports", "show_all_imports", "Map"),
+        action_binding(
+            "map.show-file-imports",
+            "show_file_imports",
+            "File",
+            explained="show the file of the selection on the map of imports",
+        ),
+        action_binding(
+            "map.show-all-imports",
+            "show_all_imports",
+            "Map",
+            explained="show the whole map of imports",
+        ),
+        action_binding(
+            "map.show-marks",
+            "show_marks",
+            "Marks",
+            show=False,
+            explained="show what the marks mean in the title row, or no more",
+        ),
+        action_binding(
+            "app.legend",
+            "show_information",
+            "Info",
+            explained="show all there is to know of what is shown, as here",
+        ),
     ]
 
     def __init__(
@@ -72,6 +100,7 @@ class CodeMapView(Vertical):
     ) -> None:
         super().__init__()
         self.root = root
+        self._heading = Heading(shown_path(root.name))
         self._imports = imports
         self._open_reader = open_reader
         self._reader: LinkReader | None = None
@@ -107,6 +136,17 @@ class CodeMapView(Vertical):
     def step(self) -> MapStep:
         """The step that is shown."""
         return self._steps[-1]
+
+    @property
+    def heading(self) -> Heading:
+        """What the title row says over every step."""
+        return self._heading
+
+    @heading.setter
+    def heading(self, heading: Heading) -> None:
+        self._heading = heading
+        # Another step takes it as it comes to be shown.
+        self.step.title.head(heading)
 
     def reader_for(self, path: Path) -> LinkReader:
         """The one reader of what functions use."""
@@ -282,6 +322,9 @@ class CodeMapView(Vertical):
             self._steps.pop(0).remove()
 
     def _swap(self, before: MapStep, after: MapStep) -> None:
+        # What was said of it is old by the time it is gone back to.
+        before.say("")
+        after.title.head(self._heading)
         after.display = True
         if before.has_focus_within:
             # At once, as ``focus`` would let a key come between that is for nobody.
@@ -333,6 +376,31 @@ class CodeMapView(Vertical):
         self._left = left
 
     # --- Keys ---------------------------------------------------------------
+
+    def action_show_marks(self) -> None:
+        """Show what the marks mean in the title row, or no more, over every step."""
+        self.step.say("")
+        shows = not self._heading.shows_marks
+        self.heading = replace(self._heading, shows_marks=shows)
+
+    def action_show_information(self) -> None:
+        """Say all there is to know of what is shown, each thing in full."""
+        step, heading = self.step, self._heading
+        notes, message = step.notes, step.message
+        parts = [] if message is None else [message_part(message)]
+        if step.problem:
+            parts.append(message_part(Said(step.problem, "failure")))
+        parts += (
+            map_part(heading.name, shown_path(self.root), notes, heading.standing),
+            marks_part(step.marks, notes.always if notes is not None else ()),
+            Part("KEYS", keys_of(self.app)),
+        )
+        self.app.push_screen(InformationScreen("Code Map", parts), self._was_informed)
+
+    def _was_informed(self, _: None) -> None:
+        # What a map reads ahead waits while another screen is over it, as that one
+        # still is.
+        self.call_later(self.resume)
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:

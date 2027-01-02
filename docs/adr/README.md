@@ -206,15 +206,16 @@ of date.
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
 | 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
 | 0297 | [Trust a Repository before running its own programs](0297-trust-a-repository-before-running-its-own-programs.md) | accepted | — |
-| 0298 | [Give the Code Map a Peer Screen of its own](0298-give-the-code-map-a-peer-screen-of-its-own.md) | amended | [0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md) |
+| 0298 | [Give the Code Map a Peer Screen of its own](0298-give-the-code-map-a-peer-screen-of-its-own.md) | amended | [0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md), [0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md) |
 | 0299 | [Run one language server from the dashboard, and see it end](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md) | accepted | — |
-| 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | accepted | — |
+| 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | amended | [0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md) |
 | 0301 | [Open a place in the person's editor, and let an editor move an open map](0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |
 | 0303 | [Have ruff resolve imports under Dashpot's own settings](0303-have-ruff-resolve-imports-under-dashpots-own-settings.md) | accepted | — |
 | 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | amended | [0299](0299-run-one-language-server-from-the-dashboard-and-see-it-end.md), [0306](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) |
 | 0305 | [Show the selected code under the map, as the file now is, and count all that is hidden](0305-show-the-code-under-the-map-as-the-file-now-is.md) | accepted | — |
-| 0306 | [Go from the imports to a function and back in one widget](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) | accepted | — |
+| 0306 | [Go from the imports to a function and back in one widget](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) | amended | [0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md) |
 | 0307 | [Read the line of an import only as it is listed](0307-read-the-line-of-an-import-only-as-it-is-listed.md) | accepted | — |
 | 0308 | [Compare changed code by name, and run no filter to find it](0308-compare-changed-code-by-name-and-run-no-filter.md) | accepted | — |
 | 0309 | [Block removing a Worktree that holds a protected checkout's Repository](0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md) | accepted | — |
+| 0323 | [Name the marks of the Code Map in a title row, and explain the rest on one key](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md) | accepted | — |

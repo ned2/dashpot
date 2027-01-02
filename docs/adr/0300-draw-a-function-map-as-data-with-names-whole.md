@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
 ---
 
 # Draw a Function Map as data, with names whole and doubts always shown
@@ -35,7 +36,11 @@ functions were wider than 120 columns.
 **What is in doubt is never left out for space.** Possible uses, what was not
 looked for, and files that could not be read are drawn even where that makes the
 picture taller than it was asked to be. The same goes for an entry gone on from:
-what its own map could not tell is said under the picture, beside its name.
+what its own map could not tell is said under the picture, beside its name. Note of
+2027-01-03: in an interactive map all of it is also one key away in full, where the
+picture names only the first few of many
+([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md),
+[#1093](https://github.com/ned2/dashpot/issues/1093)).
 
 **No meaning is carried by colour alone.** A coloured class or value also says its
 kind in words. A dashed line marks a mention, a possible use, an override or a

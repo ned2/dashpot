@@ -126,6 +126,7 @@ SHIPPED_KEYS = {
     "map.show-tests": "t",
     "map.list-imports": "c",
     "map.search": "slash",
+    "map.show-marks": "l",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
 # a removal dialog's tick boxes and buttons or what a map shows.
@@ -143,6 +144,7 @@ FIXED_BINDINGS = {
     *(("ChangesView", key) for key in ("down", "pagedown", "pageup", "up")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),
+    ("InformationScreen", "escape"),
     ("IssueScreen", "escape"),
     ("LegendScreen", "escape"),
     *(
@@ -454,6 +456,7 @@ def rebound() -> dict[str, str]:
         [
             *"ABCDEFGHIJKLMNOPQRSTUVWYZbghjkluwz0456789",
             *(f"f{number}" for number in (1, 2, 3, 4, 5, 6, 9, 10, 11, 12)),
+            "ctrl+b",
         ]
     )
     return {

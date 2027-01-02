@@ -37,6 +37,7 @@ from dashpot.sessions.working_directories import (
     ScanGap,
     WorkingDirectories,
 )
+from dashpot.ui.information_screen import InformationScreen
 
 _CONFORMANCE_FIXTURES = Path(__file__).parents[1] / "conformance" / "issue" / "fixtures"
 _GITHUB_FIXTURE: dict[str, Any] = json.loads(
@@ -249,3 +250,14 @@ def gone(pid: int) -> bool:
         return stat.read_text().rsplit(")", 1)[1].split()[0] == "Z"
     except OSError:
         return False
+
+
+def information_text(screen: InformationScreen) -> str:
+    """All that the information screen says, from the top, one line for each thing."""
+    lines = [screen.name_shown]
+    for part in screen.parts:
+        lines.append(part.heading)
+        for passage in part.passages:
+            lines += [passage.title] if passage.title else []
+            lines += [f"{one.term} {one.text}".strip() for one in passage.lines]
+    return "\n".join(lines)

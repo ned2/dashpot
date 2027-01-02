@@ -48,6 +48,7 @@ from .list_pane import (
     WORKTREES_PANE_LABEL,
 )
 from .list_rows import DescribedColumn
+from .map_marks import IMPORT_MARKS
 from .pull_request_cells import PULL_REQUEST_COLUMNS
 from .session_cells import SESSION_COLUMNS
 from .status_bar import TOTALS_FRESHNESS_LEGEND
@@ -71,16 +72,8 @@ WORKTREE_ACTIONS_SECTION = (
 ISSUE_COLUMNS_SECTION = "column headers"
 CODE_MAP_LABEL = "CODE MAP"
 CODE_MAP_SECTION = "boxes"
-# What a box of the Import Map is marked with. They are written here, as the
-# dashboard's start loads this and nothing of the Code Map (ADR 0298).
-CODE_MAP_GLYPHS = (
-    Glyph("[ ]", "the selected file or directory"),
-    Glyph("←", "imports the selected one"),
-    Glyph("→", "is imported by the selected one"),
-    Glyph("↔", "both imports the selected one and is imported by it"),
-    Glyph("◆", "nothing in the checkout imports it: a place to start reading"),
-    Glyph("?", "not everything that it imports could be read"),
-)
+# What a box of the Import Map is marked with, which the map itself says too.
+CODE_MAP_GLYPHS = tuple(Glyph(one.symbol, one.meaning) for one in IMPORT_MARKS.marks)
 CODE_MAP_NOTE = (
     "experimental; each box is a file, or a closed directory with the number of its "
     "files; imports point down and a dotted line is a loop, so a box rests on those "
@@ -90,7 +83,9 @@ CODE_MAP_NOTE = (
     "selection, where Tab selects one, "
     "{map.open-group} opens or closes a directory, or a file in the list of what "
     "changed, and "
-    "{map.read-again} reads again what is shown, which no refresh does"
+    "{map.read-again} reads again what is shown, which no refresh does; there "
+    "{app.legend} opens all that is known of the map that is shown, with its keys, and "
+    "{map.show-marks} hides what the marks mean or shows it"
 )
 RELATED_ROWS_SECTION = "emphasis"
 RELATED_ROWS_NOTE = (

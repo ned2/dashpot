@@ -30,6 +30,8 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
     unlisted: set[Path] = set()
     tests: set[Path] = set()
     notes: list[str] = []
+    always: list[str] = []
+    summed: list[str] = []
     doubts: dict[Path, tuple[str, ...]] = {}
     supposed: dict[FileImport, str] = {}
     is_partial = False
@@ -49,6 +51,8 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             unread |= found.unread
             unlisted |= found.unlisted
             notes += found.notes
+            always += found.always
+            summed += found.summed
             doubts |= found.doubts
             supposed |= found.supposed
         unread |= listed.unread
@@ -65,9 +69,11 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             frozenset(unread),
             frozenset(unlisted - unread),
             tuple(notes),
-            doubts,
-            is_partial,
-            supposed,
+            always=tuple(always),
+            summed=tuple(summed),
+            doubts=doubts,
+            is_partial=is_partial,
+            supposed=supposed,
         ),
         frozenset(tests),
     )

@@ -22,10 +22,12 @@ from ..codeflow.changes_picture import (
     key_near,
     rows_of,
 )
+from ..codeflow.map_notes import MapNotes, notes_of_changes
 from ..codeflow.model import CodeMapError
 from ..core.commands import RunningCommands
 from .key_actions import action_binding, effective_keys_of
-from .map_step import MapStep, StepStatus, outcome, why
+from .map_marks import LIST_MARKS
+from .map_step import MapStep, outcome, why
 from .picture_view import PictureView
 
 # Reads what changed. It is given what says whether that is still wanted, and what to
@@ -50,16 +52,40 @@ class ChangesView(MapStep):
     ChangesView > PictureView { height: 1fr; }
     """
 
+    marks = LIST_MARKS
+    STATUS_ID = "changes-status"
+
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("up", "move(-1)", "Move", show=False),
-        Binding("down", "move(1)", "Move", show=False),
-        Binding("pagedown", "page(1)", "Move", show=False),
-        Binding("pageup", "page(-1)", "Move", show=False),
-        action_binding("map.go-in", "go_in", "In"),
-        action_binding("map.go-back", "go_back", "Out"),
-        action_binding("map.open-group", "open_group", "Open"),
-        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
-        action_binding("map.read-again", "read_again", "Read"),
+        Binding("up", "move(-1)", "Move", show=False, tooltip="select another"),
+        Binding("down", "move(1)", "Move", show=False, tooltip="select another"),
+        Binding(
+            "pagedown", "page(1)", "Move", show=False, tooltip="select one further on"
+        ),
+        Binding(
+            "pageup", "page(-1)", "Move", show=False, tooltip="select one further on"
+        ),
+        action_binding(
+            "map.go-in",
+            "go_in",
+            "In",
+            explained="go into the selected one, or open the group",
+        ),
+        action_binding("map.go-back", "go_back", "Out", explained="go back"),
+        action_binding(
+            "map.open-group",
+            "open_group",
+            "Open",
+            explained="open or close the file or group",
+        ),
+        action_binding(
+            "map.open-in-editor",
+            "open_in_editor",
+            "Edit",
+            explained="open the selection in your editor",
+        ),
+        action_binding(
+            "map.read-again", "read_again", "Read", explained="read again what changed"
+        ),
     ]
 
     @dataclass
@@ -88,7 +114,7 @@ class ChangesView(MapStep):
     def __init__(
         self, root: Path, read: ChangesRead, like: ChangesView | None = None
     ) -> None:
-        super().__init__()
+        super().__init__(root)
         self._root = root
         self._read_changes = read
         self._changes: Changes | None = None
@@ -104,15 +130,14 @@ class ChangesView(MapStep):
         # What the read that is going on runs, to be stopped with it.
         self._commands: RunningCommands | None = None
         self._progress = ""
-        self._remark = ""
-        self._is_failure = False
         # Held, and not looked up, as an answer can come while this is removed.
         self._view = PictureView()
-        self._status = StepStatus(id="changes-status", markup=False)
 
     @override
     def compose(self) -> ComposeResult:
         """The list, and what is selected in it."""
+        yield self.title
+        yield self._no_map
         yield self._view
         yield self._status
 
@@ -240,30 +265,22 @@ class ChangesView(MapStep):
         message.stop()
         self._say()
 
+    @property
     @override
-    def say(self, remark: str, *, is_failure: bool = False) -> None:
-        """Say something until the next key."""
-        self._remark, self._is_failure = remark, is_failure
-        self._say()
+    def notes(self) -> MapNotes | None:
+        """What the list leaves out, or could not tell."""
+        return None if self._changes is None else notes_of_changes(self._changes)
 
-    def _say(self) -> None:
-        if not self.children:
-            return
-        if self._is_failure and not (self.awaited or self._commands):
-            self._status.tell_failure(self._remark)
-        else:
-            self._status.tell(self._said(), self._lacking())
-
-    def _said(self) -> Iterator[str]:
-        if self.awaited:
-            yield self.awaited
+    @override
+    def _under_way(self) -> Iterator[str]:
         if self._commands is not None:
             again = "" if self._changes is None else " again"
             yield f"reading what changed{again}…"
             if self._progress:
                 yield self._progress
-        if self._remark:
-            yield self._remark
+
+    @override
+    def _facts(self) -> Iterator[str]:
         row = self._row
         if row is None:
             return
@@ -279,6 +296,7 @@ class ChangesView(MapStep):
         else:
             yield f"{row.name}: {row.about}"
 
+    @override
     def _lacking(self) -> Iterator[str]:
         row, picture = self._row, self._view.picture
         if picture is None:

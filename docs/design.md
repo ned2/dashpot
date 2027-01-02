@@ -613,16 +613,19 @@ chases, filters or repositions the other screen.
 The third Peer Screen, on `3`, holds the widget that `dashpot map` shows, opened on the
 imports of the checkout that the dashboard was started in
 ([ADR 0298](adr/0298-give-the-code-map-a-peer-screen-of-its-own.md)). It has the same
-status bar, Diagnostics and Footer, and the same keys for peers, Runtime, Legend and
-quit. It differs from the other two in this:
+status bar and Diagnostics, and the same keys for peers, Runtime and quit. It differs
+from the other two in this:
 
 - It is mounted, and its modules loaded, only when it is first shown. The dashboard's
   start pays for none of it, except to check a person's Key Overrides.
 - The map shows no observation. The refresh loop updates the totals, alert and
   Diagnostics around it and never the map, and `r` reads the map again instead of
   refreshing.
-- One row names the checkout, and the alert shares that row, since the map's last rows
-  say what it leaves out.
+- A title row names the checkout and says what the marks on the map mean, or a message in
+  their place. The alert lies over its right end, since the map's last rows say what it
+  leaves out. `?` opens an information screen with everything that is known of the map in
+  full, and not the Legend. `dashpot map` has both too
+  ([ADR 0323](adr/0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 - Its Footer shows each key whole and leaves out the least used where there is no room
   for all, but never `q` or `?`.
 - A function's map asks a language server, the only process that the dashboard keeps

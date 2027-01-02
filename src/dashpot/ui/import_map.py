@@ -35,11 +35,13 @@ from ..codeflow.layers import (
     opened_with,
     reached,
 )
+from ..codeflow.map_notes import MapNotes, notes_of_imports
 from ..core.text import counted
 from .import_list import ImportList
 from .key_actions import action_binding, effective_keys_of
 from .layers_view import LayersView
-from .map_step import MapStep, StepStatus, outcome, why
+from .map_marks import IMPORT_MARKS
+from .map_step import MapStep, outcome, why
 
 # From this many columns the panel is beside the map, and has this many.
 _BESIDE = 120
@@ -104,9 +106,6 @@ class ImportMapView(MapStep):
         height: 1fr; border-top: solid $panel; padding: 0 1; display: none;
     }}
     ImportMapView.-listed #import-list {{ display: block; }}
-    ImportMapView > #import-search {{ display: none; }}
-    ImportMapView.-searching > #import-search {{ display: block; }}
-    ImportMapView.-searching > #import-status {{ height: 1; min-height: 1; }}
     ImportMapView.-listed.-short LayersView {{ height: 2; }}
     ImportMapView.-short #import-list {{ border-top: none; }}
     ImportMapView.-beside > #import-panes {{ layout: horizontal; }}
@@ -117,25 +116,77 @@ class ImportMapView(MapStep):
     }}
     """
 
+    marks = IMPORT_MARKS
+    STATUS_ID = "import-status"
+
     BINDINGS: ClassVar[list[BindingType]] = [
-        Binding("up", "step(-1)", "Move", show=False),
-        Binding("down", "step(1)", "Move", show=False),
-        Binding("left", "along(-1)", "Move", show=False),
-        Binding("right", "along(1)", "Move", show=False),
+        Binding("up", "step(-1)", "Move", show=False, tooltip="select another box"),
+        Binding("down", "step(1)", "Move", show=False, tooltip="select another box"),
+        Binding("left", "along(-1)", "Move", show=False, tooltip="select another box"),
+        Binding("right", "along(1)", "Move", show=False, tooltip="select another box"),
         # The most used first, as a narrow terminal cuts off the last.
-        action_binding("map.go-in", "go_in", "In"),
-        action_binding("map.go-back", "go_back", "Out"),
-        action_binding("map.search", "search", "Search"),
-        action_binding("map.list-imports", "list_imports", "List"),
-        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
-        action_binding("map.open-group", "open_group", "Open"),
-        action_binding("map.only-marked", "only_marked", "Only"),
-        action_binding("map.mark-all-levels", "mark_all_levels", "Deep"),
-        action_binding("map.show-tests", "show_tests", "Tests"),
-        action_binding("map.read-again", "read_again", "Read"),
-        Binding("escape", "drop_search", "Cancel"),
-        Binding("pagedown", "scroll_page(1)", "Scroll", show=False),
-        Binding("pageup", "scroll_page(-1)", "Scroll", show=False),
+        action_binding(
+            "map.go-in",
+            "go_in",
+            "In",
+            explained="open the directory, or go into the file",
+        ),
+        action_binding(
+            "map.go-back", "go_back", "Out", explained="close the directory, or go back"
+        ),
+        action_binding(
+            "map.search",
+            "search",
+            "Search",
+            explained="find a file or directory by a part of its path",
+        ),
+        action_binding(
+            "map.list-imports",
+            "list_imports",
+            "List",
+            explained="list each import of the selection, or no more; Tab goes there",
+        ),
+        action_binding(
+            "map.open-in-editor",
+            "open_in_editor",
+            "Edit",
+            explained="open the selection in your editor",
+        ),
+        action_binding(
+            "map.open-group",
+            "open_group",
+            "Open",
+            explained="open the directory, or close the one that holds the file",
+        ),
+        action_binding(
+            "map.only-marked",
+            "only_marked",
+            "Only",
+            explained="only what imports the selection or is imported by it, or all again",
+        ),
+        action_binding(
+            "map.mark-all-levels",
+            "mark_all_levels",
+            "Deep",
+            explained="mark what is linked through other files too, or no more",
+        ),
+        action_binding(
+            "map.show-tests",
+            "show_tests",
+            "Tests",
+            explained="put the tests on the map, or leave them out",
+        ),
+        action_binding(
+            "map.read-again", "read_again", "Read", explained="read every import again"
+        ),
+        Binding(
+            "escape",
+            "drop_search",
+            "Cancel",
+            tooltip="drop the search, and go back to where it began",
+        ),
+        Binding("pagedown", "scroll_page(1)", "Scroll", show=False, tooltip="scroll"),
+        Binding("pageup", "scroll_page(-1)", "Scroll", show=False, tooltip="scroll"),
     ]
 
     @dataclass
@@ -160,7 +211,14 @@ class ImportMapView(MapStep):
         *,
         is_first: bool = True,
     ) -> None:
-        super().__init__()
+        self._field = _SearchField(
+            id="import-search",
+            placeholder="part of a file's path",
+            compact=True,
+            # What was typed before the focus came is not to be replaced.
+            select_on_focus=False,
+        )
+        super().__init__(root, self._field)
         self._reader = reader
         self._root = root
         self._start = start
@@ -185,31 +243,18 @@ class ImportMapView(MapStep):
         self._listed_box: Path | None = None
         # Whether the keys were the list's as this was last left.
         self._was_in_list = False
-        # Why there is nothing to show, until it is read again.
-        self._problem = ""
-        # What to say of the last key, until the next.
-        self._remark = ""
-        self._is_failure = False
         # Held, and not looked up, as an answer can come while this is removed.
         self._view = LayersView()
         self._list = ImportList()
-        # It takes a row of the status, so that the map keeps its size.
-        self._field = _SearchField(
-            id="import-search",
-            placeholder="part of a file's path",
-            compact=True,
-            # What was typed before the focus came is not to be replaced.
-            select_on_focus=False,
-        )
-        self._status = StepStatus(id="import-status", markup=False)
 
     @override
     def compose(self) -> ComposeResult:
         """The layers, what the selected box imports, and what is going on."""
+        yield self.title
+        yield self._no_map
         with Container(id="import-panes"):
             yield self._view
             yield self._list
-        yield self._field
         yield self._status
 
     @property
@@ -267,9 +312,9 @@ class ImportMapView(MapStep):
             return
         said = f"could not read the imports: {why(message.found)}"
         if self._found is None:
-            said += f"; {self._key('map.go-in')} tries again"
-            self._problem = said
-        self.say(said, is_failure=True)
+            self._problem = f"{said}; {self._key('map.go-in')} tries again"
+            said = ""
+        self.say(said, is_failure=bool(said))
 
     def _take(self, found: ImportMap) -> None:
         is_first, self._found = self._found is None, found
@@ -424,31 +469,30 @@ class ImportMapView(MapStep):
         message.stop()
         self._say()
 
+    @property
     @override
-    def say(self, remark: str, *, is_failure: bool = False) -> None:
-        """Say something until the next key."""
-        self._remark, self._is_failure = remark, is_failure
-        self._say()
+    def notes(self) -> MapNotes | None:
+        """What the map leaves out or is in doubt of, the selection first."""
+        found = self._found
+        if found is None:
+            return None
+        unmarked = self._view.picture.unmarked
+        boxed = self._boxed(found)
+        return notes_of_imports(found, boxed, self._selected, unmarked=unmarked)
 
-    def _say(self) -> None:
-        if not self.children:
-            return
-        problem = self._remark if self._is_failure else self._problem
-        if problem and not (self.awaited or self._is_reading):
-            self._status.tell_failure(problem)
-        else:
-            self._status.tell(self._said(), self._lacking())
-
-    def _said(self) -> Iterator[str]:
-        if self._search is not None:
-            yield from self._said_of_search(self._search)
-            return
-        if self.awaited:
-            yield self.awaited
+    @override
+    def _under_way(self) -> Iterator[str]:
         if self._is_reading:
             yield "reading every import of the checkout…"
-        if self._remark:
-            yield self._remark
+
+    @override
+    def _say(self) -> None:
+        if self._search is not None and self.children:
+            self.title.show_field(" · ".join(self._count_of(self._search)))
+        super()._say()
+
+    @override
+    def _facts(self) -> Iterator[str]:
         selected = self._selected
         if self._found is None:
             return
@@ -487,35 +531,30 @@ class ImportMapView(MapStep):
             yield f"only supposed: {supposed}"
         yield "Esc goes back to the map"
 
-    def _said_of_search(self, search: _Search) -> Iterator[str]:
-        """How many match, where the selected one is, and what was not looked in."""
+    @staticmethod
+    def _count_of(search: _Search) -> Iterator[str]:
+        """Which of how many is selected, and what matches that has no box."""
         found = search.matches
-        # These have the text and no box, so that the map alone would hide them.
-        elsewhere: list[str] = []
-        if found.tests:
-            elsewhere.append(f"{counted(found.tests, 'test')} left out of the map")
-        if found.undrawn:
-            elsewhere.append(f"{counted(found.undrawn, 'imported file')} not drawn")
-        if search.text and not found.paths and search.is_partial:
-            # Some directory may not have been looked in. It comes first, as a narrow
-            # pane cuts the rest.
-            yield "Git gave a warning: see the notes under the map"
         if not search.text:
-            yield "type part of the path of a file or directory"
-        elif found.paths:
+            return
+        if found.paths:
             yield f"{search.at + 1} of {len(found.paths)}"
-            if elsewhere:
-                yield f"also match: {', '.join(elsewhere)}"
-            yield found.paths[search.at].as_posix()
-        elif elsewhere:
-            yield f"none on the map, but these match: {', '.join(elsewhere)}"
         else:
-            yield "none has that in its path, of the files the Code Map reads"
+            yield "none on the map" if found.tests or found.undrawn else "none"
+            if search.is_partial:
+                # Some directory may not have been looked in.
+                yield "Git gave a warning"
+        # These have the text and no box, so that the map alone would hide them.
+        for count, what in ((found.tests, "test"), (found.undrawn, "undrawn file")):
+            if count:
+                yield f"{counted(count, what)} match{'es' if count == 1 else ''}"
 
+    @override
     def _lacking(self) -> Iterator[str]:
         """What a person must know of the map that may not be in view."""
         found, selected = self._found, self._selected
         if found is None or self._search is not None:
+            # None of the keys it names is one in a search.
             return
         if (file_import := self._list.selected) is not None:
             yield from self._lacking_of_import(found, file_import)
@@ -598,6 +637,8 @@ class ImportMapView(MapStep):
 
     def action_scroll_page(self, pages: int) -> None:
         """Read on in the panel, or without it in the layers, or back."""
+        if self._search is None:
+            self.say("")
         pane = self._list if self.has_class("-listed") else self._view
         rows = pages * max(pane.size.height - 2, 1)
         pane.scroll_relative(y=rows, animate=False, force=True)
@@ -797,8 +838,8 @@ class ImportMapView(MapStep):
         )
         finder = ImportSearch(found, tests=self._tests)
         self._search = _Search(before, finder, found.imports.is_partial)
-        self.add_class("-searching")
         self._field.value = ""
+        self.title.show_field()
         self.give_keys_to(self._field)
         self.refresh_bindings()
         self._say()
@@ -863,7 +904,7 @@ class ImportMapView(MapStep):
     def _end_search(self) -> None:
         if self._search is not None:
             self._search = None
-            self.remove_class("-searching")
+            self.title.hide_field()
             self.refresh_bindings()
             self._say()
 

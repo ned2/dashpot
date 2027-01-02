@@ -10,21 +10,43 @@ from abc import abstractmethod
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ClassVar
 
 from rich.text import Text
 from textual import events, on
 from textual.containers import Vertical
 from textual.message import Message
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Input, Static
 
 from ..codeflow.canvas import shown
+from ..codeflow.map_notes import MapNotes
 from ..codeflow.model import Symbol
+from ..codeflow.places import shown_path
 from ..core.errors import DashpotError, failure_text, one_line
+from .key_actions import effective_keys_of
+from .map_marks import MarkGroup
+from .map_title import MapTitle, Said
 
 
 class MapStep(Vertical):
-    """One map that is gone into from another, and left again."""
+    """One map that is gone into from another, and left again.
+
+    Each has the title row on top, where it says what is going on, and two rows at
+    the bottom for what is selected and what the map may lack. ``field`` is what a
+    person types in, which the title row then shows.
+    """
+
+    # The marks that this map draws, of which the title row explains some.
+    marks: ClassVar[MarkGroup]
+    # The ``id`` of the two rows at the bottom.
+    STATUS_ID: ClassVar[str]
+
+    DEFAULT_CSS = """
+    MapStep > .no-map {
+        display: none; height: auto; max-height: 75%; padding: 1; overflow-y: auto;
+    }
+    """
 
     @dataclass
     class OpenPlace(Message):
@@ -58,11 +80,22 @@ class MapStep(Vertical):
 
         step: MapStep
 
-    def __init__(self) -> None:
+    def __init__(self, root: Path, field: Input | None = None) -> None:
         super().__init__()
         # What is read for another step that will take this one's place.
         self.awaited = ""
         self._is_told = False
+        # Why there is no map to show at all, until it is read again.
+        self._problem = ""
+        # What to say of the last key, until the next.
+        self._remark = ""
+        self._is_failure = False
+        # Held, and not looked up, as something can still be said while this is
+        # removed and some of these are gone.
+        name = shown_path(root.name)
+        self.title = MapTitle(name, self.marks.in_title, field)
+        self._no_map = Static(classes="no-map", markup=False)
+        self._status = StepStatus(id=self.STATUS_ID, markup=False)
 
     @on(events.Mount)
     def make_sure_it_is_told(self) -> None:
@@ -103,9 +136,63 @@ class MapStep(Vertical):
     def selected_path(self) -> Path | None:
         """The file or directory that the selection is or is in."""
 
+    @property
     @abstractmethod
+    def notes(self) -> MapNotes | None:
+        """What there is to say of the map in full, or nothing before there is one."""
+
+    # --- What is said -------------------------------------------------------
+
     def say(self, remark: str, *, is_failure: bool = False) -> None:
-        """Say something until the next key, and why something failed in full."""
+        """Say something in the title row until the next key, or no more of it."""
+        self._remark, self._is_failure = remark, is_failure
+        self._say()
+
+    @property
+    def message(self) -> Said | None:
+        """What the title row says in the place of the marks, if anything."""
+        if under_way := [one for one in (self.awaited, *self._under_way()) if one]:
+            return Said(_together((*under_way, self._remark)), "under way")
+        if self._remark:
+            kind = "failure" if self._is_failure else "remark"
+            return Said(shown(self._remark), kind)
+        return None
+
+    @property
+    def problem(self) -> str:
+        """Why there is no map to show at all, which stands in its place."""
+        return shown(self._problem)
+
+    def _under_way(self) -> Iterable[str]:
+        """What is being read for this step."""
+        return ()
+
+    def _say(self) -> None:
+        """Say what is going on, what is selected, and what the map may lack."""
+        if not self.children:
+            return
+        self.title.say(self.message)
+        self._no_map.display = bool(self._problem)
+        self._no_map.update(self.problem)
+        self._status.tell(self._facts(), self._lacking())
+
+    def _facts(self) -> Iterable[str]:
+        """What is selected, and what is known of it."""
+        return ()
+
+    def _lacking(self) -> Iterable[str]:
+        """What a person must know of the map that may not be in view."""
+        return ()
+
+    @on(events.Key)
+    def _be_done_with_the_last_key(self, event: events.Key) -> None:
+        """Say no more of the last key as another comes, whatever that one does.
+
+        A key comes through here before the app looks up what it does, so what is said
+        of it then stays. The one that tells all of a message leaves it there.
+        """
+        if self._remark and event.key != effective_keys_of(self.app).key("app.legend"):
+            self.say("")
 
     def give_keys_to(self, widget: Widget) -> None:
         """Have one of this step's widgets take the keys, while this step is shown.
@@ -147,25 +234,16 @@ class StepStatus(Static):
         text-wrap: nowrap;
         text-overflow: ellipsis;
     }
-    StepStatus.-failed {
-        height: auto;
-        min-height: 2;
-        max-height: 50%;
-        text-wrap: wrap;
-        text-overflow: fold;
-    }
     """
 
     def tell(self, said: Iterable[str], lacking: Iterable[str]) -> None:
-        """Say what is selected or going on, then what the map may lack."""
-        self.remove_class("-failed")
-        rows = (shown("  ·  ".join(one)) for one in (said, lacking))
-        self.update(Text("\n".join(rows)))
+        """Say what is selected, then what the map may lack."""
+        self.update(Text("\n".join(map(_together, (said, lacking)))))
 
-    def tell_failure(self, why: str) -> None:
-        """Say why something failed, in full, as it can end with what to do."""
-        self.add_class("-failed")
-        self.update(Text(shown(why)))
+
+def _together(said: Iterable[str]) -> str:
+    """Several things on one row, safe to draw."""
+    return shown("  ·  ".join(one for one in said if one))
 
 
 def outcome[T](read: Callable[[], T]) -> T | Exception:

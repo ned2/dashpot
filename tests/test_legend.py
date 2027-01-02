@@ -108,12 +108,16 @@ def test_every_rendered_glyph_map_is_in_the_legend() -> None:
 
 def test_the_glyphs_of_a_box_are_those_that_its_picture_draws() -> None:
     from dashpot.codeflow import import_picture
+    from dashpot.ui import import_list
 
+    frame = "╌ ┊"
     assert {glyph.symbol for glyph in legend.CODE_MAP_GLYPHS} == {
         " ".join(import_picture._BRACKETS),
+        frame,
         *import_picture._MARKS.values(),
         import_picture._START,
         import_picture._UNREAD,
+        import_list.MARK,
     }
 
 

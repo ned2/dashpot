@@ -9,21 +9,22 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Generator
 from contextlib import ExitStack, contextmanager
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar, override
 
-from rich.cells import cell_len
 from textual import events
 from textual.app import ComposeResult
-from textual.binding import Binding, BindingType
-from textual.containers import Horizontal, Vertical
+from textual.binding import BindingType
+from textual.containers import Vertical
 from textual.theme import Theme
 from textual.widgets import Static
-from textual.widgets._footer import FooterKey
 
 from ..core.errors import DashpotError, failure_text, one_line
 from .key_actions import action_binding, effective_keys_of
+from .map_footer import MapFooter
+from .map_title import Heading, MapTitle, Said
 from .open_places import OpenPlaces
 from .peer_screen import PeerFooter, PeerScreen
 from .status_bar import PeerStatusBar
@@ -44,59 +45,8 @@ def find_nothing(_place: Path | None) -> MappedCheckout:
     raise LookupError("this dashboard was given no checkout to map")
 
 
-class CodeMapFooter(PeerFooter):
-    """The keys of what is shown, each whole, and as many as there is room for.
-
-    Where there is no room for all, the command palette is left out first, then the
-    app's own keys but for the way out and the Legend, which has every key, and then
-    the map's from the last, as its most used come first.
-    """
-
-    # Left out only where there is room for no other.
-    _KEPT: ClassVar[tuple[str, ...]] = ("legend", "quit")
-
-    def __init__(self) -> None:
-        super().__init__(compact=True)
-
-    @override
-    def compose(self) -> ComposeResult:
-        entries = list(super().compose())
-        self._fit([one for one in entries if isinstance(one, FooterKey)])
-        yield from entries
-
-    def on_resize(self) -> None:
-        """Show what the new width has room for."""
-        self._fit(list(self.query(FooterKey)))
-
-    def _fit(self, entries: list[FooterKey]) -> None:
-        shown = [one for one in entries if not one.has_class("-disabled")]
-        # Nothing has to follow the last one.
-        room = self.app.size.width + 1 - sum(map(self._width, shown))
-        for one in sorted(shown, key=self._rank):
-            one.set_class(room < 0, "-left-out")
-            if room < 0:
-                room += self._width(one)
-
-    def _rank(self, entry: FooterKey) -> tuple[int, int, int]:
-        """How early a key is left out, the lowest first, whichever key it is set to."""
-        if entry.has_class("-command-palette"):
-            return 0, 0, 0
-        if entry.action in self._KEPT:
-            return 2, self._KEPT.index(entry.action), 0
-        active = self.screen.active_bindings.get(entry.key)
-        if active is None:
-            return 1, 0, 0
-        # A Key Override moves a key to the end of the Footer, so its place there does
-        # not say how much it is used. Where it is declared does. What is around the
-        # map, the app last, has less used keys than the map.
-        declared = [one.action for one in Binding.make_bindings(active.node.BINDINGS)]
-        place = declared.index(entry.action) if entry.action in declared else 0
-        return 1, len(active.node.ancestors), -place
-
-    @staticmethod
-    def _width(entry: FooterKey) -> int:
-        """The columns of an entry: its key, its label, and the space behind each."""
-        return cell_len(entry.key_display) + cell_len(entry.description) + 2
+class CodeMapFooter(MapFooter, PeerFooter):
+    """The keys of what is shown, each whole, recomposed only where they change."""
 
 
 class CodeMapScreen(PeerScreen):
@@ -113,6 +63,8 @@ class CodeMapScreen(PeerScreen):
         # The map's own comes first wherever there is a map. This one reads again
         # where there is none, so that the key never means the dashboard's refresh.
         action_binding("map.read-again", "read_again", "Read"),
+        # And this one says why there is none.
+        action_binding("app.legend", "show_information", "Info"),
     ]
 
     def __init__(self, find_checkout: CheckoutFinder = find_nothing) -> None:
@@ -137,22 +89,24 @@ class CodeMapScreen(PeerScreen):
         # Why there is no map, until it is looked for again.
         self._problem = ""
         self._is_gone = False
+        # Whether the title row says what the marks mean, for every checkout.
+        self._shows_marks = True
         self._changing = asyncio.Lock()
         self._places = OpenPlaces(self)
 
     @override
     def compose(self) -> ComposeResult:
         yield PeerStatusBar("code-map")
-        # The alert shares the row that names the checkout. On the last row, where
-        # the other Peer Screens have a pane's border, it would cover what the map
-        # says that it lacks.
-        with Horizontal(id="code-map-head"):
-            yield Static(id="code-map-checkout", markup=False)
-            yield Static("", id="alert", markup=False)
         with Vertical(id="code-map-body"):
+            # Over the title row of the map at its right end. On the last row, where
+            # the other Peer Screens have a pane's border, it would cover what the
+            # map says that it lacks.
+            yield Static("", id="alert", markup=False)
+            # These two are there while there is no map.
+            yield MapTitle("Code Map", id="code-map-title")
             yield Static(id="code-map-said", markup=False)
         yield Static("", id="diagnostics", markup=False)
-        yield CodeMapFooter()
+        yield CodeMapFooter(compact=True)
 
     def on_mount(self) -> None:
         self.app.theme_changed_signal.subscribe(self, self.on_theme_changed)
@@ -196,6 +150,8 @@ class CodeMapScreen(PeerScreen):
                 return
             self._place = place
             self._asked += 1
+            if self._map is not None:
+                self._shows_marks = self._map.heading.shows_marks
             self._former = self._map
             self._mapped = self._map = self._vacated = None
             self.stop_listening()
@@ -247,7 +203,8 @@ class CodeMapScreen(PeerScreen):
                 )
         elif self._map is None:
             changes_of, self._changes_of = self._changes_of, None
-            self._map = self._mapped.view(changes_of)
+            self._map = code_map = self._mapped.view(changes_of)
+            code_map.heading = replace(code_map.heading, shows_marks=self._shows_marks)
             self.run_worker(partial(self._open, self._map))
         else:
             self._show_changes(self._map, self._mapped)
@@ -315,30 +272,49 @@ class CodeMapScreen(PeerScreen):
         """Name the checkout, and say why there is no map where there is none."""
         if not self._is_open:
             return
-        mapped = self._mapped
-        said = ["Code Map", "experimental"]
-        if mapped is not None:
-            said = [f"Code Map of {mapped.name}", "experimental", mapped.path]
-            if self._is_gone:
-                # First, as a long name or the alert can leave little of the row.
-                gone = (
-                    "this checkout is gone"
-                    if self._vacated is None
-                    else "a Cleanup removed this checkout"
-                )
-                said.insert(0, f"{gone}; the map is as last read")
-        self.query_one("#code-map-checkout", Static).update("  ·  ".join(said))
+        alert = self.query_one("#alert")
+        covered = alert.outer_size.width if alert.display else 0
+        standing = ""
+        if self._is_gone:
+            gone = (
+                "this checkout is gone"
+                if self._vacated is None
+                else "a Cleanup removed this checkout"
+            )
+            standing = f"{gone}; the map is as last read"
+        title = self.query_one("#code-map-title", MapTitle)
+        name = "Code Map" if self._mapped is None else self._mapped.name
+        title.head(Heading(name, covered=covered))
+        title.display = self._map is None
+        if self._map is not None:
+            self._map.heading = replace(
+                self._map.heading, standing=standing, covered=covered
+            )
         line = self.query_one("#code-map-said", Static)
-        line.display = mapped is None
+        line.display = self._map is None
         if self._problem:
-            # It was loaded to look for the checkout.
-            from ..codeflow.canvas import shown
-
-            key = effective_keys_of(self.app).fill("{map.read-again}")
-            said_why = f"no Code Map here: {self._problem}; {key} tries again"
-            line.update(shown(said_why))
+            line.update(self._why_none())
         else:
             line.update("finding the checkout…")
+
+    def _why_none(self) -> str:
+        """Why there is no map, and what to do about it."""
+        # It was loaded to look for the checkout.
+        from ..codeflow.canvas import shown
+
+        key = effective_keys_of(self.app).fill("{map.read-again}")
+        return shown(f"no Code Map here: {self._problem}; {key} tries again")
+
+    @override
+    def update_alert(self) -> None:
+        """Say what is exceptional, and keep what the title row says clear of it."""
+        super().update_alert()
+        # It has its width once it is laid out.
+        self.call_after_refresh(self._say)
+
+    def on_resize(self) -> None:
+        """Look again at how much the alert covers."""
+        self.call_after_refresh(self._say)
 
     async def action_read_again(self) -> None:
         """Look for a checkout again, or read again what the map shows."""
@@ -346,6 +322,24 @@ class CodeMapScreen(PeerScreen):
             self.look()
         else:
             await self._map.step.run_action("read_again")
+
+    def action_show_information(self) -> None:
+        """Say all there is to know, also where there is no map to say it of."""
+        if self._map is not None:
+            self._map.action_show_information()
+            return
+        # Nobody may ever ask, so the dashboard's start does not pay for it.
+        from .information_screen import InformationScreen, Part, keys_of
+        from .map_information import marks_part, message_part
+
+        said = (
+            Said(self._why_none(), "failure")
+            if self._problem
+            else Said("finding the checkout…", "under way")
+        )
+        keys = Part("KEYS", keys_of(self.app))
+        parts = (message_part(said), marks_part(None), keys)
+        self.app.push_screen(InformationScreen("Code Map", parts))
 
     # --- What the map has started ------------------------------------------
 
