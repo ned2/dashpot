@@ -25,7 +25,7 @@ _OUTGOING: tuple[tuple[LinkKind, str], ...] = (
 _NOT_SOUGHT: dict[NotSought, str] = {
     "unnamed": "uses that do not write its name in code, as by a string or a framework",
     "declarations": (
-        "imports of it, lists that only name it, as an export does, and code that "
+        "imports of it, lists or statements that only name it, as an export does, and code that "
         "puts something else in its place"
     ),
     "by-shape": "uses through a class that its own fits without naming it as a base",
@@ -57,7 +57,7 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     yield "Not shown:"
     for reason in found.checked.not_sought:
         yield f"  {_NOT_SOUGHT[reason]}"
-    yield "  what it only names as a type, and fields it gives a value by keyword"
+    yield "  what it names only as a type or to reach something in it, and fields it gives a value by keyword"
     suffixes = ", ".join(language_of(found.focus.path).suffixes)
     yield f"  anything in a file whose name does not end in {suffixes}"
 

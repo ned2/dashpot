@@ -327,9 +327,9 @@ def test_the_command_prints_the_calls_and_says_what_it_did_not_check(
         "\n"
         "Not shown:\n"
         "  uses that do not write its name in code, as by a string or a framework\n"
-        "  imports of it, lists that only name it, as an export does, and code that "
+        "  imports of it, lists or statements that only name it, as an export does, and code that "
         "puts something else in its place\n"
-        "  what it only names as a type, and fields it gives a value by keyword\n"
+        "  what it names only as a type or to reach something in it, and fields it gives a value by keyword\n"
         "  anything in a file whose name does not end in .py\n"
     )
 
@@ -636,7 +636,10 @@ def test_neither_an_import_nor_a_list_of_names_is_a_use_and_both_are_told_of(
 
     assert mapped(checkout, "src/lib.py", 14).incoming == ()
     assert main(["map", f"{checkout}/src/lib.py:14", "--print"]) == 0
-    assert "  imports of it, lists that only name it" in capsys.readouterr().out
+    assert (
+        "  imports of it, lists or statements that only name it"
+        in capsys.readouterr().out
+    )
 
 
 SHOP = """\

@@ -898,8 +898,8 @@ reads (1)
 
 Not shown:
   uses that do not write its name in code, as by a string or a framework
-  imports of it, lists that only name it, as an export does, and code that puts something else in its place
-  what it only names as a type, and fields it gives a value by keyword
+  imports of it, lists or statements that only name it, as an export does, and code that puts something else in its place
+  what it names only as a type or to reach something in it, and fields it gives a value by keyword
   anything in a file whose name does not end in .py
 ```
 
@@ -910,15 +910,15 @@ Each user is listed once, under the first of these that it does. Its line
 numbers are where it does that, and any after `also` are where it uses it in
 another way.
 
-What the function uses is listed the same way, by where each is defined and in the
-order they are first called, set, read or named. What gives a call its arguments
-is called first, so `save(load())` lists `load` before `save`. The order is that of
-the code as it is written: it does not say which branch is taken, how often a loop
-runs, that a comprehension reads what it goes through first, that the test of
-`a() if b() else c()` runs before `a`, that a value is worked out before it is set,
-or that a decorator is applied after what it decorates is made. A class that is only named as a type,
-or to reach something in it, is left out. So are fields given a value by keyword,
-as in `Point(x=1)`.
+What the function uses is listed the same way, by where each is defined and in
+the order they are first called, set, read or named. What gives a call its
+arguments is called first, so `save(load())` lists `load` before `save`. The
+order is that of the code as it is written: it does not say which branch is
+taken, how often a loop runs, that a comprehension reads what it goes through
+first, that the test of `a() if b() else c()` runs before `a`, that a value is
+worked out before it is set, or that a decorator is applied after what it
+decorates is made. A class that is only named as a type, or to reach something in
+it, is left out. So are fields given a value by keyword, as in `Point(x=1)`.
 
 A language server says nothing of a use where it does not know the type, as in
 `order.load()` for an `order` without an annotation, or where it takes the code
@@ -927,8 +927,9 @@ each place. One that it cannot explain is listed under `possibly used by`, or
 after `possibly` beside the other lines of the same user. Many of those are of
 something else with the same name.
 
-`ty found no use of it in the files that the Code Map reads` is said where nothing is known to use it. Whether it is
-unused depends on the rest of what is printed:
+`ty found no use of it in the files that the Code Map reads` is said where
+nothing is known to use it. Whether it is unused depends on the rest of what is
+printed:
 
 - what may use it, under `possibly used by`;
 - what it overrides in a base class, and what overrides it in subclasses. A call
@@ -940,8 +941,9 @@ unused depends on the rest of what is printed:
 - what is `Not shown`. In Python, an import line, `__all__`, and a `global` or
   `nonlocal` statement name it and are not counted, so a function that is only
   exported again has no use here. Nor is a line counted that puts something else
-  in a function's place, as `module.save = fake` does. A use that only has the name in
-  a string, as `getattr` can, or not at all, as a framework's, cannot be found.
+  in a function's place, as `module.save = fake` does. A use that only has the
+  name in a string, as `getattr` can, or not at all, as a framework's, cannot be
+  found.
 
 Only `.py` files are searched, and so not a script without that ending. A subclass
 is left out of `overridden by` where ty cannot tell what it builds on.
@@ -951,10 +953,10 @@ counts for the code around the function or class, which is shown as `<module>` a
 the top level of a file. What is only named there counts for the function or class
 itself.
 
-`--json` prints the same as one JSON document in place of the text. Its
-`checked` says which kinds of link were looked for (`linkKinds`), what is not
-shown (`notSought`, and `outgoingNotSought` of what the Focus uses), which files
-were searched (`suffixes`), and what got in the way; `notListed` counts what the Focus
+`--json` prints the same as one JSON document in place of the text. Its `checked`
+says which kinds of link were looked for (`linkKinds`), what is not shown
+(`notSought`, and `outgoingNotSought` of what the Focus uses), which files were
+searched (`suffixes`), and what got in the way; `notListed` counts what the Focus
 uses and no link tells of.
 
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
