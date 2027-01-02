@@ -7,6 +7,7 @@ their text alone, which is enough for functions whose names are each their own.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -107,6 +108,9 @@ while asked := receive():
     method, params = asked["method"], asked["params"]
     result = None
     if method == "initialize":
+        kept = {"TY_UV": os.environ.get("TY_UV"), "options": params.get("initializationOptions")}
+        with open(control / "started", "a") as log:
+            print(json.dumps(kept), file=log)
         obey("initialize")
         result = {"capabilities": {"callHierarchyProvider": True}}
     elif "position" in params:
@@ -178,6 +182,14 @@ class CodeServer:
         """The process IDs of each server that was started, and of its child."""
         log = self._control / "pids"
         return [int(one) for one in log.read_text().split()] if log.exists() else []
+
+    @property
+    def started_with(self) -> list[object]:
+        """What each server was given that keeps it from running other programs."""
+        return [
+            json.loads(one)
+            for one in (self._control / "started").read_text().splitlines()
+        ]
 
     @property
     def starts(self) -> int:

@@ -61,6 +61,20 @@ def test_one_server_answers_for_every_map(
     assert server.starts == 1
 
 
+def test_every_server_is_started_with_what_keeps_it_from_running_others(
+    server: CodeServer, links: LinkReader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # What a person has set for themselves does not undo it.
+    monkeypatch.setenv("TY_UV", "on")
+
+    start = links.at(Path("app.py"), 10)
+    server.write("more.py", "")
+    links.of(start.focus)
+
+    kept = {"TY_UV": "off", "options": {"untrustedWorkspace": True}}
+    assert server.started_with == [kept, kept]
+
+
 def test_a_changed_file_is_read_again_and_its_symbols_found_where_they_moved(
     server: CodeServer, links: LinkReader
 ) -> None:

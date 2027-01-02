@@ -19,7 +19,7 @@ from pydantic import TypeAdapter
 
 from ..core.commands import recording_command
 from .checkout import Checkout, SourceFiles, source_files
-from .language import Language, Source
+from .language import Language, ServerProgram, Source
 from .links import links_around
 from .lsp import LanguageServer
 from .model import CodeMapError, FunctionMap, Symbol
@@ -74,7 +74,7 @@ class _Server(LanguageServer):
 
     def __init__(
         self,
-        name: str,
+        program: ServerProgram,
         argv: tuple[str, ...],
         root: Path,
         *,
@@ -83,7 +83,7 @@ class _Server(LanguageServer):
         leave: Callable[[_Server], None],
     ) -> None:
         self._leave = leave
-        super().__init__(name, argv, root, timeout=timeout, settings=settings)
+        super().__init__(program, argv, root, timeout=timeout, settings=settings)
 
     @override
     def _ask[T](
@@ -284,7 +284,7 @@ class LinkReader:
         # The span is of its start alone: it ends on no one thread.
         with recording_command(command):
             return _Server(
-                wanted.name,
+                wanted,
                 command,
                 self.root,
                 timeout=self._timeout,
