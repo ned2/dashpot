@@ -845,17 +845,18 @@ def test_a_project_cannot_have_its_own_code_run(
         monkeypatch.setenv(variable, value)
     files = {path for path in checkout.rglob("*") if ".git" not in path.parts}
 
-    def asked_through(program: ServerProgram, *, until_marked: bool = False) -> None:
+    def asked_through(program: ServerProgram, *, until: Path | None = None) -> None:
         with LanguageServer(
             program, ("ty", "server"), checkout, timeout=30, settings={}
         ) as server:
             text = (checkout / name).read_text(encoding="utf-8")
             server.open(checkout / name, "python", text)
             server.definitions(checkout / name, Position(line=0, character=0))
-            deadline = time.monotonic() + 30
-            while until_marked and not mark.exists():
-                assert time.monotonic() < deadline, "ty no longer has uv run the code"
+            # ty can answer before the uv it started has said so.
+            deadline = time.monotonic() + (30 if until else 0.5)
+            while not (until or calls).exists() and time.monotonic() < deadline:
                 time.sleep(0.05)
+            assert until is None or until.exists(), "ty no longer has uv run so far"
 
     found = mapped(checkout, name, line_of(checkout, name, "def run"))
 
@@ -869,9 +870,13 @@ def test_a_project_cannot_have_its_own_code_run(
     assert not calls.exists()
     assert files == {path for path in checkout.rglob("*") if ".git" not in path.parts}
 
-    # The same project does have its code run where neither is there. Without this,
-    # a ty or uv that had stopped doing so would leave nothing tested.
-    asked_through(replace(python, environment={}, options={}), until_marked=True)
+    # The same project does have ty run uv where neither is there. Without this, a ty
+    # that had stopped doing so would leave nothing tested. ty gives uv an option that
+    # an older one refuses. Any other goes on to run the project's code.
+    about = [uv, "workspace", "metadata", "--help"]
+    known = subprocess.run(about, check=True, capture_output=True, text=True).stdout
+    until = mark if "--output-version" in known else calls
+    asked_through(replace(python, environment={}, options={}), until=until)
     assert calls.exists()
 
 

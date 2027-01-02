@@ -11,7 +11,9 @@ runs the project's build code, writes in the checkout and may use the network. D
 now always starts ty with `TY_UV=off` and as in an `untrustedWorkspace`, whatever
 the project or the person has set. The first holds in every ty release tried that can
 run uv, from 0.0.64 to 1.5.0, and the second from 0.0.74. Nothing else that a project
-can name was found to make ty 1.5.0 run a program.
+can name was found to make ty 1.5.0 run a program. In each
+uv release tried from 0.13.7 to 0.14.0 the build code ran. Each of the nine tried from
+0.12.10 to 0.13.6 refused what ty 1.5.0 asked of it, and ran none.
 
 Dashpot shows declared Issues, Repository state and the Agent Sessions at work.
 It says that an agent changed a Worktree, and `d` shows the changed lines
