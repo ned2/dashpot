@@ -929,8 +929,11 @@ class FunctionMapView(MapStep):
 
     def action_filter(self) -> None:
         """Ask for what names or paths must hold."""
+        if not self.display:
+            # The key was on its way here as another step took the place of this one.
+            return
         self.add_class("-filtering")
-        self._filter.focus()
+        self.give_keys_to(self._filter)
         self._say()
 
     def action_clear_filter(self) -> None:
@@ -968,7 +971,7 @@ class FunctionMapView(MapStep):
 
     def _leave_filter(self) -> None:
         """Go back to the map, with what was typed still looked for."""
-        self._view.focus()
+        self.give_keys_to(self._view)
         self._put_filter_away()
 
     def _set_filter_aside(self) -> None:

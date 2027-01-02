@@ -658,7 +658,7 @@ class ImportMapView(MapStep):
         """
         self.say("")
         if self._list.has_focus:
-            self._view.focus()
+            self.give_keys_to(self._view)
             return
         self._was_in_list = False
         if self._selected is not None:
@@ -702,7 +702,7 @@ class ImportMapView(MapStep):
         """List what the selection imports and what imports it, or hide that."""
         self._lists = not self._lists
         if self._list.has_focus:
-            self._view.focus()
+            self.give_keys_to(self._view)
         self.say("")
         self._lay_out()
 
@@ -746,7 +746,7 @@ class ImportMapView(MapStep):
     @on(ImportList.Left)
     def _leave_list(self, message: ImportList.Left) -> None:
         message.stop()
-        self._view.focus()
+        self.give_keys_to(self._view)
 
     # --- Searching ----------------------------------------------------------
 
@@ -783,6 +783,9 @@ class ImportMapView(MapStep):
 
     def action_search(self) -> None:
         """Ask for part of a path, to select what has it."""
+        if not self.display:
+            # The key was on its way here as another step took the place of this one.
+            return
         self.say("")
         found = self._found
         if found is None:
@@ -795,7 +798,7 @@ class ImportMapView(MapStep):
         self._search = _Search(before, finder, found.imports.is_partial)
         self.add_class("-searching")
         self._field.value = ""
-        self._field.focus()
+        self.give_keys_to(self._field)
         self.refresh_bindings()
         self._say()
 
@@ -834,7 +837,7 @@ class ImportMapView(MapStep):
     def _keep_found(self, message: Input.Submitted) -> None:
         """Stay at what was found, and give the keys back to the map."""
         message.stop()
-        self._view.focus()
+        self.give_keys_to(self._view)
         self._end_search()
 
     @on(Input.Blurred, "#import-search")
@@ -851,7 +854,7 @@ class ImportMapView(MapStep):
         before = search.before
         self._opened, self._selected = before.opened, before.selected
         self._only = before.only
-        self._view.focus()
+        self.give_keys_to(self._view)
         self._end_search()
         self._show()
         self._view.return_to(before.top)

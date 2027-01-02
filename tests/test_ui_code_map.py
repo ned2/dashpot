@@ -561,6 +561,42 @@ async def test_no_key_is_lost_as_one_step_takes_the_place_of_another(
         await shown.until(lambda: len(shown.whole.query(MapStep)) <= 2)
 
 
+@pytest.mark.parametrize(
+    ("there", "kind", "back"),
+    [
+        ("m", ImportMapView, "backspace"),
+        ("backspace", ImportMapView, "enter"),
+        ("enter", FunctionMapView, "backspace"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_a_step_that_was_left_does_not_take_the_keys_to_be_typed_in(
+    server: CodeServer, reads: Reads, there: str, kind: type[MapStep], back: str
+) -> None:
+    async with opened(server, reads, "app.py", opens_file=True) as shown:
+        await shown.at(FileFunctionsView)
+        # The key of the search or the filter comes at each moment of what the key
+        # that leaves it starts.
+        left = 0
+        for turns in range(14):
+            await shown.press(there)
+            await shown.at(kind)
+            shown.app.post_message(events.Key(back, None))
+            for _ in range(turns):
+                await asyncio.sleep(0)
+            shown.app.post_message(events.Key("slash", "/"))
+            for _ in range(5):
+                await shown.pilot.pause()
+            await shown.rest()
+            assert shown.step.has_focus_within, turns
+            left += isinstance(shown.step, FileFunctionsView)
+            if type(shown.step) is kind:
+                # Of two keys this close the second can come first, and is typed in.
+                await shown.press("escape", back)
+            await shown.at(FileFunctionsView)
+        assert left > 7
+
+
 @pytest.mark.asyncio
 async def test_a_step_that_textual_tells_nothing_of_its_layout_is_still_read(
     server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
