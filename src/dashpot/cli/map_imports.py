@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..codeflow.import_picture import draw_imports
 from ..codeflow.imports import read_import_map
-from ..codeflow.layers import closed_to, first_opened
+from ..codeflow.layers import Boxed, closed_to, first_opened
 from ..codeflow.model import CodeMapError
 from .map_picture import drawn_size, refuse_unprintable
 
@@ -40,7 +40,11 @@ def draw_import_map(
         opened = closed_to(selected, opened)
     width, height = size or drawn_size()
     picture = draw_imports(
-        found, opened, selected, width=width, height=height, tests=tests
+        found,
+        Boxed.put(found, opened, tests=tests),
+        selected,
+        width=width,
+        height=height,
     )
     lines = picture.lines()
     refuse_unprintable(lines, sys.stdout.encoding, sys.stdout.errors)

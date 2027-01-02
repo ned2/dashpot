@@ -44,8 +44,8 @@ class CodeMapView(Vertical):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        action_binding("map.show-file-imports", "show_file_imports", "Its imports"),
-        action_binding("map.show-all-imports", "show_all_imports", "All imports"),
+        action_binding("map.show-file-imports", "show_file_imports", "File"),
+        action_binding("map.show-all-imports", "show_all_imports", "Map"),
     ]
 
     def __init__(
@@ -95,6 +95,10 @@ class CodeMapView(Vertical):
         if self._reader is None:
             self._reader = self._open_reader(path)
         return self._reader
+
+    def on_mount(self) -> None:
+        """Learn of each time that the terminal is gone back to."""
+        self.watch(self.app, "app_focus", self._hand_on_keys, init=False)
 
     async def on_unmount(self) -> None:
         """Stop what reads, off the event loop as a server can take a second."""
@@ -211,6 +215,21 @@ class CodeMapView(Vertical):
         before.display = False
         after.make_sure_it_is_told()
         self.refresh_bindings()
+
+    def _hand_on_keys(self, has_app_focus: bool) -> None:
+        """Have the step that is shown take the keys that Textual gave to another.
+
+        While another terminal has the focus no widget has it, and then Textual gives
+        it back to the one that had it. A place that was sent meanwhile can have
+        another step in the place of that one. This runs before any key is handled.
+        """
+        focused = self.screen.focused
+        if not has_app_focus or focused is None:
+            return
+        steps = (one for one in focused.ancestors if isinstance(one, MapStep))
+        its_step = next(steps, None)
+        if its_step is not None and its_step in self.children and not its_step.display:
+            self.screen.set_focus(self.step.keys)
 
     def on_map_step_left(self, message: MapStep.Left) -> None:
         """Go back to the step before, as it was left."""

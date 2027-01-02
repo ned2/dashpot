@@ -24,6 +24,7 @@ from ..codeflow.model import CodeMapError
 from ..codeflow.passage import Passage, read_passage
 from ..codeflow.reader import LinkReader
 from ..core.errors import failure_text, one_line
+from .map_colors import colors_of
 
 # The most characters that are coloured, which takes longer than reading them.
 MAX_COLOURED = 100_000
@@ -32,7 +33,6 @@ USE = "→"
 MAYBE = "?"
 # How long, in seconds, the code before is left there while other is read.
 _PATIENCE = 0.3
-_NUMBER = Style(dim=True)
 _USE = Style(bold=True)
 # The fewest cells a line of code is wrapped to.
 _NARROWEST = 8
@@ -132,10 +132,11 @@ class CodeLines(ScrollView, can_focus=False):
         """One row: its number and mark where a line starts, then its code."""
         index = self.scroll_offset.y + y
         passage, segments = self._passage, list[Segment]()
+        colors = colors_of(self)
         if passage is not None and index < len(self._rows):
             row = self._rows[index]
             number = passage.shown[row.line]
-            before, style = " " * self._gutter, _NUMBER
+            before, style = " " * self._gutter, colors.inks.muted
             if row.start == 0:
                 mark = " "
                 if number in passage.uses:
@@ -144,7 +145,13 @@ class CodeLines(ScrollView, can_focus=False):
                     mark, style = MAYBE, _USE
                 before = f"{mark}{number:>{self._gutter - 2}} "
             code = Strip(self._lines[row.line].render(self.app.console))
-            segments = [Segment(before, style), *code.crop(row.start, row.end)]
+            segments = [
+                Segment(before, style),
+                *(
+                    Segment(text, colors.code(look) if look else None)
+                    for text, look, _ in code.crop(row.start, row.end)
+                ),
+            ]
         strip = Strip(segments).crop_extend(0, self.size.width, self.rich_style)
         return strip.apply_style(self.rich_style)
 
@@ -274,7 +281,11 @@ class CodePane(Vertical):
 
 
 def coloured(lines: Sequence[str], highlighter: str) -> Sequence[Text]:
-    """Lines in the colours of their syntax, or plain where that is not to be had."""
+    """Lines in the colours of their syntax, or plain where that is not to be had.
+
+    They name a terminal's own colours, which are made those of the theme as they are
+    drawn, since that can change while the code is there.
+    """
     if highlighter and sum(map(len, lines)) <= MAX_COLOURED:
         text = Syntax("", highlighter, theme="ansi_dark").highlight("\n".join(lines))
         found = text.split("\n", allow_blank=True)[: len(lines)]

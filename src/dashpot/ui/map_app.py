@@ -16,6 +16,7 @@ from textual.app import App, ComposeResult
 from textual.binding import BindingType
 from textual.message import Message
 from textual.widgets import Footer
+from textual.widgets._footer import FooterKey
 from textual.worker import get_current_worker
 
 from ..codeflow.canvas import shown
@@ -51,6 +52,25 @@ _PROBLEM_TIME = 10
 
 # For an app that is given no way to open a place.
 _NO_EDITOR = refusing_opener("this map opens no editor")
+
+
+class MapFooter(Footer):
+    """The keys of what is shown, with the way out at the right.
+
+    A narrow terminal cuts off the last of the others, and never that one.
+    """
+
+    DEFAULT_CSS = """
+    MapFooter FooterKey.-quit { dock: right; margin: 0; padding-left: 1; }
+    """
+
+    @override
+    def compose(self) -> ComposeResult:
+        """The keys in the order of what has them, but for the one that quits."""
+        for one in super().compose():
+            if isinstance(one, FooterKey) and one.action == "quit":
+                one.add_class("-quit")
+            yield one
 
 
 class MapApp(App[None]):
@@ -98,7 +118,7 @@ class MapApp(App[None]):
     def compose(self) -> ComposeResult:
         """The map over its keys."""
         yield self._map
-        yield Footer()
+        yield MapFooter(compact=True)
 
     async def on_mount(self) -> None:
         """Give the map the keys, say what was wrong, and listen for places."""

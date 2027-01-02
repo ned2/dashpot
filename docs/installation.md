@@ -378,6 +378,7 @@ after an edit.
 | `map.mark-all-levels` | `a` | [The map of the imports](#move-over-the-imports) | Mark what the selected one leads to and what leads to it, or only its own imports |
 | `map.only-marked` | `f` | The map of the imports | Show only what is marked, or everything |
 | `map.show-tests` | `t` | The map of the imports | Show or hide the tests |
+| `map.search` | `/` | The map of the imports | Search for a file or directory |
 | `map.list-imports` | `c` | The map of the imports | List what the selected one imports and what imports it, or hide that |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
@@ -1260,6 +1261,7 @@ you go into a function.
 | `Up`, `Down` | Select the nearest box of the next row, and past the last, read what is said under the map |
 | `Enter` | Open a directory, or go into a file: a list of what it defines |
 | `Backspace` | Close the directory around the selected box, or go back to the map before. After `i` or `m` that leaves the directories alone that were open from the start |
+| `/` | [Search](#search-the-imports) for a file or directory by any part of its path |
 | `Space` | Open the selected directory, or close the one around the selected box |
 | `a` | Mark all that the selected box leads to, and all that leads to it, or again only its own imports |
 | `f` | Show only what is marked, or everything |
@@ -1267,7 +1269,8 @@ you go into a function.
 | `c` | List what the selected box imports and what imports it, by file, or hide that list |
 | `PageDown`, `PageUp` | Scroll that list, or where it is hidden the map |
 | `r` | Read the imports again after an edit. What is opened and selected stays so where it still exists |
-| `v` | [Open the selected file in your editor](#open-a-place-in-your-editor) |
+| `Tab` | With the list shown, go to it, to [select an import](#see-where-an-import-is) |
+| `v` | [Open the selected file in your editor](#open-a-place-in-your-editor), or the line of the import selected in the list |
 | `q` | Quit |
 
 Everything that the map leaves out or is unsure of is said without that list: under
@@ -1284,6 +1287,40 @@ The list of a file has its functions, classes and values in the order of the fil
 each class's own under it, and says what it leaves out. `Enter` goes into
 [the map of the selected one](#move-over-the-map). In both, `i` goes the other way:
 to the file among the imports.
+
+The colours are those of your Dashpot theme, made darker or lighter where a word could
+not be read in them. They say nothing that the words and marks do not.
+
+### Search the imports
+
+`/` asks for part of a path, in any case, such as `view`, `ui/` or `.py`. What has it is
+selected as you type, and every directory around it is opened. `Up` and `Down` go
+through all that match, which are counted at the bottom. A file or directory with that
+very name comes first, then those whose name starts with it. `Enter` stays at what
+you found, and `Escape` goes back to what was opened and selected before.
+
+It looks at the paths of files and directories, not at the names of functions: go into a
+file for those. A test that is left out of the map, or an imported file that is not drawn,
+cannot be selected, but if its path matches the line at the bottom says so. `t` shows
+the tests. If Git gave a warning while it listed the files, such as of a directory it could
+not look in, a search that finds nothing says so.
+
+### See where an import is
+
+The list that `c` shows names the line of each import's statement, in the file that has
+it: `at app.py:3, 41` is two statements. `Tab` goes to the list, where `Up` and `Down`
+select an import, marked `▸`, and a click does too. `v` then opens its first line
+in your editor, and `Enter` goes into the file at the other end of it. `Escape` or
+`Backspace` goes back to the map.
+
+Lines are read as you select a box, from the files as they are then. After an edit, select
+it again to have them anew. If files changed since
+the imports were read, an import that is gone is `on no line that was found`; `r` reads
+the imports again. An import that Python may not find, as where it is only found if the
+program is run from a certain directory, is `only supposed`, and the bottom line says
+on what supposition.
+
+### When the imports are read
 
 The imports are read once, when the map of them is first shown, and again only when you
 press `r`. `--goto` [works from here too](#move-an-open-map-from-your-editor), and

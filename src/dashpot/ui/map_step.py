@@ -95,6 +95,15 @@ class MapStep(Vertical):
     def say(self, remark: str, *, is_failure: bool = False) -> None:
         """Say something until the next key, and why something failed in full."""
 
+    def give_keys_to(self, widget: Widget) -> None:
+        """Have one of this step's widgets take the keys, while this step is shown.
+
+        At once, as ``focus`` would do it later, and by then another step may have
+        taken this one's place, and would get no key.
+        """
+        if self.display:
+            self.screen.set_focus(widget)
+
     def come_back(self) -> None:
         """Be shown again after another step was."""
 

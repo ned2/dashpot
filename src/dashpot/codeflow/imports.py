@@ -3,15 +3,15 @@
 from __future__ import annotations
 
 import shutil
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from collections.abc import Set as AbstractSet
 from pathlib import Path
 
 from .checkout import source_files
 from .git import checkout_git, project_checkouts
-from .import_map import ImportMap, Imports
+from .import_map import FileImport, ImportMap, Imports
 from .language import Language
-from .languages import LANGUAGES
+from .languages import LANGUAGES, language_of
 from .model import CodeMapError
 from .places import search_path, shown_path
 from .programs import find_program
@@ -31,8 +31,11 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
     tests: set[Path] = set()
     notes: list[str] = []
     doubts: dict[Path, tuple[str, ...]] = {}
+    supposed: dict[FileImport, str] = {}
+    is_partial = False
     for language in LANGUAGES:
         listed = source_files(root, language, timeout)
+        is_partial |= bool(listed.warnings)
         notes += (f"git said while listing the files: {one}" for one in listed.warnings)
         # A file that cannot be opened is on the map all the same, as others import it.
         named = listed.files | listed.unread
@@ -47,6 +50,7 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             unlisted |= found.unlisted
             notes += found.notes
             doubts |= found.doubts
+            supposed |= found.supposed
         unread |= listed.unread
         tests |= language.tests(root, named)
     if not files:
@@ -62,9 +66,32 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             frozenset(unlisted - unread),
             tuple(notes),
             doubts,
+            is_partial,
+            supposed,
         ),
         frozenset(tests),
     )
+
+
+def read_import_lines(
+    root: Path,
+    found: ImportMap,
+    file_imports: Collection[FileImport],
+    is_wanted: Callable[[], bool] = lambda: True,
+) -> dict[FileImport, tuple[int, ...]]:
+    """The lines that the statements of some imports of a map start on, as files now are.
+
+    An import has none where no statement is found for it, and is left out where its
+    file cannot be read or nobody wants the rest any more.
+    """
+    lines: dict[FileImport, tuple[int, ...]] = {}
+    by_language: dict[Language, list[FileImport]] = {}
+    for one in file_imports:
+        by_language.setdefault(language_of(one.importer), []).append(one)
+    for language, its in by_language.items():
+        files = [one for one in found.imports.files if one.suffix in language.suffixes]
+        lines |= language.import_lines(root, files, found.tests, its, is_wanted)
+    return lines
 
 
 def _reader(

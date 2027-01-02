@@ -8,7 +8,7 @@ or was left out is always drawn, whatever the space.
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from itertools import groupby
@@ -19,8 +19,8 @@ from rich.cells import cell_len
 
 from ..core.text import counted
 from .canvas import shown, wrapped
-from .import_map import Files, ImportMap
-from .layers import box_imports, box_of, layers, loops, reached, reversed_imports
+from .import_map import ImportMap
+from .layers import Boxed, layers, loops, reached
 
 BoxRole = Literal[
     "note",
@@ -107,17 +107,17 @@ class ImportPicture:
 
 def draw_imports(
     found: ImportMap,
-    opened: Collection[Path],
+    boxed: Boxed,
     selected: Path | None = None,
     *,
     width: int,
     height: int,
-    tests: bool = False,
     deep: bool = False,
     only: bool = False,
 ) -> ImportPicture:
     """Draw the layers, with lines from the selected box to all it imports and is imported by.
 
+    ``boxed`` is the files of the same map in the boxes to draw.
     ``deep`` marks all that the selected box leads to and from in turn, by file,
     since a box between two others need not join them. ``only`` leaves out every
     box that is not marked, and says how many.
@@ -127,8 +127,8 @@ def draw_imports(
     is under 20 cells.
     """
     width = max(width, 20)
-    plan = _Plan.of(found, opened, selected, tests=tests, deep=deep, only=only)
-    notes = list(_notes(found, tests=tests))
+    plan = _Plan.of(found, boxed, selected, deep=deep, only=only)
+    notes = list(_notes(found, tests=boxed.tests))
     if plan.left_out and selected is not None:
         link = "way along imports" if deep else "import"
         others = counted(plan.left_out, "other")
@@ -183,28 +183,25 @@ class _Plan:
     def of(
         cls,
         found: ImportMap,
-        opened: Collection[Path],
+        boxed: Boxed,
         selected: Path | None,
         *,
-        tests: bool,
         deep: bool,
         only: bool,
     ) -> _Plan:
-        """Put the files in boxes, and the boxes in layers."""
-        files = found.shown(tests=tests)
-        imports = box_imports(files, opened)
-        sizes = Counter(box_of(one, opened) for one in files)
-        unread = {box_of(one, opened) for one in found.imports.unread if one in files}
+        """Put the boxes in layers."""
+        files, imports = boxed.files, boxed.imports
+        unread = {boxed.of[one] for one in found.imports.unread if one in files}
         imported = {one for others in imports.values() for one in others}
         linked = {
             one: others for one, others in imports.items() if others or one in imported
         }
-        roles = _roles(files, opened, selected, deep=deep)
+        roles = _roles(boxed, selected, deep=deep)
         aside = {one for one, role in roles.items() if only and role == "aside"}
         labels: dict[Path, str] = {}
         for one, others in imports.items():
             name = shown(one.name)
-            label = name if one in files else f"{name}/ {sizes[one]}"
+            label = name if one in files else f"{name}/ {len(boxed.held[one])}"
             label += f" {_UNREAD}" if one in unread else ""
             is_start = others and one not in imported
             labels[one] = label + (f" {_START}" if is_start else "")
@@ -245,18 +242,14 @@ def _blocks(
     return found + [(_by_place(one), True) for one in looped if len(one) > 1]
 
 
-def _roles(
-    files: Files, opened: Collection[Path], selected: Path | None, *, deep: bool
-) -> dict[Path, BoxRole]:
-    boxes = {one: box_of(one, opened) for one in files}
-    if selected not in boxes.values():
-        return dict.fromkeys(boxes.values(), "box")
-    own = [one for one, box in boxes.items() if box == selected]
-    after = {boxes[one] for one in reached(files, own, deep=deep)}
-    back = reversed_imports(files)
-    before = {boxes[one] for one in reached(back, own, deep=deep)}
+def _roles(boxed: Boxed, selected: Path | None, *, deep: bool) -> dict[Path, BoxRole]:
+    own = boxed.held.get(selected) if selected is not None else None
+    if own is None:
+        return dict.fromkeys(boxed.held, "box")
+    after = {boxed.of[one] for one in reached(boxed.files, own, deep=deep)}
+    before = {boxed.of[one] for one in reached(boxed.importers, own, deep=deep)}
     found: dict[Path, BoxRole] = {}
-    for box in dict.fromkeys(boxes.values()):
+    for box in boxed.held:
         if box == selected:
             found[box] = "selected"
         elif box in after:

@@ -1341,7 +1341,14 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
     ("arguments", "said"),
     [
         (["src/app.py:8"], "the map opens in a terminal; without one, add --print"),
-        (["src/app.py"], "the map opens in a terminal; without one, add --print"),
+        (
+            ["src/app.py"],
+            "the map opens in a terminal; without one, add a line, as FILE:LINE, and "
+            "--print, --draw or --json",
+        ),
+        (["src/app.py:x"], "x is not a line number; give it as FILE:LINE"),
+        (["src/app.py:8:2x", "--print"], "src/app.py:8:2x names no line"),
+        (["src/gone.py:x", "--print"], "src/gone.py:x names no line"),
         *(
             (["src/app.py", way], "src/app.py names no line; give it as FILE:LINE")
             for way in ("--print", "--json", "--draw", "--goto")

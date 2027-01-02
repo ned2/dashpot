@@ -9,11 +9,11 @@ about places in the text, and never the syntax tree they came from
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .import_map import Imports
+from .import_map import FileImport, Imports
 from .model import Symbol
 
 # A name's place: its 1-based line and 0-based character offset.
@@ -271,6 +271,22 @@ class Language(ABC):
         """What each of some files of a checkout imports.
 
         ``command`` starts the import reader, with ``search_path`` for its ``PATH``.
+        """
+
+    @abstractmethod
+    def import_lines(
+        self,
+        root: Path,
+        files: Collection[Path],
+        tests: frozenset[Path],
+        file_imports: Collection[FileImport],
+        is_wanted: Callable[[], bool],
+    ) -> Mapping[FileImport, tuple[int, ...]]:
+        """The lines that the statements of some imports start on, as the files now are.
+
+        ``files`` are all the files that ``imports`` was asked about, and ``file_imports``
+        some that it found. One without a statement to be found has no lines, and one
+        of a file that cannot be read is left out. It ends early once not wanted.
         """
 
     def owner_of(

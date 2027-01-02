@@ -34,10 +34,10 @@ class FileFunctionsView(MapStep):
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("up", "move(-1)", "Move", show=False),
         Binding("down", "move(1)", "Move", show=False),
-        action_binding("map.go-in", "go_in", "Go in"),
-        action_binding("map.go-back", "go_back", "Back"),
-        action_binding("map.read-again", "read_again", "Read again"),
-        action_binding("map.open-in-editor", "open_in_editor", "Editor"),
+        action_binding("map.go-in", "go_in", "In"),
+        action_binding("map.go-back", "go_back", "Out"),
+        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
+        action_binding("map.read-again", "read_again", "Read"),
     ]
 
     @dataclass

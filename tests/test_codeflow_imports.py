@@ -7,13 +7,16 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from dashpot.cli import main
-from dashpot.codeflow.import_map import ImportMap
-from dashpot.codeflow.imports import read_import_map
+from dashpot.codeflow import imports
+from dashpot.codeflow.import_map import FileImport, ImportMap
+from dashpot.codeflow.imports import read_import_lines, read_import_map
 from dashpot.codeflow.model import CodeMapError
 from dashpot.codeflow.python import imports as python_imports
 from dashpot.codeflow.python.tests_setting import configured_path, configured_tests
@@ -1230,3 +1233,162 @@ def test_test_settings_that_cannot_be_read_say_nothing(
     checkout: Checkout, files: dict[str, str | bytes]
 ) -> None:
     assert configured_path(checkout(files)) == ()
+
+
+# --- The line of each import -----------------------------------------------------
+
+
+def lines(root: Path, found: ImportMap) -> dict[tuple[str, str], tuple[int, ...]]:
+    """The lines of every import of a map."""
+    asked = [
+        FileImport(one, to) for one, held in found.imports.files.items() for to in held
+    ]
+    told = read_import_lines(root, found, asked)
+    return {
+        (one.importer.as_posix(), one.imported.as_posix()): at
+        for one, at in told.items()
+    }
+
+
+def test_each_import_has_the_lines_of_its_statements(checkout: Checkout) -> None:
+    root = checkout(
+        {
+            "src/app/__init__.py": "",
+            "src/app/core.py": (
+                "from typing import TYPE_CHECKING\n"
+                "from . import util, other\n"
+                "from .util import (\n    one,\n    two,\n)\n"
+                "if TYPE_CHECKING:\n    from app.deep import leaf\n"
+                "def go():\n    import app.util\n"
+            ),
+            "src/app/util.py": "from app import VERSION\n",
+            "src/app/other.py": "",
+            "src/app/deep/__init__.py": "",
+            "src/app/deep/leaf.py": "from ..util import one; from .. import other\n",
+        }
+    )
+    found = read(root)
+
+    told = lines(root, found)
+
+    core = "src/app/core.py"
+    assert told[core, "src/app/util.py"] == (2, 3, 10)
+    assert told[core, "src/app/other.py"] == (2,)
+    assert told[core, "src/app/deep/leaf.py"] == (8,)
+    assert told["src/app/util.py", "src/app/__init__.py"] == (1,)
+    leaf = "src/app/deep/leaf.py"
+    assert told[leaf, "src/app/util.py"] == told[leaf, "src/app/other.py"] == (1,)
+    assert all(told.values())
+
+
+def test_lines_of_files_of_one_name_are_each_files_own(checkout: Checkout) -> None:
+    root = checkout(
+        {
+            "a/run.py": "import helpers\n",
+            "a/helpers.py": "",
+            "b/run.py": "\nimport helpers\n",
+            "b/helpers.py": "",
+        }
+    )
+
+    assert lines(root, read(root)) == {
+        ("a/run.py", "a/helpers.py"): (1,),
+        ("b/run.py", "b/helpers.py"): (2,),
+    }
+
+
+def test_lines_are_those_of_the_files_as_they_are_now(checkout: Checkout) -> None:
+    root = checkout(
+        {"a.py": "import c\n", "b.py": "import c\n", "c.py": "", "d.py": "import c\n"}
+    )
+    found = read(root)
+    (root / "a.py").write_text("import os\n\nimport c\n")
+    (root / "b.py").write_text("")
+    (root / "d.py").write_text("import c as\n")
+
+    told = lines(root, found)
+
+    # One that is gone has no line, and that of a broken file is not known.
+    assert told == {("a.py", "c.py"): (3,), ("b.py", "c.py"): ()}
+
+    (root / "d.py").unlink()
+    assert ("d.py", "c.py") not in lines(root, found)
+    asked = [FileImport(Path("a.py"), Path("c.py"))]
+    assert read_import_lines(root, found, asked, lambda: False) == {}
+
+
+def test_an_import_that_python_may_not_find_is_told_as_supposed(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "libs/one/pyproject.toml": "",
+            "libs/one/x.py": "",
+            "libs/one/one/__init__.py": "",
+            "libs/one/one/x.py": "",
+            "libs/two/tests/t.py": "import one.x\n",
+        }
+    )
+
+    found = read(root)
+
+    (only,) = found.imports.supposed.items()
+    assert only[0] == FileImport(Path("libs/two/tests/t.py"), Path("libs/one/x.py"))
+    assert only[1].startswith(
+        "Python finds it only if it is run from a directory above"
+    )
+    assert lines(root, found) == {("libs/two/tests/t.py", "libs/one/x.py"): (1,)}
+
+
+def test_the_line_of_a_librarys_import_is_not_given_to_a_file_of_its_name(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "app/main.py": (
+                "import types\nimport json\nimport click\n"
+                "from lib import types as t\nfrom lib import json as j\n"
+                "from fakes import click as c\n"
+            ),
+            "lib/types.py": "",
+            "lib/json.py": "",
+            "fakes/click.py": "",
+        }
+    )
+
+    assert lines(root, read(root)) == {
+        ("app/main.py", "lib/types.py"): (4,),
+        ("app/main.py", "lib/json.py"): (5,),
+        ("app/main.py", "fakes/click.py"): (6,),
+    }
+
+
+def test_a_package_that_only_an_installation_leads_to_has_its_lines(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "libs/one/pyproject.toml": "",
+            "libs/one/src/one/__init__.py": "",
+            "libs/one/src/one/x.py": "",
+            "libs/two/main.py": "import os\nimport one.x\nfrom one import x\n",
+        }
+    )
+
+    assert lines(root, read(root)) == {
+        ("libs/two/main.py", "libs/one/src/one/x.py"): (2, 3)
+    }
+
+
+def test_a_directory_git_cannot_look_in_leaves_the_map_in_part(
+    checkout: Checkout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout({"a.py": ""})
+    assert not read(root).imports.is_partial
+    listed = imports.source_files
+
+    def warned(*given: Any) -> Any:
+        return replace(listed(*given), warnings=("could not open directory",))
+
+    monkeypatch.setattr(imports, "source_files", warned)
+    assert read(root).imports.is_partial

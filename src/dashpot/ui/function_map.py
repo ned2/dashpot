@@ -187,14 +187,15 @@ class FunctionMapView(MapStep):
         Binding("down", "move('down')", "Move", show=False),
         Binding("left", "move('left')", "Move", show=False),
         Binding("right", "move('right')", "Move", show=False),
-        action_binding("map.go-in", "go_in", "Go in"),
-        action_binding("map.go-back", "go_back", "Back"),
-        action_binding("map.read-again", "read_again", "Read again"),
-        action_binding("map.open-group", "open_group", "Open"),
+        # The most used first, as a narrow terminal cuts off the last.
+        action_binding("map.go-in", "go_in", "In"),
+        action_binding("map.go-back", "go_back", "Out"),
         action_binding("map.filter", "filter", "Filter"),
-        action_binding("map.change-order", "change_order", "Order"),
         action_binding("map.show-code", "show_code", "Code"),
-        action_binding("map.open-in-editor", "open_in_editor", "Editor"),
+        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
+        action_binding("map.open-group", "open_group", "Open"),
+        action_binding("map.change-order", "change_order", "Order"),
+        action_binding("map.read-again", "read_again", "Read"),
         Binding("pagedown", "scroll_code(1)", "Scroll code", show=False),
         Binding("pageup", "scroll_code(-1)", "Scroll code", show=False),
         Binding("escape", "clear_filter", "Clear filter", show=False),
@@ -928,8 +929,11 @@ class FunctionMapView(MapStep):
 
     def action_filter(self) -> None:
         """Ask for what names or paths must hold."""
+        if not self.display:
+            # The key was on its way here as another step took the place of this one.
+            return
         self.add_class("-filtering")
-        self._filter.focus()
+        self.give_keys_to(self._filter)
         self._say()
 
     def action_clear_filter(self) -> None:
@@ -967,7 +971,7 @@ class FunctionMapView(MapStep):
 
     def _leave_filter(self) -> None:
         """Go back to the map, with what was typed still looked for."""
-        self._view.focus()
+        self.give_keys_to(self._view)
         self._put_filter_away()
 
     def _set_filter_aside(self) -> None:

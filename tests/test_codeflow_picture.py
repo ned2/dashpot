@@ -12,10 +12,20 @@ from pathlib import Path
 from typing import get_args
 
 import pytest
+from rich._palettes import EIGHT_BIT_PALETTE
 from rich.cells import cell_len
+from rich.color import Color
+from rich.style import Style
 
 from dashpot.cli import main
-from dashpot.cli.map_picture import picture_lines, refuse_unprintable
+from dashpot.cli.map_picture import (
+    CLASS,
+    GROUP,
+    MUTED,
+    VALUE,
+    picture_lines,
+    refuse_unprintable,
+)
 from dashpot.codeflow.canvas import shortened, shown, wrapped
 from dashpot.codeflow.entries import NOT_SOUGHT, Entry
 from dashpot.codeflow.model import (
@@ -31,7 +41,7 @@ from dashpot.codeflow.model import (
     SymbolKind,
 )
 from dashpot.codeflow.picture import FOCUS, Node, Picture, draw
-from helpers import required
+from helpers import contrast, required
 
 
 def symbol(
@@ -845,7 +855,7 @@ def test_draw_colours_a_terminal_that_wants_it_and_fits_it(
 
     assert main(["map", place, "--draw"]) == 0
     coloured = capsys.readouterr().out
-    assert "\x1b[33mShop\x1b[0m" in coloured
+    assert "\x1b[38;5;131mShop\x1b[0m" in coloured
     assert "\x1b[1mfocus\x1b[0m" in coloured
     # There is no room for the whole path in 40 columns.
     assert "core/focus.py" not in coloured
@@ -898,3 +908,12 @@ def test_the_command_refuses_options_that_do_not_go_together(
     assert main(["map", place, *arguments]) == 2
 
     assert said in capsys.readouterr().err
+
+
+def test_the_colours_of_a_printed_picture_can_be_read_on_black_and_on_white() -> None:
+    # A command does not know what its terminal has behind the text.
+    for code in (MUTED, GROUP, CLASS, VALUE):
+        number = int(code.removeprefix("38;5;"))
+        ink = Style(color=Color.from_triplet(EIGHT_BIT_PALETTE[number]))
+        for ground in ("#000000", "#ffffff"):
+            assert contrast(ink + Style(bgcolor=ground)) >= 4.5, number

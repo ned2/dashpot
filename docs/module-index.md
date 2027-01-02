@@ -315,10 +315,13 @@ calls them. The `work` commands, which change the Work Store, are under
 | Import Map | [`codeflow/import_map.py`](../src/dashpot/codeflow/import_map.py) | The values of an Import Map: what each file imports, and which files are tests or could not be read. |
 | | [`codeflow/import_reader.py`](../src/dashpot/codeflow/import_reader.py) | Keeps one Import Map for all that show it while a map is open, and stops the read of it. |
 | | [`ui/import_map.py`](../src/dashpot/ui/import_map.py) | The map to move over: opening directories, what is marked or shown alone, and what it says under the picture. |
+| | [`codeflow/import_search.py`](../src/dashpot/codeflow/import_search.py) | Finds the files and directories of an Import Map by part of their path, and counts the matches it leaves out. |
+| | [`ui/import_list.py`](../src/dashpot/ui/import_list.py) | The list beside the map, in which a person selects one import. |
+| | [`ui/map_colors.py`](../src/dashpot/ui/map_colors.py) | The colours of every map and of the code, each made readable on its background in the theme that is on. |
 | | [`ui/layers_view.py`](../src/dashpot/ui/layers_view.py) | Paints the picture with its directories' names kept in view, and scrolls to the selected Box. |
 | Doubt | [`codeflow/import_details.py`](../src/dashpot/codeflow/import_details.py) | Says of one Box which files import which, and each Doubt about them. |
-| | [`codeflow/imports.py`](../src/dashpot/codeflow/imports.py) | Reads the Import Map of a checkout, each language's files by its own tool. |
-| Import Root | [`codeflow/python/imports.py`](../src/dashpot/codeflow/python/imports.py) | Guesses where Python's imports start, has ruff resolve them, and settles those it may have followed to the wrong file. |
+| | [`codeflow/imports.py`](../src/dashpot/codeflow/imports.py) | Reads the Import Map of a checkout, each language's files by its own tool, and the lines of the imports that are asked for. |
+| Import Root | [`codeflow/python/imports.py`](../src/dashpot/codeflow/python/imports.py) | Guesses where Python's imports start, has ruff resolve them, and settles those it may have followed to the wrong file. Finds the line of each import's statement. |
 | Box | [`codeflow/layers.py`](../src/dashpot/codeflow/layers.py) | Gathers files into Boxes by which directories are open, and puts the Boxes in layers, with loops in one. |
 | | [`codeflow/import_picture.py`](../src/dashpot/codeflow/import_picture.py) | Draws an Import Map as rows of text pieces and the place of each Box, without a terminal. |
 

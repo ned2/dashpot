@@ -7,36 +7,38 @@ it, and so is going back to what was shown before.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterator
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, override
 
-from rich.text import Text
-from textual import on
+from textual import events, on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Container, VerticalScroll
+from textual.containers import Container
 from textual.message import Message
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Input
 
-from ..codeflow.import_details import Line, details, doubts_of, files_in
-from ..codeflow.import_map import Files, ImportMap
+from ..codeflow.import_details import ImportLines, Row, details, doubts_of
+from ..codeflow.import_map import FileImport, Files, ImportMap
 from ..codeflow.import_picture import Box, ImportPicture, draw_imports
 from ..codeflow.import_reader import ImportReader
+from ..codeflow.import_search import ImportSearch, Matches
+from ..codeflow.imports import read_import_lines
 from ..codeflow.layers import (
+    Boxed,
     box_of,
     closed_to,
     first_opened,
     opened_to,
     opened_with,
     reached,
-    reversed_imports,
 )
 from ..core.text import counted
+from .import_list import ImportList
 from .key_actions import action_binding, effective_keys_of
-from .layers_view import STYLES, LayersView
+from .layers_view import LayersView
 from .map_step import MapStep, StepStatus, outcome, why
 
 # From this many columns the panel is beside the map, and has this many.
@@ -45,6 +47,45 @@ _PANEL_COLUMNS = 40
 # With fewer rows the panel under the map has all but two: the directories' names and
 # the selected box.
 _ROWS_TO_SHARE = 14
+
+
+@dataclass(frozen=True, slots=True)
+class _Before:
+    """What a search is begun from, and goes back to unless it is kept."""
+
+    opened: frozenset[Path]
+    selected: Path | None
+    only: bool
+    # The row of the picture that is at the top.
+    top: int
+
+
+@dataclass(frozen=True, slots=True)
+class _Search:
+    """A search while something is typed in it."""
+
+    before: _Before
+    finder: ImportSearch
+    # Whether Git warned of something, so that there can be files the map does not name.
+    is_partial: bool = False
+    text: str = ""
+    matches: Matches = field(default_factory=Matches)
+    # Which of the matches is selected.
+    at: int = 0
+
+
+class _SearchField(Input):
+    """Where part of a path is typed."""
+
+    async def on_key(self, event: events.Key) -> None:
+        """Keep what is typed by then as Enter comes, whichever key is right after it.
+
+        Textual handles the next key first, which would change what is looked for.
+        """
+        if event.key == "enter":
+            event.stop()
+            event.prevent_default()
+            await self.action_submit()
 
 
 class ImportMapView(MapStep):
@@ -63,6 +104,9 @@ class ImportMapView(MapStep):
         height: 1fr; border-top: solid $panel; padding: 0 1; display: none;
     }}
     ImportMapView.-listed #import-list {{ display: block; }}
+    ImportMapView > #import-search {{ display: none; }}
+    ImportMapView.-searching > #import-search {{ display: block; }}
+    ImportMapView.-searching > #import-status {{ height: 1; min-height: 1; }}
     ImportMapView.-listed.-short LayersView {{ height: 2; }}
     ImportMapView.-short #import-list {{ border-top: none; }}
     ImportMapView.-beside > #import-panes {{ layout: horizontal; }}
@@ -78,15 +122,18 @@ class ImportMapView(MapStep):
         Binding("down", "step(1)", "Move", show=False),
         Binding("left", "along(-1)", "Move", show=False),
         Binding("right", "along(1)", "Move", show=False),
-        action_binding("map.go-in", "go_in", "Go in"),
+        # The most used first, as a narrow terminal cuts off the last.
+        action_binding("map.go-in", "go_in", "In"),
         action_binding("map.go-back", "go_back", "Out"),
-        action_binding("map.open-group", "open_group", "Open"),
-        action_binding("map.mark-all-levels", "mark_all_levels", "All levels"),
-        action_binding("map.only-marked", "only_marked", "Only marked"),
-        action_binding("map.show-tests", "show_tests", "Tests"),
+        action_binding("map.search", "search", "Search"),
         action_binding("map.list-imports", "list_imports", "List"),
-        action_binding("map.read-again", "read_again", "Read again"),
-        action_binding("map.open-in-editor", "open_in_editor", "Editor"),
+        action_binding("map.open-in-editor", "open_in_editor", "Edit"),
+        action_binding("map.open-group", "open_group", "Open"),
+        action_binding("map.only-marked", "only_marked", "Only"),
+        action_binding("map.mark-all-levels", "mark_all_levels", "Deep"),
+        action_binding("map.show-tests", "show_tests", "Tests"),
+        action_binding("map.read-again", "read_again", "Read"),
+        Binding("escape", "drop_search", "Cancel"),
         Binding("pagedown", "scroll_page(1)", "Scroll", show=False),
         Binding("pageup", "scroll_page(-1)", "Scroll", show=False),
     ]
@@ -96,6 +143,14 @@ class ImportMapView(MapStep):
         """The imports, read on a thread, or why they could not be."""
 
         found: ImportMap | Exception
+
+    @dataclass
+    class LinesRead(Message):
+        """The lines of some imports, read on a thread, or why they could not be."""
+
+        number: int
+        file_imports: frozenset[FileImport]
+        lines: Mapping[FileImport, tuple[int, ...]] | Exception
 
     def __init__(
         self,
@@ -120,7 +175,16 @@ class ImportMapView(MapStep):
         self._deep = False
         self._only = False
         self._lists = False
-        self._kept: tuple[int, bool, tuple[Files, Files]] | None = None
+        # What is drawn, in its boxes, and the map that it is of.
+        self._kept: tuple[ImportMap, Boxed] | None = None
+        self._search: _Search | None = None
+        # The lines of the imports that were listed, as they were last read. An answer
+        # to anything but the last that was asked is late.
+        self._lines = ImportLines({})
+        self._lines_asked = 0
+        self._listed_box: Path | None = None
+        # Whether the keys were the list's as this was last left.
+        self._was_in_list = False
         # Why there is nothing to show, until it is read again.
         self._problem = ""
         # What to say of the last key, until the next.
@@ -128,8 +192,15 @@ class ImportMapView(MapStep):
         self._is_failure = False
         # Held, and not looked up, as an answer can come while this is removed.
         self._view = LayersView()
-        self._list = Static(markup=False)
-        self._panel = VerticalScroll(self._list, id="import-list", can_focus=False)
+        self._list = ImportList()
+        # It takes a row of the status, so that the map keeps its size.
+        self._field = _SearchField(
+            id="import-search",
+            placeholder="part of a file's path",
+            compact=True,
+            # What was typed before the focus came is not to be replaced.
+            select_on_focus=False,
+        )
         self._status = StepStatus(id="import-status", markup=False)
 
     @override
@@ -137,14 +208,15 @@ class ImportMapView(MapStep):
         """The layers, what the selected box imports, and what is going on."""
         with Container(id="import-panes"):
             yield self._view
-            yield self._panel
+            yield self._list
+        yield self._field
         yield self._status
 
     @property
     @override
     def keys(self) -> Widget:
-        """The layers."""
-        return self._view
+        """The layers, or the list where that had the keys as this was left."""
+        return self._list if self._was_in_list and self._lists else self._view
 
     @property
     @override
@@ -209,6 +281,10 @@ class ImportMapView(MapStep):
             self._arrived = self._opened
         elif self._selected is not None and not self._is_known(found, self._selected):
             self._remark = f"{self._selected.as_posix()} is no longer there"
+        self._lines = ImportLines({})
+        if self._search is not None:
+            self._look_for(self._search.text, self._search.at)
+            return
         self._show()
 
     @staticmethod
@@ -236,20 +312,18 @@ class ImportMapView(MapStep):
 
     @property
     def _files(self) -> Files:
-        return self._ways[0]
+        nothing: Files = dict[Path, frozenset[Path]]()
+        return nothing if self._found is None else self._boxed(self._found).files
 
-    @property
-    def _ways(self) -> tuple[Files, Files]:
-        """What each file shown imports, and what imports it."""
-        found = self._found
-        if found is None:
-            nothing: Files = dict[Path, frozenset[Path]]()
-            return nothing, nothing
-        # Each key asks for it several times.
-        if self._kept is None or self._kept[:2] != (id(found), self._tests):
-            files = found.shown(tests=self._tests)
-            self._kept = id(found), self._tests, (files, reversed_imports(files))
-        return self._kept[2]
+    def _boxed(self, found: ImportMap) -> Boxed:
+        """The files that are shown, in their boxes, which most keys change nothing of."""
+        of, boxed = self._kept or (None, None)
+        if boxed is None or of is not found or boxed.tests != self._tests:
+            boxed = Boxed.put(found, self._opened, tests=self._tests)
+        elif boxed.opened != self._opened:
+            boxed = boxed.with_opened(self._opened)
+        self._kept = found, boxed
+        return boxed
 
     def _lay_out(self) -> None:
         """Give the panel its place, and draw the layers once they have theirs."""
@@ -263,11 +337,10 @@ class ImportMapView(MapStep):
         room = self._view.room
         return draw_imports(
             found,
-            self._opened,
+            self._boxed(found),
             self._selected,
             width=room.width,
             height=room.height,
-            tests=self._tests,
             deep=self._deep,
             only=self._only,
         )
@@ -278,13 +351,13 @@ class ImportMapView(MapStep):
             # A drawing that waited for the layout can come after the removal.
             self._say()
             return
-        boxes = {box_of(one, self._opened) for one in self._files}
-        if self._selected not in boxes:
+        if self._selected not in self._boxed(found).held:
             self._selected, was, self._only = None, self._selected, False
             self._selected = _nearest(self._drawn(found).boxes, was, self._opened)
         picture = self._drawn(found)
         self._view.show(picture, self._selected)
         self._show_list(found, picture)
+        self._read_lines(found)
         self._say()
         # What is in view is known once it is laid out.
         self.call_after_refresh(self._say)
@@ -292,19 +365,58 @@ class ImportMapView(MapStep):
     def _show_list(self, found: ImportMap, picture: ImportPicture) -> None:
         if not self.has_class("-listed"):
             return
-        lines = (
-            details(
-                found,
-                self._opened,
-                self._selected,
-                order=[one.path for one in picture.boxes],
-                tests=self._tests,
-            )
-            if self._selected is not None
-            else []
+        rows: list[Row] = []
+        if self._selected is not None:
+            order = [one.path for one in picture.boxes]
+            boxed = self._boxed(found)
+            rows = details(found, boxed, self._selected, self._lines, order=order)
+        is_same, self._listed_box = (
+            self._listed_box == self._selected,
+            self._selected,
         )
-        self._list.update(_written(lines))
-        self._panel.scroll_home(animate=False)
+        self._list.show(rows, is_same=is_same)
+
+    def _read_lines(self, found: ImportMap) -> None:
+        """Read the lines of the imports that are listed, as their files now are."""
+        self._lines_asked += 1
+        number = self._lines_asked
+        file_imports = frozenset(
+            one.file_import for one in self._list.rows if one.file_import is not None
+        )
+        if not self.has_class("-listed") or not file_imports:
+            return
+
+        def is_wanted() -> bool:
+            return number == self._lines_asked
+
+        def work() -> None:
+            # Another key may have come before this thread did.
+            if is_wanted():
+                lines = outcome(
+                    lambda: read_import_lines(
+                        self._root, found, file_imports, is_wanted
+                    )
+                )
+                self.post_message(self.LinesRead(number, file_imports, lines))
+
+        self.run_worker(work, thread=True, exit_on_error=False)
+
+    def on_import_map_view_lines_read(self, message: LinesRead) -> None:
+        """Name the lines in the list, unless another is there by now."""
+        message.stop()
+        found = self._found
+        if message.number != self._lines_asked or found is None or not self.children:
+            return
+        lines: Mapping[FileImport, tuple[int, ...]] = dict[
+            FileImport, tuple[int, ...]
+        ]()
+        if isinstance(message.lines, Exception):
+            self.say(f"could not read the lines: {why(message.lines)}")
+        else:
+            lines = message.lines
+        self._lines = ImportLines(lines, message.file_imports)
+        self._show_list(found, self._view.picture)
+        self._say()
 
     @on(LayersView.Scrolled)
     def _look_again(self, message: LayersView.Scrolled) -> None:
@@ -328,18 +440,26 @@ class ImportMapView(MapStep):
             self._status.tell(self._said(), self._lacking())
 
     def _said(self) -> Iterator[str]:
+        if self._search is not None:
+            yield from self._said_of_search(self._search)
+            return
         if self.awaited:
             yield self.awaited
         if self._is_reading:
             yield "reading every import of the checkout…"
-        elif self._remark:
+        if self._remark:
             yield self._remark
-        selected, (files, importers) = self._selected, self._ways
-        if selected is None:
-            if self._found is not None:
-                yield "there is nothing to draw"
+        selected = self._selected
+        if self._found is None:
             return
-        own = files_in(files, self._opened, selected)
+        if selected is None:
+            yield "there is nothing to draw"
+            return
+        if (file_import := self._list.selected) is not None:
+            yield from self._said_of_import(file_import)
+            return
+        boxed = self._boxed(self._found)
+        files, importers, own = boxed.files, boxed.importers, boxed.held[selected]
         is_file = selected in files
         held = "" if is_file else f"/ ({counted(len(own), 'file')})"
         yield f"{selected.as_posix()}{held}"
@@ -350,17 +470,64 @@ class ImportMapView(MapStep):
         else:
             yield f"imports {counted(len(after), 'file')}, imported by {len(before)}"
 
+    def _said_of_import(self, file_import: FileImport) -> Iterator[str]:
+        """Which import is selected in the list."""
+        one = file_import.importer.as_posix()
+        to = file_import.imported.as_posix()
+        yield f"{one} imports {to}"
+
+    def _lacking_of_import(
+        self, found: ImportMap, file_import: FileImport
+    ) -> Iterator[str]:
+        """What to know of the import that is selected in the list."""
+        if lines := self._lines.of.get(file_import):
+            key = self._key("map.open-in-editor")
+            yield f"{key} opens line {lines[0]}"
+        if (supposed := found.imports.supposed.get(file_import)) is not None:
+            yield f"only supposed: {supposed}"
+        yield "Esc goes back to the map"
+
+    def _said_of_search(self, search: _Search) -> Iterator[str]:
+        """How many match, where the selected one is, and what was not looked in."""
+        found = search.matches
+        # These have the text and no box, so that the map alone would hide them.
+        elsewhere: list[str] = []
+        if found.tests:
+            elsewhere.append(f"{counted(found.tests, 'test')} left out of the map")
+        if found.undrawn:
+            elsewhere.append(f"{counted(found.undrawn, 'imported file')} not drawn")
+        if search.text and not found.paths and search.is_partial:
+            # Some directory may not have been looked in. It comes first, as a narrow
+            # pane cuts the rest.
+            yield "Git gave a warning: see the notes under the map"
+        if not search.text:
+            yield "type part of the path of a file or directory"
+        elif found.paths:
+            yield f"{search.at + 1} of {len(found.paths)}"
+            if elsewhere:
+                yield f"also match: {', '.join(elsewhere)}"
+            yield found.paths[search.at].as_posix()
+        elif elsewhere:
+            yield f"none on the map, but these match: {', '.join(elsewhere)}"
+        else:
+            yield "none has that in its path, of the files the Code Map reads"
+
     def _lacking(self) -> Iterator[str]:
         """What a person must know of the map that may not be in view."""
         found, selected = self._found, self._selected
-        if found is None:
+        if found is None or self._search is not None:
+            return
+        if (file_import := self._list.selected) is not None:
+            yield from self._lacking_of_import(found, file_import)
             return
         if self._only:
             yield f"only marked: {self._key('map.only-marked')} shows all"
         # What tells where to read more comes first, as a narrow pane cuts the rest.
         doubts: list[str] = []
         if selected is not None:
-            doubts = doubts_of(found, self._opened, selected, tests=self._tests)
+            doubts = doubts_of(found, self._boxed(found), selected)
+        if self._lists and any(one.file_import for one in self._list.rows):
+            yield "Tab selects an import"
         if doubts and self._lists:
             yield f"{len(doubts)} in doubt: PageDown reads on in the list"
         elif doubts:
@@ -402,7 +569,13 @@ class ImportMapView(MapStep):
                 self._select(boxes[at].path)
 
     def action_step(self, by: int) -> None:
-        """Select the nearest box of the next row that has any, or read on."""
+        """Select the nearest box of the next row that has any, or read on.
+
+        In a search it is the match before or after.
+        """
+        if self._search is not None:
+            self._look_for(self._search.text, self._search.at + by)
+            return
         self.say("")
         if by < 0 and self._view.return_to_selection():
             return
@@ -425,7 +598,7 @@ class ImportMapView(MapStep):
 
     def action_scroll_page(self, pages: int) -> None:
         """Read on in the panel, or without it in the layers, or back."""
-        pane = self._panel if self.has_class("-listed") else self._view
+        pane = self._list if self.has_class("-listed") else self._view
         rows = pages * max(pane.size.height - 2, 1)
         pane.scroll_relative(y=rows, animate=False, force=True)
 
@@ -439,6 +612,13 @@ class ImportMapView(MapStep):
                 self._read()
             return
         self.say("")
+        file_import = self._list.selected
+        if file_import is not None and selected is not None:
+            # The file at the other end, as the one at this end is selected.
+            one, to = file_import.importer, file_import.imported
+            own = self._boxed(found).held[selected]
+            selected = to if one in own else one
+        self._was_in_list = file_import is not None
         if selected is None:
             return
         if selected in self._files:
@@ -472,8 +652,15 @@ class ImportMapView(MapStep):
 
     @override
     def go_out(self) -> None:
-        """Close the directory around the selection, or else leave this map."""
+        """Close the directory around the selection, or else leave this map.
+
+        From the list it is only back to the map.
+        """
         self.say("")
+        if self._list.has_focus:
+            self.give_keys_to(self._view)
+            return
+        self._was_in_list = False
         if self._selected is not None:
             around = self._selected.parent
             is_own = self._is_first or around not in self._arrived
@@ -498,6 +685,7 @@ class ImportMapView(MapStep):
 
     def action_show_tests(self) -> None:
         """Show the tests, or leave them out."""
+        self.say("")
         found = self._found
         if found is None:
             return
@@ -507,12 +695,14 @@ class ImportMapView(MapStep):
             self.say("there are only tests here")
         else:
             self._tests = not self._tests
-            self.say("tests are shown" if self._tests else "tests are left out")
+            self._remark = "tests are shown" if self._tests else "tests are left out"
             self._show()
 
     def action_list_imports(self) -> None:
         """List what the selection imports and what imports it, or hide that."""
         self._lists = not self._lists
+        if self._list.has_focus:
+            self.give_keys_to(self._view)
         self.say("")
         self._lay_out()
 
@@ -523,17 +713,158 @@ class ImportMapView(MapStep):
             self._read()
 
     def action_open_in_editor(self) -> None:
-        """Ask for the selected file to be opened."""
+        """Ask for the selected file to be opened, or the line of a listed import."""
         self.say("")
-        selected = self._selected
+        selected, line = self._selected, 1
         if selected is None:
             return
+        if (file_import := self._list.selected) is not None:
+            selected = file_import.importer
+            lines = self._lines.of.get(file_import)
+            if not lines:
+                self.say("no line is known for this import")
+                return
+            line = lines[0]
         if selected not in self._files:
             self.say("a directory is in no one place: open it and choose a file")
             return
         # It is for the app to say whether it did open.
-        self.say(f"asked for {selected.as_posix()} in an editor")
-        self.post_message(self.OpenPlace(self._root, selected, 1))
+        place = selected.as_posix() + (f":{line}" if file_import is not None else "")
+        self.say(f"asked for {place} in an editor")
+        self.post_message(self.OpenPlace(self._root, selected, line))
+
+    @on(ImportList.Moved)
+    def _say_import(self, message: ImportList.Moved) -> None:
+        """Say which import is selected in the list."""
+        message.stop()
+        self.say("")
+
+    def on_descendant_blur(self) -> None:
+        """Say no more of an import once the list does not have the keys."""
+        self._say()
+
+    @on(ImportList.Left)
+    def _leave_list(self, message: ImportList.Left) -> None:
+        message.stop()
+        self.give_keys_to(self._view)
+
+    # --- Searching ----------------------------------------------------------
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Leave a search the keys that are typed in it, and Escape to what is around."""
+        if action == "drop_search":
+            return self._search is not None
+        if self._search is not None and action not in ("step", "scroll_page"):
+            return False
+        return super().check_action(action, parameters)
+
+    async def on_key(self, event: events.Key) -> None:
+        """Have what is typed right after the key of the search be typed in it.
+
+        The app looks up a key's action only once the key has come up to it, and the
+        keys after it are on their way to the map by then. They would act on it.
+        """
+        if self._search is None:
+            keys = effective_keys_of(self.app)
+            if self._found is not None and event.key == keys.key("map.search"):
+                event.stop()
+                self.action_search()
+            return
+        if event.is_printable and event.character is not None:
+            event.stop()
+            self._field.insert_text_at_cursor(event.character)
+        elif event.key == "enter":
+            event.stop()
+            await self._field.action_submit()
+        elif event.key == "backspace":
+            event.stop()
+            self._field.action_delete_left()
+
+    def action_search(self) -> None:
+        """Ask for part of a path, to select what has it."""
+        if not self.display:
+            # The key was on its way here as another step took the place of this one.
+            return
+        self.say("")
+        found = self._found
+        if found is None:
+            self.say("there is nothing to search before the imports are read")
+            return
+        before = _Before(
+            self._opened, self._selected, self._only, self._view.scroll_offset.y
+        )
+        finder = ImportSearch(found, tests=self._tests)
+        self._search = _Search(before, finder, found.imports.is_partial)
+        self.add_class("-searching")
+        self._field.value = ""
+        self.give_keys_to(self._field)
+        self.refresh_bindings()
+        self._say()
+
+    @on(Input.Changed, "#import-search")
+    def _search_as_typed(self, message: Input.Changed) -> None:
+        message.stop()
+        text = message.value.strip()
+        if self._search is not None and text != self._search.text:
+            self._look_for(text, 0)
+
+    def _look_for(self, text: str, at: int) -> None:
+        """Select one of what has a text in its path, or what was selected before."""
+        search, found = self._search, self._found
+        if search is None or found is None:
+            return
+        # Why the last read failed is said until the next key.
+        self._remark, self._is_failure = "", False
+        finder = search.finder
+        if self._kept is not None and self._kept[0] is not found:
+            finder = ImportSearch(found, tests=self._tests)
+        matches = finder.matches(text)
+        at = min(max(at, 0), max(len(matches.paths) - 1, 0))
+        is_partial = found.imports.is_partial
+        self._search = _Search(search.before, finder, is_partial, text, matches, at)
+        # Each opens what holds it and no more, whichever was looked at before.
+        self._opened = search.before.opened
+        self._selected, self._only = search.before.selected, search.before.only
+        if matches.paths:
+            chosen = matches.paths[at]
+            opening = opened_to if chosen in found.imports.files else closed_to
+            self._opened = opening(chosen, self._opened)
+            self._selected = chosen
+        self._show()
+
+    @on(Input.Submitted, "#import-search")
+    def _keep_found(self, message: Input.Submitted) -> None:
+        """Stay at what was found, and give the keys back to the map."""
+        message.stop()
+        self.give_keys_to(self._view)
+        self._end_search()
+
+    @on(Input.Blurred, "#import-search")
+    def _search_was_left(self, message: Input.Blurred) -> None:
+        """Keep what was found as another widget takes the keys, but not the app."""
+        message.stop()
+        if self.app.app_focus and not self._field.has_focus:
+            self._end_search()
+
+    def action_drop_search(self) -> None:
+        """Go back to what was opened and selected before the search."""
+        if (search := self._search) is None:
+            return
+        before = search.before
+        self._opened, self._selected = before.opened, before.selected
+        self._only = before.only
+        self.give_keys_to(self._view)
+        self._end_search()
+        self._show()
+        self._view.return_to(before.top)
+
+    def _end_search(self) -> None:
+        if self._search is not None:
+            self._search = None
+            self.remove_class("-searching")
+            self.refresh_bindings()
+            self._say()
 
 
 def _nearest(
@@ -549,14 +880,3 @@ def _nearest(
                 if near in one.parents:
                     return one
     return next(iter(paths), None)
-
-
-def _written(lines: list[Line]) -> Text:
-    """Lines of the panel, wrapped where they are long."""
-    text = Text()
-    for number, line in enumerate(lines):
-        if number:
-            text.append("\n")
-        for words, role in line:
-            text.append(words, STYLES[role])
-    return text
