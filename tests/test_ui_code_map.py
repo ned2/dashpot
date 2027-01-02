@@ -45,7 +45,7 @@ from dashpot.ui.map_app import MapApp
 from dashpot.ui.map_colors import colors_of
 from dashpot.ui.map_step import MapStep, StepStatus
 from dashpot.ui.picture_view import PictureView
-from helpers import contrast, required, settled, wait_until
+from helpers import contrast, required, reread, settled, wait_until
 
 WIDE = (120, 34)
 
@@ -559,6 +559,62 @@ async def test_no_key_is_lost_as_one_step_takes_the_place_of_another(
             assert shown.app.focused is imports.keys
         # Of all that were left, one at most is kept.
         await shown.until(lambda: len(shown.whole.query(MapStep)) <= 2)
+
+
+@pytest.mark.parametrize("keys", [(), ("slash", "l"), ("c", "tab")])
+@pytest.mark.asyncio
+async def test_what_an_editor_sent_has_the_keys_as_its_terminal_is_gone_back_to(
+    server: CodeServer, reads: Reads, keys: tuple[str, ...]
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press(*keys)
+        shown.app.post_message(events.AppBlur())
+        await shown.until(lambda: shown.app.focused is None)
+        shown.whole.go_to(Path("app.py"), 10)
+        await shown.at(FunctionMapView)
+        assert reread(lambda: shown.app.focused) is None
+        # No key can come between the two that is for the step before.
+        shown.app.post_message(events.AppFocus())
+        shown.app.post_message(events.Key("right", None))
+        await shown.until(lambda: shown.selected == "load")
+        assert shown.app.focused is shown.step.keys
+        await shown.press("backspace")
+        await shown.at(ImportMapView)
+        assert shown.app.focused is shown.step.keys
+
+
+@pytest.mark.asyncio
+async def test_a_function_read_while_another_terminal_has_the_focus_has_the_keys(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", opens_file=True) as shown:
+        await shown.at(FileFunctionsView)
+        shown.app.post_message(events.Key("enter", None))
+        await wait_until(lambda: bool(shown.step.awaited), 10)
+        shown.app.post_message(events.AppBlur())
+        await shown.at(FunctionMapView)
+        assert reread(lambda: shown.app.focused) is None
+        shown.app.post_message(events.AppFocus())
+        await shown.until(lambda: shown.app.focused is shown.step.keys)
+
+
+@pytest.mark.asyncio
+async def test_another_widget_that_had_the_keys_has_them_again_after_an_editor(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", host=Host) as shown:
+        await shown.at(ImportMapView)
+        field = shown.app.query_one("#beside", Input)
+        shown.app.post_message(events.AppBlur())
+        await shown.until(lambda: shown.app.focused is None)
+        shown.whole.go_to(Path("app.py"), 10)
+        await shown.at(FunctionMapView)
+        shown.app.post_message(events.AppFocus())
+        await shown.until(lambda: shown.app.focused is not None)
+        await shown.press("m")
+        assert shown.app.focused is field
+        assert field.value == "m"
 
 
 @pytest.mark.parametrize(
