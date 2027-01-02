@@ -114,21 +114,21 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     yield f"{focus.name}  {focus.place}"
     yield ""
     yield (
-        f"called by ({len(found.callers)})"
-        if found.callers
-        else f"{found.server} found no calls of it"
+        f"called by ({len(found.incoming)})"
+        if found.incoming
+        else f"{found.checked.server} found no calls of it"
     )
-    for call in found.callers:
+    for call in found.incoming:
         lines = ", ".join(str(line) for line in call.lines)
-        yield f"  {call.caller.name}  {call.caller.path.as_posix()}:{lines}"
+        yield f"  {call.source.name}  {call.source.path.as_posix()}:{lines}"
     yield ""
     yield (
-        f"calls ({len(found.callees)})"
-        if found.callees
-        else f"{found.server} found no calls from it to the rest of this checkout"
+        f"calls ({len(found.outgoing)})"
+        if found.outgoing
+        else f"{found.checked.server} found no calls from it to the rest of this checkout"
     )
-    for call in found.callees:
-        yield f"  {call.callee.name}  {call.callee.place}"
+    for call in found.outgoing:
+        yield f"  {call.target.name}  {call.target.place}"
     if (
         found.within
         or found.outside
@@ -151,7 +151,7 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     for warning in found.listing_warnings:
         yield f"git said while listing the files: {warning}"
     yield ""
-    yield f"Only calls were checked, and only those that {found.server} can tell."
+    yield f"Only calls were checked, and only those that {found.checked.server} can tell."
     if focus.kind == "property":
         yield "This is a property: what reads or sets it was not looked for."
     yield (

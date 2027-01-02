@@ -21,7 +21,7 @@ from ..core.urls import without_credentials
 from .language import Language, Place, Source
 from .languages import language_of
 from .lsp import LanguageServer, from_server, path_of, to_server
-from .model import Call, CodeMapError, FunctionMap, Symbol
+from .model import Checked, CodeMapError, FunctionMap, Link, Symbol
 from .programs import find_server
 from .protocol import CallHierarchyItem, Location, Position, Range
 
@@ -146,9 +146,9 @@ class _CallFinder:
         targets = self._targets(focus, source, items)
         return FunctionMap(
             focus=focus,
-            callers=self._callers(focus, used),
-            callees=self._callees(focus, source, targets),
-            server=self._server.name,
+            checked=Checked(self._server.name),
+            incoming=self._callers(focus, used),
+            outgoing=self._callees(focus, source, targets),
             outside=sum(target == () for target in targets.values()),
             within=self._within(focus, source, targets),
             unresolved=sum(target is None for target in targets.values())
@@ -158,7 +158,7 @@ class _CallFinder:
 
     def _callers(
         self, focus: Symbol, used: Mapping[Path, set[Place]]
-    ) -> tuple[Call, ...]:
+    ) -> tuple[Link, ...]:
         found: dict[Symbol, set[int]] = defaultdict(set)
         for file, places in used.items():
             source = self._source(file)
@@ -167,9 +167,10 @@ class _CallFinder:
             for place in places & source.called.keys():
                 found[source.called[place]].add(place[0])
         calls = [
-            Call(caller, focus, tuple(sorted(lines))) for caller, lines in found.items()
+            Link("calls", caller, focus, tuple(sorted(lines)))
+            for caller, lines in found.items()
         ]
-        return tuple(sorted(calls, key=lambda one: (one.caller.path, one.lines)))
+        return tuple(sorted(calls, key=lambda one: (one.source.path, one.lines)))
 
     def _targets(
         self, focus: Symbol, source: Source, items: Iterable[CallHierarchyItem]
@@ -207,14 +208,15 @@ class _CallFinder:
         focus: Symbol,
         source: Source,
         targets: Mapping[Place, tuple[Symbol, ...] | None],
-    ) -> tuple[Call, ...]:
+    ) -> tuple[Link, ...]:
         found: dict[Symbol, set[int]] = defaultdict(set)
         for place, symbols in targets.items():
             for target in symbols or ():
                 if not _is_within(target, focus, source, place):
                     found[target].add(place[0])
         return tuple(
-            Call(focus, target, tuple(sorted(lines))) for target, lines in found.items()
+            Link("calls", focus, target, tuple(sorted(lines)))
+            for target, lines in found.items()
         )
 
     def _within(

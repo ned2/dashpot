@@ -13,7 +13,7 @@ import pytest
 from dashpot.cli import main
 from dashpot.codeflow.calls import map_function
 from dashpot.codeflow.lsp import LanguageServer
-from dashpot.codeflow.model import Call, CodeMapError, FunctionMap
+from dashpot.codeflow.model import CodeMapError, FunctionMap, Link
 
 APP = '''\
 from functools import partial, reduce
@@ -97,14 +97,14 @@ def mapped(root: Path, name: str, line: int) -> FunctionMap:
 
 
 def callers(found: FunctionMap) -> list[tuple[str, str, tuple[int, ...]]]:
-    return [_end(call, call.caller.name, call.caller.path) for call in found.callers]
+    return [_end(call, call.source.name, call.source.path) for call in found.incoming]
 
 
 def callees(found: FunctionMap) -> list[tuple[str, str, tuple[int, ...]]]:
-    return [_end(call, call.callee.name, call.callee.path) for call in found.callees]
+    return [_end(call, call.target.name, call.target.path) for call in found.outgoing]
 
 
-def _end(call: Call, name: str, path: Path) -> tuple[str, str, tuple[int, ...]]:
+def _end(call: Link, name: str, path: Path) -> tuple[str, str, tuple[int, ...]]:
     return name, path.as_posix(), call.lines
 
 
@@ -119,7 +119,7 @@ def test_callers_are_found_in_every_file_and_a_mention_is_none(checkout: Path) -
         ("Child.size", "src/app.py", (20,)),
         ("test_helper", "tests/test_app.py", (5,)),
     ]
-    assert found.server == "ty"
+    assert found.checked.server == "ty"
 
 
 def test_what_cannot_be_named_as_a_callee_is_counted(checkout: Path) -> None:
