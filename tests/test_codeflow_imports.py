@@ -980,7 +980,12 @@ def test_a_ruff_of_any_worktree_is_never_run(
         f"the project's own ruff, {shown}, is not used to read imports; yours was"
     )
 
-    # Nor is it where there is no other.
+    # One that is not on ``PATH`` is told of too, where it is the checkout's.
+    monkeypatch.setenv("PATH", os.environ["PATH"].removeprefix(f"{own.parent}:"))
+    told = [note for note in read(root).imports.notes if "project's own" in note]
+    assert len(told) == (holder == root)
+
+    # Nor is it run where there is no other.
     alone = tmp_path / "alone"
     alone.mkdir()
     (alone / "git").symlink_to(shutil.which("git") or "")
@@ -1030,6 +1035,49 @@ def test_imports_are_drawn_for_an_untrusted_project_and_run_nothing_of_its(
     assert "the project's own ruff, .venv/bin/ruff, is not used" in told
     assert links(read(root)) == {"b.py": ["a.py"], "sub/c.py": ["a.py"]}
     assert not ran.exists()
+
+
+def test_a_passed_over_ruff_is_shown_on_one_line(
+    checkout: Checkout, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout({"a.py": ""})
+    planted(root / "t\x1b[1m\n" / "ruff", root / "ran")
+    monkeypatch.setenv("PATH", f"{root}/t\x1b[1m\n", prepend=":")
+
+    assert "ruff, t\\x1b[1m\\n/ruff, is not" in read(root).imports.notes[0]
+    assert not (root / "ran").exists()
+
+
+def test_a_persons_ruff_that_the_project_links_to_is_not_said_to_be_passed_over(
+    checkout: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = checkout({"a.py": ""})
+    shared = tmp_path / "shared"
+    (shared / "bin").mkdir(parents=True)
+    (shared / "bin/ruff").symlink_to(shutil.which("ruff") or "")
+    (root / ".venv").symlink_to(shared)
+    monkeypatch.setenv("PATH", f"{shared}/bin", prepend=":")
+
+    assert "project's own" not in " ".join(read(root).imports.notes)
+
+
+@pytest.mark.parametrize("named", ["../secret", "src/../../secret", "link", "a\\u0000"])
+def test_imports_start_nowhere_outside_the_checkout(
+    checkout: Checkout, tmp_path: Path, named: str
+) -> None:
+    settings = f'[tool.pytest.ini_options]\npythonpath = ["{named}", "lib"]\n'
+    root = checkout(
+        {"pyproject.toml": settings, "uses.py": "import x, y\n", "lib/y.py": ""}
+    )
+    (tmp_path / "secret").mkdir()
+    (tmp_path / "secret/x.py").touch()
+    (root / "link").symlink_to(tmp_path / "secret")
+
+    found = read(root)
+
+    assert configured_path(root) == (Path("lib"),)
+    assert links(found) == {"uses.py": ["lib/y.py"]}
+    assert found.imports.unlisted == set()
 
 
 def test_the_projects_test_settings_are_followed(checkout: Checkout) -> None:

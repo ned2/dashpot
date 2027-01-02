@@ -76,4 +76,7 @@ def _reader(
     why = f"the project's own {name}, {shown}, is not used to read imports"
     if found is None:
         raise CodeMapError(f"{why}, and no other is on PATH; {advice}")
+    if found.resolve() == own.resolve():
+        # The project's ``.venv`` is a link to where the person's programs are.
+        return (str(found), *arguments), []
     return (str(found), *arguments), [f"{why}; yours was"]

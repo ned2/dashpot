@@ -31,13 +31,14 @@ checkout has too many of them for a command line.
 
 **The ruff is always the person's own, and no Trust is asked for.** It is chosen as
 [ADR 0297](0297-trust-a-repository-before-running-its-own-programs.md) has any other
-program of the person's chosen. ruff 0.17.8 was traced here on a checkout with hostile
-settings, a `.venv` and programs of its own. It started no program and opened no
-connection. It read only Dashpot's settings, the person's own Git ignore files, and
-directories and Python files of the checkout. It gets a `PATH` without the
-checkout's places all the same, as the `ruff` a person has may be a script. A ruff of
-the project's own is passed over and named in the output, even in a trusted
-Repository.
+program of the person's chosen. ruff 0.17.8 was traced here on a checkout with
+hostile settings, a `.venv` and programs of its own. It started no program and
+opened no connection. It read only Dashpot's settings, the person's own Git ignore
+files, and directories and Python files of the checkout. What pytest's `pythonpath`
+names outside the checkout is left out for that reason, as ruff would look for files
+there. It gets a `PATH` without the checkout's places all the same, as the `ruff` a
+person has may be a script. A ruff of the project's own is passed over and named in
+the output, even in a trusted Repository.
 
 **Dashpot settles an import that may lead to the wrong file.** It reads the import
 statements of the file in question, and:

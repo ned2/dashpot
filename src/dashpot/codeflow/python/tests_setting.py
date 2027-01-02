@@ -55,9 +55,23 @@ def configured_tests(root: Path, files: Collection[Path]) -> frozenset[Path]:
 
 
 def configured_path(root: Path) -> tuple[Path, ...]:
-    """The directories of the checkout that ``pythonpath`` has imports start from."""
+    """The directories of the checkout that ``pythonpath`` has imports start from.
+
+    One outside it is left out, also where a link leads there, so that a project has
+    nothing looked at but itself.
+    """
     named = (Path(os.path.normpath(one)) for one in _paths(root, "pythonpath"))
-    return tuple(one for one in named if not one.is_absolute())
+    return tuple(one for one in named if _is_inside(root, one))
+
+
+def _is_inside(root: Path, directory: Path) -> bool:
+    if directory.is_absolute() or ".." in directory.parts:
+        return False
+    try:
+        return (root / directory).resolve().is_relative_to(root.resolve())
+    # A ``ValueError`` is a name that no path can have.
+    except (OSError, ValueError):
+        return False
 
 
 def _paths(root: Path, setting: str) -> list[str]:
