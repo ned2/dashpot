@@ -147,7 +147,8 @@ def _on_search(error: Mapping[str, Any]) -> bool:
 # word. The quantifier is possessive, so an unclosed quote costs one pass.
 _LITERAL = re.compile(r'"(?:\\.|[^"\\])*+"|\\\S', re.DOTALL)
 # ASCII, since GitHub ends a word at no other whitespace, such as a no-break space.
-_SORT_QUALIFIER = re.compile(r"(?:^|[\s()])sort:", re.IGNORECASE | re.ASCII)
+# Case-sensitive, since GitHub takes ``SORT:`` and ``Sort:`` as ordinary text.
+_SORT_QUALIFIER = re.compile(r"(?:^|[\s()])sort:", re.ASCII)
 
 
 def _mask_literals(query: str) -> str:
@@ -159,7 +160,7 @@ def _mask_literals(query: str) -> str:
 
 
 def explicit_sort(query: str) -> bool:
-    """Whether a ``sort:`` starts a word of the search outside quotes."""
+    """Whether a lowercase ``sort:`` starts a word of the search outside quotes."""
     return _SORT_QUALIFIER.search(_mask_literals(query)) is not None
 
 
