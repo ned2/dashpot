@@ -365,6 +365,7 @@ after an edit.
 | `runtime.show-events` | `Enter` | Runtime Stats | Show the events behind a figure |
 | `map.go-in` | `Enter` | [The map of a function](#move-over-the-map) | Go into the selected entry |
 | `map.go-back` | `Backspace` | The map of a function | Go back to the one before |
+| `map.read-again` | `r` | The map of a function | Read the map again, with what is opened in it |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -1017,11 +1018,12 @@ picture says what it is and where.
 | Key | What it does |
 | --- | --- |
 | Arrows | Select the next entry that way. On an entry at the outer edge, the arrow outwards opens what is past it, beside the map as it is |
-| `Enter` | Go into the selected entry: it becomes the Focus. On the Focus, read the map again |
+| `Enter` | Go into the selected entry: it becomes the Focus |
 | `Backspace` | Go back to the map before, with the same entry selected. While an entry is being read, stop waiting for it instead |
+| `r` | Read the map again after an edit. The selected entry, and those opened, stay so where they still exist |
 | `q` | Quit |
 
-`Enter`, `Backspace` and `q` can be [changed](#change-the-dashboards-keys). Groups do not open
+`Enter`, `Backspace`, `r` and `q` can be [changed](#change-the-dashboards-keys). Groups do not open
 here yet: `--print` lists what is in one.
 
 `›` or `‹` beside an entry says that it leads further. Up to 40 entries of a map
@@ -1039,8 +1041,7 @@ answer starts ty again.
 Files may change while the map is open. Anything read after a change is read from
 the files as they then are, with a new ty. A map already on the screen stays as it
 was until you ask, and no more of it opens: once a change has been noticed, the
-last line says `files changed since this was read`, and `Enter` on the Focus reads
-it again. A change is noticed when something is read, or when the file of the
+last line says `files changed since this was read`, and `r` reads it again. A change is noticed when something is read, or when the file of the
 selected entry is the one that changed.
 
 ### What is read

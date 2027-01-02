@@ -145,8 +145,17 @@ class LinkReader:
 
     def of(self, symbol: Symbol) -> FunctionMap:
         """The map of a symbol read before, wherever edits have since moved it."""
+        with self.together() as read:
+            return read(symbol)
+
+    @contextmanager
+    def together(self) -> Generator[Callable[[Symbol], FunctionMap]]:
+        """Read several maps that were asked for as one, as ``of`` reads each.
+
+        Any later read is asked for after all of them, and ends them all.
+        """
         with self._asking():
-            return self._read(lambda checkout: _current(checkout, symbol))
+            yield lambda symbol: self._read(lambda checkout: _current(checkout, symbol))
 
     def ahead_of(self, symbol: Symbol) -> FunctionMap:
         """The map of a symbol that nobody has asked for yet.

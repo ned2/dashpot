@@ -247,10 +247,10 @@ async def test_a_mark_says_an_entry_leads_on_only_once_that_is_known(
         assert shown.text.count(LEADS_ON) == 1
         assert [row.replace(LEADS_ON, "") for row in shown.rows] == before
         await shown.press("down")
-        assert "callees: ty found none in this checkout" in shown.status
+        assert "callees: ty found none here, types aside" in shown.status
         await shown.press("right")
         assert shown.status.startswith("nothing found past save")
-        assert "callees: ty found none in this checkout" in shown.status
+        assert "callees: ty found none here, types aside" in shown.status
 
 
 @pytest.mark.asyncio
@@ -348,7 +348,7 @@ async def test_a_value_says_what_was_looked_for_past_it(server: CodeServer) -> N
         await shown.read_ahead()
         await shown.press("left")
         assert shown.selected == "most"
-        assert "callers: ty found no calls or mentions" in shown.status
+        assert "callers: ty found no uses in the files read" in shown.status
 
 
 @pytest.mark.asyncio
@@ -456,7 +456,7 @@ async def test_an_edit_is_told_of_and_read_when_asked(server: CodeServer) -> Non
         assert "files changed" not in shown.status
         server.write("lib.py", "\n" + LIB)
         await shown.press("left", "right")
-        assert "files changed since this was read: Enter on the Focus" in shown.status
+        assert "files changed since this was read: r reads it again" in shown.status
         await shown.press("left", "enter")
         assert "files changed" not in shown.status
         assert "lib.py:2" in shown.text
@@ -481,6 +481,86 @@ async def test_an_edit_is_told_of_and_read_when_asked(server: CodeServer) -> Non
         assert "could not read start" in shown.status
         await shown.press("left")
         assert "files changed since" in shown.status
+
+
+@pytest.mark.asyncio
+async def test_reading_again_keeps_what_is_opened_and_selected(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "up", "right", "right")
+        assert (shown.focus, shown.selected) == ("main", "parse")
+        # Nothing changed, and nothing does.
+        before = shown.rows
+        await shown.press("r")
+        await shown.read_ahead()
+        assert shown.rows == before
+
+        # Every entry moves, and the innermost is replaced by another.
+        server.write("app.py", "\n\n" + APP)
+        server.write("lib.py", "\n" + LIB)
+        await shown.press("r")
+        assert (shown.focus, shown.selected) == ("main", "parse")
+        assert "files changed" not in shown.status
+        assert "lib.py:10" in shown.text
+        assert shown.view.picture is not None
+        assert [one.distance for one in shown.view.picture.nodes].count(3) == 1
+
+        # What is gone leaves the selection on what it hung from.
+        server.write("lib.py", LIB.replace("    parse()", "    save()"))
+        await shown.press("r")
+        assert shown.selected == "load"
+        assert "parse" not in shown.text
+        # It was open, and still is, onto what it uses now.
+        await shown.press("right")
+        assert shown.selected == "save"
+
+        server.write("app.py", "def main():\n    pass\n")
+        await shown.press("r")
+        assert (shown.focus, shown.selected) == ("main", "main")
+        assert "load" not in shown.text
+
+
+@pytest.mark.asyncio
+async def test_reading_again_keeps_a_group_selected(server: CodeServer) -> None:
+    server.write("app.py", "A = 1\n\n\ndef most():\n    return A\n")
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right")
+        assert "1 value used" in shown.selected
+        server.write("app.py", "\nA = 1\nB = 1\n\n\ndef most():\n    return A + B\n")
+        await shown.press("r")
+        assert "2 values used" in shown.selected
+
+
+@pytest.mark.asyncio
+async def test_reading_again_tries_what_could_not_be_read_past(
+    server: CodeServer,
+) -> None:
+    async with opened(server) as shown:
+        server.behave("die parse")
+        await shown.read()
+        await shown.read_ahead()
+        await shown.press("right")
+        assert "could not be read past" in shown.status
+        server.behave("")
+        await shown.press("r")
+        await shown.read_ahead()
+        assert shown.selected == "load"
+        assert "could not be read past" not in shown.status
+        assert LEADS_ON in shown.text
+
+
+@pytest.mark.asyncio
+async def test_the_first_map_is_read_again_where_it_failed(server: CodeServer) -> None:
+    async with opened(server) as shown:
+        server.behave("die start")
+        await shown.read()
+        assert "could not read app.py:10" in shown.status
+        server.behave("")
+        await shown.press("r")
+        assert shown.focus == "start"
 
 
 @pytest.mark.asyncio
@@ -521,7 +601,7 @@ async def test_a_fault_of_its_own_ends_neither_the_map_nor_the_app(
     async with opened(server) as shown:
         await shown.read()
         await shown.read_ahead()
-        monkeypatch.setattr(LinkReader, "of", fault)
+        monkeypatch.setattr(LinkReader, "together", fault)
         await shown.press("enter")
         assert "could not read start: KeyError: 'lost'" in shown.status
         monkeypatch.undo()

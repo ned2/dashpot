@@ -111,6 +111,7 @@ SHIPPED_KEYS = {
     "runtime.show-events": "enter",
     "map.go-in": "enter",
     "map.go-back": "backspace",
+    "map.read-again": "r",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
 # a removal dialog's tick boxes and buttons or a Function Map's entries.

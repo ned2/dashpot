@@ -249,8 +249,11 @@ def _drawn(asked: _Asked, paths: Paths) -> Picture:
     right = _side(asked, "outgoing", room, paths)
     _spaced(left, right, room, scrolls=asked.scrolls)
     # These take no room from the rest, or going on would move everything.
-    below += notes_further(found, "incoming", left.further(), paths)
-    below += notes_further(found, "outgoing", right.further(), paths)
+    further: list[tuple[Side, FunctionMap]] = [
+        *(("incoming", one) for one in left.further()),
+        *(("outgoing", one) for one in right.further()),
+    ]
+    below += notes_further(found, further, paths)
     under = _in_width(below, asked.width)
     name, place, tint = focus_text(found, paths)
     limit = max(_DECORATOR, cell_len(name), cell_len(place))

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import ClassVar, Literal, override
@@ -17,12 +17,20 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.containers import Vertical
+from textual.geometry import Size
 from textual.message import Message
 from textual.widgets import Static
 
 from ..codeflow.canvas import shortened, shown, wrapped
-from ..codeflow.entries import Side, leads_on, notes_below, notes_beside, titles
-from ..codeflow.model import FunctionMap, Symbol
+from ..codeflow.entries import (
+    Side,
+    leads_on,
+    notes_added,
+    notes_below,
+    notes_beside,
+    titles,
+)
+from ..codeflow.model import CodeMapError, FunctionMap, Symbol
 from ..codeflow.picture import FOCUS, Node, Picture, Way, draw
 from ..codeflow.reader import LinkReader, PutOffError
 from ..core.errors import DashpotError, failure_text, one_line
@@ -37,6 +45,8 @@ MAX_AHEAD = 40
 # After this many of those in a row went wrong, none is tried until something
 # that was asked for has been read.
 _SETBACKS = 3
+# How often a map is read again from the start as files change under it.
+_ATTEMPTS = 3
 # The rows under the picture, which are always there so that it keeps its size.
 _STATUS_ROWS = 2
 
@@ -60,12 +70,26 @@ class _Position:
     # What is past each entry, read ahead, or why it could not be.
     ahead: dict[str, FunctionMap | str] = field(default_factory=dict)
 
-    def take(self, found: FunctionMap, changes: int) -> None:
-        """Take in a new reading. What was gone on to from the last may be stale."""
-        if changes != self.changes or found != self.found:
-            self.beyond.clear()
-            self.ahead.clear()
-        self.found, self.changes = found, changes
+    def take(self, again: _Again) -> None:
+        """Take in a new reading, and try again what could not be read past."""
+        if again.changes != self.changes or again.found != self.found:
+            self.ahead = dict[str, FunctionMap | str](again.beyond)
+        self.ahead = {
+            key: one for key, one in self.ahead.items() if not isinstance(one, str)
+        }
+        self.found, self.changes = again.found, again.changes
+        self.beyond = dict(again.beyond)
+
+
+@dataclass(frozen=True, slots=True)
+class _Again:
+    """A map read anew, with all that was opened in it and is still there."""
+
+    found: FunctionMap
+    changes: int
+    beyond: dict[str, FunctionMap]
+    # The key that the Focus, and each opened entry, has now.
+    keys: dict[str, str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,10 +97,10 @@ class _Wish:
     """What was asked for: what to call it, and where its answer goes."""
 
     name: str
-    # Gone on to beyond this entry, or taken in by this position as it is read
-    # again, or else the Focus of a new position.
+    # Gone on to beyond this entry, or the map on the screen read again, or else
+    # the Focus of a new position.
     beyond: str | None = None
-    again: _Position | None = None
+    is_again: bool = False
 
 
 class FunctionMapView(Vertical):
@@ -100,6 +124,7 @@ class FunctionMapView(Vertical):
         Binding("right", "move('right')", "Move", show=False),
         action_binding("map.go-in", "go_in", "Go in"),
         action_binding("map.go-back", "go_back", "Back"),
+        action_binding("map.read-again", "read_again", "Read again"),
     ]
 
     @dataclass
@@ -108,7 +133,7 @@ class FunctionMapView(Vertical):
 
         number: int
         wish: _Wish
-        found: FunctionMap | Exception
+        found: FunctionMap | _Again | Exception
         changes: int
 
     @dataclass
@@ -165,7 +190,7 @@ class FunctionMapView(Vertical):
         name = f"{path.as_posix()}:{line}"
         self._ask(lambda: self._reader.at(path, line), _Wish(name))
 
-    def _ask(self, read: Callable[[], FunctionMap], wish: _Wish) -> None:
+    def _ask(self, read: Callable[[], FunctionMap | _Again], wish: _Wish) -> None:
         self._asked += 1
         number = self._asked
         self._wish = wish
@@ -200,10 +225,9 @@ class FunctionMapView(Vertical):
         self._setbacks = 0
         position = self._position
         keep = None
-        if wish.again is not None:
-            before = self._node()
-            wish.again.take(found, message.changes)
-            keep = self._find_again(wish.again, before)
+        if isinstance(found, _Again):
+            if position is not None:
+                keep = self._take_again(position, found)
         elif wish.beyond is None or position is None:
             self._leave()
             self._position = _Position(found, message.changes)
@@ -214,33 +238,33 @@ class FunctionMapView(Vertical):
             self._remark = f"{wish.name} was not opened"
         self._show(keep=keep)
 
-    def _find_again(
-        self, position: _Position, before: Node | None
-    ) -> tuple[str, int] | None:
-        """Keep the same entry selected in a new reading, where an edit moved it.
+    def _read_again(self, position: _Position) -> None:
+        """Read the map on the screen anew, with all that is opened in it."""
+        picture, room = self._view.picture, self._view.room
+        nodes = [picture.node(key) for key in position.beyond] if picture else []
+        opened = [one for one in nodes if one is not None]
+        focus = position.found.focus
+        self._ask(
+            lambda: _again(self._reader, focus, opened, room),
+            _Wish(focus.name, is_again=True),
+        )
+
+    def _take_again(self, position: _Position, again: _Again) -> tuple[str, int] | None:
+        """Keep the same entry selected in a new reading, or what it hangs from.
 
         Gives it with the row of the screen it was on.
         """
+        before, node = self._view.picture, self._node()
+        position.take(again)
         picture = self._drawn(position)
-        entry = before.entry if before else None
-        if before is None or entry is None or entry.symbol is None:
-            return None
-        if picture.node(before.key) is not None:
-            return None
-        was = entry.symbol
-        alike = [
-            (abs(other.name_line - was.name_line), node.key)
-            for node in picture.nodes
-            if node.side == before.side
-            and (other := node.entry.symbol if node.entry else None) is not None
-            and (other.path, other.name) == (was.path, was.name)
-        ]
-        if not alike:
-            return None
-        row = self._view.row_of(before.key)
-        # A file can define one name more than once.
-        _, position.selected = min(alike)
-        return None if row is None else (position.selected, row)
+        while before is not None and node is not None and node.entry is not None:
+            row = self._view.row_of(node.key)
+            if (same := _located(picture, node, again.keys)) is not None:
+                position.selected = same.key
+                return None if row is None else (same.key, row)
+            node = before.node(node.owner)
+        position.selected = FOCUS
+        return None
 
     def _go_beyond(self, position: _Position, key: str, found: FunctionMap) -> None:
         """Open an entry onto what is past it, and go there if it is still selected."""
@@ -379,13 +403,11 @@ class FunctionMapView(Vertical):
             elif isinstance(past := position.ahead[node.key], str):
                 yield f"could not be read past: {past}"
             elif not leads_on(past, node.side):
-                told = set(notes_below(position.found))
                 # What is missing first, where a narrow pane does not cut it.
                 beside = notes_beside(past, node.side)
                 if node.side == "outgoing":
                     beside.reverse()
-                notes = [*beside, *notes_below(past)]
-                said = "; ".join(one for one in notes if one not in told)
+                said = "; ".join([*beside, *notes_added(position.found, past)])
                 heading = titles(past)[node.side == "outgoing"].lower()
                 yield f"{heading}: {said}"
 
@@ -404,8 +426,8 @@ class FunctionMapView(Vertical):
         if found.listing_warnings:
             yield "git gave warnings"
         if self._is_stale(position):
-            key = effective_keys_of(self.app).fill("{map.go-in}")
-            yield f"files changed since this was read: {key} on the Focus reads it again"
+            key = effective_keys_of(self.app).fill("{map.read-again}")
+            yield f"files changed since this was read: {key} reads it again"
         yield from notes_below(found)
 
     def _is_stale(self, position: _Position) -> bool:
@@ -465,6 +487,14 @@ class FunctionMapView(Vertical):
             return None
         return symbol
 
+    def action_read_again(self) -> None:
+        """Read the map again, from wherever on it the selection is."""
+        self._forget_remark()
+        if self._position is not None:
+            self._read_again(self._position)
+        elif self._wish is None:
+            self._read_first()
+
     def action_go_in(self) -> None:
         """Make the selected entry the Focus, or read the Focus again."""
         self._forget_remark()
@@ -474,13 +504,11 @@ class FunctionMapView(Vertical):
             if self._wish is None:
                 self._read_first()
             return
-        focus = position.found.focus
         if node.entry is None:
-            wish = _Wish(focus.name, again=position)
-            self._ask(lambda: self._reader.of(focus), wish)
+            self._read_again(position)
             return
         symbol = self._symbol_past(node)
-        if symbol == focus:
+        if symbol == position.found.focus:
             # Reading it again would close all that was opened on the way here.
             self._select(FOCUS)
         elif symbol is not None:
@@ -495,7 +523,7 @@ class FunctionMapView(Vertical):
         """
         self._forget_remark()
         wish = self._wish
-        if wish is not None and wish.again is None and self._position is not None:
+        if wish is not None and not wish.is_again and self._position is not None:
             self._asked += 1
             self._reader.give_up()
             self._wish = None
@@ -511,8 +539,7 @@ class FunctionMapView(Vertical):
         row = position.row
         self._show(keep=None if row is None else (position.selected, row))
         # Its files may have changed since it was left.
-        focus = position.found.focus
-        self._ask(lambda: self._reader.of(focus), _Wish(focus.name, again=position))
+        self._read_again(position)
 
     def _leave(self) -> None:
         """Keep the position to go back to, with where its selection was."""
@@ -542,7 +569,61 @@ def _nearest_unread(picture: Picture, position: _Position) -> tuple[str, Symbol]
     return node.key, symbol
 
 
-def _outcome(read: Callable[[], FunctionMap]) -> FunctionMap | Exception:
+def _again(
+    reader: LinkReader, focus: Symbol, opened: Sequence[Node], room: Size
+) -> _Again:
+    """Read a map and all that was opened in it, every one of the same text."""
+    with reader.together() as read:
+        for _ in range(_ATTEMPTS):
+            found, changes = read(focus), reader.changes
+            beyond: dict[str, FunctionMap] = {}
+            keys = {FOCUS: FOCUS}
+            # Each was opened after what it hangs from.
+            for node in opened:
+                picture = draw(
+                    found,
+                    width=room.width,
+                    height=room.height,
+                    beyond=beyond,
+                    scrolls=True,
+                )
+                same = _located(picture, node, keys)
+                entry = same.entry if same else None
+                if same is None or entry is None or entry.is_repeat:
+                    continue
+                if entry.symbol is not None:
+                    beyond[same.key] = read(entry.symbol)
+                    keys[node.key] = same.key
+            if reader.changes == changes:
+                return _Again(found, changes, beyond, keys)
+    raise CodeMapError("files of the checkout changed while they were read")
+
+
+def _located(picture: Picture, node: Node, keys: Mapping[str, str]) -> Node | None:
+    """An entry in a later picture of its map, where an edit may have moved it.
+
+    ``keys`` has the key that what it hangs from has now.
+    """
+    owner, entry = keys.get(node.owner), node.entry
+    near = [
+        one for one in picture.nodes if one.side == node.side and one.owner == owner
+    ]
+    if entry is None or entry.symbol is None:
+        # The key of a group ends in what it is a group of.
+        own = node.key.rpartition(">")[2]
+        return next((one for one in near if one.key.rpartition(">")[2] == own), None)
+    was = entry.symbol
+    alike = [
+        (abs(now.name_line - was.name_line), index)
+        for index, one in enumerate(near)
+        if (now := one.entry.symbol if one.entry else None) is not None
+        and (now.path, now.name) == (was.path, was.name)
+    ]
+    # A file can define one name more than once.
+    return near[min(alike)[1]] if alike else None
+
+
+def _outcome[T](read: Callable[[], T]) -> T | Exception:
     """What a read gives, or what went wrong, which is the map's to say."""
     try:
         return read()

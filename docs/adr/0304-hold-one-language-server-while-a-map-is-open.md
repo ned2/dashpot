@@ -27,7 +27,7 @@ to a limit, and give way to any key that needs an answer. An entry not read yet
 says so, and is never shown as leading nowhere.
 
 **A map on the screen is not replaced unasked.** It says that files changed, and is
-read again when a person asks, since a picture that moves by itself loses their
+read again when a person asks, with what they had opened and selected, since a picture that moves by itself loses their
 place.
 
 **The widget owns its reader.** `FunctionMapView` closes the reader when it is

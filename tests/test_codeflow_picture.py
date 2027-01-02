@@ -411,6 +411,37 @@ def test_what_an_entry_gone_on_from_could_not_tell_is_said() -> None:
     assert text.count("bad.py") == 1
 
 
+def test_what_several_entries_do_not_show_is_said_once_for_all_of_them() -> None:
+    one, two, out = symbol("one", line=3), symbol("two", line=9), symbol("out")
+    found = replace(
+        called_by(one, two),
+        outgoing=calling(out).outgoing,
+        checked=Checked("ty", ("unnamed",)),
+    )
+    plain = draw(found, width=200, height=40)
+    missing: dict[str, tuple[NotSought, ...]] = {
+        "one": ("unnamed", "overriding", "keywords"),
+        "two": ("unnamed", "overriding"),
+        "out": ("unnamed", "overriding", "keywords"),
+    }
+    beyond = {
+        named(plain, name).key: FunctionMap(
+            one, Checked("ty", missing[one.name], ("no such module",))
+        )
+        for name, one in (("one", one), ("two", two), ("out", out))
+    }
+
+    text = text_of(draw(found, width=200, height=40, beyond=beyond, scrolls=True))
+
+    assert "not shown of one (a.py:3), two (a.py:9), out (a.py:" in text
+    for said in (*NOT_SOUGHT.values(), "files not ending in", "no such module"):
+        assert text.count(said) == (said in text)
+    assert text.count(NOT_SOUGHT["overriding"]) == 1
+    # What goes for only some of them names only those.
+    (keywords,) = [row for row in text.split("\n") if NOT_SOUGHT["keywords"] in row]
+    assert "two" not in keywords
+
+
 def test_files_that_would_look_alike_have_their_whole_paths() -> None:
     top = symbol("top", "a.py")
     listed = entries(draw(called_by(symbol("one"), top), width=120, height=40))

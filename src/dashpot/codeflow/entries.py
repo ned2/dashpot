@@ -461,15 +461,18 @@ _NOT_USED = (
 )
 
 
-def notes_below(found: FunctionMap) -> Iterator[str]:
-    """What is said under the whole picture: what was not checked or read."""
+def _not_shown(found: FunctionMap) -> list[str]:
+    """Each kind of link that was not looked for, or is never listed."""
     suffixes = ", ".join(language_of(found.focus.path).suffixes)
-    said = [
+    return [
         *(NOT_SOUGHT[one] for one in found.checked.not_sought),
         *_NOT_USED,
         f"files not ending in {suffixes}",
     ]
-    yield f"not shown: {'; '.join(said)}"
+
+
+def _in_the_way(found: FunctionMap) -> Iterator[str]:
+    """What kept links from being found."""
     yield from _told(
         f"links may be missing, as {found.checked.server} says: ",
         [" ".join(one.split()) for one in found.checked.complaints],
@@ -481,21 +484,48 @@ def notes_below(found: FunctionMap) -> Iterator[str]:
     )
 
 
+def notes_below(found: FunctionMap) -> Iterator[str]:
+    """What is said under the whole picture: what was not checked or read."""
+    yield f"not shown: {'; '.join(_not_shown(found))}"
+    yield from _in_the_way(found)
+
+
+def notes_added(found: FunctionMap, past: FunctionMap) -> Iterator[str]:
+    """What is to be said of a map gone on to that is not said of the first."""
+    known = _not_shown(found)
+    if added := [one for one in _not_shown(past) if one not in known]:
+        yield f"not shown: {'; '.join(added)}"
+    told = set(_in_the_way(found))
+    yield from (one for one in _in_the_way(past) if one not in told)
+
+
 def notes_further(
-    found: FunctionMap, side: Side, further: Iterable[FunctionMap], paths: Paths
+    found: FunctionMap, further: Iterable[tuple[Side, FunctionMap]], paths: Paths
 ) -> Iterator[str]:
-    """What the maps gone on to from one could not tell, each under its name.
+    """What the maps gone on to from one could not tell, each thing said once.
 
     A column further out has no room under it, as others are beside it.
     """
-    told = set(notes_below(found))
-    for one in further:
-        notes = [*notes_beside(one, side), *notes_below(one)]
-        said = [note for note in notes if note not in told]
-        told.update(notes_below(one))
-        if said:
-            at = f"{paths.short(one.focus.path)}:{one.focus.name_line}"
-            yield f"{shown(one.focus.name)} ({at}): {'; '.join(said)}"
+    told = set(_in_the_way(found))
+    known = set(_not_shown(found))
+    # Each thing not shown, with every map it goes for.
+    lacking: dict[str, dict[str, None]] = defaultdict(dict)
+    # One function can be gone on to from several entries.
+    for side, one in dict.fromkeys(further):
+        at = f"{paths.short(one.focus.path)}:{one.focus.name_line}"
+        name = f"{shown(one.focus.name)} ({at})"
+        new = [note for note in _in_the_way(one) if note not in told]
+        told.update(new)
+        if said := [*notes_beside(one, side), *new]:
+            yield f"{name}: {'; '.join(said)}"
+        for note in _not_shown(one):
+            if note not in known:
+                lacking[note][name] = None
+    alike: dict[tuple[str, ...], list[str]] = defaultdict(list)
+    for note, names in lacking.items():
+        alike[tuple(names)].append(note)
+    for names, notes in alike.items():
+        yield f"not shown of {', '.join(names)}: {'; '.join(notes)}"
 
 
 def _told(before: str, said: Sequence[str]) -> Iterator[str]:
