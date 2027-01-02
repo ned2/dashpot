@@ -13,23 +13,10 @@ from textual.message import Message
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
-from ..codeflow.canvas import Role, Span, Tint
+from ..codeflow.canvas import Role, Span
 from ..codeflow.picture import Node, Picture
+from .map_colors import Inks, colors_of
 
-_STYLES: Mapping[Role, Style] = {
-    "title": Style(dim=True),
-    "place": Style(dim=True),
-    "note": Style(dim=True),
-    "line": Style(dim=True),
-    "focus": Style(bold=True),
-    "group": Style(color="cyan"),
-    "more": Style(color="cyan"),
-}
-_TINTS: Mapping[Tint, Style] = {
-    "class": Style(color="yellow"),
-    "value": Style(color="green"),
-    "module": Style(dim=True),
-}
 _SELECTED = Style(reverse=True, bold=True)
 # What is at either side of the selected name, where the picture always has a
 # blank. A terminal that shows no style shows these.
@@ -175,6 +162,7 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
         rows = self.picture.rows if self.picture else ()
         row = rows[top + y] if top + y < len(rows) else ()
         segments: list[Segment] = []
+        inks = colors_of(self).inks
         at = -_MARGIN
         for one in row:
             # A piece that belongs to no node has no key, as nothing selected has none.
@@ -188,7 +176,7 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
                 continue
             segments += [
                 Segment(" " * (one.column - at)),
-                Segment(one.text, _style(one)),
+                Segment(one.text, _style(one, inks)),
             ]
             at = one.end
         strip = Strip(segments).crop_extend(
@@ -198,6 +186,18 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
         return strip.apply_style(self.rich_style)
 
 
-def _style(span: Span) -> Style:
-    style = _STYLES.get(span.role, Style.null())
-    return style + _TINTS[span.tint] if span.tint else style
+def _style(span: Span, inks: Inks) -> Style:
+    styles: Mapping[Role, Style] = {
+        "title": inks.muted,
+        "place": inks.muted,
+        "note": inks.muted,
+        "line": inks.muted,
+        "focus": Style(bold=True),
+        "group": inks.both,
+        "more": inks.both,
+    }
+    style = styles.get(span.role, inks.plain)
+    if span.tint is None:
+        return style
+    tints = {"class": inks.attention, "value": inks.good, "module": inks.muted}
+    return style + tints[span.tint]

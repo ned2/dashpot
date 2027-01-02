@@ -2172,7 +2172,7 @@ def test_the_command_goes_to_an_editor_and_back(
     drive(
         [DASHPOT, "map", "app.py:10"],
         [
-            Step(("CALLERS", "[start]", "Editor"), "\x1b[D"),
+            Step(("CALLERS", "[start]", "Edit"), "\x1b[D"),
             Step(("[main]",), "v"),
             Step(("[save]",), "q"),
         ],

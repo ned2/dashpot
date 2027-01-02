@@ -12,6 +12,14 @@ type Files = Mapping[Path, AbstractSet[Path]]
 
 
 @dataclass(frozen=True, slots=True)
+class FileImport:
+    """That one file imports another, in however many statements."""
+
+    importer: Path
+    imported: Path
+
+
+@dataclass(frozen=True, slots=True)
 class Imports:
     """What some files import of each other, and what is not known of that.
 
@@ -29,6 +37,11 @@ class Imports:
     notes: tuple[str, ...] = ()
     # What is doubtful of one file, which ``notes`` says of all of them together.
     doubts: Mapping[Path, tuple[str, ...]] = field(default_factory=dict)
+    # Whether Git warned of something as it listed the files, such as a directory it
+    # could not look in, so that there can be more. ``notes`` says what it said.
+    is_partial: bool = False
+    # Why an import that is among ``files`` is only supposed to lead where it does.
+    supposed: Mapping[FileImport, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

@@ -14,17 +14,21 @@ from ..codeflow.picture import Picture, draw
 # The width and height a picture has where its output is no terminal.
 DRAWN_SIZE = (120, 40)
 
-# How a terminal shows each kind of text, as SGR parameters.
+# How a terminal shows each kind of text, as SGR parameters. Nothing tells whether
+# its background is light or dark, so each colour is one of the 256 that can be read
+# on black and on white alike. A terminal's own yellow, or its faint text, often
+# cannot be on one of them.
+MUTED, GROUP, CLASS, VALUE = (f"38;5;{one}" for one in (243, 98, 131, 29))
 _STYLES: Mapping[Role, str] = {
-    "title": "2",
-    "place": "2",
-    "note": "2",
-    "line": "2",
+    "title": MUTED,
+    "place": MUTED,
+    "note": MUTED,
+    "line": MUTED,
     "focus": "1",
-    "group": "36",
-    "more": "36",
+    "group": GROUP,
+    "more": GROUP,
 }
-_TINTS: Mapping[Tint, str] = {"class": "33", "value": "32", "module": "2"}
+_TINTS: Mapping[Tint, str] = {"class": CLASS, "value": VALUE, "module": MUTED}
 
 
 def drawn_lines(found: FunctionMap, size: tuple[int, int] | None) -> list[str]:

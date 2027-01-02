@@ -123,6 +123,7 @@ SHIPPED_KEYS = {
     "map.only-marked": "f",
     "map.show-tests": "t",
     "map.list-imports": "c",
+    "map.search": "slash",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
 # a removal dialog's tick boxes and buttons or what a map shows.
@@ -134,7 +135,8 @@ FIXED_BINDINGS = {
     *(("FunctionMapView", key) for key in ("down", "left", "right", "up")),
     *(("FunctionMapView", key) for key in ("escape", "pagedown", "pageup")),
     *(("ImportMapView", key) for key in ("down", "left", "right", "up")),
-    *(("ImportMapView", key) for key in ("pagedown", "pageup")),
+    *(("ImportMapView", key) for key in ("escape", "pagedown", "pageup")),
+    *(("ImportList", key) for key in ("down", "escape", "up")),
     *(("FileFunctionsView", key) for key in ("down", "up")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),

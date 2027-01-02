@@ -920,6 +920,13 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   keys can be changed under `[keys]`. This is experimental too. A `[keys]` setting that
   gives one of these keys to `app.quit` or to another key of the map now clashes, and
   is refused as any clash is.
+- Find any file or directory in the map of a checkout's imports: `/` searches by part of
+  a path, and `Up` and `Down` go through what matches. It says so where a match is a test
+  or another file that the map leaves out. The list that `c` shows now names the line of
+  each import: `Tab` goes to it, and `v` opens the selected import's line in your editor.
+  The maps, their code and `--draw` can be read in light and dark themes alike, and a
+  terminal of 80 columns shows every key. This is experimental too. `[keys]` has the new
+  `map.search`, which clashes with another key of that map set to `/`.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

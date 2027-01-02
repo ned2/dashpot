@@ -6,11 +6,13 @@ A box is a directory, or a file of a directory that was opened.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Self
 
-from .import_map import Files
+from .import_map import Files, ImportMap
 
 _TOP = Path()
 # As many boxes as can be taken in at once, where nobody has opened any.
@@ -25,13 +27,29 @@ def box_of(path: Path, opened: Collection[Path]) -> Path:
     return path
 
 
+def boxes_of(files: Iterable[Path], opened: Collection[Path]) -> dict[Path, Path]:
+    """The box of each of many files, looking only once at each directory."""
+    # The closed directory that each is in or is, or None where there is none.
+    closed: dict[Path, Path | None] = {_TOP: None}
+
+    def around(directory: Path) -> Path | None:
+        if directory not in closed:
+            is_open = directory in opened
+            closed[directory] = around(directory.parent) or (
+                None if is_open else directory
+            )
+        return closed[directory]
+
+    return {one: around(one.parent) or one for one in files}
+
+
 def opened_with(
     files: Iterable[Path], opened: AbstractSet[Path], directory: Path
 ) -> frozenset[Path]:
     """What is open once a directory is, going through any that hold only one more."""
     held = [one for one in files if directory in one.parents]
     found = opened | {directory}
-    while len(inner := {box_of(one, found) for one in held}) == 1:
+    while len(inner := {*boxes_of(held, found).values()}) == 1:
         (only,) = inner
         if only in held:
             break
@@ -43,7 +61,7 @@ def first_opened(files: Collection[Path]) -> frozenset[Path]:
     """What to open for a first look: what holds much of the code, while there is room."""
     opened: frozenset[Path] = frozenset()
     while True:
-        sizes = Counter(box_of(one, opened) for one in files)
+        sizes = Counter(boxes_of(files, opened).values())
         # A small one, opened because it fits, would stand out for no reason.
         closed = [
             one
@@ -52,7 +70,7 @@ def first_opened(files: Collection[Path]) -> frozenset[Path]:
         ]
         for one in sorted(closed, key=lambda one: (-sizes[one], one)):
             more = opened_with(files, opened, one)
-            if len({box_of(file, more) for file in files}) <= FIRST_BOXES:
+            if len({*boxes_of(files, more).values()}) <= FIRST_BOXES:
                 opened = more
                 break
         else:
@@ -92,15 +110,54 @@ def reversed_imports(files: Files) -> Files:
     return found
 
 
-def box_imports(files: Files, opened: Collection[Path]) -> dict[Path, set[Path]]:
-    """Which box imports which other."""
-    boxes = {one: box_of(one, opened) for one in files}
+def box_imports(files: Files, boxes: Mapping[Path, Path]) -> dict[Path, set[Path]]:
+    """Which box imports which other, by the box of each file."""
     found: dict[Path, set[Path]] = {one: set() for one in boxes.values()}
     for one, imported in files.items():
         found[boxes[one]].update(boxes[other] for other in imported)
     for box, others in found.items():
         others.discard(box)
     return found
+
+
+@dataclass(frozen=True, slots=True)
+class Boxed:
+    """The files of an Import Map that are shown, and the box that each is in.
+
+    Selecting another box changes none of it, and a checkout can have thousands of
+    files, so whoever draws a map for each key keeps it.
+    """
+
+    tests: bool
+    opened: frozenset[Path]
+    files: Files
+    # Which files import each.
+    importers: Files
+    # The box of each file, the files of each box, and which box imports which other.
+    of: Mapping[Path, Path]
+    held: Mapping[Path, list[Path]]
+    imports: Files
+
+    @classmethod
+    def put(cls, found: ImportMap, opened: Collection[Path], *, tests: bool) -> Self:
+        """Put the files of a map in boxes, the tests with them or not."""
+        files = found.shown(tests=tests)
+        return cls._put(tests, files, reversed_imports(files), frozenset(opened))
+
+    def with_opened(self, opened: frozenset[Path]) -> Self:
+        """The same files with other directories open."""
+        return self._put(self.tests, self.files, self.importers, opened)
+
+    @classmethod
+    def _put(
+        cls, tests: bool, files: Files, importers: Files, opened: frozenset[Path]
+    ) -> Self:
+        boxes = boxes_of(files, opened)
+        held: dict[Path, list[Path]] = defaultdict(list)
+        for one, box in boxes.items():
+            held[box].append(one)
+        imports = box_imports(files, boxes)
+        return cls(tests, opened, files, importers, boxes, dict(held), imports)
 
 
 def loops(imports: Files) -> dict[Path, frozenset[Path]]:

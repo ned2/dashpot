@@ -138,10 +138,17 @@ def map_code(
         )
         print_lines(lines)
         return 0
-    if not given:
-        require_terminal("--print, --draw or --json")
     assert place is not None
     name, line = split_place(place)
+    if line is None:
+        refuse_bad_line(place)
+    if not given:
+        ways_out = "--print, --draw or --json"
+        # None of them is for a whole file.
+        has_line = line is not None
+        require_terminal(
+            ways_out if has_line else f"a line, as FILE:LINE, and {ways_out}"
+        )
     if line is None and given:
         raise CodeMapError(f"{place} names no line; give it as FILE:LINE")
     file = file_named(name)
@@ -243,6 +250,23 @@ def split_place(place: str) -> tuple[str, int | None]:
     if len(number) > MAX_LINE_DIGITS:
         raise CodeMapError(f"no file has a line of {len(number)} digits")
     return name, int(number)
+
+
+def refuse_bad_line(place: str) -> None:
+    """Say that what follows a file's name is no line, unless a file has that name too."""
+    name, _, number = place.rpartition(":")
+    if not (name and number) or is_file(place) or not is_file(name):
+        return
+    raise CodeMapError(f"{number} is not a line number; give it as FILE:LINE")
+
+
+def is_file(name: str) -> bool:
+    """Whether a name is that of a file that can be looked at."""
+    try:
+        file_named(name)
+    except CodeMapError:
+        return False
+    return True
 
 
 def file_named(name: str) -> Path:

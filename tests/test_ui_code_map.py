@@ -11,16 +11,21 @@ from pathlib import Path
 from typing import Any, override
 
 import pytest
+from rich.color import Color
+from rich.style import Style
 from textual import events
+from textual._compositor import Compositor, ReflowResult
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
+from textual.geometry import Region, Size
 from textual.pilot import Pilot
+from textual.widget import Widget
 from textual.widgets import Input
 
 from code_server import CodeServer
 from dashpot.codeflow.canvas import Span
 from dashpot.codeflow.channel import send_place
-from dashpot.codeflow.import_map import Files, ImportMap, Imports
+from dashpot.codeflow.import_map import FileImport, Files, ImportMap, Imports
 from dashpot.codeflow.import_reader import ImportReader
 from dashpot.codeflow.languages import language_of
 from dashpot.codeflow.model import CodeMapError
@@ -30,14 +35,17 @@ from dashpot.codeflow.reader import LinkReader
 from dashpot.core.commands import CommandError, run_command
 from dashpot.ui import code_map
 from dashpot.ui.code_map import CodeMapView
+from dashpot.ui.code_pane import CodeLines
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.function_map import FunctionMapView
+from dashpot.ui.import_list import MARK, ImportList
 from dashpot.ui.import_map import ImportMapView
 from dashpot.ui.layers_view import LayersView
 from dashpot.ui.map_app import MapApp
+from dashpot.ui.map_colors import colors_of
 from dashpot.ui.map_step import MapStep, StepStatus
 from dashpot.ui.picture_view import PictureView
-from helpers import required, settled, wait_until
+from helpers import contrast, required, settled, wait_until
 
 WIDE = (120, 34)
 
@@ -134,6 +142,8 @@ class Shown:
     def rows(self) -> list[str]:
         """What is in view of the picture, as text."""
         view = self.step.keys
+        if isinstance(view, ImportList):
+            view = self.step.query_one(LayersView)
         assert isinstance(view, LayersView | PictureView)
         return [view.render_line(row).text.rstrip() for row in range(view.size.height)]
 
@@ -153,7 +163,8 @@ class Shown:
     @property
     def panel(self) -> str:
         assert isinstance(self.step, ImportMapView)
-        return str(self.step._list.render()) if self.step._panel.display else ""
+        listed = self.step._list
+        return "\n".join(one.text for one in listed.rows) if listed.display else ""
 
     @property
     def selected(self) -> str:
@@ -998,6 +1009,56 @@ async def test_nothing_is_read_before_it_is_first_shown(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(80, 24), (130, 34)])
+async def test_every_step_is_drawn_where_textual_does_not_tell_it_is_shown(
+    server: CodeServer,
+    reads: Reads,
+    monkeypatch: pytest.MonkeyPatch,
+    size: tuple[int, int],
+) -> None:
+    async def screens() -> list[list[str]]:
+        found: list[list[str]] = []
+
+        def look(shown: Shown) -> None:
+            strips = shown.app.screen._compositor.render_strips()
+            found.append([one.text for one in strips])
+
+        async with opened(server, reads, "app.py", size=size) as shown:
+            await shown.at(ImportMapView)
+            look(shown)
+            await shown.press("enter")
+            await shown.at(FileFunctionsView)
+            look(shown)
+            await shown.press("down", "enter")
+            await shown.at(FunctionMapView)
+            look(shown)
+            await shown.press("backspace", "backspace")
+            look(shown)
+        async with opened(server, reads, "app.py", 10, size=size) as shown:
+            await shown.at(FunctionMapView)
+            look(shown)
+        return found
+
+    expected = await screens()
+    # It tells neither that nor the size of what comes into view just as it rebuilds
+    # its layout after something has scrolled.
+    reflow = Compositor.reflow
+
+    def untold(layout: Compositor, parent: Widget, size: Size) -> ReflowResult:
+        found = reflow(layout, parent, size)
+        steps = {
+            one
+            for one in found.shown
+            if any(isinstance(around, MapStep) for around in one.ancestors_with_self)
+        }
+        return found._replace(shown=found.shown - steps)
+
+    monkeypatch.setattr(Compositor, "reflow", untold)
+
+    assert await screens() == expected
+
+
+@pytest.mark.asyncio
 async def test_no_server_starts_before_the_map_of_a_function_is_first_shown(
     server: CodeServer, reads: Reads
 ) -> None:
@@ -1162,3 +1223,465 @@ async def test_a_late_answer_does_not_replace_a_newer_list(
         shown.step.post_message(FileFunctionsView.Answered(1, older))
         await shown.rest()
         assert "main" not in shown.text
+
+
+# --- Search ----------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [WIDE, (80, 24)])
+async def test_a_search_selects_what_has_the_text_and_opens_what_holds_it(
+    server: CodeServer, reads: Reads, size: tuple[int, int]
+) -> None:
+    async with opened(server, reads, "app.py", size=size) as shown:
+        await shown.at(ImportMapView)
+        layers = shown.rows
+
+        await shown.press("slash")
+        assert "type part of the path" in shown.status
+        # The map keeps its size, and the keys that are typed are no keys of it.
+        assert len(shown.rows) == len(layers)
+        await shown.press("i", "n", "slash")
+        assert "1 of 2  ·  core/in/w.py" in shown.status
+        assert shown.selected == "w.py"
+        await shown.press("down")
+        assert "2 of 2  ·  core/in/z.py" in shown.status
+        assert shown.selected == "z.py"
+        await shown.press("down")
+        assert shown.selected == "z.py"
+        await shown.press("up")
+        assert shown.selected == "w.py"
+
+        await shown.press("enter")
+        assert shown.selected == "w.py"
+        assert shown.app.focused is shown.step.keys
+        assert shown.status.startswith("core/in/w.py  ·  imports 0 files")
+        assert shown.step.query_one("#import-search").size.height == 0
+        await shown.press("left")
+        assert shown.selected != "w.py"
+
+
+@pytest.mark.asyncio
+async def test_a_search_that_is_dropped_leaves_the_map_as_it_was(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "lib.py", size=(60, 14)) as shown:
+        await shown.at(ImportMapView)
+        await shown.press("f")
+        before = shown.rows
+        await shown.press("slash", "z")
+        assert shown.selected == "z.py"
+        # What no longer matches is not left selected.
+        await shown.press("q")
+        assert shown.selected == "lib.py"
+        assert "none has that in its path" in shown.status
+        await shown.press("backspace")
+        assert shown.selected == "z.py"
+        await shown.press("escape")
+        assert shown.rows == before
+        assert shown.app.focused is shown.step.keys
+        # Escape is for what is around the map again.
+        assert shown.step.check_action("drop_search", ()) is False
+
+
+@pytest.mark.asyncio
+async def test_a_search_says_what_matches_and_is_not_on_the_map(
+    server: CodeServer, reads: Reads
+) -> None:
+    imports = Imports(FILES, unlisted=frozenset({Path("made/app_pb.py")}))
+    reads.found = ImportMap(imports, tests=FOUND.tests)
+    async with opened(server, reads, "lib.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("slash", *"test_")
+        assert shown.status == (
+            "none on the map, but these match: 1 test left out of the map"
+        )
+        await shown.press(*["backspace"] * 5, *"app")
+        said = "also match: 1 test left out of the map, 1 imported file not drawn"
+        assert shown.status == f"1 of 1  ·  {said}  ·  app.py"
+        await shown.press("escape", "t", "slash", *"test_")
+        assert shown.status == "1 of 1  ·  tests/test_app.py"
+
+
+@pytest.mark.asyncio
+async def test_a_search_goes_on_in_what_is_read_meanwhile(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        reads.may_end.clear()
+        await shown.press("r", "slash", "n", "e", "w")
+        assert "none has that in its path" in shown.status
+        reads.found = ImportMap(Imports({**FILES, **files(core__new="")}))
+        reads.may_end.set()
+        await shown.until(lambda: "1 of 1" in shown.status)
+        assert shown.selected == "new.py"
+        # Going elsewhere keeps what was found.
+        shown.step.keys.focus()
+        await shown.until(lambda: shown.status.startswith("core/new.py"))
+
+
+@pytest.mark.asyncio
+async def test_a_read_that_fails_in_a_search_is_said_until_the_next_key(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        reads.may_end.clear()
+        await shown.press("r", "slash", "z")
+        reads.found = CodeMapError("it broke")
+        reads.may_end.set()
+        await shown.until(lambda: "it broke" in shown.status)
+        await shown.press("down")
+        assert shown.status == "1 of 1  ·  core/in/z.py"
+
+
+@pytest.mark.asyncio
+async def test_a_search_says_where_git_could_not_look_everywhere(
+    server: CodeServer, reads: Reads
+) -> None:
+    reads.found = ImportMap(Imports(FILES, is_partial=True))
+    async with opened(server, reads, "app.py", size=(80, 24)) as shown:
+        await shown.at(ImportMapView)
+        await shown.press("slash", *"hidden")
+        said = "Git gave a warning: see the notes under the map  ·  none has that"
+        assert shown.status.startswith(said)
+
+
+@pytest.mark.asyncio
+async def test_what_is_typed_right_behind_the_key_of_a_search_is_searched(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        typed = [("slash", "/"), ("q", "q"), ("backspace", "\x7f"), ("z", "z")]
+        for key, character in typed:
+            shown.app.post_message(events.Key(key, character))
+        await shown.until(lambda: "1 of 1" in shown.status)
+        assert shown.selected == "z.py"
+        await shown.press("escape")
+        # The focus comes between two keys.
+        shown.app.post_message(events.Key("slash", "/"))
+        shown.app.post_message(events.Key("i", "i"))
+        await shown.until(lambda: shown.app.focused is shown.step.query_one(Input))
+        await shown.press("n", "slash", "z")
+        assert shown.step.query_one(Input).value == "in/z"
+        await shown.press("escape")
+        for key, character in (("slash", "/"), ("w", "w"), ("enter", "\r")):
+            shown.app.post_message(events.Key(key, character))
+        await shown.until(lambda: shown.status.startswith("core/in/w.py"))
+        assert shown.app.focused is shown.step.keys
+
+
+@pytest.mark.asyncio
+async def test_the_list_selects_another_import_where_one_is_gone_and_is_left_by_c(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "core/y.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c", "tab")
+        listed = shown.step.query_one(ImportList)
+        y = Path("core/y.py")
+        assert listed.selected == FileImport(Path("core/x.py"), y)
+        reads.found = ImportMap(
+            Imports({**FILES, **files(core__x="", lib="core__y")}, unread=FOUND.tests)
+        )
+        await shown.press("r")
+        await shown.until(lambda: reads.count == 2 and "lib.py" in shown.panel)
+        assert listed.selected == FileImport(Path("lib.py"), y)
+        await shown.press("c")
+        assert shown.app.focused is shown.step.query_one(LayersView)
+        assert shown.panel == ""
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_searched_before_the_imports_are_read(
+    server: CodeServer, reads: Reads
+) -> None:
+    reads.may_end.clear()
+    async with opened(server, reads) as shown:
+        await shown.press("slash")
+        assert "nothing to search before the imports are read" in shown.status
+        reads.may_end.set()
+        await shown.at(ImportMapView)
+
+
+@pytest.mark.asyncio
+async def test_a_key_right_after_enter_does_not_change_what_was_found(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("slash", "x")
+        for key, character in (("enter", "\r"), ("c", "c")):
+            shown.app.post_message(events.Key(key, character))
+        await shown.until(lambda: shown.app.focused is shown.step.keys)
+        assert shown.selected == "x.py"
+
+
+# --- The list of imports ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_v_opens_the_line_of_a_listed_import(
+    server: CodeServer, reads: Reads
+) -> None:
+    places: list[tuple[Path, int]] = []
+
+    def app(whole: CodeMapView) -> MapApp:
+        return MapApp(
+            whole, open_place=lambda _, path, line, __: places.append((path, line))
+        )
+
+    server.write("app.py", "import os\n\nfrom core import (\n    x,\n)\nimport lib\n")
+    (server.root / "core").mkdir()
+    server.write("core/x.py", "import core.y\n")
+    async with opened(server, reads, "app.py", host=app) as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c")
+        await shown.until(lambda: "at app.py:3" in shown.panel)
+        assert "at app.py:6" in shown.panel
+        assert "Tab selects an import" in shown.status
+
+        await shown.press("tab")
+        listed = shown.step.query_one(ImportList)
+        assert shown.app.focused is listed
+        met = set()
+        for _ in range(4):
+            met.add(listed.selected)
+            await shown.press("down")
+        ours = FileImport(Path("app.py"), Path("lib.py"))
+        assert met == {ours, FileImport(Path("app.py"), Path("core/x.py"))}
+        while listed.selected != ours:
+            await shown.press("up")
+        marked = [
+            listed.render_line(row).text
+            for row in range(listed.size.height)
+            if MARK in listed.render_line(row).text
+        ]
+        assert marked == [one for one in marked if "lib.py" in one]
+        assert len(marked) == 1
+        assert "app.py imports lib.py" in shown.status
+        assert "v opens line 6" in shown.status
+        await shown.press("v")
+        await shown.until(lambda: places == [(Path("app.py"), 6)])
+
+        # Enter goes into the file at the other end, and back is to the list.
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        await shown.press("backspace")
+        assert shown.app.focused is listed
+        assert listed.selected == ours
+        # From the list it is back to the map, and from there on out.
+        await shown.press("backspace")
+        assert shown.app.focused is shown.step.query_one(LayersView)
+        assert listed.selected is None
+        assert shown.status.startswith("app.py  ·  imports 2 files")
+        await shown.press("tab", "escape")
+        assert shown.app.focused is shown.step.query_one(LayersView)
+
+
+@pytest.mark.asyncio
+async def test_an_import_with_no_known_line_opens_nothing(
+    server: CodeServer, reads: Reads
+) -> None:
+    supposed = FileImport(Path("core/x.py"), Path("core/y.py"))
+    reads.found = ImportMap(Imports(FILES, supposed={supposed: "if it is installed"}))
+    async with opened(server, reads, "core/y.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c")
+        # That file is on no disk.
+        await shown.until(lambda: "which cannot be read, only supposed" in shown.panel)
+        await shown.press("tab")
+        assert "only supposed: if it is installed" in shown.status
+        await shown.press("v")
+        assert "no line is known for this import" in shown.status
+
+
+@pytest.mark.asyncio
+async def test_a_click_selects_an_import_and_the_list_scrolls_to_it(
+    server: CodeServer, reads: Reads
+) -> None:
+    many = {f"m{n}": "lib" for n in range(8)}
+    reads.found = ImportMap(Imports(files(lib="", **many)))
+    async with opened(server, reads, "lib.py", size=(80, 30)) as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c")
+        listed = shown.step.query_one(ImportList)
+        rows = [listed.render_line(row).text for row in range(listed.size.height)]
+        at = next(row for row, one in enumerate(rows) if "m1.py" in one)
+        inside = listed.content_region.y - listed.region.y
+        # Above it is the title, which is no import.
+        title = next(row for row, one in enumerate(rows) if "imported by" in one)
+        await shown.pilot.click(ImportList, offset=(6, inside + title))
+        await shown.rest()
+        assert listed.selected == FileImport(Path("m0.py"), Path("lib.py"))
+        await shown.pilot.click(ImportList, offset=(6, inside + at))
+        await shown.rest()
+        assert listed.selected == FileImport(Path("m1.py"), Path("lib.py"))
+        for _ in range(8):
+            await shown.press("down")
+        assert listed.selected == FileImport(Path("m7.py"), Path("lib.py"))
+        in_view = [listed.render_line(row).text for row in range(listed.size.height)]
+        assert any(f"{MARK} " in one and "m7.py" in one for one in in_view)
+        # The selection of another box starts at the top, with nothing selected.
+        await shown.press("escape", "left")
+        assert listed.scroll_offset.y == 0
+
+
+@pytest.mark.asyncio
+async def test_why_no_line_could_be_read_is_said(
+    server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(*_: object) -> None:
+        raise CodeMapError("the disk is gone")
+
+    monkeypatch.setattr("dashpot.ui.import_map.read_import_lines", fail)
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c")
+        await shown.until(lambda: "could not read the lines" in shown.status)
+        assert "the disk is gone" in shown.status
+        assert "which cannot be read" in shown.panel
+
+
+# --- The keys at the foot, and the colours ---------------------------------------
+
+
+def foot(shown: Shown) -> str:
+    """The Footer as it is on the screen."""
+    row = shown.app.size.height - 1
+    return "".join(
+        segment.text for segment in shown.app.screen._compositor.render_strips()[row]
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_narrow_terminal_says_every_key_of_the_imports_and_the_way_out(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", size=(80, 24)) as shown:
+        await shown.at(ImportMapView)
+        await shown.until(lambda: "q Quit" in foot(shown))
+        said = ("In", "Out", "Search", "List", "Edit", "Open", "Only", "Deep")
+        places = [foot(shown).index(one) for one in (*said, "Tests", "Read", "q Quit")]
+        assert places == sorted(places)
+
+        await shown.press("slash")
+        await shown.until(lambda: "esc Cancel" in foot(shown))
+        assert "q Quit" not in foot(shown)
+        await shown.press("escape")
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        await shown.until(lambda: "q Quit" in foot(shown))
+        await shown.press("down", "enter")
+        await shown.at(FunctionMapView)
+        await shown.until(lambda: "q Quit" in foot(shown))
+        said = ("In", "Out", "Filter", "Code", "Edit", "Open", "Order", "Read")
+        places = [foot(shown).index(one) for one in (*said, "File", "Map", "q Quit")]
+        assert places == sorted(places)
+        await shown.pilot.resize_terminal(40, 24)
+        await shown.until(lambda: foot(shown).endswith("q Quit"))
+
+
+def inks(widget: Widget) -> list[tuple[str, Style]]:
+    return [
+        (segment.text.strip(), segment.style)
+        # What is inside its border, which is no text.
+        for strip in widget.render_lines(
+            Region(0, 0, *widget.outer_size).shrink(widget.styles.gutter)
+        )
+        for segment in strip
+        if segment.text.strip() and segment.style is not None
+    ]
+
+
+def assert_readable(widget: Widget, theme: str) -> None:
+    drawn = inks(widget)
+    assert drawn
+    for text, style in drawn:
+        # What is faint is blended into the background, and so is not what it says.
+        assert not style.dim, (theme, text)
+        assert contrast(style) >= 4.5, (theme, text, style)
+
+
+@pytest.mark.asyncio
+async def test_all_that_is_drawn_can_be_read_in_every_theme(
+    server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    async with opened(server, reads, "core/x.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("c")
+        themes = [one for one in shown.app.available_themes if "ansi" not in one]
+        assert len(themes) > 5
+        met = set()
+        for theme in themes:
+            # It is drawn anew while it is open.
+            shown.app.theme = theme
+            await shown.rest()
+            assert_readable(shown.step.query_one(LayersView), theme)
+            assert_readable(shown.step.query_one(ImportList), theme)
+            # A box is told by what is behind it, and has the theme's own text.
+            view = shown.step.query_one(LayersView)
+            ground, text = view.rich_style.bgcolor, view.rich_style.color
+            (box, *_) = [one for name, one in inks(view) if "far/" in name]
+            behind = Style(color=box.bgcolor, bgcolor=ground)
+            assert contrast(behind) > 1.1, theme
+            if contrast(Style(color=text, bgcolor=ground)) >= 4.5:
+                assert colors_of(view).inks.plain.color == text, theme
+            met |= {style.color for _, style in inks(shown.step.keys)}
+        assert len(met) > 8
+
+
+@pytest.mark.asyncio
+async def test_the_map_and_code_of_a_function_can_be_read_in_every_theme(
+    server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    async with opened(server, reads, "app.py", 10) as shown:
+        await shown.at(FunctionMapView)
+        await shown.until(lambda: bool(inks(shown.step.query_one(CodeLines))))
+        for theme in shown.app.available_themes:
+            if "ansi" in theme:
+                continue
+            shown.app.theme = theme
+            await shown.rest()
+            assert_readable(shown.step.query_one(PictureView), theme)
+            assert_readable(shown.step.query_one(CodeLines), theme)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("theme", "ground"), [("ansi-dark", 0), ("ansi-light", 255)])
+async def test_a_terminals_own_background_is_left_and_taken_for_black_or_white(
+    server: CodeServer,
+    reads: Reads,
+    monkeypatch: pytest.MonkeyPatch,
+    theme: str,
+    ground: int,
+) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    async with opened(server, reads, "core/x.py") as shown:
+        await shown.at(ImportMapView)
+        shown.app.theme = theme
+        await shown.rest()
+        behind = Style(bgcolor=Color.from_rgb(ground, ground, ground))
+        colored = 0
+        for text, style in inks(shown.step.query_one(LayersView)):
+            assert style.bgcolor is None or style.bgcolor.is_default
+            if style.color is not None and not style.color.is_default:
+                colored += 1
+                assert contrast(style + behind) >= 4.5, text
+        assert colored
+
+
+@pytest.mark.asyncio
+async def test_no_color_loses_nothing_that_is_said(
+    server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("NO_COLOR", "1")
+    async with opened(server, reads, "core/x.py") as shown:
+        await shown.at(ImportMapView)
+        assert shown.selected == "x.py"
+        assert "→ y.py" in shown.text
+        assert "← app.py" in shown.text

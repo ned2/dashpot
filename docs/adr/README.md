@@ -213,3 +213,4 @@ of date.
 | 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | amended | [0306](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) |
 | 0305 | [Show the selected code under the map, as the file now is, and count all that is hidden](0305-show-the-code-under-the-map-as-the-file-now-is.md) | accepted | — |
 | 0306 | [Go from the imports to a function and back in one widget](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) | accepted | — |
+| 0307 | [Read the line of an import only as it is listed](0307-read-the-line-of-an-import-only-as-it-is-listed.md) | accepted | — |

@@ -14,16 +14,24 @@ import json
 import sys
 import warnings
 from collections import defaultdict
-from collections.abc import Collection, Generator, Iterator, Mapping, Sequence
+from collections.abc import (
+    Callable,
+    Collection,
+    Generator,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import chain
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from pydantic import TypeAdapter, ValidationError
 
 from ...core.commands import nonzero_exit_fails, run_command
-from ..import_map import Imports
+from ..import_map import FileImport, Imports
 from ..model import CodeMapError
 from .tests_setting import configured_path
 
@@ -36,6 +44,11 @@ _GUESSED = (
     "where imports start is guessed from where the files are, so an import can be "
     "missing or lead to the wrong file; only import statements were read"
 )
+# What it takes for Python to find what is only supposed to be imported.
+_FROM_ABOVE = (
+    "if it is run from a directory above the file, or the file adds to sys.path"
+)
+_INSTALLED = "if its project is installed, and not a library of the name"
 _GRAPH: TypeAdapter[dict[str, list[str]]] = TypeAdapter(dict[str, list[str]])
 _TOP = Path()
 _SRC = Path("src")
@@ -95,7 +108,42 @@ def read_imports(
         frozenset(settled.unlisted),
         (*notes, _GUESSED),
         settled.doubts(),
+        supposed={
+            FileImport(one, to): f"Python finds it only {why}"
+            for links, why in (
+                (settled.supposed, _FROM_ABOVE),
+                (settled.installed, _INSTALLED),
+            )
+            for one, to in links
+        },
     )
+
+
+def read_import_lines(
+    root: Path,
+    files: Collection[Path],
+    tests: frozenset[Path],
+    file_imports: Collection[FileImport],
+    is_wanted: Callable[[], bool],
+) -> dict[FileImport, tuple[int, ...]]:
+    """The lines of the statements that make some imports, as the files now are.
+
+    One of a file that Python cannot read is left out, as is what comes after it is
+    wanted no more.
+    """
+    settled = _Settled(root, _Layout.of(frozenset(files), tests, configured_path(root)))
+    targets: dict[Path, set[Path]] = defaultdict(set)
+    for one in file_imports:
+        targets[one.importer].add(one.imported)
+    found: dict[FileImport, tuple[int, ...]] = {}
+    for path, known in targets.items():
+        if not is_wanted():
+            break
+        statements = _imported(path, _text(root / path))
+        if statements is not None:
+            lines = settled.lines(path, known, statements)
+            found |= {FileImport(path, to): tuple(sorted(lines[to])) for to in known}
+    return found
 
 
 def _some(names: Collection[str]) -> str:
@@ -386,14 +434,12 @@ class _Settled:
             (
                 self.supposed,
                 "is taken to import",
-                "Python finds it only if it is run from a directory above the file, or "
-                "the file adds to sys.path",
+                f"Python finds it only {_FROM_ABOVE}",
             ),
             (
                 self.installed,
                 "is taken to import",
-                "Python finds it only if its project is installed, and not a library "
-                "of the name",
+                f"Python finds it only {_INSTALLED}",
             ),
         )
         for links, does, why in kinds:
@@ -405,9 +451,7 @@ class _Settled:
     def of(self, path: Path, targets: Collection[Path]) -> frozenset[Path]:
         """What a file imports, of what ruff says it does."""
         layout = self.layout
-        near = layout.roots_for(path) if targets else ()
-        # A program can be run from the last two, whichever files it has.
-        roots = tuple(dict.fromkeys((*near, *layout.configured, _TOP, _SRC)))
+        near, roots = self._roots(path) if targets else ((), ())
 
         def find(name: Dotted) -> Path | None:
             return layout.look_up(near if name[0] in _STANDARD else roots, name)
@@ -428,19 +472,7 @@ class _Settled:
             if target not in layout.files:
                 self.unlisted.add(one)
                 continue
-            # Each name that could have led ruff there. Within a package, only an
-            # import root has a name start, and a directory that ruff takes for one.
-            whole = _dotted(target)
-            names = [
-                whole[at:]
-                for at, start in enumerate(self._starts(target.parent))
-                if at < len(whole)
-                and (
-                    start in roots
-                    or start not in layout.packages
-                    or start in self.within
-                )
-            ]
+            names = self._names(target, roots)
             leads = [find(name) for name in names]
             # ruff does not say which name the file has, so one in doubt is read. It
             # takes long to parse, and seldom has the first part of a doubtful name.
@@ -495,6 +527,69 @@ class _Settled:
         self.passed_over |= passed_over - found
         return frozenset(found - {path})
 
+    def lines(
+        self, path: Path, known: Collection[Path], statements: Collection[_Import]
+    ) -> dict[Path, set[int]]:
+        """The lines of a file's statements that lead to each of some files it imports."""
+        near, roots = self._roots(path)
+        by_name: dict[Dotted, list[Path]] = defaultdict(list)
+        for target in sorted(known):
+            for name in self._names(target, roots):
+                by_name[name].append(target)
+
+        def meant(name: Dotted) -> Path | None:
+            # Of several files with the name, it is the one Python would find.
+            is_standard = name[0] in _STANDARD
+            found = self.layout.look_up(near if is_standard else roots, name)
+            if found not in known and not is_standard:
+                found = self.layout.above(path, name)
+            return found if found in known else None
+
+        lines: dict[Path, set[int]] = {one: set() for one in known}
+        others: list[_Import] = []
+        for one in statements:
+            # A name that is a module's own is that, and else its package's.
+            beside = (to for to in one.relative if to in known)
+            named = (to for name in one.absolute if (to := meant(name)) is not None)
+            if (to := next(chain(beside, named), None)) is not None:
+                lines[to].add(one.line)
+            else:
+                others.append(one)
+        reached = {to for to, found in lines.items() if found}
+        # A name that is found nowhere can still be that of a file with no statement
+        # so far, if only one has it. One with a statement may share it with a library.
+        for one in others:
+            for name in one.absolute:
+                alike = [] if name[0] in _STANDARD else by_name.get(name, [])
+                if len(alike) == 1 and alike[0] not in reached:
+                    lines[alike[0]].add(one.line)
+                    break
+        return lines
+
+    def _roots(self, path: Path) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
+        """Where a file's own imports start, and with them where any file's may."""
+        near = self.layout.roots_for(path)
+        # A program can be run from the last two, whichever files it has.
+        return near, tuple(dict.fromkeys((*near, *self.layout.configured, _TOP, _SRC)))
+
+    def _names(self, target: Path, roots: Collection[Path]) -> list[Dotted]:
+        """Each name that could have led ruff to a file.
+
+        Within a package, only an import root has a name start, and a directory that
+        ruff takes for one.
+        """
+        whole = _dotted(target)
+        return [
+            whole[at:]
+            for at, start in enumerate(self._starts(target.parent))
+            if at < len(whole)
+            and (
+                start in roots
+                or start not in self.layout.packages
+                or start in self.within
+            )
+        ]
+
     def _starts(self, directory: Path) -> tuple[Path, ...]:
         """Where a name of a file in a directory can start, from the top down."""
         if directory not in self.starts:
@@ -527,31 +622,60 @@ def _may_name(text: bytes | None, name: str) -> bool:
     return text is None or not text.isascii() or name.encode() in text
 
 
+@dataclass(frozen=True, slots=True)
+class _Import:
+    """One thing that an import statement names, and the line the statement starts on."""
+
+    line: int
+    # What it may be, the longest name first: a module, or else something of its
+    # package. Those of a relative import are the files it may lead to.
+    absolute: tuple[Dotted, ...] = ()
+    relative: tuple[Path, ...] = ()
+
+
 def _named(path: Path, text: bytes | None) -> _Named:
-    if text is None:
+    found = _imported(path, text)
+    if found is None or text is None:
         return _Named(is_read=False)
+    return _Named(
+        frozenset(name for one in found for name in one.absolute),
+        frozenset(to for one in found for to in one.relative),
+        b"sys.path" in text,
+    )
+
+
+def _imported(path: Path, text: bytes | None) -> list[_Import] | None:
+    """What the import statements of a file name, or None if Python cannot read it."""
+    if text is None:
+        return None
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             tree = ast.parse(text)
     except (SyntaxError, ValueError, RecursionError, MemoryError):
-        return _Named(is_read=False)
-    absolute: set[Dotted] = set()
-    relative: set[Path] = set()
+        return None
+    found: list[_Import] = []
     for node in _statements(tree):
         if isinstance(node, ast.Import):
-            absolute |= {tuple(one.name.split(".")) for one in node.names}
+            found += (
+                _Import(node.lineno, absolute=(tuple(one.name.split(".")),))
+                for one in node.names
+            )
         elif isinstance(node, ast.ImportFrom):
             base = tuple(node.module.split(".")) if node.module else ()
-            names = {base, *((*base, one.name) for one in node.names)}
-            if node.level:
-                above = Path(*path.parts[: max(len(path.parts) - node.level, 0)])
-                modules = [above.joinpath(*one) for one in names]
-                relative.update(one / "__init__.py" for one in modules)
-                relative.update(one.parent / f"{one.name}.py" for one in modules)
-            else:
-                absolute |= names
-    return _Named(frozenset(absolute), frozenset(relative), b"sys.path" in text)
+            for names in (((*base, one.name), base) for one in node.names):
+                if node.level:
+                    above = Path(*path.parts[: max(len(path.parts) - node.level, 0)])
+                    modules = [above.joinpath(*one) for one in names]
+                    files = (
+                        file
+                        for one in modules
+                        for file in (one / "__init__.py", one.parent / f"{one.name}.py")
+                    )
+                    found.append(_Import(node.lineno, relative=tuple(files)))
+                else:
+                    found.append(_Import(node.lineno, absolute=names))
+    return found
 
 
 def _statements(tree: ast.Module) -> Iterator[ast.AST]:

@@ -15,23 +15,9 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
 from ..codeflow.import_picture import Box, BoxRole, ImportPicture
+from .map_colors import MapColors, colors_of
 
-# What a box is told by where it has no border.
-_BOX = "#2a2a2a"
-STYLES: Mapping[BoxRole, Style] = {
-    "note": Style(dim=True),
-    "heading": Style(bold=True),
-    "loop": Style(color="cyan", dim=True),
-    "box": Style(bgcolor=_BOX),
-    "selected": Style(reverse=True, bold=True),
-    "importer": Style(color="green", bgcolor=_BOX, bold=True),
-    "imported": Style(color="yellow", bgcolor=_BOX, bold=True),
-    "both": Style(color="magenta", bgcolor=_BOX, bold=True),
-    "aside": Style(bgcolor=_BOX, dim=True),
-    "importer line": Style(color="green"),
-    "imported line": Style(color="yellow"),
-    "both lines": Style(color="magenta"),
-}
+_BOLD = Style(bold=True)
 # The rows that are kept in view over the name of the selected box, one of them
 # for the directories, and under it.
 _ABOVE, _BELOW = 3, 2
@@ -111,6 +97,11 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
         self._follow(self.scroll_offset.y)
         return True
 
+    def return_to(self, top: int) -> None:
+        """Scroll back to a row, as far as the selection stays in view."""
+        self._follow(top)
+        self.call_after_refresh(self._follow, top)
+
     def _follow(self, top: int) -> None:
         """Scroll to a row, or to the nearest from which the selection is in view."""
         box: Box | None = self.picture.box(self.selected)
@@ -129,11 +120,12 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
         if y == 0 and heading is not None and self._is_heading_kept(top):
             row = heading
         segments: list[Segment] = []
+        styles = _styles(colors_of(self))
         at = 0
         for one in rows[row] if row < len(rows) else ():
             segments += [
                 Segment(" " * (one.column - at)),
-                Segment(one.text, STYLES[one.role]),
+                Segment(one.text, styles[one.role]),
             ]
             at = one.end
         strip = Strip(segments).crop_extend(
@@ -141,3 +133,22 @@ class LayersView(ScrollView, can_focus=True, inherit_bindings=False):
         )
         # Under every segment, or text would show the terminal's own background.
         return strip.apply_style(self.rich_style)
+
+
+def _styles(colors: MapColors) -> Mapping[BoxRole, Style]:
+    """Each look, where what is behind a box tells it if it has no border."""
+    inks, boxed = colors.inks, colors.boxed
+    return {
+        "note": inks.muted,
+        "heading": inks.plain + _BOLD,
+        "loop": inks.muted,
+        "box": boxed.plain,
+        "selected": Style(reverse=True, bold=True),
+        "importer": boxed.good + _BOLD,
+        "imported": boxed.attention + _BOLD,
+        "both": boxed.both + _BOLD,
+        "aside": boxed.muted,
+        "importer line": inks.good,
+        "imported line": inks.attention,
+        "both lines": inks.both,
+    }

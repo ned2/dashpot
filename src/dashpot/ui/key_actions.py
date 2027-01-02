@@ -74,6 +74,7 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "map.only-marked": "f",
         "map.show-tests": "t",
         "map.list-imports": "c",
+        "map.search": "slash",
     }
 )
 

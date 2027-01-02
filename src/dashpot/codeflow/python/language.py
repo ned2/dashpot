@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import override
 
-from ..import_map import Imports
+from ..import_map import FileImport, Imports
 from ..language import ImportReader, Language, ServerProgram, Source
 from .environment import environment_owner
-from .imports import read_imports
+from .imports import read_import_lines, read_imports
 from .source import read_source
 from .tests_setting import configured_tests, is_test_path
 
@@ -77,6 +77,17 @@ class Python(Language):
             search_path=search_path,
             timeout=timeout,
         )
+
+    @override
+    def import_lines(
+        self,
+        root: Path,
+        files: Collection[Path],
+        tests: frozenset[Path],
+        file_imports: Collection[FileImport],
+        is_wanted: Callable[[], bool],
+    ) -> Mapping[FileImport, tuple[int, ...]]:
+        return read_import_lines(root, files, tests, file_imports, is_wanted)
 
     @override
     def owner_of(

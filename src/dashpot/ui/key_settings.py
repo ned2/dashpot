@@ -32,6 +32,7 @@ from .column_editor import IssueColumnEditor
 from .file_functions import FileFunctionsView
 from .finished_view import FinishedWorktreesScreen
 from .function_map import FunctionMapView
+from .import_list import ImportList
 from .import_map import ImportMapView
 from .issue_table import IssueTable
 from .issue_view import IssueScreen
@@ -178,6 +179,9 @@ def key_contexts() -> tuple[KeyContext, ...]:
         ),
         key_context("Legend", VerticalScroll, LegendScreen),
         key_context("Import Map", LayersView, ImportMapView, CodeMapView, MapApp),
+        key_context(
+            "Import Map, its list", ImportList, ImportMapView, CodeMapView, MapApp
+        ),
         key_context(
             "functions of a file", PictureView, FileFunctionsView, CodeMapView, MapApp
         ),

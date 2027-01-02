@@ -44,8 +44,8 @@ class CodeMapView(Vertical):
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
-        action_binding("map.show-file-imports", "show_file_imports", "Its imports"),
-        action_binding("map.show-all-imports", "show_all_imports", "All imports"),
+        action_binding("map.show-file-imports", "show_file_imports", "File"),
+        action_binding("map.show-all-imports", "show_all_imports", "Map"),
     ]
 
     def __init__(

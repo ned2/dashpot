@@ -8,12 +8,13 @@ from pathlib import Path
 import pytest
 from rich.cells import cell_len
 
-from dashpot.codeflow.import_details import Line, details, doubts_of
-from dashpot.codeflow.import_map import Files, ImportMap, Imports
+from dashpot.codeflow.import_details import ImportLines, Row, details, doubts_of
+from dashpot.codeflow.import_map import FileImport, Files, ImportMap, Imports
 from dashpot.codeflow.import_picture import ImportPicture, draw_imports
 from dashpot.codeflow.layers import (
-    box_imports,
+    Boxed,
     box_of,
+    boxes_of,
     closed_to,
     first_opened,
     layers,
@@ -33,6 +34,10 @@ def files(**imported: str) -> Files:
     }
 
 
+def boxed(found: ImportMap, *opened: str, tests: bool = False) -> Boxed:
+    return Boxed.put(found, {Path(one) for one in opened}, tests=tests)
+
+
 def draw(
     found: Files,
     *opened: str,
@@ -42,9 +47,10 @@ def draw(
     only: bool = False,
 ) -> ImportPicture:
     chosen = None if selected is None else Path(selected)
+    whole = ImportMap(Imports(found))
     return draw_imports(
-        ImportMap(Imports(found)),
-        {Path(one) for one in opened},
+        whole,
+        boxed(whole, *opened),
         chosen,
         width=size[0],
         height=size[1],
@@ -65,7 +71,7 @@ LOOPED = files(
 
 
 def test_a_layer_is_above_all_it_imports_and_a_loop_is_in_one() -> None:
-    closed = box_imports(LOOPED, ())
+    closed = dict(boxed(ImportMap(Imports(LOOPED))).imports)
     del closed[Path("alone.py")]
     assert layers(closed) == [
         [Path("app.py")],
@@ -73,7 +79,7 @@ def test_a_layer_is_above_all_it_imports_and_a_loop_is_in_one() -> None:
         [Path("core"), Path("far")],
     ]
 
-    opened = box_imports(LOOPED, {Path("ui")})
+    opened = boxed(ImportMap(Imports(LOOPED)), "ui").imports
 
     both = {Path("ui/a.py"), Path("ui/b.py")}
     assert loops(opened)[Path("ui/a.py")] == both
@@ -167,55 +173,98 @@ def test_a_box_without_links_can_be_shown_alone() -> None:
     assert [one.path for one in picture.boxes] == [Path("alone.py")]
 
 
-def words(lines: list[Line]) -> str:
-    return "\n".join("".join(text for text, _ in one) for one in lines)
+NO_LINES = ImportLines({})
+
+
+def words(rows: list[Row]) -> str:
+    return "\n".join(one.text for one in rows)
 
 
 def test_the_links_of_a_box_are_told_down_to_the_files() -> None:
     found = ImportMap(Imports(LOOPED))
+    app, one, other = Path("app.py"), Path("ui/a.py"), Path("ui/b.py")
+    x, y = Path("core/x.py"), Path("core/y.py")
+    of = {
+        FileImport(app, one): (3, 41),
+        FileImport(one, x): (),
+        FileImport(other, y): (1, 2, 3, 4, 5, 6),
+    }
+    lines = ImportLines(of, frozenset(of))
 
-    told = words(details(found, (), Path("ui"), order=[Path("far"), Path("core")]))
+    rows = details(
+        found, boxed(found), Path("ui"), lines, order=[Path("far"), Path("core")]
+    )
 
     assert (
-        told
+        words(rows)
         == """\
 ui/  2 files
 ./
 
 imported by 1 file
   app.py
-      imports a.py
+      imports a.py at app.py:3, 41
 
 imports 2 files
   core/ 2 of 2
     x.py
-      by a.py
+      by a.py, on no line that was found
     y.py
-      by b.py"""
+      by b.py:1, 2, 3, 4 and 2 more"""
     )
+    assert [one.file_import for one in rows if one.file_import] == [*of]
 
-    told = words(details(found, {Path("ui")}, Path("ui/a.py")))
+    # What is still being read is not said to be missing, and what cannot be is.
+    asked = ImportLines({}, frozenset({FileImport(app, one)}))
+    told = words(details(found, boxed(found, "ui"), one, asked))
 
     assert "a.py\nui/\n\nin a loop with 1 other" in told
-    assert "  app.py  in ./" in told
-    assert "imports 2 files\n  core/ 1 of 2  in ./\n    x.py\n  b.py" in told
-    assert "by a.py" not in told
+    assert "  app.py  in ./\n      at app.py, which cannot be read" in told
+    assert "imports 2 files\n  core/ 1 of 2  in ./\n    x.py\n      at a.py…" in told
+    assert "  b.py\n      at a.py…" in told
+
+
+def test_an_import_that_is_only_supposed_is_said_so_where_it_is_listed() -> None:
+    held = files(app="lib other", lib="", other="")
+    app, lib = Path("app.py"), Path("lib.py")
+    found = ImportMap(
+        Imports(held, supposed={FileImport(app, lib): "if it is installed"})
+    )
+
+    told = words(
+        details(found, boxed(found), app, ImportLines({FileImport(app, lib): (2,)}))
+    )
+
+    assert "  lib.py\n      at app.py:2, only supposed\n" in told
+    assert told.count("supposed") == 1
 
 
 def test_long_lists_of_links_say_how_many_more_there_are() -> None:
     many = " ".join(f"low__m{n}" for n in range(12))
-    held = files(one="", top__a=many, top__b="low__m0")
+    users = {f"top__u{n}": "low__m0" for n in range(10)}
+    held = files(one="", top__a=many, **users)
     held = {**held, **{Path(f"low/m{n}.py"): set[Path]() for n in range(12)}}
     found = ImportMap(
         Imports(held, doubts={Path("top/a.py"): tuple(map(str, range(30)))})
     )
 
-    told = words(details(found, (), Path("top")))
+    told = words(details(found, boxed(found), Path("top"), NO_LINES))
 
     assert "    and 4 more" in told
-    assert "      by a.py, b.py" in told
+    assert "      by a.py…\n      by u0.py…" in told
+    assert "      by u6.py…\n      and 3 more\n" in told
     assert "  a.py: 19\n  and 10 more" in told
     assert "imported by nothing here" in told
+
+
+@pytest.mark.parametrize("opened", [(), ("a",), ("a", "a/b"), ("a/b", "c"), ("c",)])
+def test_the_boxes_of_many_files_are_those_of_each(opened: tuple[str, ...]) -> None:
+    held = [*files(top="", a__one="", a__b__two="", a__b__c__three="", c__four="")]
+    directories = {Path(one) for one in opened}
+
+    found = boxes_of(held, directories)
+
+    assert found == {one: box_of(one, directories) for one in held}
 
 
 def test_what_is_doubtful_of_a_box_is_that_of_its_files() -> None:
@@ -229,8 +278,7 @@ def test_what_is_doubtful_of_a_box_is_that_of_its_files() -> None:
     )
 
     def doubts(*opened: str, box: str, tests: bool = True) -> list[str]:
-        opening = {Path(one) for one in opened}
-        return doubts_of(found, opening, Path(box), tests=tests)
+        return doubts_of(found, boxed(found, *opened, tests=tests), Path(box))
 
     unread = "not all it imports could be read"
     assert doubts(box="a.py") == [unread]
@@ -393,7 +441,7 @@ def test_what_could_not_be_read_is_never_said_to_import_nothing() -> None:
         frozenset({Path("new/x.py")}),
     )
 
-    lines = draw_imports(found, (), width=200, height=0).lines()
+    lines = draw_imports(found, boxed(found), width=200, height=0).lines()
 
     assert "? not all it imports could be read" in " ".join(lines)
     assert any("low.py ?" in one and "far/ 1  " in one for one in lines)
