@@ -1,21 +1,20 @@
-"""``dashpot map``: which functions call one, and which it calls."""
+"""``dashpot map``: what uses one function, class or value, and what it uses."""
 
 from __future__ import annotations
 
 import stat
-from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
 
 from cyclopts import Parameter, validators
 
-from ..codeflow.calls import map_function
-from ..codeflow.model import CodeMapError, FunctionMap
+from ..codeflow.links import map_function
+from ..codeflow.model import CodeMapError
 from ..core.git import Git
-from ..core.text import counted
 from ..core.working_directory import current_directory
 from ..core.worktree_paths import enclosing_worktree, repository_worktrees
-from .shared import print_lines
+from .map_lines import function_map_lines
+from .shared import JsonOutput, print_lines
 
 # The most digits a line number may have. Python refuses to read one of
 # thousands of digits, and no file has a line beyond this.
@@ -24,7 +23,7 @@ MAX_LINE_DIGITS = 18
 
 def map_code(
     place: Annotated[
-        str, Parameter(help="FILE:LINE, for any line in a function or class")
+        str, Parameter(help="FILE:LINE, for any line of a function, class or value")
     ],
     /,
     *,
@@ -33,9 +32,10 @@ def map_code(
         Parameter(
             name="--print",
             show_default=False,
-            help="print the calls as text, the only way there is so far",
+            help="print the links as text",
         ),
     ] = False,
+    json_output: JsonOutput = False,
     timeout: Annotated[
         float,
         Parameter(
@@ -44,13 +44,17 @@ def map_code(
         ),
     ] = 30,
 ) -> int:
-    """Show which functions of a checkout call one, and which it calls.
+    """Show what in a checkout uses a function, class or value, and what it uses.
 
     Experimental: it may change in any release. It reads Python, with a ty that
     is installed outside the checkout.
     """
-    if not print_:
-        raise CodeMapError("the Code Map can only be printed so far; add --print")
+    if print_ == json_output:
+        raise CodeMapError(
+            "--print and --json cannot be given together"
+            if print_
+            else "the Code Map can only be printed so far; add --print or --json"
+        )
     file, line = split_place(place)
     root = enclosing_worktree(file.parent, Git(file.parent, timeout))
     if root is None:
@@ -65,7 +69,13 @@ def map_code(
         checkouts=own_checkouts(root, timeout),
         timeout=timeout,
     )
-    print_lines(function_map_lines(found))
+    if json_output:
+        # Printing text needs none of it (ADR 0190).
+        from ..serialization import function_map_document, render_json
+
+        print(render_json(function_map_document(found)))
+    else:
+        print_lines(function_map_lines(found))
     return 0
 
 
@@ -102,59 +112,3 @@ def split_place(place: str) -> tuple[Path, int]:
     if not found:
         raise CodeMapError(f"no such file: {name}")
     return file, int(number)
-
-
-def function_map_lines(found: FunctionMap) -> Iterator[str]:
-    """A function's calls as the lines ``--print`` shows.
-
-    Finding none is said as what the server found, never as there being none:
-    a function can be used in ways that are not looked for yet.
-    """
-    focus = found.focus
-    yield f"{focus.name}  {focus.place}"
-    yield ""
-    yield (
-        f"called by ({len(found.callers)})"
-        if found.callers
-        else f"{found.server} found no calls of it"
-    )
-    for call in found.callers:
-        lines = ", ".join(str(line) for line in call.lines)
-        yield f"  {call.caller.name}  {call.caller.path.as_posix()}:{lines}"
-    yield ""
-    yield (
-        f"calls ({len(found.callees)})"
-        if found.callees
-        else f"{found.server} found no calls from it to the rest of this checkout"
-    )
-    for call in found.callees:
-        yield f"  {call.callee.name}  {call.callee.place}"
-    if (
-        found.within
-        or found.outside
-        or found.unresolved
-        or found.unread
-        or found.listing_warnings
-    ):
-        yield ""
-    if found.within:
-        yield f"{counted(found.within, 'call')} of its own code, not listed"
-    if found.outside:
-        yield (
-            f"{counted(found.outside, 'call')} of libraries, or of files that "
-            "the Code Map does not read"
-        )
-    if found.unresolved:
-        yield f"{counted(found.unresolved, 'call')} that could not be followed"
-    for path in found.unread:
-        yield f"could not be read: {path.as_posix()}"
-    for warning in found.listing_warnings:
-        yield f"git said while listing the files: {warning}"
-    yield ""
-    yield f"Only calls were checked, and only those that {found.server} can tell."
-    if focus.kind == "property":
-        yield "This is a property: what reads or sets it was not looked for."
-    yield (
-        "Not looked for: uses as a value or a decorator, calls where the type is "
-        "unknown, and calls that the language itself makes."
-    )

@@ -27,12 +27,16 @@ from .protocol import (
     LOCATIONS,
     MESSAGE,
     OUTGOING,
+    TYPES,
+    WARNING,
     CallHierarchyItem,
     IncomingCall,
     Location,
     OutgoingCall,
     Position,
+    Said,
     SettingsRequest,
+    TypeHierarchyItem,
 )
 
 # How long a server told to stop has before it is killed.
@@ -63,6 +67,10 @@ class LanguageServer:
         self._settings = settings
         self._answers: queue.Queue[dict[str, object] | None] = queue.Queue()
         self._outbox: queue.Queue[bytes | None] = queue.Queue()
+        self._complaints: list[str] = []
+        self._opened: set[Path] = set()
+        # Whether it can say which classes build on one.
+        self.knows_subclasses = False
         self._asked = 0
         self._stopped = False
         try:
@@ -102,7 +110,13 @@ class LanguageServer:
         self.stop()
 
     def open(self, path: Path, document_kind: str, text: str) -> None:
-        """Show the server a file, which it may need before it answers about it."""
+        """Show the server a file, which it may need before it answers about it.
+
+        A file that it has been shown is open until the server stops.
+        """
+        if path in self._opened:
+            return
+        self._opened.add(path)
         document = {
             "uri": path.as_uri(),
             "languageId": document_kind,
@@ -126,15 +140,32 @@ class LanguageServer:
         params = {"item": item.model_dump(by_alias=True, exclude_unset=True)}
         return self._ask("callHierarchy/outgoingCalls", params, OUTGOING) or []
 
-    def references(self, path: Path, place: Position) -> list[Location]:
-        """Each use of the name at a place, without where it is defined."""
-        params = _at(path, place) | {"context": {"includeDeclaration": False}}
+    def references(
+        self, path: Path, place: Position, *, declared: bool = False
+    ) -> list[Location]:
+        """Each use of the name at a place, with where it is ``declared`` or not."""
+        params = _at(path, place) | {"context": {"includeDeclaration": declared}}
         return _listed(self._ask("textDocument/references", params, LOCATIONS))
 
     def definitions(self, path: Path, place: Position) -> list[Location]:
         """Where what the name at a place stands for is defined."""
         params = _at(path, place)
         return _listed(self._ask("textDocument/definition", params, LOCATIONS))
+
+    def subclasses(self, path: Path, place: Position) -> list[TypeHierarchyItem]:
+        """The classes that build directly on the one at a place."""
+        method = "textDocument/prepareTypeHierarchy"
+        items = self._ask(method, _at(path, place), TYPES) or []
+        found: list[TypeHierarchyItem] = []
+        for item in items[:1]:
+            params = {"item": item.model_dump(by_alias=True, exclude_unset=True)}
+            found += self._ask("typeHierarchy/subtypes", params, TYPES) or []
+        return found
+
+    @property
+    def complaints(self) -> tuple[str, ...]:
+        """What the server has said is wrong, each once."""
+        return tuple(dict.fromkeys(self._complaints))
 
     def stop(self) -> None:
         """End the server and what it started, whatever state it is in."""
@@ -168,6 +199,7 @@ class LanguageServer:
                 "workspace": {"configuration": True, "workspaceFolders": True},
                 "textDocument": {
                     "callHierarchy": {},
+                    "typeHierarchy": {},
                     "definition": {"linkSupport": False},
                 },
             },
@@ -177,6 +209,7 @@ class LanguageServer:
             raise CodeMapError(
                 f"this version of {self.name} cannot say what calls what"
             )
+        self.knows_subclasses = bool(answer.capabilities.type_hierarchy_provider)
         self._send("initialized", {})
 
     def _ask[T](
@@ -239,6 +272,10 @@ class LanguageServer:
                 elif "id" in message:
                     # A server waits on the questions it asks its client.
                     self._post({"id": message["id"], "result": self._reply(message)})
+                elif message["method"] == "window/showMessage":
+                    said = Said.model_validate(message.get("params"))
+                    if said.type <= WARNING:
+                        self._complaints.append(said.message.strip())
         self._answers.put(None)
 
     def _reply(self, message: Mapping[str, object]) -> object:
