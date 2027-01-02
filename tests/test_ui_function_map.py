@@ -553,6 +553,95 @@ async def test_reading_again_tries_what_could_not_be_read_past(
 
 
 @pytest.mark.asyncio
+async def test_an_opened_entry_that_fails_does_not_keep_the_map_from_being_read(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "up", "right")
+        assert shown.selected == "load"
+        await shown.press("left")
+        assert shown.selected == "start"
+        server.write("app.py", APP.replace("    save()", "    unused()"))
+        # Only the map of what was opened asks about it.
+        server.behave("die load")
+        await shown.press("r")
+        assert (shown.focus, shown.selected) == ("main", "start")
+        assert "unused" in shown.text
+        assert "load" not in shown.text
+        assert "could not be read past: ty stopped before answering" in shown.status
+
+        server.behave("")
+        await shown.press("right")
+        assert shown.selected == "load"
+
+
+@pytest.mark.asyncio
+async def test_asked_to_read_again_twice_a_map_is_of_the_later_text(
+    server: CodeServer,
+) -> None:
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "up", "right")
+        server.write("app.py", "\n" + APP)
+        server.behave("wait load")
+        await shown.pilot.press("r")
+        await shown.until(lambda: server.has_met)
+        # Asked for once more, the first gives way.
+        await shown.pilot.press("r")
+        server.write("app.py", "\n\n" + APP.replace("    save()", "    unused()"))
+        server.behave("")
+        await shown.read()
+        assert (shown.focus, shown.selected) == ("main", "load")
+        assert "unused" in shown.text
+        assert "files changed" not in shown.status
+
+
+@pytest.mark.asyncio
+async def test_an_edit_while_a_map_is_read_again_is_in_all_of_it(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draw = function_map.draw
+    later = ["\n" + APP.replace("    save()", "    unused()")]
+
+    def edited_once(*asked: Any, **how: Any) -> Any:
+        # The Focus has been read by now, and what was opened in it has not.
+        if later:
+            server.write("app.py", later.pop())
+        return draw(*asked, **how)
+
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "up", "right")
+        monkeypatch.setattr(function_map, "draw", edited_once)
+        await shown.press("r")
+        assert (shown.focus, shown.selected) == ("main", "load")
+        assert "unused" in shown.text
+        assert "files changed" not in shown.status
+
+
+@pytest.mark.asyncio
+async def test_a_map_whose_files_keep_changing_stays_as_it_was(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draw = function_map.draw
+
+    def edited_meanwhile(*asked: Any, **how: Any) -> Any:
+        server.write("lib.py", (server.root / "lib.py").read_text() + "\n")
+        return draw(*asked, **how)
+
+    async with opened(server, 4) as shown:
+        await shown.read()
+        await shown.press("right", "up", "right")
+        before = shown.rows
+        monkeypatch.setattr(function_map, "draw", edited_meanwhile)
+        await shown.press("r")
+        monkeypatch.undo()
+        assert "files of the checkout changed while they were read" in shown.status
+        assert shown.rows == before
+
+
+@pytest.mark.asyncio
 async def test_the_first_map_is_read_again_where_it_failed(server: CodeServer) -> None:
     async with opened(server) as shown:
         server.behave("die start")

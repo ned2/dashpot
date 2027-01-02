@@ -79,6 +79,8 @@ class _Position:
         }
         self.found, self.changes = again.found, again.changes
         self.beyond = dict(again.beyond)
+        for key, failure in again.failures.items():
+            self.ahead.setdefault(key, failure)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +90,8 @@ class _Again:
     found: FunctionMap
     changes: int
     beyond: dict[str, FunctionMap]
+    # Why an entry that was opened could not be read past, and so is closed.
+    failures: dict[str, str]
     # The key that the Focus, and each opened entry, has now.
     keys: dict[str, str]
 
@@ -572,11 +576,15 @@ def _nearest_unread(picture: Picture, position: _Position) -> tuple[str, Symbol]
 def _again(
     reader: LinkReader, focus: Symbol, opened: Sequence[Node], room: Size
 ) -> _Again:
-    """Read a map and all that was opened in it, every one of the same text."""
+    """Read a map and all that was opened in it, every one of the same text.
+
+    An opened entry that cannot be read past does not keep the rest from it.
+    """
     with reader.together() as read:
         for _ in range(_ATTEMPTS):
             found, changes = read(focus), reader.changes
             beyond: dict[str, FunctionMap] = {}
+            failures: dict[str, str] = {}
             keys = {FOCUS: FOCUS}
             # Each was opened after what it hangs from.
             for node in opened:
@@ -589,13 +597,18 @@ def _again(
                 )
                 same = _located(picture, node, keys)
                 entry = same.entry if same else None
-                if same is None or entry is None or entry.is_repeat:
+                symbol = entry.symbol if entry and not entry.is_repeat else None
+                if same is None or symbol is None:
                     continue
-                if entry.symbol is not None:
-                    beyond[same.key] = read(entry.symbol)
-                    keys[node.key] = same.key
+                keys[node.key] = same.key
+                try:
+                    beyond[same.key] = read(symbol)
+                except PutOffError:
+                    raise
+                except Exception as exc:
+                    failures[same.key] = _why(exc)
             if reader.changes == changes:
-                return _Again(found, changes, beyond, keys)
+                return _Again(found, changes, beyond, failures, keys)
     raise CodeMapError("files of the checkout changed while they were read")
 
 
