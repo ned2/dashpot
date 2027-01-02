@@ -1,9 +1,15 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md
 ---
 
 # Block removing a Worktree that holds a protected checkout
+
+**Note, 2027-01-03.** A Worktree that holds the Repository of a protected
+checkout outside it is `protected` too
+([ADR 0309](0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md),
+[#1052](https://github.com/ned2/dashpot/issues/1052)).
 
 A Cleanup never removes the checkout Dashpot runs from or a configured
 Repository Anchor
