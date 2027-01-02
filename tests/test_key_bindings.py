@@ -116,6 +116,7 @@ SHIPPED_KEYS = {
     "map.filter": "slash",
     "map.change-order": "o",
     "map.show-code": "c",
+    "map.open-in-editor": "v",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
 # a removal dialog's tick boxes and buttons or a Function Map's entries.

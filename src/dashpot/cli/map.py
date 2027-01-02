@@ -9,6 +9,7 @@ from typing import Annotated
 
 from cyclopts import Parameter, validators
 
+from ..codeflow.languages import language_of
 from ..codeflow.links import map_function
 from ..codeflow.model import CodeMapError
 from ..core.git import Git
@@ -20,6 +21,9 @@ from .shared import JsonOutput, print_lines
 # The most digits a line number may have. Python refuses to read one of
 # thousands of digits, and no file has a line beyond this.
 MAX_LINE_DIGITS = 18
+# What ``--goto`` exits with where no map is open, so that an editor can tell it
+# from a failure.
+NO_MAP_EXIT_CODE = 3
 
 
 def map_code(
@@ -45,6 +49,15 @@ def map_code(
         ),
     ] = False,
     json_output: JsonOutput = False,
+    goto_: Annotated[
+        bool,
+        Parameter(
+            name="--goto",
+            show_default=False,
+            help="show it in the map already open on its checkout, as an editor asks "
+            "for; exits 3 where none is open",
+        ),
+    ] = False,
     size: Annotated[
         tuple[int, int] | None,
         Parameter(
@@ -67,7 +80,12 @@ def map_code(
     Experimental: it may change in any release. It reads Python, with a ty that
     is installed outside the checkout.
     """
-    ways = {"--print": print_, "--draw": draw_, "--json": json_output}
+    ways = {
+        "--print": print_,
+        "--draw": draw_,
+        "--json": json_output,
+        "--goto": goto_,
+    }
     given = [name for name, is_given in ways.items() if is_given]
     if not given and not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CodeMapError(
@@ -84,7 +102,10 @@ def map_code(
     if not file.is_relative_to(root):
         # Git's ``core.worktree`` can name a directory anywhere.
         raise CodeMapError(f"git gives {root} as the checkout, and {file} is not in it")
-    path, checkouts = file.relative_to(root), own_checkouts(root, timeout)
+    path = file.relative_to(root)
+    if goto_:
+        return go_to(root, path, line)
+    checkouts = own_checkouts(root, timeout)
     if not given:
         # Only an opened map needs Textual (ADR 0190).
         from ..ui.map_app import run_map
@@ -103,6 +124,22 @@ def map_code(
     else:
         print_lines(function_map_lines(found))
     return 0
+
+
+def go_to(root: Path, path: Path, line: int) -> int:
+    """Have the map open on a checkout show a place, and say whether one is open.
+
+    What no map can be of is refused here, where whoever asked is told.
+    """
+    from ..codeflow.canvas import shown
+    from ..codeflow.channel import send_place
+    from ..codeflow.reader import symbol_at
+
+    symbol_at(language_of(path).read(root, path), line)
+    if send_place(root, path, line):
+        return 0
+    print(f"dashpot: no map is open on {shown(str(root))}", file=sys.stderr)
+    return NO_MAP_EXIT_CODE
 
 
 def own_checkouts(root: Path, timeout: float) -> list[Path]:

@@ -81,6 +81,8 @@ class _Position:
     beyond: dict[str, FunctionMap] = field(default_factory=dict)
     # What is past each entry, read ahead, or why it could not be.
     ahead: dict[str, FunctionMap | str] = field(default_factory=dict)
+    # The filter that was on as a place from outside took its place on the screen.
+    matching: str = ""
 
     def take(self, again: _Again, opening: Collection[str]) -> None:
         """Take in a new reading, and try again what could not be read past.
@@ -151,6 +153,8 @@ class _Wish:
     is_again: bool = False
     # The entries that it opens: that one, or more in a map that is read again.
     opening: tuple[Node, ...] = ()
+    # Whether it came from outside the map, by no key of the person's.
+    is_sent: bool = False
 
 
 class FunctionMapView(Vertical):
@@ -184,6 +188,7 @@ class FunctionMapView(Vertical):
         action_binding("map.filter", "filter", "Filter"),
         action_binding("map.change-order", "change_order", "Order"),
         action_binding("map.show-code", "show_code", "Code"),
+        action_binding("map.open-in-editor", "open_in_editor", "Editor"),
         Binding("pagedown", "scroll_code(1)", "Scroll code", show=False),
         Binding("pageup", "scroll_code(-1)", "Scroll code", show=False),
         Binding("escape", "clear_filter", "Clear filter", show=False),
@@ -206,6 +211,15 @@ class FunctionMapView(Vertical):
         key: str
         found: FunctionMap | Exception
         changes: int
+
+    @dataclass
+    class OpenPlace(Message):
+        """A wish to have a place open in an editor, which is not this widget's to do."""
+
+        root: Path
+        # Relative to ``root``, the checkout's.
+        path: Path
+        line: int
 
     def __init__(self, reader: LinkReader, path: Path, line: int) -> None:
         super().__init__()
@@ -277,6 +291,22 @@ class FunctionMapView(Vertical):
         name = f"{path.as_posix()}:{line}"
         self._ask(lambda: self._reader.at(path, line), _Wish(name))
 
+    def go_to(self, path: Path, line: int) -> None:
+        """Make what is at a place the Focus, which was asked for from outside.
+
+        The map before stays until this one is read, and is what a person then
+        goes back to.
+        """
+        if self._position is None:
+            # There is no other map to fall back on, so this is the one to try again.
+            self._start = (path, line)
+        if not self.children:
+            # It is about to read that one, or has been removed.
+            return
+        self._forget_remark()
+        wish = _Wish(f"{path.as_posix()}:{line}", is_sent=True)
+        self._ask(lambda: self._reader.at(path, line), wish)
+
     def _ask(self, read: Callable[[], FunctionMap | _Again], wish: _Wish) -> None:
         self._asked += 1
         number = self._asked
@@ -316,8 +346,21 @@ class FunctionMapView(Vertical):
             if position is not None:
                 keep = self._take_again(position, found, wish)
         elif wish.beyond is None or position is None:
-            self._leave()
-            self._position = _Position(found, message.changes)
+            if (
+                wish.is_sent
+                and position is not None
+                and not self._matching
+                and not self._is_filtering
+                and (found.focus, message.changes)
+                == (position.found.focus, position.changes)
+            ):
+                # It is on the screen, with all that was opened there.
+                position.selected = FOCUS
+            else:
+                self._leave()
+                if wish.is_sent:
+                    self._set_filter_aside()
+                self._position = _Position(found, message.changes)
         elif message.changes == position.changes:
             self._go_beyond(position, wish.beyond, found)
         else:
@@ -772,6 +815,24 @@ class FunctionMapView(Vertical):
         self._remark = f"the right side is in order: {order}"
         self._show()
 
+    def action_open_in_editor(self) -> None:
+        """Ask for the selection to be opened, at its link where it uses another."""
+        self._forget_remark()
+        position, node = self._position, self._node()
+        if position is not None and node is not None:
+            entry, focus = node.entry, position.found.focus
+            symbol = focus if entry is None else entry.symbol
+            if symbol is None:
+                self._remark = "a group is in no one place: open it and choose an entry"
+            else:
+                line = focus.name_line if entry is None else entry.line
+                # It is for the app to say whether it did open.
+                self._remark = f"asked for {symbol.path.as_posix()}:{line} in an editor"
+                if self._is_stale(position):
+                    self._remark += ", a line from before files changed"
+                self.post_message(self.OpenPlace(self._reader.root, symbol.path, line))
+        self._say()
+
     # --- The code -----------------------------------------------------------
 
     def action_show_code(self) -> None:
@@ -846,6 +907,17 @@ class FunctionMapView(Vertical):
         self._view.focus()
         self._put_filter_away()
 
+    def _set_filter_aside(self) -> None:
+        """Show all of a map that was sent, and keep the filter for the one before.
+
+        What was looked for there would hide the links of what was asked for now.
+        """
+        if self._history:
+            self._history[-1].matching = self._matching
+        self._matching = self._filter.value = ""
+        if self._is_filtering:
+            self._leave_filter()
+
     def _put_filter_away(self) -> None:
         if self._is_filtering:
             self.remove_class("-filtering")
@@ -877,6 +949,9 @@ class FunctionMapView(Vertical):
             return
         position = self._history.pop()
         self._position = position
+        if position.matching:
+            self._matching = self._filter.value = position.matching
+            position.matching = ""
         row = position.row
         self._show(keep=None if row is None else (position.selected, row))
         # Its files may have changed since it was left.

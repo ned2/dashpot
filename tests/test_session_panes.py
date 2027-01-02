@@ -183,10 +183,10 @@ def test_the_client_used_last_is_switched_when_several_show_the_dashboard() -> N
 @pytest.mark.parametrize(
     ("clients", "reason"),
     [
-        (["%9 300 $2 /dev/pts/3"], "No tmux client is showing this dashboard"),
+        (["%9 300 $2 /dev/pts/3"], "No tmux client is showing Dashpot's pane"),
         (
             ["%0 100 $0 /dev/pts/1", "%0 100 $1 /dev/pts/2"],
-            "Several tmux clients show this dashboard",
+            "Several tmux clients show Dashpot's pane",
         ),
     ],
 )

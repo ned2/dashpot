@@ -206,6 +206,7 @@ of date.
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
 | 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
 | 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | accepted | — |
+| 0301 | [Open a place in the person's editor, and let an editor move an open map](0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |
 | 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | accepted | — |
 | 0305 | [Show the selected code under the map, as the file now is, and count all that is hidden](0305-show-the-code-under-the-map-as-the-file-now-is.md) | accepted | — |

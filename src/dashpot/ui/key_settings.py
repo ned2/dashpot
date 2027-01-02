@@ -262,7 +262,7 @@ def check_key_overrides(written: Mapping[str, str], path: Path) -> EffectiveKeys
                 code="settings-unknown-key-action",
                 severity="warning",
                 message=(
-                    f"Ignoring unknown dashboard actions in [keys] in {path}: "
+                    f"Ignoring unknown actions in [keys] in {path}: "
                     f"{', '.join(unknown)}"
                 ),
             )

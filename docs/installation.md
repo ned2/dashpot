@@ -256,7 +256,9 @@ worktree_open_command = [
 ```
 
 A command that [reviews a Worktree's changes](#review-a-worktrees-changes) is
-set the same way, as `review_command`. The `[keys]` table
+set the same way, as `review_command`, and so is the
+[editor that a map opens a place in](#open-a-place-in-your-editor), as
+`editor_command`. The `[keys]` table
 [changes the dashboard's keys](#change-the-dashboards-keys).
 
 Set how often the dashboard refreshes by itself, in seconds
@@ -370,6 +372,7 @@ after an edit.
 | `map.filter` | `/` | The map of a function | Filter by name or path |
 | `map.change-order` | `o` | The map of a function | Change the order of what the function uses |
 | `map.show-code` | `c` | The map of a function | Show or hide the code |
+| `map.open-in-editor` | `v` | The map of a function | Open what is selected in your editor |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -1029,6 +1032,7 @@ picture says what it is and where. Under that is its code.
 | `/` | Filter by name or path. `Enter` keeps the filter and returns to the map, and `Esc` clears it |
 | `o` | List what the function uses by file, with the nearest first, or again in the order it uses them |
 | `c` | Hide the code, or show it |
+| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
 | `PageDown`, `PageUp` | Scroll the code |
 | `q` | Quit |
 
@@ -1071,6 +1075,90 @@ was until you ask, and no more of it opens: once a change has been noticed, the
 last line says `files changed since this was read`, and `r` reads
 it again. A change is noticed when something is read, or when the file of the
 selected entry is the one that changed.
+
+### Open a place in your editor
+
+`v` opens the selected entry in your editor: a caller at the line where it uses the
+function, and anything else where it is defined. Which editor that is, only you say,
+and nothing in a checkout can. Name it in your
+[settings](#machine-local-settings) as an argument array:
+
+```toml
+editor_command = ['my-editor', '+{line}', '{path}']
+```
+
+`{path}` stands for the file's absolute path, and `{line}` for the line. At least one
+argument has to be `{path}` or `{path}:{line}`, with nothing else in it. `{line}` can
+be anywhere after the program. Dashpot runs the command without a shell, so a file may
+have any name. Name no shell or remote login in it, which would read that name as code.
+
+The command gets no terminal, so that it cannot take over the map's. Use one that
+opens a window of its own, or that hands the file to an editor already running. One
+that fails within ten seconds is told of over the map. One that runs for longer is
+left alone, and stays open when the map closes.
+
+Without `editor_command`, in tmux, `v` opens `$VISUAL`, or else `$EDITOR`, in a new
+tmux window, as `$EDITOR +12 /path/to/app.py`. That suits an editor that runs in a
+terminal, and the map is there again when you leave it. Outside tmux, or for an editor
+that does not take a line as `+12`, set `editor_command`. Outside tmux, `v` starts
+nothing until then, and says so.
+
+The line is the one it was when the map was read. Where files changed since, the map
+says so, and `r` finds the lines anew.
+
+An editor that is inside one of the Repository's Worktrees is passed over on `PATH`, as
+[ty is](#what-is-read). Your editor itself is not held back: what it runs for a file it
+opens, such as a project's own editor settings, is between you and it.
+
+### Move an open map from your editor
+
+`--goto` has the map that is open on a checkout go to another function, class or value:
+
+```sh
+dashpot map /path/to/checkout/src/app.py:42 --goto
+```
+
+It needs no terminal, so an editor can run it. The map then has that as its Focus, and
+`Backspace` goes back to what it showed before, with any filter it had. Where several
+maps are open on the checkout, the one used last answers: opened, sent a place, or
+pressed a key or clicked in.
+
+| Exit status | What it means |
+| --- | --- |
+| 0 | The map has the place, and reads it. If that fails, the map says so, and stays as it was |
+| 3 | No map is open on the checkout |
+| 2 | Anything else, such as a line in no function, class or value. The reason is on standard error |
+
+To have a key for it in your editor, bind one to a command that:
+
+1. saves the file, since the map reads it from disk;
+2. runs `dashpot` with the arguments `map`, the file's absolute path with `:` and the
+   line, and `--goto`; and
+3. shows what it printed if it did not exit with 0.
+
+Open a map beside the editor first: `--goto` opens none. This is the whole of it for
+Emacs, as an example:
+
+```elisp
+(defun dashpot-map-here ()
+  "Show what is at point in the map that is open on its checkout."
+  (interactive)
+  (save-buffer)
+  (let ((place (format "%s:%d" (expand-file-name buffer-file-name)
+                       (line-number-at-pos nil t))))
+    (with-temp-buffer
+      (unless (eq 0 (call-process "dashpot" nil t nil "map" place "--goto"))
+        (message "%s" (string-trim (buffer-string)))))))
+```
+
+With a running Emacs server, the way out is
+`editor_command = ['emacsclient', '--no-wait', '+{line}', '{path}']`.
+
+Both commands have to run as the same user on the same machine. They meet in
+`$XDG_RUNTIME_DIR`, or where that is not set in `/run/user/<your user ID>` or `/tmp`, in a
+directory that only you can use. Where one of them runs with another
+`XDG_RUNTIME_DIR`, `--goto` finds no map
+([ADR 0301](adr/0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md)).
 
 ### What is read
 
