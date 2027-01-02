@@ -1,6 +1,6 @@
 ---
 status: living
-date: 2027-01-02
+date: 2027-01-03
 ---
 
 # Architecture decision records
@@ -201,7 +201,7 @@ of date.
 | 0280 | [Let the directory, not an inherited variable, choose the Repository](0280-let-the-directory-not-an-inherited-variable-choose-the-repository.md) | accepted | — |
 | 0281 | [Show and recheck where a remote Branch deletion goes](0281-show-and-recheck-where-a-remote-branch-deletion-goes.md) | accepted | — |
 | 0282 | [Refuse a Worktree removal while a store it reads cannot be listed](0282-refuse-a-worktree-removal-while-a-store-it-reads-cannot-be-listed.md) | accepted | — |
-| 0283 | [Block removing a Worktree that holds a protected checkout](0283-block-removing-a-worktree-that-holds-a-protected-checkout.md) | accepted | — |
+| 0283 | [Block removing a Worktree that holds a protected checkout](0283-block-removing-a-worktree-that-holds-a-protected-checkout.md) | amended | [0309](0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md) |
 | 0284 | [Date the last fetch by the newest record with content in any checkout](0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md) | accepted | — |
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
 | 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
@@ -217,3 +217,4 @@ of date.
 | 0306 | [Go from the imports to a function and back in one widget](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md) | accepted | — |
 | 0307 | [Read the line of an import only as it is listed](0307-read-the-line-of-an-import-only-as-it-is-listed.md) | accepted | — |
 | 0308 | [Compare changed code by name, and run no filter to find it](0308-compare-changed-code-by-name-and-run-no-filter.md) | accepted | — |
+| 0309 | [Block removing a Worktree that holds a protected checkout's Repository](0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md) | accepted | — |

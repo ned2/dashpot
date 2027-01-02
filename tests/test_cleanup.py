@@ -1564,6 +1564,189 @@ def test_a_protected_checkout_that_cannot_be_looked_for_still_blocks(
     assert protected_inside(clone) in preview.targets[0].blockers
 
 
+def repository_inside(checkout: Path, repository: Path) -> CleanupBlocker:
+    return CleanupBlocker(
+        kind="protected",
+        detail=f"the Repository of {checkout} is inside this Worktree, at "
+        f"{repository}, and removing this Worktree would delete it: {checkout} is "
+        f"the checkout Dashpot runs from or a configured Repository Anchor, so "
+        f"move its Repository out first",
+    )
+
+
+def outside_checkout(tmp_path: Path, clone: Path) -> Path:
+    """A linked Worktree of ``clone`` beside its Worktree, with a commit of its own."""
+    outside = tmp_path / "outside-anchor"
+    git(clone, "worktree", "add", "-q", "-b", "elsewhere", str(outside))
+    git(outside, "commit", "-q", "--allow-empty", "-m", "only here")
+    return outside.resolve()
+
+
+def test_a_worktree_holding_a_protected_checkouts_repository_is_never_removable(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    outside = outside_checkout(tmp_path, clone)
+    (outside / "src").mkdir()
+    request = WorktreeCleanupRequest(root, worktree)
+    # Dashpot protects its working directory beside the Worktree root above it.
+    protected = [*protected_checkouts([outside], timeout=10), outside / "src"]
+
+    unaware = inspect_cleanup(request)
+    (tree, local) = unaware.targets
+    report = perform_cleanup(
+        confirm(request, unaware, tree.identity, local.identity, delete_ignored=True),
+        protected=protected,
+    )
+    checked = check_worktree(root, worktree, protected=protected)
+
+    expected = (repository_inside(outside, clone / ".git"),)
+    assert tree.available is True
+    assert report.performed is False
+    assert report.refusals == (CHANGED_SINCE_PREVIEW,)
+    assert report.preview.targets[0].blockers == expected
+    assert checked.obstacles == expected
+    assert git(outside, "log", "-1", "--format=%s") == "only here"
+
+
+def test_a_protected_checkouts_separate_git_directory_inside_blocks(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    apart = worktree.resolve() / ".venv" / "apart"
+    anchor = tmp_path.resolve() / "anchor"
+    git(tmp_path, "init", "-q", "--separate-git-dir", str(apart), str(anchor))
+
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([anchor], timeout=10)
+    )
+
+    assert preview.targets[0].blockers == (repository_inside(anchor, apart),)
+
+
+def test_another_protected_worktree_of_the_same_repository_does_not_block(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    sibling = tmp_path / "sibling"
+    git(root, "worktree", "add", "-q", "-b", "other", str(sibling))
+
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([sibling, root], timeout=10)
+    )
+
+    assert preview.targets[0].available is True
+
+
+def test_a_protected_checkout_git_has_pruned_still_holds_its_repository(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    outside = outside_checkout(tmp_path, clone)
+    shutil.rmtree(clone / ".git" / "worktrees")
+
+    preview = preview_worktree(root, worktree, protected=[outside])
+
+    assert preview.targets[0].blockers == (repository_inside(outside, clone / ".git"),)
+
+
+@pytest.mark.parametrize("gone", ["checkout", "repository", "both"])
+def test_a_protected_checkout_that_leads_to_no_repository_does_not_block(
+    tmp_path: Path, gone: str
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    outside = outside_checkout(tmp_path, clone)
+    if gone != "repository":
+        shutil.rmtree(outside)
+    if gone != "checkout":
+        shutil.rmtree(clone)
+
+    preview = preview_worktree(
+        root, worktree, protected=protected_checkouts([outside], timeout=10)
+    )
+
+    assert preview.targets[0].available is True
+
+
+def test_a_gone_git_directory_beneath_any_worktrees_directory_does_not_block(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    apart = worktree / ".venv" / "worktrees" / "apart"
+    apart.parent.mkdir()
+    anchor = tmp_path / "anchor"
+    git(tmp_path, "init", "-q", "--separate-git-dir", str(apart), str(anchor))
+    shutil.rmtree(apart)
+
+    preview = preview_worktree(root, worktree, protected=[anchor])
+
+    assert preview.targets[0].available is True
+
+
+def test_a_directory_git_passes_over_does_not_hide_a_repository(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    outside = outside_checkout(tmp_path, clone)
+    (outside / "src" / ".git").mkdir(parents=True)
+
+    # Where Git refuses the checkout, the anchor stays at its configured path.
+    preview = preview_worktree(root, worktree, protected=[outside / "src"])
+
+    assert preview.targets[0].blockers == (
+        repository_inside(outside / "src", clone / ".git"),
+    )
+
+
+def test_a_protected_checkout_whose_repository_cannot_be_told_blocks(
+    tmp_path: Path,
+) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    anchor = tmp_path.resolve() / "anchor"
+    (anchor / "src").mkdir(parents=True)
+    (anchor / ".git").write_text("not a pointer\n")
+
+    preview = preview_worktree(
+        root,
+        worktree,
+        protected=[*protected_checkouts([anchor], timeout=10), anchor / "src"],
+    )
+
+    (blocker,) = preview.targets[0].blockers
+    assert blocker.kind == "protected"
+    assert blocker.detail == (
+        f"cannot tell whether the Repository of {anchor} is inside this Worktree, "
+        f"where removing this Worktree would delete it: {anchor / '.git'} names no "
+        f"Git directory. {anchor} is the checkout Dashpot runs from or a configured "
+        f"Repository Anchor, so make its Git directory readable first"
+    )
+
+
+@pytest.mark.skipif(
+    hasattr(os, "geteuid") and os.geteuid() == 0, reason="root reads any directory"
+)
+def test_a_protected_checkout_that_cannot_be_read_blocks(tmp_path: Path) -> None:
+    root, worktree = integrated_worktree(tmp_path)
+    anchor = tmp_path.resolve() / "anchor"
+    anchor.mkdir()
+    anchor.chmod(0o000)
+    try:
+        preview = preview_worktree(
+            root, worktree, protected=protected_checkouts([anchor], timeout=10)
+        )
+    finally:
+        anchor.chmod(0o755)
+
+    (blocker,) = preview.targets[0].blockers
+    assert blocker.kind == "protected"
+    assert f"the Repository of {anchor} is inside" in blocker.detail
+    assert "Permission denied" in blocker.detail
+
+
 def test_the_main_worktree_names_no_protected_checkout_inside_it(
     tmp_path: Path,
 ) -> None:

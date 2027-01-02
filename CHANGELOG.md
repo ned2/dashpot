@@ -150,6 +150,11 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   directory, which went with the Worktree, uncommitted work included. The
   `protected` blocker names it. An anchor whose directory is gone does not
   block.
+- Refuse to remove a Worktree that holds the Repository of such a checkout
+  outside it: the clone it is a linked Worktree of, or its Git directory kept
+  apart with `--separate-git-dir`. The checkout kept its files and lost every
+  commit that only that Repository had. The `protected` blocker says where the
+  Repository is. Where that cannot be read, no linked Worktree is removed.
 - Remove a Worktree despite the sub-agents its preview lists as working,
   as a person's Sub-agent Override for exactly that set:
   `dashpot worktree remove PATH --despite-subagents SESSION_ID:AGENT_ID,…`,

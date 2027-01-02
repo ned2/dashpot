@@ -144,7 +144,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`repository/cleanup/assessment.py`](../src/dashpot/repository/cleanup/assessment.py) | Assesses removing one Worktree: the one verdict the preview and `worktree check` share. |
 | | [`repository/cleanup/sub_agents.py`](../src/dashpot/repository/cleanup/sub_agents.py) | Explains a `sub-agent` blocker by its session, its assigned Workers with their own sub-agents, and its unassigned ones. |
 | | [`repository/cleanup/unlisted_workers.py`](../src/dashpot/repository/cleanup/unlisted_workers.py) | Warns of a Worker declared to work in a Worktree and not listed as working. |
-| | [`repository/cleanup/protection.py`](../src/dashpot/repository/cleanup/protection.py) | Names the checkouts a Cleanup never removes, and blocks a Worktree that is or holds one. |
+| | [`repository/cleanup/protection.py`](../src/dashpot/repository/cleanup/protection.py) | Names the checkouts a Cleanup never removes, and blocks a Worktree that is or holds one, or holds its Repository. |
 | | [`repository/cleanup/selection.py`](../src/dashpot/repository/cleanup/selection.py) | Retains a person's Cleanup choices against refreshed evidence. |
 | | [`repository/cleanup/perform.py`](../src/dashpot/repository/cleanup/perform.py) | Performs the confirmed targets after rechecking their evidence, and reports each outcome. |
 | | [`repository/cleanup/adapter.py`](../src/dashpot/repository/cleanup/adapter.py) | Adapts Cleanup inspection and execution for the dashboard. |

@@ -1432,9 +1432,12 @@ a main checkout Git does not record, whose records could not be read
 (`checkout-unknown`:
 [a main checkout Dashpot does not know](docs/agent-sessions.md#a-main-checkout-dashpot-does-not-know)),
 the checkout the command runs from or a configured Repository Anchor,
-whether it is the Worktree or lies inside it
+whether it is the Worktree or lies inside it, or only its Repository does
 (`protected`:
-[ADR 0283](docs/adr/0283-block-removing-a-worktree-that-holds-a-protected-checkout.md)),
+[ADR 0283](docs/adr/0283-block-removing-a-worktree-that-holds-a-protected-checkout.md),
+[ADR 0309](docs/adr/0309-block-removing-a-worktree-that-holds-a-protected-checkouts-repository.md);
+where the files that say where its Repository is cannot be read, every linked
+Worktree is blocked),
 and commits not on the upstream or the Integration Branch.
 Every command it names is quoted for a POSIX shell. Like the Cleanup
 commands, it refuses when the Workspace config cannot be read, since it
@@ -1532,7 +1535,7 @@ Repository whose main checkout Dashpot does not know, the
 checkout the command runs from or its Worktree root, or a configured
 Repository Anchor (every anchor of the Workspace config; the dashboard
 protects its Project's anchors by the same rule), or one that holds such a
-checkout. Every target reports its own outcome —
+checkout or its Repository. Every target reports its own outcome —
 `deleted`, `already-absent`, `refused`, or `unknown` when Git did not answer —
 with the command that recreates a deleted one, and after a refused or unknown
 outcome the remaining targets are not attempted. `--dry-run` validates the

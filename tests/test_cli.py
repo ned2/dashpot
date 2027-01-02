@@ -93,6 +93,7 @@ from test_cleanup import (
     clone_inside,
     integrated_worktree,
     occupied_worktree,
+    outside_checkout,
     publish_subagent,
     sub_agent_worktrees,
 )
@@ -1978,6 +1979,35 @@ def test_an_anchor_inside_a_worktree_keeps_it_from_being_removed(
     assert code == 2
     assert f"{clone} is inside this Worktree" in refused
     assert (clone / "uncommitted.txt").exists()
+
+
+def test_an_anchor_whose_repository_is_inside_a_worktree_keeps_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """The anchor is outside, and the clone it is a linked Worktree of is not (ADR 0309)."""
+    root, worktree = integrated_worktree(tmp_path)
+    clone = clone_inside(tmp_path, worktree)
+    outside = outside_checkout(tmp_path, clone)
+    inventory = tmp_path / "xdg" / "dashpot" / "workspaces.json"
+    inventory.parent.mkdir(parents=True)
+    inventory.write_text(
+        json.dumps({"workspaces": [{"name": "other", "anchors": [str(outside)]}]})
+    )
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "xdg"))
+    monkeypatch.chdir(root)
+
+    cli.main(["worktree", "check", str(worktree)])
+    checked = capsys.readouterr().out
+    code = cli.main(["worktree", "remove", "--delete-ignored", str(worktree)])
+    refused = capsys.readouterr().out
+
+    named = f"the Repository of {outside} is inside this Worktree, at {clone / '.git'}"
+    assert f"  - protected: {named}" in checked
+    assert code == 2
+    assert named in refused
+    assert git(outside, "log", "-1", "--format=%s") == "only here"
 
 
 @pytest.mark.parametrize("parent_in_repository", [False, True])
