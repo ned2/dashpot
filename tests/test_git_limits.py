@@ -78,7 +78,7 @@ MUTATING = {"worktree create", "worktree remove", "branch delete"}
 REACHED = {
     "": "merge-tree",
     "branch delete": "push",
-    "map": "ls-files",
+    "map": "-c core.fsmonitor=false ls-files",
     "worktree create": "worktree add",
 }
 

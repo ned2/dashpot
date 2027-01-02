@@ -21,6 +21,8 @@ class Meaning:
     symbols: tuple[Symbol, ...] = ()
     # Whether it is code that is not read: a library's, or a file left out.
     is_outside: bool = False
+    # Whether it may also be something that no answer tells of.
+    is_missing: bool = False
     # Whether the server could say anything. What a parameter or a local name
     # stands for is known to be no symbol, though not what it holds.
     is_known: bool = True
@@ -61,6 +63,18 @@ class Answers:
         for path in self._checkout.naming(name):
             if (source := self.source(path)) is not None:
                 yield source
+
+    def show(self, source: Source) -> None:
+        """Show the server a file, before it is asked about what is in it."""
+        path = self._checkout.root / source.module.path
+        kind = self._checkout.language.document_kind
+        self._server.open(path, kind, "\n".join(source.lines))
+
+    def show_users(self, symbol: Symbol) -> None:
+        """Show a server that needs it every file that may use a symbol."""
+        if self._server.needs_showing:
+            for source in self.naming(symbol.own_name):
+                self.show(source)
 
     def call_items(self, symbol: Symbol) -> list[CallHierarchyItem]:
         """The server's own word for each function of a symbol."""
@@ -103,6 +117,8 @@ class Answers:
         """What the name at a place stands for."""
         key = source.module.path, place
         if key not in self._meanings:
+            if self._server.needs_showing:
+                self.show(source)
             path = self._checkout.root / source.module.path
             found = self._server.definitions(path, _position(source, place))
             self._meanings[key] = self._meaning(found)
@@ -125,12 +141,17 @@ class Answers:
         ]
 
     def _meaning(self, leads: Collection[Location]) -> Meaning:
-        defined = (self._defined(one.uri, one.range) for one in leads)
+        defined = [self._defined(one.uri, one.range) for one in leads]
         symbols = tuple(dict.fromkeys(one for one in defined if one is not None))
         return Meaning(
             symbols,
             is_outside=bool(leads)
             and all(self._inside(one.uri) is None for one in leads),
+            is_missing=not leads
+            or any(
+                lead is None and not self._is_library(one.uri)
+                for lead, one in zip(defined, leads, strict=True)
+            ),
             # An import that leads nowhere is all there is to answer with where
             # what it is from cannot be found.
             is_known=bool(symbols)
@@ -157,6 +178,13 @@ class Answers:
         if file is not None and (source := self.source(file)) is not None:
             for span in spans:
                 yield source, from_server(source.lines, span.start)
+
+    def _is_library(self, uri: str) -> bool:
+        """Whether a file is none of the checkout's, rather than one left unread."""
+        path, checkout = path_of(uri), self._checkout
+        return not path.is_relative_to(checkout.root) or not (
+            checkout.language.library_directories.isdisjoint(path.parts)
+        )
 
     def _inside(self, uri: str) -> Path | None:
         """A file of the checkout by its relative path; None for any other."""

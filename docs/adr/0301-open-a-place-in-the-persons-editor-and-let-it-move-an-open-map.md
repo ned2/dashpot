@@ -18,8 +18,9 @@ no editor by name, and a checkout that is only looked at is to run nothing.
 **The person names the editor, and a checkout cannot.** It is `editor_command` in the
 machine-local settings, under the rules of `worktree_open_command`
 ([ADR 0035](0035-open-worktrees-on-explicit-key-press.md)), else `$VISUAL` or `$EDITOR`.
-A program on `PATH` inside one of the Repository's Worktrees is passed over, as a
-language server is ([ADR 0270](0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
+A program on `PATH` that is the project's own is passed over, by the rule that
+[ADR 0297](0297-trust-a-repository-before-running-its-own-programs.md) has for a language
+server, and trust does not change that.
 
 **A file's name is only ever a file's name.** Commands are argument arrays, which
 Dashpot gives to no shell. Paths are absolute, so none looks like an option.

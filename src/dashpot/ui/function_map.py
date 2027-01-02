@@ -174,6 +174,9 @@ class FunctionMapView(Vertical):
     FunctionMapView > #map-filter {{ display: none; }}
     FunctionMapView.-filtering > #map-filter {{ display: block; }}
     FunctionMapView.-filtering > #map-status {{ height: {_STATUS_ROWS - 1}; }}
+    FunctionMapView.-failed > #map-status {{
+        height: auto; min-height: {_STATUS_ROWS}; max-height: 50%;
+    }}
     """
 
     BINDINGS: ClassVar[list[BindingType]] = [
@@ -608,10 +611,11 @@ class FunctionMapView(Vertical):
         if not self.children:
             return
         width = max(self._status.size.width, 1)
-        if self._is_failure and self._wish is None:
-            # In full if it can be: it is all there is to go by.
-            head, *rest = wrapped(shown(self._remark), width)
-            rows = [head, *([" ".join(rest)] if rest else [])]
+        has_failed = self._is_failure and self._wish is None
+        self.set_class(has_failed, "-failed")
+        if has_failed:
+            # In full, as it can end with what to do about it.
+            rows = wrapped(shown(self._remark), width)
         else:
             rows = ["  ·  ".join(self._said()), "  ·  ".join(self._lacking())]
             if self._is_filtering and rows[1]:
@@ -680,6 +684,8 @@ class FunctionMapView(Vertical):
             yield "links may be missing"
         if found.listing_warnings:
             yield "git gave warnings"
+        if found.checked.passed_over:
+            yield "the project's own server was not asked"
         yield from notes_below(found)
 
     def _is_stale(self, position: _Position) -> bool:

@@ -33,9 +33,10 @@ LinkKind = Literal["calls", "writes", "reads", "mentions", "possible"]
 #   the server does not list.
 # - ``outside-bases``: a use through a class outside the checkout that the Focus's
 #   own class builds on, which may have one of the same name.
-# - ``overriding``: what in subclasses replaces the Focus, which this server cannot tell.
+# - ``parameters``: a parameter with the name of a decorated function, which a
+#   framework may fill with what that one gives, where the server knows of none.
 NotSought = Literal[
-    "unnamed", "declarations", "by-shape", "keywords", "outside-bases", "overriding"
+    "unnamed", "declarations", "by-shape", "keywords", "outside-bases", "parameters"
 ]
 
 
@@ -98,6 +99,15 @@ class Link:
 
 
 @dataclass(frozen=True, slots=True)
+class PassedOver:
+    """The project's own language servers that were not asked, and why not."""
+
+    # Those in the checkout by their paths from its root.
+    programs: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class Checked:
     """How the links were looked for, so that finding none is not read as more."""
 
@@ -106,6 +116,7 @@ class Checked:
     not_sought: tuple[NotSought, ...] = ()
     # What the server said is wrong with the project, which it may know less of.
     complaints: tuple[str, ...] = ()
+    passed_over: PassedOver | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +139,9 @@ class FunctionMap:
     overrides_outside: bool = False
     # The nearest method or field down each line of subclasses that replaces it.
     overridden_by: tuple[Symbol, ...] = ()
+    # Those of classes that build on something the server cannot tell, and so may
+    # replace it too.
+    possibly_overridden_by: tuple[Symbol, ...] = ()
     # How the language itself may use the Focus, which no search can find.
     run_unseen: str | None = None
     # How many calls the Focus makes of libraries, or of files that are not read.

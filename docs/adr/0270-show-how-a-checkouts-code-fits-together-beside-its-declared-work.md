@@ -15,6 +15,10 @@ can name was found to make ty 1.5.0 run a program. In each
 uv release tried from 0.13.7 to 0.14.0 the build code ran. Each of the nine tried from
 0.12.10 to 0.13.6 refused what ty 1.5.0 asked of it, and ran none.
 
+Extended on 2027-01-02: a checkout's own server may run once a person trusts its
+Repository ([ADR 0297](0297-trust-a-repository-before-running-its-own-programs.md)).
+The answer on that is the one thing Dashpot writes for it beside the Event Log.
+
 Dashpot shows declared Issues, Repository state and the Agent Sessions at work.
 It says that an agent changed a Worktree, and `d` shows the changed lines
 ([ADR 0210](0210-review-a-worktrees-changes-on-explicit-key-press.md)). Neither
@@ -68,7 +72,7 @@ of its own, and an activated one puts it on `PATH`. Running it would let a
 Repository that is only being looked at run its own code, so Dashpot passes over
 any program inside a Worktree of the Repository or of one it is a submodule of,
 and any that a link leads to from or through one. To run one will need the person
-to trust that Repository first, which is a later step. Two cases are not caught,
+to trust that Repository first, as ADR 0297 now has it. Two cases are not caught,
 since Git does not say where the other checkout is: from a linked Worktree of a
 Repository made with `--separate-git-dir`, a program of the main checkout, and
 from a linked Worktree of a submodule, one of the superproject.

@@ -745,7 +745,8 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
     def symbol(name: str) -> Symbol:
         return Symbol(name, "method", Path(f"src/{name}.py"), 1, 3, 2, 4)
 
-    focus, other, above, below = map(symbol, ("focus", "other", "above", "below"))
+    names = ("focus", "other", "above", "below", "maybe")
+    focus, other, above, below, maybe = map(symbol, names)
     link = Link("calls", other, focus, (1,), other_lines=(2,), possible_lines=(3,))
     document = function_map_document(
         FunctionMap(
@@ -755,6 +756,7 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
             outgoing=(replace(link, source=focus, target=other),),
             overrides=(above,),
             overridden_by=(below,),
+            possibly_overridden_by=(maybe,),
         )
     )
 
@@ -766,6 +768,7 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
         "overrides",
         "overridesOutside",
         "overriddenBy",
+        "possiblyOverriddenBy",
         "runUnseen",
         "notListed",
         "checked",
@@ -782,7 +785,11 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
             [2],
             [3],
         )
-    for way, name in (("overrides", "above"), ("overriddenBy", "below")):
+    for way, name in (
+        ("overrides", "above"),
+        ("overriddenBy", "below"),
+        ("possiblyOverriddenBy", "maybe"),
+    ):
         (one,) = document[way]
         assert set(one) == SYMBOL_KEYS
         assert one["name"] == name
@@ -801,4 +808,5 @@ def test_the_function_map_document_pins_every_nested_shape() -> None:
         "serverComplaints",
         "listingWarnings",
         "unreadFiles",
+        "serverPassedOver",
     }

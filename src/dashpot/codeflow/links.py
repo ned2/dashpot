@@ -7,20 +7,29 @@ done with it there: whether it is called, read, set or only named.
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..core.commands import recording_command
 from .answers import Answers, Meaning
 from .checkout import Checkout, source_files
-from .language import Place, Source, is_in, name_place
+from .language import Language, Place, Source, is_in, name_place
 from .languages import language_of
 from .lsp import LanguageServer
-from .model import Checked, CodeMapError, FunctionMap, Link, LinkKind, NotSought, Symbol
+from .model import (
+    Checked,
+    CodeMapError,
+    FunctionMap,
+    Link,
+    LinkKind,
+    NotSought,
+    PassedOver,
+    Symbol,
+)
 from .overrides import Overrides, find_overrides
 from .possible import find_left_out
-from .programs import find_server
+from .programs import Choice
 from .protocol import CallHierarchyItem
 
 # The kind of a link is the first of these that any of its places has.
@@ -28,41 +37,56 @@ _FIRST: tuple[LinkKind, ...] = ("calls", "writes", "reads", "mentions")
 
 
 def map_function(
-    root: Path, path: Path, line: int, *, checkouts: Collection[Path], timeout: float
+    root: Path,
+    path: Path,
+    line: int,
+    choose: Callable[[Language], Choice],
+    *,
+    timeout: float,
 ) -> FunctionMap:
     """Every link of what is at a line: a value, or the function or class around it.
 
-    ``path`` is relative to ``root``, a checkout's. No program is run from any
-    of ``checkouts``, and each question to the language server has ``timeout``
-    seconds.
+    ``path`` is relative to ``root``, a checkout's. ``choose`` says which server to
+    ask, once there is something to ask about, and each question to it has
+    ``timeout`` seconds.
     """
     language = language_of(path)
     checkout = Checkout(root, language, source_files(root, language, timeout), path)
     focus = checkout.read(path).symbol_at(line)
     if focus.kind == "module":
         raise CodeMapError(f"no function, class or value at {path.as_posix()}:{line}")
-    command = find_server(language.server, {root, *checkouts})
+    choice = choose(language)
+    program = choice.required(root)
     with (
-        recording_command(command),
+        recording_command(program.command),
         LanguageServer(
-            language.server,
-            command,
+            program.server,
+            program.command,
             root,
             timeout=timeout,
-            settings=language.settings({one.parent for one in checkout.files}),
+            path=choice.search_path,
+            settings=language.settings(
+                program.server.name, {one.parent for one in checkout.files}
+            ),
         ) as server,
     ):
-        return links_around(checkout, server, focus)
+        return links_around(checkout, server, focus, choice.passed_over(root))
 
 
 def links_around(
-    checkout: Checkout, server: LanguageServer, focus: Symbol
+    checkout: Checkout,
+    server: LanguageServer,
+    focus: Symbol,
+    passed_over: PassedOver | None,
 ) -> FunctionMap:
-    """Every link in and out of one symbol, asked of a server that is running."""
+    """Every link in and out of one symbol, asked of a server that is running.
+
+    ``passed_over`` holds the project's own servers that were not asked instead.
+    """
     answers = Answers(checkout, server)
     source = answers.source_of(focus)
-    path = checkout.root / focus.path
-    server.open(path, checkout.language.document_kind, "\n".join(source.lines))
+    answers.show(source)
+    answers.show_users(focus)
     # A server can have calls to give for a property, but for no other value.
     has_calls = focus.kind not in ("constant", "field")
     items = answers.call_items(focus) if has_calls else []
@@ -75,7 +99,10 @@ def links_around(
     return FunctionMap(
         focus=focus,
         checked=Checked(
-            server.name, _not_sought(source, focus, overrides), server.complaints
+            server.name,
+            _not_sought(server, source, focus, overrides),
+            server.complaints,
+            passed_over,
         ),
         incoming=incoming,
         outgoing=tuple(outgoing.links()),
@@ -83,6 +110,7 @@ def links_around(
         overrides=overrides.above,
         overrides_outside=overrides.is_outside,
         overridden_by=overrides.below,
+        possibly_overridden_by=overrides.possibly_below,
         run_unseen=source.used_unseen.get(places[0]),
         outside=outgoing.outside,
         within=outgoing.within,
@@ -94,7 +122,7 @@ def links_around(
 
 
 def _not_sought(
-    source: Source, focus: Symbol, overrides: Overrides
+    server: LanguageServer, source: Source, focus: Symbol, overrides: Overrides
 ) -> tuple[NotSought, ...]:
     found: list[NotSought] = ["unnamed", "declarations"]
     if focus.kind != "class" and source.class_of(focus) is not None:
@@ -104,8 +132,11 @@ def _not_sought(
             found.append("keywords")
     if overrides.has_unread_base:
         found.append("outside-bases")
-    if overrides.is_below_unknown:
-        found.append("overriding")
+    is_decorated = focus.kind in ("function", "method") and any(
+        source.decorated.get(name_place(one)) for one in source.parts(focus)
+    )
+    if is_decorated and not server.knows_filled_parameters:
+        found.append("parameters")
     return tuple(found)
 
 

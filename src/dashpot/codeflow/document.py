@@ -63,6 +63,13 @@ class LinkDocument(ObservationModel):
         )
 
 
+class PassedOverDocument(ObservationModel):
+    """The project's own language servers that were not asked, and why not."""
+
+    programs: tuple[str, ...]
+    reason: str
+
+
 class CheckedDocument(ObservationModel):
     """What was looked for, what was not, and what got in the way."""
 
@@ -76,6 +83,7 @@ class CheckedDocument(ObservationModel):
     server_complaints: tuple[str, ...]
     listing_warnings: tuple[str, ...]
     unread_files: tuple[str, ...]
+    server_passed_over: PassedOverDocument | None
 
 
 class NotListedDocument(ObservationModel):
@@ -100,6 +108,8 @@ class FunctionMapDocument(ObservationModel):
     overrides: tuple[SymbolDocument, ...]
     overrides_outside: bool
     overridden_by: tuple[SymbolDocument, ...]
+    # Those of classes that build on something the server cannot tell.
+    possibly_overridden_by: tuple[SymbolDocument, ...]
     run_unseen: str | None
     not_listed: NotListedDocument
     checked: CheckedDocument
@@ -115,6 +125,7 @@ class FunctionMapDocument(ObservationModel):
             overrides=_symbols(found.overrides),
             overrides_outside=found.overrides_outside,
             overridden_by=_symbols(found.overridden_by),
+            possibly_overridden_by=_symbols(found.possibly_overridden_by),
             run_unseen=found.run_unseen,
             not_listed=NotListedDocument(
                 outside_calls=found.outside,
@@ -131,6 +142,11 @@ class FunctionMapDocument(ObservationModel):
                 server_complaints=found.checked.complaints,
                 listing_warnings=found.listing_warnings,
                 unread_files=_paths(found.unread),
+                server_passed_over=PassedOverDocument(
+                    programs=passed_over.programs, reason=passed_over.reason
+                )
+                if (passed_over := found.checked.passed_over)
+                else None,
             ),
         )
 

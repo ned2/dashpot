@@ -14,7 +14,6 @@ import pytest
 from dashpot.codeflow.language import ServerProgram
 from dashpot.codeflow.lsp import LanguageServer, from_server, path_of, to_server
 from dashpot.codeflow.model import CodeMapError
-from dashpot.codeflow.programs import find_server
 from dashpot.codeflow.protocol import Position
 from dashpot.core.commands import REPOSITORY_VARIABLES
 from helpers import gone
@@ -104,7 +103,7 @@ def pids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 FAKE = ServerProgram(
     "fake",
-    (),
+    ("fake",),
     "uv tool install fake",
     environment={"FAKE_RUNS": "nothing"},
     options={"trusted": False},
@@ -231,67 +230,6 @@ def test_places_are_counted_as_a_server_counts_them() -> None:
     # A file may have changed since the server read it.
     assert from_server(("",), place) == (3, 0)
     assert path_of("file:///a%20b/c.py") == Path("/a b/c.py")
-
-
-WANTED = ServerProgram("fake", ("server",), "uv tool install fake")
-
-
-def program(directory: Path) -> Path:
-    directory.mkdir(parents=True)
-    found = directory / "fake"
-    found.write_text("#!/bin/sh\n")
-    found.chmod(0o755)
-    return found
-
-
-def test_a_program_of_the_checkouts_own_is_never_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    checkout, sibling = tmp_path / "checkout", tmp_path / "sibling"
-    own = program(checkout / ".venv/bin")
-    program(sibling / ".venv/bin")
-    linked = tmp_path / "linked"
-    linked.mkdir()
-    (linked / "fake").symlink_to(own)
-    monkeypatch.chdir(checkout / ".venv/bin")
-    # The checkout's own links, to a program that is itself outside it.
-    elsewhere = program(tmp_path / "elsewhere/bin")
-    (checkout / "env").symlink_to(elsewhere.parent.parent)
-    (checkout / "fake").symlink_to(elsewhere)
-    chained = tmp_path / "chained"
-    chained.mkdir()
-    (chained / "fake").symlink_to("../checkout/fake")
-    inside = [
-        own.parent,
-        sibling / ".venv/bin",
-        linked,
-        checkout / "env/bin",
-        chained,
-        "",
-    ]
-    monkeypatch.setenv("PATH", os.pathsep.join(map(str, inside)))
-
-    with pytest.raises(
-        CodeMapError, match=r"the project's own, .*uv tool install fake"
-    ):
-        find_server(WANTED, [checkout, sibling])
-
-    outside = program(tmp_path / "bin")
-    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*inside, outside.parent])))
-
-    assert find_server(WANTED, [checkout, sibling]) == (str(outside), "server")
-
-
-def test_a_missing_program_is_told_of_with_how_to_install_it(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("PATH", str(tmp_path))
-
-    with pytest.raises(
-        CodeMapError,
-        match="fake is not on PATH; install it with `uv tool install fake`",
-    ):
-        find_server(WANTED, [])
 
 
 def test_what_a_server_says_is_wrong_is_kept_once_and_its_news_is_not(

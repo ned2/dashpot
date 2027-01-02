@@ -202,13 +202,22 @@ class ServerProgram:
     """A language server: its program, how a person installs it, and how it starts."""
 
     name: str
-    arguments: tuple[str, ...]
+    # The program, as found on ``PATH``, and its arguments.
+    command: tuple[str, ...]
     install: str
     # What keeps it from running a program that the project names, as its settings
     # may have it do: what is set in its environment, and what it is told as it
     # starts.
     environment: Mapping[str, str] = field(default_factory=dict)
     options: Mapping[str, object] = field(default_factory=dict)
+    # Whether it runs the project's own code all the same, wherever it is installed.
+    runs_the_project: bool = False
+    # Whether it answers only about files that the project's settings take in, or
+    # that it has been shown.
+    needs_showing: bool = False
+    # Whether it knows a parameter that a framework fills by its name, as pytest
+    # does with a fixture, for a use of the function that gives the value.
+    knows_filled_parameters: bool = True
 
 
 class Language(ABC):
@@ -216,7 +225,12 @@ class Language(ABC):
 
     name: str
     suffixes: tuple[str, ...]
-    server: ServerProgram
+    # Those that can answer, best first.
+    servers: tuple[ServerProgram, ...]
+    # Where a project keeps programs of its own, relative to its checkout's root.
+    own_programs: Path
+    # The names of directories that hold what others wrote, wherever they are.
+    library_directories: frozenset[str] = frozenset()
     # What the server protocol calls a file of the language.
     document_kind: str
     # The name of the Pygments lexer that colours its code, or none.
@@ -230,8 +244,19 @@ class Language(ABC):
     def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
         """Which files are tests, by their names or by the project's settings."""
 
-    def settings(self, directories: Collection[Path]) -> Mapping[str, object]:
-        """What to tell the server when it asks how it is set up, by section.
+    def owner_of(
+        self, program: Path, root: Path, checkouts: Collection[Path]
+    ) -> Path | None:
+        """The checkout that a program outside all of them belongs to, if that shows.
+
+        A project can keep the environment its programs are in anywhere.
+        """
+        return None
+
+    def settings(
+        self, server: str, directories: Collection[Path]
+    ) -> Mapping[str, object]:
+        """What to tell a server when it asks how it is set up, by section.
 
         ``directories`` are all of the checkout that hold files of the
         language, relative to its root.

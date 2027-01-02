@@ -38,6 +38,7 @@ from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.picture_view import PictureView
+from factories import git
 from helpers import required, reread, settled, wait_until
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -1995,6 +1996,120 @@ async def test_a_place_can_come_before_the_map_is_there_and_after_it_went(
     app.reader.close()
 
 
+# --- Trust ---------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [WIDE, (60, 24)])
+async def test_trust_that_is_taken_back_ends_no_map_and_says_what_to_do(
+    server: CodeServer, size: tuple[int, int]
+) -> None:
+    server.give_project(is_trusted=True)
+    server.program.unlink()
+    async with opened(server, size=size) as shown:
+        await shown.read()
+        await shown.read_ahead()
+        server.trust(None)
+        await shown.press("right")
+        assert shown.selected == "load"
+
+        server.write("app.py", APP + "\n\nstart()\n")
+        await shown.press("r")
+        said = " ".join(shown.status.split())
+        assert ".venv/bin/ty can run this project's own code" in said
+        # All of it is in view, down to the command that gives trust.
+        status = shown.map.query_one("#map-status", Static)
+        lines = [status.render_line(row).text for row in range(status.size.height)]
+        assert "`dashpot trust add" in " ".join(" ".join(lines).split())
+        assert lines[-1].rstrip().endswith("ty`")
+        assert (shown.focus, server.starts) == ("start", 1)
+        # A filter that is being typed cuts none of it.
+        rows = status.size.height
+        await shown.press("/")
+        assert status.size.height == rows
+        await shown.press("escape")
+
+        server.trust(True)
+        await shown.press("r")
+        assert "<module>" in shown.text
+        assert status.size.height == 2 < rows
+        assert server.starts == 2
+
+
+@pytest.mark.asyncio
+async def test_an_open_map_says_which_server_was_passed_over(
+    server: CodeServer,
+) -> None:
+    server.give_project(is_trusted=False)
+    async with opened(server) as shown:
+        await shown.read()
+        assert "ty was asked, and not the project's own .venv/bin/ty" in shown.text
+    async with opened(server, size=(60, 9)) as shown:
+        await shown.read()
+        assert "was asked" not in shown.text
+        assert "the project's own server was not asked" in shown.status
+
+
+@pytest.mark.parametrize("answer", ["y", "n"])
+def test_the_command_asks_about_trust_before_it_opens_the_map(
+    server: CodeServer, environment: dict[str, str], answer: str
+) -> None:
+    # Said of this one alone, in the state of whoever the command runs as.
+    server.give_project(is_trusted=True)
+    server.program.unlink()
+    steps = [Step(("can run this project's own code", "Trust the"), f"{answer}\n")]
+    if answer == "y":
+        steps.append(Step(("CALLERS", "[start]"), "q"))
+
+    def run() -> None:
+        drive(
+            [DASHPOT, "map", "app.py:10"],
+            steps,
+            cwd=server.root,
+            environment=environment,
+        )
+
+    if answer == "y":
+        run()
+        server.assert_nothing_is_left()
+        # It is not asked again.
+        del steps[0]
+        run()
+    else:
+        with pytest.raises(AssertionError, match=r"code 2(?s:.*)you said not to"):
+            run()
+        assert server.starts == 0
+
+
+def test_goto_asks_nothing_and_runs_nothing_of_the_projects(
+    server: CodeServer,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    own = server.give_project(is_trusted=False).with_name("git")
+    server.trust(None)
+    server.program.unlink()
+    ran = server.root.parent / "ran"
+    own.write_text(f"#!/bin/sh\n: > {ran}\n")
+    own.chmod(0o755)
+    subprocess.run(
+        ["git", "config", "core.fsmonitor", str(own)], cwd=server.root, check=True
+    )
+    monkeypatch.setenv("PATH", str(own.parent), prepend=":")
+
+    def choose(*_: object) -> None:
+        raise AssertionError("it needs no server")
+
+    monkeypatch.setattr("dashpot.cli.map.server_for", choose)
+
+    assert main(["map", f"{server.root}/app.py:10", "--goto"]) == 3
+
+    said = capsys.readouterr()
+    assert said.err.startswith("dashpot: no map is open on ")
+    assert not ran.exists()
+    assert server.starts == 0
+
+
 # --- The command ---------------------------------------------------------------
 
 
@@ -2236,3 +2351,32 @@ def test_run_map_returns_what_the_app_ended_with(
         monkeypatch.setattr(getattr(sys, name), "isatty", lambda: True)
 
     assert main(["map", f"{server.root}/app.py:10"]) == 3
+
+
+def test_an_editor_in_another_worktree_is_passed_over(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = server.root.parent / "other"
+    git(server.root, "commit", "-q", "--allow-empty", "-m", "one")
+    git(server.root, "worktree", "add", "-q", str(other))
+    editor = other / "bin/ed-it"
+    editor.parent.mkdir()
+    editor.write_text("#!/bin/sh\n")
+    editor.chmod(0o755)
+    monkeypatch.setenv("VISUAL", "ed-it")
+    monkeypatch.setenv("TMUX", "/nowhere,1,0")
+    monkeypatch.setenv("TMUX_PANE", "%0")
+    monkeypatch.setenv("PATH", str(editor.parent), prepend=":")
+    opened: list[str] = []
+
+    def run(app: MapApp) -> None:
+        with pytest.raises(EditorError, match="ed-it on PATH is the project's own"):
+            app._open_place(server.root, Path("app.py"), 1, lambda: True)
+        opened.append("")
+
+    monkeypatch.setattr(MapApp, "run", run)
+    for name in ("stdin", "stdout"):
+        monkeypatch.setattr(getattr(sys, name), "isatty", lambda: True)
+
+    assert main(["map", f"{server.root}/app.py:10"]) == 0
+    assert opened

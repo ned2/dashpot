@@ -33,7 +33,7 @@ _NOT_SOUGHT: dict[NotSought, str] = {
     "outside-bases": (
         "uses through a base class that is outside this checkout or could not be told"
     ),
-    "overriding": "what replaces it in subclasses, which the server cannot tell",
+    "parameters": "parameters that a framework fills by their name, as pytest does with a fixture",
 }
 
 
@@ -54,12 +54,23 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     yield from _after_a_blank(_not_listed(found))
     yield from _after_a_blank(_in_the_way(found))
     yield ""
+    yield _asked(found)
+    yield ""
     yield "Not shown:"
     for reason in found.checked.not_sought:
         yield f"  {_NOT_SOUGHT[reason]}"
     yield "  what it names only as a type or to reach something in it, and fields it gives a value by keyword"
     suffixes = ", ".join(language_of(found.focus.path).suffixes)
     yield f"  anything in a file whose name does not end in {suffixes}"
+
+
+def _asked(found: FunctionMap) -> str:
+    """Which language server answered, and which of the project's own did not."""
+    asked = f"{found.checked.server} was asked"
+    if (passed_over := found.checked.passed_over) is None:
+        return asked
+    own = " and ".join(passed_over.programs)
+    return f"{asked}, and not the project's own {own}: {passed_over.reason}"
 
 
 def _replaced(found: FunctionMap) -> Iterator[str]:
@@ -69,6 +80,11 @@ def _replaced(found: FunctionMap) -> Iterator[str]:
         yield "overrides one that was not found in this checkout"
     for one in found.overridden_by:
         yield f"overridden by {_named(one)}"
+    for one in found.possibly_overridden_by:
+        yield (
+            f"possibly overridden by {_named(one)}: {found.checked.server} cannot "
+            "tell what its class builds on"
+        )
 
 
 def _incoming(found: FunctionMap) -> Iterator[str]:

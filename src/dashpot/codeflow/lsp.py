@@ -63,8 +63,11 @@ class LanguageServer:
         *,
         timeout: float,
         settings: Mapping[str, object],
+        path: str | None = None,
     ) -> None:
         self.name = program.name
+        self.needs_showing = program.needs_showing
+        self.knows_filled_parameters = program.knows_filled_parameters
         self._options = program.options
         self._root = root
         self._timeout = timeout
@@ -81,7 +84,11 @@ class LanguageServer:
             self._process = subprocess.Popen(
                 argv,
                 cwd=root,
-                env={**inherited_environment(), **program.environment},
+                env={
+                    **inherited_environment(),
+                    **({} if path is None else {"PATH": path}),
+                    **program.environment,
+                },
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

@@ -81,7 +81,7 @@ class EditorLauncher:
                 _PLACEHOLDER.sub(lambda found: places[found[1]], one)
                 for one in self.command
             )
-            start_editor([self._found(program), *arguments], root, is_wanted)
+            start_editor([self._found(program, root), *arguments], root, is_wanted)
             return
         try:
             program, *arguments = shlex.split(self.editor) or [""]
@@ -98,27 +98,27 @@ class EditorLauncher:
                 f"editor_command in {self.settings_path}"
             )
         # The file's path is absolute, so its name is never read as an option.
-        editor = [self._found(program), *arguments, f"+{line}", str(file)]
+        editor = [self._found(program, root), *arguments, f"+{line}", str(file)]
         self._open_window(self.pane, root, editor)
 
     def _open_window(self, pane: str, root: Path, editor: Sequence[str]) -> None:
-        program = self._found("tmux")
+        program = self._found("tmux", root)
 
         def run(args: Sequence[str], cwd: Path, timeout: float) -> CommandResult:
             return self.tmux_runner((program, *args[1:]), cwd, timeout)
 
         Tmux(self.timeout, run).open_window(pane, root, editor)
 
-    def _found(self, program: str) -> str:
+    def _found(self, program: str, root: Path) -> str:
         """Where a program is, passing over any that is the project's own."""
         program = os.path.expanduser(program)
         if os.path.isabs(program):
             return program
         if "/" in program:
             raise EditorError(f"the path of {program} must be absolute")
-        found, passed_over = find_program(program, self.checkouts)
+        found, passed_over = find_program(program, root, self.checkouts)
         if found is not None:
-            return found
+            return str(found)
         if passed_over is None:
             raise EditorError(f"{program} is not on PATH")
         raise EditorError(

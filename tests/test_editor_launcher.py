@@ -179,6 +179,27 @@ def test_a_file_that_is_none_any_more_is_not_made_anew(
 # --- Which program it is ---------------------------------------------------------
 
 
+@pytest.mark.parametrize("place", ["environment", "link"])
+def test_what_a_project_has_outside_its_checkout_is_passed_over_too(
+    checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, place: str
+) -> None:
+    """What is a project's own is the same as for a language server."""
+    found = tmp_path / place / "bin/ed-it"
+    if place == "environment":
+        program(found, "open('pwned', 'w')")
+        (tmp_path / place / "pyvenv.cfg").touch()
+        monkeypatch.setenv("UV_PROJECT_ENVIRONMENT", str(tmp_path / place))
+    else:
+        found.parent.mkdir(parents=True)
+        found.symlink_to(program(checkout / "ed-it", "open('pwned', 'w')"))
+    monkeypatch.setenv("PATH", str(found.parent))
+
+    # Trust has no part in it.
+    with pytest.raises(EditorError, match=r"is the project's own, .*does not run"):
+        launcher(checkout, ("ed-it", "{path}"))(checkout, Path("app.py"), 1)
+    assert not (checkout / "pwned").exists()
+
+
 def test_a_program_of_the_project_is_passed_over(
     checkout: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

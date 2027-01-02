@@ -11,8 +11,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from ..core.commands import nonzero_exit_fails
-from ..core.git import Git, GitError
+from ..core.git import GitError
 from ..core.urls import without_credentials
+from .git import checkout_git
 from .language import Language, Source
 from .model import CodeMapError
 
@@ -39,7 +40,7 @@ def source_files(root: Path, language: Language, timeout: float) -> SourceFiles:
     # Not ``text``, which would strip a space that starts the first path.
     args = ("ls-files", "-z", "-co", "--exclude-standard", "--", *patterns)
     with nonzero_exit_fails(GitError):
-        listed = Git(root, timeout).run(*args)
+        listed = checkout_git(root, timeout).run(*args)
     if listed.returncode != 0:
         raise GitError(args, root, returncode=listed.returncode, stderr=listed.stderr)
     files: set[Path] = set()

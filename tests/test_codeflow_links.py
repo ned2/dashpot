@@ -21,7 +21,9 @@ from dashpot.codeflow.languages import language_of
 from dashpot.codeflow.links import map_function
 from dashpot.codeflow.lsp import LanguageServer
 from dashpot.codeflow.model import CodeMapError, FunctionMap, Link
-from dashpot.codeflow.protocol import Position
+from dashpot.codeflow.programs import choose_server
+from dashpot.codeflow.protocol import Location, Position
+from dashpot.codeflow.trust import TRUSTED
 
 APP = '''\
 from functools import partial, reduce
@@ -101,7 +103,8 @@ def checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def mapped(root: Path, name: str, line: int) -> FunctionMap:
-    return map_function(root, Path(name), line, checkouts=(), timeout=30)
+    choice = choose_server(language_of(Path(name)), root, (), lambda _: TRUSTED)
+    return map_function(root, Path(name), line, lambda _: choice, timeout=30)
 
 
 def callers(found: FunctionMap) -> list[tuple[str, str, tuple[int, ...]]]:
@@ -327,6 +330,8 @@ def test_the_command_prints_the_calls_and_says_what_it_did_not_check(
         "2 uses of its own code, not listed\n"
         "2 calls of libraries, or of files that the Code Map does not read\n"
         "1 call that could not be followed\n"
+        "\n"
+        "ty was asked\n"
         "\n"
         "Not shown:\n"
         "  uses that do not write its name in code, as by a string or a framework\n"
@@ -734,13 +739,13 @@ def test_one_server_can_be_asked_about_one_symbol_after_another(
         next(one for one in source.symbols if one.name == name)
         for name in ("Shop.stock", "Shop.sell")
     )
-    settings = language.settings({one.parent for one in files.files})
+    settings = language.settings("ty", {one.parent for one in files.files})
 
     with LanguageServer(
-        language.server, ("ty", "server"), checkout, timeout=30, settings=settings
+        language.servers[0], ("ty", "server"), checkout, timeout=30, settings=settings
     ) as server:
-        by_stock = links.links_around(files, server, stock)
-        by_sell = links.links_around(files, server, sell)
+        by_stock = links.links_around(files, server, stock, None)
+        by_sell = links.links_around(files, server, sell, None)
 
     # Setting a field and reading it is one link, and an untyped object's may be it.
     assert users(by_stock) == {
@@ -863,7 +868,7 @@ def test_a_project_cannot_have_its_own_code_run(
     assert [link.source.path for link in found.incoming] == [Path(name)]
     assert found.checked.complaints == ()
     # Each of the two things that keep ty from it does so without the other.
-    python = language_of(Path(name)).server
+    python = language_of(Path(name)).servers[0]
     asked_through(replace(python, options={}))
     asked_through(replace(python, environment={}))
     # ty can answer before uv has got as far as the code, so uv itself is looked for.
@@ -1017,7 +1022,117 @@ def test_a_base_that_has_no_name_is_told_of(checkout: Path, bases: str) -> None:
     assert "outside-bases" in found.checked.not_sought
 
 
-def test_a_server_that_knows_no_subclasses_says_so(
+UNTOLD = """\
+from elsewhere import Unknown, make
+from json import JSONDecoder
+from lib import Base
+
+Made = make(Base)
+
+
+class ByImport(Unknown):
+    def run(self): ...
+
+
+class ByValue(Made):
+    def run(self): ...
+
+
+class ByCall(make(Base)):
+    def run(self): ...
+
+
+class Between(Unknown): ...
+
+
+class FurtherDown(Between):
+    def run(self): ...
+
+
+class PastOneThatMay(ByImport):
+    def run(self): ...
+
+
+class Certain(Unknown, Base):
+    def run(self): ...
+
+
+class OfALibrary(JSONDecoder):
+    def run(self): ...
+
+
+class OfNone:
+    def run(self): ...
+
+
+class WithoutTheName(Unknown):
+    def walk(self): ...
+"""
+
+
+def test_what_may_replace_it_is_told_of_where_its_bases_cannot_be_told(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    alone = mapped(checkout, "src/lib.py", 2)
+    added(checkout, "src/untold.py", UNTOLD)
+
+    found = mapped(checkout, "src/lib.py", 2)
+
+    assert alone.possibly_overridden_by == ()
+    assert [one.name for one in found.overridden_by] == ["Child.run", "Certain.run"]
+    assert [one.name for one in found.possibly_overridden_by] == [
+        "ByImport.run",
+        "ByValue.run",
+        "ByCall.run",
+        "FurtherDown.run",
+    ]
+    assert main(["map", f"{checkout}/src/lib.py:2", "--print"]) == 0
+    assert (
+        "possibly overridden by ByImport.run  src/untold.py:9: ty cannot tell what "
+        "its class builds on\n"
+    ) in capsys.readouterr().out
+
+
+def test_a_base_that_may_be_something_else_or_is_left_out_is_told_of(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # ty would look for libraries in this one instead.
+    monkeypatch.delenv("VIRTUAL_ENV", raising=False)
+    (checkout / ".gitignore").write_text("src/made.py\n.venv/\n")
+    added(checkout, "src/made.py", "from lib import Base\n\nclass Made(Base): ...\n")
+    added(
+        checkout,
+        "src/either.py",
+        "from lib import Base\nfrom made import Made\n\n\n"
+        "def make(): ...\n\n\n"
+        "if make():\n    class Either: ...\nelse:\n    Either = make()\n\n\n"
+        "class ByEither(Either):\n    def run(self): ...\n\n\n"
+        "class ByMade(Made):\n    def run(self): ...\n\n\n"
+        "class ByLibrary(dict):\n    def run(self): ...\n\n\n"
+        "from installed import Thing\n\n\n"
+        "class ByInstalled(Thing):\n    def run(self): ...\n",
+    )
+    # A library in the checkout's own environment is no file that was left out.
+    minor = f"python{sys.version_info.major}.{sys.version_info.minor}"
+    added(checkout, ".venv/pyvenv.cfg", f"home = {sys.base_prefix}/bin\n")
+    added(
+        checkout,
+        f".venv/lib/{minor}/site-packages/installed.py",
+        "class Thing:\n    def run(self): ...\n",
+    )
+
+    found = mapped(checkout, "src/lib.py", 2)
+
+    assert {one.name for one in found.possibly_overridden_by} == {
+        "ByEither.run",
+        "ByMade.run",
+    }
+    either = mapped(checkout, "src/either.py", 15)
+    assert either.focus.name == "ByEither.run"
+    assert "outside-bases" in either.checked.not_sought
+
+
+def test_subclasses_are_found_where_the_server_knows_of_none(
     checkout: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     started = LanguageServer.__enter__
@@ -1029,10 +1144,13 @@ def test_a_server_that_knows_no_subclasses_says_so(
 
     monkeypatch.setattr(LanguageServer, "__enter__", enter)
 
+    (checkout / "src/app.py").unlink()
+    added(checkout, "src/kinds.py", REPLACED)
+
     found = mapped(checkout, "src/lib.py", 2)
 
-    assert found.overridden_by == ()
-    assert "overriding" in found.checked.not_sought
+    assert [one.name for one in found.overridden_by] == ["Child.run", "Loud.run"]
+    assert found.possibly_overridden_by == ()
 
 
 def test_what_the_settings_say_are_tests_come_last(checkout: Path) -> None:
@@ -1212,7 +1330,10 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
 
     assert main(["map", f"{place}/src/app.py:8", "--print"]) == 2
 
-    assert "ty on PATH is the project's own" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    asked = checkout if where == "superproject" else place
+    assert "bin/ty can run this project's own code" in error
+    assert f"`dashpot trust add {asked}`" in error
     assert not (checkout / "ran").exists()
 
 
@@ -1353,3 +1474,51 @@ def test_a_checkout_git_places_elsewhere_is_refused(
     assert main(["map", f"{checkout}/src/lib.py:6", "--print"]) == 2
 
     assert f"git gives {other} as the checkout" in capsys.readouterr().err
+
+
+def test_a_server_that_needs_it_is_shown_each_file_before_it_is_asked_of_it(
+    checkout: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shown: list[str] = []
+    order: list[str] = []
+    opens, defines = LanguageServer.open, LanguageServer.definitions
+
+    def open_(self: LanguageServer, path: Path, kind: str, text: str) -> None:
+        shown.append(path.name)
+        opens(self, path, kind, text)
+
+    def definitions(
+        self: LanguageServer, path: Path, place: Position
+    ) -> list[Location]:
+        order.append(path.name)
+        assert path.name in shown or not self.needs_showing
+        return defines(self, path, place)
+
+    monkeypatch.setattr(LanguageServer, "open", open_)
+    monkeypatch.setattr(LanguageServer, "definitions", definitions)
+    added(checkout, "src/root.py", "class Root:\n    def go(self): ...\n")
+    # It does not name the method, and is asked what it builds on.
+    added(checkout, "src/middle.py", "from root import Root\nclass Middle(Root): ...\n")
+    path = Path("src/leaf.py")
+    added(
+        checkout,
+        str(path),
+        "from middle import Middle\nclass Leaf(Middle):\n    def go(self): ...\n",
+    )
+    added(checkout, "src/user.py", "from leaf import Leaf\nLeaf().go()\n")
+    language = language_of(path)
+    files = Checkout(checkout, language, source_files(checkout, language, 30), path)
+    focus = files.read(path).symbol_at(3)
+    found = []
+    for needs_showing in (False, True):
+        shown.clear()
+        program = replace(language.servers[0], needs_showing=needs_showing)
+        with LanguageServer(
+            program, program.command, checkout, timeout=30, settings={}
+        ) as server:
+            found.append(links.links_around(files, server, focus, None))
+        assert ("user.py" in shown) == needs_showing
+
+    assert "middle.py" in order
+    assert callers(found[0]) == callers(found[1]) != []
+    assert [[one.name for one in each.overrides] for each in found] == [["Root.go"]] * 2
