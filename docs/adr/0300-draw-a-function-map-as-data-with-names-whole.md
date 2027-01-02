@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-02
-amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
+amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md, 0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md
 ---
 
 # Draw a Function Map as data, with names whole and doubts always shown
@@ -40,7 +40,10 @@ what its own map could not tell is said under the picture, beside its name. Note
 2027-01-03: in an interactive map all of it is also one key away in full, where the
 picture names only the first few of many
 ([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md),
-[#1093](https://github.com/ned2/dashpot/issues/1093)).
+[#1093](https://github.com/ned2/dashpot/issues/1093)). Second note of 2027-01-03: an
+interactive map no longer draws any of this under the picture. It counts it in a strip
+that is always in view, and `--draw` still has it in words
+([ADR 0325](0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
 
 **No meaning is carried by colour alone.** A coloured class or value also says its
 kind in words. A dashed line marks a mention, a possible use, an override or a

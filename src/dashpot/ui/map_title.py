@@ -47,7 +47,7 @@ class Heading:
     name: str
     shows_marks: bool = True
     # What holds of the whole map until it does no more, such as that its checkout
-    # is gone. A step's own message goes before it.
+    # is gone. The strip says it in few words, and the information screen in these.
     standing: str = ""
     # The columns at the right that something else covers, as the dashboard's alert.
     covered: int = 0
@@ -162,11 +162,8 @@ class MapTitle(Widget):
                 said = Said(self._count)
             right = self._cut(said, room // 2)
             return _shortened(name, least), right
-        said = self._said or (
-            Said(self.heading.standing, "under way") if self.heading.standing else None
-        )
-        if said is not None:
-            right = self._cut(said, room)
+        if self._said is not None:
+            right = self._cut(self._said, room)
         elif self.heading.shows_marks:
             right = self._legend(max(width - min(name.cell_len, NAME_COLUMNS), 0))
         else:

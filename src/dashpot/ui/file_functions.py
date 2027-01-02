@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, override
 
-from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.message import Message
@@ -16,9 +15,20 @@ from textual.widget import Widget
 from ..codeflow.map_notes import MapNotes, notes_of_outline
 from ..codeflow.model import Symbol
 from ..codeflow.outline import Outline, draw_outline, read_outline
-from .key_actions import action_binding, effective_keys_of
+from .key_actions import action_binding
 from .map_marks import LIST_MARKS
 from .map_step import MapStep, outcome, why
+from .map_strip import (
+    NOT_KNOWN,
+    NOT_SOUGHT,
+    READING,
+    Doubts,
+    Fact,
+    Pair,
+    Whole,
+    place,
+    told,
+)
 from .picture_view import PictureView
 
 
@@ -34,7 +44,6 @@ class FileFunctionsView(MapStep):
     """
 
     marks = LIST_MARKS
-    STATUS_ID = "functions-status"
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("up", "move(-1)", "Move", show=False, tooltip="select another"),
@@ -78,7 +87,7 @@ class FileFunctionsView(MapStep):
         yield self.title
         yield self._no_map
         yield self._view
-        yield self._status
+        yield self._strip
 
     @property
     @override
@@ -129,7 +138,7 @@ class FileFunctionsView(MapStep):
             self._selected, self._outline = found.key_of(self._symbol), found
             self._show()
         else:
-            key = effective_keys_of(self.app).fill("{map.read-again}")
+            key = self._key("map.read-again")
             said = f"could not read {self._path.as_posix()}: {why(found)}"
             said += f"; {key} tries again"
             if self._outline is None:
@@ -144,18 +153,10 @@ class FileFunctionsView(MapStep):
             picture = draw_outline(self._outline, width=self._view.room.width)
             self._view.show(picture, self._selected)
         self._say()
-        # What is in view is known once it is laid out.
-        self.call_after_refresh(self._say)
 
     @property
     def _symbol(self) -> Symbol | None:
         return self._outline.symbol(self._selected) if self._outline else None
-
-    @on(PictureView.Scrolled)
-    def _look_again(self, message: PictureView.Scrolled) -> None:
-        """Say whether what is not listed is said out of view."""
-        message.stop()
-        self._say()
 
     @property
     @override
@@ -169,18 +170,28 @@ class FileFunctionsView(MapStep):
             yield f"reading {self._path.as_posix()}…"
 
     @override
-    def _facts(self) -> Iterator[str]:
-        if (symbol := self._symbol) is not None:
-            yield f"{symbol.kind} {symbol.name}  ·  {symbol.place}"
+    def _pairs(self) -> tuple[Pair, Pair, Pair]:
+        symbol, path = self._symbol, self._path.as_posix()
+        if self._outline is None:
+            kind = NOT_KNOWN if self._problem else READING
+        else:
+            kind = NOT_SOUGHT if symbol is None else symbol.kind
+        return (
+            place("Path", path if symbol is None else symbol.place),
+            told("Kind", kind),
+            Pair(),
+        )
 
     @override
-    def _lacking(self) -> Iterator[str]:
-        picture = self._view.picture
-        if picture is not None and not self._view.is_in_view(picture.notes):
-            yield "what is not listed is said under the list"
+    def _whole(self) -> Whole | None:
+        if self._outline is None:
+            return None
+        key = self._key("app.legend")
+        # As on a function's map, there is always what the list does not look for.
+        return Whole((Fact("some names", f"press {key}"),), Doubts())
 
     def action_move(self, by: int) -> None:
-        """Select the one before or after, or read on past the last."""
+        """Select the one before or after, or scroll to the end past the last."""
         self.say("")
         picture = self._view.picture
         node = picture.node(self._selected) if picture else None

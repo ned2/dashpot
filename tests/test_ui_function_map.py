@@ -40,9 +40,11 @@ from dashpot.ui.code_pane import CodeLines, CodePane, coloured
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.map_app import MapApp
+from dashpot.ui.map_strip import MapStrip
 from dashpot.ui.picture_view import PictureView
 from factories import git
 from helpers import required, reread, settled, wait_until
+from strip_reader import strip_rows, strip_values
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from scripts.pseudo_terminal import Step, drive, shown_text
@@ -90,7 +92,17 @@ class Shown:
 
     @property
     def status(self) -> str:
-        return str(self.map.query_one("#map-status", Static).render())
+        """The rows of the strip, one after the other."""
+        return " ".join(strip_rows(self.map.query_one(MapStrip)))
+
+    @property
+    def strip(self) -> dict[str, str]:
+        return strip_values(self.map.query_one(MapStrip))
+
+    @property
+    def about(self) -> str:
+        """What the information screen has of the selection alone."""
+        return "; ".join(self.map.about_selection)
 
     @property
     def message(self) -> str:
@@ -174,7 +186,7 @@ async def test_a_person_moves_goes_in_and_goes_back(server: CodeServer) -> None:
     async with opened(server) as shown:
         await shown.read()
         assert shown.focus == shown.selected == "start"
-        assert "function app.py:9" in shown.status
+        assert shown.strip["Path"] == "app.py:9"
 
         await shown.press("left")
         assert shown.selected == "main"
@@ -210,7 +222,7 @@ async def test_an_entry_opens_in_place_until_the_way_comes_round(
         await shown.press("right")
         assert shown.selected == "load"
         assert "↺" in shown.text
-        assert "already on the way here" in shown.status
+        assert "already on the way here" in shown.about
         asked = len(server.questions)
         await shown.press("right")
         assert shown.selected == "load"
@@ -263,8 +275,8 @@ async def test_code_in_no_function_says_why_it_does_not_open(
 async def test_a_mark_says_an_entry_leads_on_only_once_that_is_known(
     server: CodeServer,
 ) -> None:
+    server.behave("wait load")
     async with opened(server, 4) as shown:
-        server.behave("wait load")
         await shown.read()
         await shown.press("right", "down")
         assert shown.selected == "save"
@@ -272,21 +284,22 @@ async def test_a_mark_says_an_entry_leads_on_only_once_that_is_known(
         # ``start`` is being read past, and nothing is said of it until then.
         await shown.press("up")
         assert LEADS_ON not in shown.text
-        assert "not read past yet" in shown.status
+        assert shown.strip["Uses"] == "not read yet"
         before = shown.rows
 
         server.behave("")
         await shown.read_ahead()
-        assert "not read past yet" not in shown.status
-        assert "callees:" not in shown.status
+        assert shown.strip["Uses"] == "1"
+        assert shown.strip["Used by"] == "1"
         # Only the mark is new.
         assert shown.text.count(LEADS_ON) == 1
         assert [row.replace(LEADS_ON, "") for row in shown.rows] == before
         await shown.press("down")
-        assert "callees: ty found none here, types aside" in shown.status
+        assert shown.strip["Uses"] == "none found"
+        assert "ty found none here, types aside" in shown.about
         await shown.press("right")
         assert shown.message.startswith("nothing found past save")
-        assert "callees: ty found none here, types aside" in shown.status
+        assert shown.strip["Uses"] == "none found"
 
 
 @pytest.mark.asyncio
@@ -300,8 +313,11 @@ async def test_an_entry_that_leads_nowhere_says_what_is_missing_past_it(
         await shown.read_ahead()
         await shown.press("right", "down")
         assert shown.selected == "save"
-        # Those calls may be of anything, so it is not said to call nothing.
-        assert "callees: + 1 name not resolved; + 3 c" in shown.status
+        # Those calls may be of anything, so it is not said to call nothing. In 60
+        # columns the last row has the one value of the whole map at its end too.
+        assert shown.strip["Uses"] == "none found…"
+        assert "3 calls not resolved" in shown.about
+        assert "1 name not resolved" in shown.about
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root can read any file")
@@ -313,15 +329,16 @@ async def test_a_narrow_pane_says_that_a_file_could_not_be_read(
     (server.root / "locked.py").chmod(0)
     async with opened(server, size=(40, 10)) as shown:
         await shown.read()
-        assert "\n1 file not read" in shown.status
+        # It is one row there, and has the number whatever else gives way.
+        assert shown.status.endswith("  1 in doubt · ?")
 
 
 @pytest.mark.asyncio
 async def test_what_is_asked_for_does_not_wait_for_what_is_read_ahead(
     server: CodeServer,
 ) -> None:
+    server.behave("wait load")
     async with opened(server, 4) as shown:
-        server.behave("wait load")
         await shown.read()
         await shown.press("right", "down")
         await shown.until(lambda: server.has_met)
@@ -339,8 +356,8 @@ async def test_what_is_asked_for_does_not_wait_for_what_is_read_ahead(
 async def test_moving_on_does_not_wait_for_an_entry_that_is_opening(
     server: CodeServer,
 ) -> None:
+    server.behave("wait load")
     async with opened(server, 4) as shown:
-        server.behave("wait load")
         await shown.read()
         await shown.press("right", "up")
         assert shown.selected == "start"
@@ -359,15 +376,15 @@ async def test_moving_on_does_not_wait_for_an_entry_that_is_opening(
 async def test_a_change_met_while_reading_ahead_marks_the_map_as_old(
     server: CodeServer,
 ) -> None:
+    server.behave("wait load")
     async with opened(server, 4) as shown:
-        server.behave("wait load")
         await shown.read()
         await shown.until(lambda: server.has_met)
         server.write("lib.py", LIB + "\n")
         server.behave("")
         await shown.read_ahead()
 
-        assert "files changed since this was read" in shown.status
+        assert shown.strip["In doubt"].startswith("files changed")
         notes = shown.map.notes
         assert notes is not None
         assert notes.in_doubt[0] == "files changed since this was read"
@@ -387,7 +404,7 @@ async def test_a_value_says_what_was_looked_for_past_it(server: CodeServer) -> N
         await shown.read_ahead()
         await shown.press("left")
         assert shown.selected == "most"
-        assert "callers: ty found no uses in the files read" in shown.status
+        assert "ty found no uses in the files read" in shown.about
 
 
 @pytest.mark.asyncio
@@ -410,13 +427,14 @@ async def test_reading_ahead_rests_while_it_fails(server: CodeServer) -> None:
     calls = "".join(f"    f{one}()\n" for one in range(8))
     functions = "".join(f"\n\ndef f{one}():\n    sink()\n" for one in range(8))
     server.write("app.py", f"def main():\n{calls}{functions}\n\ndef sink():\n    1\n")
+    server.behave("die sink")
     async with opened(server, 1) as shown:
-        server.behave("die sink")
         await shown.read()
         await shown.read_ahead()
         assert shown.map._setbacks == 3
         await shown.press("right")
-        assert "could not be read past: ty stopped before" in shown.status
+        assert shown.strip["Used by"] == shown.strip["Uses"] == "not known"
+        assert shown.strip["In doubt"] == "3 not read past"
         notes = shown.map.notes
         assert notes is not None
         assert any("could not read past " in one for one in notes.in_doubt)
@@ -454,8 +472,8 @@ async def test_reading_ahead_rests_while_it_fails(server: CodeServer) -> None:
 async def test_a_server_that_fails_is_told_of_and_the_map_stays_usable(
     server: CodeServer, mode: str, said: str
 ) -> None:
+    server.behave(mode.replace("load", "unused"))
     async with opened(server, 14, reader=server.reader(timeout=1)) as shown:
-        server.behave(mode.replace("load", "unused"))
         await shown.read()
         assert "could not read app.py:14" in shown.message
         assert said in shown.message.replace("\n", " ")
@@ -506,7 +524,7 @@ async def test_an_edit_is_told_of_and_read_when_asked(server: CodeServer) -> Non
         assert "files changed" not in shown.status
         server.write("lib.py", "\n" + LIB)
         await shown.press("left", "right")
-        assert "files changed since this was read: r reads it again" in shown.status
+        assert shown.strip["In doubt"] == "files changed · r"
         await shown.press("left", "enter")
         assert "files changed" not in shown.status
         assert "lib.py:2" in shown.text
@@ -530,7 +548,7 @@ async def test_an_edit_is_told_of_and_read_when_asked(server: CodeServer) -> Non
         await shown.press("left", "enter")
         assert "could not read start" in shown.message
         await shown.press("left")
-        assert "files changed since" in shown.status
+        assert "files changed" in shown.strip["In doubt"]
 
 
 @pytest.mark.asyncio
@@ -588,17 +606,17 @@ async def test_reading_again_keeps_a_group_selected(server: CodeServer) -> None:
 async def test_reading_again_tries_what_could_not_be_read_past(
     server: CodeServer,
 ) -> None:
+    server.behave("die parse")
     async with opened(server) as shown:
-        server.behave("die parse")
         await shown.read()
         await shown.read_ahead()
         await shown.press("right")
-        assert "could not be read past" in shown.status
+        assert shown.strip["In doubt"] == "1 not read past"
         server.behave("")
         await shown.press("r")
         await shown.read_ahead()
         assert shown.selected == "load"
-        assert "could not be read past" not in shown.status
+        assert shown.strip["In doubt"] == "none found"
         assert LEADS_ON in shown.text
 
 
@@ -619,7 +637,7 @@ async def test_an_opened_entry_that_fails_does_not_keep_the_map_from_being_read(
         assert (shown.focus, shown.selected) == ("main", "start")
         assert "unused" in shown.text
         assert "load" not in shown.text
-        assert "could not be read past: ty stopped before answering" in shown.status
+        assert "1 not read past" in shown.strip["In doubt"]
 
         server.behave("")
         await shown.press("right")
@@ -697,8 +715,8 @@ async def test_a_map_whose_files_keep_changing_stays_as_it_was(
 
 @pytest.mark.asyncio
 async def test_the_first_map_is_read_again_where_it_failed(server: CodeServer) -> None:
+    server.behave("die start")
     async with opened(server) as shown:
-        server.behave("die start")
         await shown.read()
         assert "could not read app.py:10" in shown.message
         server.behave("")
@@ -718,7 +736,7 @@ async def test_an_entry_of_an_old_map_does_not_open_onto_new_text(
         server.write("lib.py", LIB.replace("    parse()", "    save()"))
         await shown.press("right")
         assert shown.message.startswith("load was not opened")
-        assert "files changed since this was read" in shown.status
+        assert shown.strip["In doubt"].startswith("files changed")
         assert shown.rows == before
         await shown.press("left", "enter", "right", "right")
         assert shown.selected == "save"
@@ -812,10 +830,8 @@ async def test_the_selection_keeps_its_place_as_the_map_grows(
         assert shown.view.row_of(key) == row
         await shown.press("left")
 
-        # Past the last entry it scrolls on to what is said under the map, as
-        # far as the selection stays in view.
+        # Past the last entry it stays there, as nothing is under it.
         await shown.press(*["down"] * 20)
-        assert "not shown" in shown.text
         assert shown.selected.startswith("f")
         await shown.press(*["up"] * 20)
         assert "CALLEES" in shown.text
@@ -935,11 +951,12 @@ async def test_a_group_opens_and_closes_and_keeps_the_selection(
         await shown.read()
         await shown.press("right", "down")
         assert "2 values used" in shown.selected
-        assert "2 values used  ·  Space opens it" in shown.status
+        assert shown.strip["Group"] == "2 values used"
+        assert (shown.strip["Path"], shown.strip[""]) == ("-", "")
         assert "no code" in shown.title
         await shown.press("space")
         assert "▾ 2 values used" in shown.text
-        assert "Space closes it" in shown.status
+        assert shown.strip["Group"] == "2 values used"
         await shown.press("space")
         assert "▸ 2 values used" in shown.text
         # Enter does the same, and the arrow outwards opens it, then goes in.
@@ -1003,11 +1020,11 @@ async def test_a_filter_hides_counts_and_gives_way_to_escape(
         assert "start" not in shown.text
         assert "+ 1 hidden by the filter" in shown.text
         assert shown.view.outer_size == size
-        assert "only what has “SA”" in shown.status
+        assert shown.strip["Left out"] == "1 by filter · Esc · some uses"
 
         await shown.press("enter", "right")
         assert shown.selected == "save"
-        assert "only what has “SA”" in shown.status
+        assert shown.strip["Left out"].startswith("1 by filter")
         # It goes on with the map that is gone in to, until it is cleared.
         await shown.press("slash", *"zz", "enter")
         assert shown.selected == "main"
@@ -1015,7 +1032,7 @@ async def test_a_filter_hides_counts_and_gives_way_to_escape(
         assert "found none" not in shown.text
         await shown.press("escape")
         await shown.read_ahead()
-        assert "only what has" not in shown.status
+        assert shown.strip["Left out"] == "some uses · press ?"
         assert shown.rows == before
         # Cleared as it is typed, too.
         await shown.press("slash", *"q", "escape")
@@ -1108,7 +1125,7 @@ async def test_the_filter_is_put_away_as_another_widget_takes_the_keys(
         await shown.read()
         assert not shown.map.title.is_typing
         assert app.focused is app.query_one("#beside")
-        assert "only what has “loa”" in shown.status
+        assert "by filter" in shown.strip["Left out"]
 
 
 HELPED = """\
@@ -1155,7 +1172,7 @@ async def test_all_that_is_held_for_a_map_outlasts_an_edit(
         assert shown.selected == "low"
         server.write("app.py", "\n" + GROUPED)
         await shown.press("r")
-        assert "only what has “app.pyzz”" in shown.status
+        assert "by filter" in shown.strip["Left out"]
         await shown.press("escape")
         assert "most" in shown.text
         assert "▾ 2 values used" in shown.text
@@ -1211,7 +1228,7 @@ async def test_an_entry_that_cannot_be_read_again_takes_nothing_else_along(
         assert "values used" not in shown.text
         assert shown.map._by_file
         assert not shown.map.query_one(CodePane).display
-        assert ("only what has" in shown.status) == ("enter" in keys)
+        assert ("by filter" in shown.status) == ("enter" in keys)
 
         # Another edit, with the entry closed, keeps its groups too.
         server.behave("")
@@ -1355,7 +1372,7 @@ async def test_the_same_of_two_definitions_of_a_name_stays_selected(
     async with opened(server, 17) as shown:
         await shown.read()
         await shown.press("right")
-        while "app.py:5" not in shown.status.partition("  ")[0]:
+        while shown.strip["Path"] != "app.py:5":
             await shown.press("down")
         await shown.press("right", "left")
         assert "slow" in shown.text
@@ -1415,9 +1432,9 @@ async def test_the_code_of_the_selection_says_where_the_link_is(
         await shown.press("right", "right")
         await shown.until(lambda: shown.title.startswith("lib.py:1-2"))
         assert "used at app.py:10" in shown.title
-        assert "used at" not in shown.status
         await shown.press("c")
-        assert "used at app.py:10" in shown.status
+        # With the code hidden, that is still said where there is room for it.
+        assert "used at app.py:10" in shown.about
 
 
 @pytest.mark.asyncio
@@ -1676,19 +1693,19 @@ def test_code_is_coloured_by_what_its_language_names_or_is_plain() -> None:
 
 
 @pytest.mark.asyncio
-async def test_what_is_not_shown_is_repeated_only_while_it_is_out_of_view(
+async def test_that_some_uses_are_not_looked_for_is_never_said_to_be_nothing(
     server: CodeServer,
 ) -> None:
     async with opened(server) as shown:
         await shown.read()
-        assert "not shown" in shown.text
-        assert "not shown" not in shown.status
-        await shown.pilot.resize_terminal(WIDE[0], 7)
-        await shown.read()
         assert "not shown" not in shown.text
-        await shown.until(lambda: "not shown" in shown.status)
-        await shown.pilot.resize_terminal(*WIDE)
-        await shown.until(lambda: "not shown" not in shown.status)
+        assert shown.strip["Left out"] == "some uses · press ?"
+        for key in ("left", "right", "right", "enter"):
+            await shown.press(key)
+            assert shown.strip["Left out"] == "some uses · press ?"
+        notes = shown.map.notes
+        assert notes is not None
+        assert "files not ending in .py" in notes.left_out
 
 
 @pytest.mark.asyncio
@@ -1779,8 +1796,8 @@ async def goto(server: CodeServer, place: str) -> int:
 async def test_what_is_selected_opens_at_the_line_the_code_marks(
     server: CodeServer,
 ) -> None:
+    server.behave("wait start")
     async with edited(server) as (shown, editor):
-        server.behave("wait start")
         await shown.until(lambda: server.has_met)
         # There is nothing to open yet.
         await shown.pilot.press("v")
@@ -1896,11 +1913,11 @@ async def test_a_place_shows_all_of_itself_and_the_filter_comes_back(
         await shown.read()
         assert shown.focus == "start"
         assert "hidden by the filter" not in shown.text
-        assert "only what has" not in shown.status
+        assert shown.strip["Left out"] == "some uses · press ?"
         assert shown.app.focused is shown.view
         await shown.press("backspace")
         assert shown.focus == "main"
-        assert "only what has “sa”" in shown.status
+        assert shown.strip["Left out"].startswith("1 by filter")
         assert "+ 1 hidden by the filter" in shown.text
 
         # Also where it is the Focus already.
@@ -1916,8 +1933,8 @@ async def test_a_place_shows_all_of_itself_and_the_filter_comes_back(
 async def test_a_place_that_comes_while_the_map_reads_takes_its_turn(
     server: CodeServer,
 ) -> None:
+    server.behave("wait start")
     async with opened(server) as shown:
-        server.behave("wait start")
         await shown.until(lambda: server.has_met)
         assert await goto(server, "lib.py:5") == 0
         assert await goto(server, "app.py:14") == 0
@@ -1932,8 +1949,8 @@ async def test_a_place_that_comes_while_the_map_reads_takes_its_turn(
 async def test_a_place_that_cannot_be_read_leaves_the_map_as_it_was(
     server: CodeServer,
 ) -> None:
+    server.behave("die")
     async with opened(server, reader=server.reader(timeout=1)) as shown:
-        server.behave("die")
         await shown.read()
         assert "could not read app.py:10" in shown.message
         # Enter then tries the place that was sent, since there is no map.
@@ -2072,11 +2089,15 @@ async def test_an_open_map_says_which_server_was_passed_over(
     server.give_project(is_trusted=False)
     async with opened(server) as shown:
         await shown.read()
-        assert "ty was asked, and not the project's own .venv/bin/ty" in shown.text
+        assert "was asked" not in shown.text
+        assert shown.strip["Notes"] == "1 · press ?"
+        notes = shown.map.notes
+        assert notes is not None
+        (said,) = notes.notes
+        assert "ty was asked, and not the project's own .venv/bin/ty" in said
     async with opened(server, size=(60, 9)) as shown:
         await shown.read()
-        assert "was asked" not in shown.text
-        assert "the project's own server was not asked" in shown.status
+        assert "1 note" in shown.strip["all"]
 
 
 @pytest.mark.parametrize("answer", ["y", "n"])
@@ -2253,7 +2274,7 @@ def test_the_command_opens_the_map_and_quits(
     drive(
         [DASHPOT, "map", "app.py:10"],
         [
-            Step(("CALLERS", "[start]", "not shown", "Quit"), "\x1b[D"),
+            Step(("CALLERS", "[start]", "some uses", "Quit"), "\x1b[D"),
             Step(("[main]",), "z"),
             Step(("save",), "Q"),
         ],
@@ -2274,9 +2295,9 @@ def test_the_command_opens_every_import_and_goes_all_the_way_in_and_out(
     drive(
         [DASHPOT, "map"],
         [
-            Step(("[app.py", "lib.py", "imports 1 file", "Quit"), "\r"),
-            Step(("[main]", "not listed", "function main"), "\r"),
-            Step(("CALLERS", "CALLEES", "not shown"), "\x7f"),
+            Step(("[app.py", "lib.py", "Imports      1 file", "Quit"), "\r"),
+            Step(("[main]", "some names", "function"), "\r"),
+            Step(("CALLERS", "CALLEES", "some uses"), "\x7f"),
             Step(("[main]",), "\x7f"),
             Step(("[app.py",), "q"),
         ],
@@ -2298,7 +2319,7 @@ def test_the_command_starts_at_the_directory_it_is_given(
 
     drive(
         [DASHPOT, "map", "parts"],
-        [Step(("[parts/ 1", "parts/ (1 file)", "Quit"), "q")],
+        [Step(("[parts/ 1", "Path         parts/ ", "Quit"), "q")],
         cwd=server.root,
         environment=environment,
     )
@@ -2313,8 +2334,8 @@ def test_the_command_starts_at_the_functions_of_a_file_it_is_given(
     drive(
         [DASHPOT, "map", "app.py"],
         [
-            Step(("[main]", "function main", "Quit"), "\x7f"),
-            Step(("[app.py", "imports 1 file"), "q"),
+            Step(("[main]", "Kind         function", "Quit"), "\x7f"),
+            Step(("[app.py", "Imports      1 file"), "q"),
         ],
         cwd=server.root,
         environment=environment,

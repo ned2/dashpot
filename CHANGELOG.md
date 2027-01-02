@@ -987,6 +987,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   screen shares. It used to open the whole Legend, with every column of every pane before
   the first key. That is still in the command palette (`Ctrl+P`) as Legend. The key keeps its
   ID, `app.legend`, so a `[keys]` setting for it needs no change.
+- Read what is selected on the Code Map, and what the map leaves out or doubts, in three
+  rows under it that never move: `Path`, `Imported by` and `Imports` at the left, and
+  `Left out`, `In doubt` and `Notes` at the right. They take the place of the sentences
+  that were over and under every map, which `?` has in full, so more of the map fits.
+  What was not looked for is never called `none`. This is experimental too.
+  `dashpot map --draw` prints the same sentences as before.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

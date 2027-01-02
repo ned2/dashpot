@@ -12,7 +12,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar
 
-from rich.text import Text
 from textual import events, on
 from textual.containers import Vertical
 from textual.message import Message
@@ -26,21 +25,20 @@ from ..codeflow.places import shown_path
 from ..core.errors import DashpotError, failure_text, one_line
 from .key_actions import effective_keys_of
 from .map_marks import MarkGroup
-from .map_title import MapTitle, Said
+from .map_strip import NOT_KNOWN, READING, ROWS, MapStrip, Pair, Whole
+from .map_title import Heading, MapTitle, Said
 
 
 class MapStep(Vertical):
     """One map that is gone into from another, and left again.
 
-    Each has the title row on top, where it says what is going on, and two rows at
-    the bottom for what is selected and what the map may lack. ``field`` is what a
+    Each has the title row on top, where it says what is going on, and the strip at
+    the bottom for what is selected and what the whole map lacks. ``field`` is what a
     person types in, which the title row then shows.
     """
 
     # The marks that this map draws, of which the title row explains some.
     marks: ClassVar[MarkGroup]
-    # The ``id`` of the two rows at the bottom.
-    STATUS_ID: ClassVar[str]
 
     DEFAULT_CSS = """
     MapStep > .no-map {
@@ -95,7 +93,7 @@ class MapStep(Vertical):
         name = shown_path(root.name)
         self.title = MapTitle(name, self.marks.in_title, field)
         self._no_map = Static(classes="no-map", markup=False)
-        self._status = StepStatus(id=self.STATUS_ID, markup=False)
+        self._strip = MapStrip()
 
     @on(events.Mount)
     def make_sure_it_is_told(self) -> None:
@@ -141,7 +139,30 @@ class MapStep(Vertical):
     def notes(self) -> MapNotes | None:
         """What there is to say of the map in full, or nothing before there is one."""
 
+    @property
+    def about_selection(self) -> tuple[str, ...]:
+        """What there is to say of the selection that the strip has no room for."""
+        return ()
+
     # --- What is said -------------------------------------------------------
+
+    def head(self, heading: Heading) -> None:
+        """Take what is the same over every step: the title, and whether it is gone."""
+        self.title.head(heading)
+        self._strip.tell_gone(bool(heading.standing))
+
+    @property
+    def strip_rows(self) -> int:
+        """The rows of the strip, which depend on the height of this step alone."""
+        return MapStrip.rows_in(self.size.height)
+
+    def _key(self, action_id: str) -> str:
+        """The key that an action has, as it is said to a person."""
+        return effective_keys_of(self.app).fill(f"{{{action_id}}}")
+
+    @on(events.Resize)
+    def _give_the_map_room(self) -> None:
+        self._strip.set_class(self.strip_rows < ROWS, "-one-row")
 
     def say(self, remark: str, *, is_failure: bool = False) -> None:
         """Say something in the title row until the next key, or no more of it."""
@@ -174,15 +195,18 @@ class MapStep(Vertical):
         self.title.say(self.message)
         self._no_map.display = bool(self._problem)
         self._no_map.update(self.problem)
-        self._status.tell(self._facts(), self._lacking())
+        whole = self._whole()
+        if whole is None:
+            whole = NOT_KNOWN if self._problem else READING
+        self._strip.tell(self._pairs(), whole)
 
-    def _facts(self) -> Iterable[str]:
-        """What is selected, and what is known of it."""
-        return ()
+    @abstractmethod
+    def _pairs(self) -> tuple[Pair, Pair, Pair]:
+        """Where the selection is, what points to it, and what it points to."""
 
-    def _lacking(self) -> Iterable[str]:
-        """What a person must know of the map that may not be in view."""
-        return ()
+    @abstractmethod
+    def _whole(self) -> Whole | None:
+        """What holds for the whole map, or nothing before there is one."""
 
     @on(events.Key)
     def _be_done_with_the_last_key(self, event: events.Key) -> None:
@@ -221,24 +245,6 @@ class MapStep(Vertical):
             self.post_message(self.GaveUp(self))
         else:
             self.go_out()
-
-
-class StepStatus(Static):
-    """Two rows under a map, which are always there so that it keeps its size."""
-
-    DEFAULT_CSS = """
-    StepStatus {
-        height: 2;
-        background: $panel;
-        color: $text;
-        text-wrap: nowrap;
-        text-overflow: ellipsis;
-    }
-    """
-
-    def tell(self, said: Iterable[str], lacking: Iterable[str]) -> None:
-        """Say what is selected, then what the map may lack."""
-        self.update(Text("\n".join(map(_together, (said, lacking)))))
 
 
 def _together(said: Iterable[str]) -> str:

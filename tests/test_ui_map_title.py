@@ -1,9 +1,10 @@
-"""The title row of a Code Map, its marks and messages, and the information screen."""
+"""What is over and under a map: its title row, its strip, and the information screen."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Generator
+from dataclasses import replace
 from pathlib import Path
 from typing import override
 
@@ -14,8 +15,10 @@ from textual.widgets import Input
 from app_harness import await_screen, current
 from code_server import CodeServer
 from dashpot.codeflow.channel import send_place
+from dashpot.codeflow.entries import notes_below
 from dashpot.codeflow.import_map import ImportMap, Imports
 from dashpot.codeflow.model import CodeMapError
+from dashpot.codeflow.outline import LEFT_OUT, NO_MAP
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.import_map import ImportMapView
@@ -23,9 +26,11 @@ from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.map_marks import FUNCTION_MARKS, IMPORT_MARKS, MarkGroup
+from dashpot.ui.map_strip import MapStrip
 from dashpot.ui.map_title import Heading, MapTitle, Said
 from helpers import information_text
-from test_ui_code_map import DOUBT, FILES, Reads, Shown, opened
+from test_codeflow_picture import told
+from test_ui_code_map import DOUBT, FILES, FOUND, Reads, Shown, opened
 
 pytestmark = pytest.mark.usefixtures("runtime_directory")
 
@@ -156,15 +161,15 @@ async def test_a_message_takes_the_place_of_the_marks_and_says_where_it_goes_on(
 
 
 @pytest.mark.asyncio
-async def test_what_stands_gives_way_to_a_message_and_covered_columns_to_neither() -> (
-    None
-):
+async def test_what_stands_is_no_message_and_covered_columns_are_kept_clear() -> None:
     title = MapTitle("dashpot", IMPORT_MARKS.in_title)
     async with Alone(title).run_test(size=(120, 5)) as pilot:
         title.head(Heading("dashpot", standing="the checkout is gone", covered=30))
         await pilot.pause()
-        assert title.text.endswith("the checkout is gone")
-        assert len(title.text) == 88
+        # The strip says it, and so a key cannot take it away.
+        assert "◆ unimported here" in title.text
+        assert "gone" not in title.text
+        assert len(title.text.rstrip()) <= 88
         title.say(Said("nothing to go back to"))
         assert title.text.endswith("  nothing to go back to")
         title.say(None)
@@ -224,6 +229,10 @@ async def test_nothing_that_is_said_or_typed_changes_the_size_of_the_map(
             step = shown.step
             title = step.title
             assert (title.region.y, title.region.height) == (0, 1)
+            strip = step.query_one(MapStrip)
+            # On the three rows over the key bar, whatever the step.
+            assert (strip.region.y, strip.region.height) == (size[1] - 4, 3)
+            assert strip.region.width == size[0]
             held = sizes.setdefault(type(step).__name__, set())
             held.add((step.keys.region.y, step.keys.region.height))
 
@@ -377,6 +386,209 @@ async def test_what_was_said_of_a_step_is_not_said_as_it_is_gone_back_to(
         assert "in an editor" not in shown.title
 
 
+# --- The strip -------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("size", "imports", "function"),
+    [
+        ((170, 48), 43, 29),
+        ((120, 40), 35, 24),
+        ((100, 30), 25, 16),
+        ((80, 24), 19, 10),
+        ((80, 12), 7, 7),
+        ((60, 12), 7, 7),
+        # One row less for the map, and the strip gives it two.
+        ((80, 10), 7, 7),
+    ],
+)
+async def test_the_map_has_all_the_rows_that_the_strip_leaves_it(
+    server: CodeServer,
+    reads: Reads,
+    size: tuple[int, int],
+    imports: int,
+    function: int,
+) -> None:
+    async with opened(server, reads, "app.py", size=size) as shown:
+        await shown.at(ImportMapView)
+        assert len(shown.rows) == imports
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        assert len(shown.rows) == imports
+        await shown.press("enter")
+        await shown.at(FunctionMapView)
+        assert len(shown.rows) == function
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("size", [(170, 48), (100, 30), (80, 24), (60, 12), (60, 9)])
+async def test_the_number_in_doubt_is_in_view_at_every_size(
+    server: CodeServer, reads: Reads, size: tuple[int, int]
+) -> None:
+    server.write("bad.py", "start(\n")
+    async with opened(server, reads, "app.py", size=size) as shown:
+        await shown.at(ImportMapView)
+        place = "all" if size[0] < 76 else "In doubt"
+        said = "3 in doubt" if size[0] < 76 else "none here · 3 on the map"
+        # With the words for the marks and without, and whatever is selected.
+        for key in ("l", "right", "l"):
+            await shown.press(key)
+            assert shown.strip[place].startswith(said)
+        await shown.choose("app.py")
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        await shown.press("down", "enter")
+        await shown.at(FunctionMapView)
+        assert isinstance(shown.step, FunctionMapView)
+        position = shown.step._position
+        assert position is not None
+        position.found = replace(
+            position.found, unresolved=18, unread=(Path("bad.py"),)
+        )
+        shown.step._show()
+        for key in ("l", "left"):
+            await shown.press(key)
+            # Two kinds do not fit here, so it is one number in every width.
+            assert shown.strip[place].startswith("19 in doubt")
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_none_that_was_not_read_or_is_left_out(
+    server: CodeServer, reads: Reads
+) -> None:
+    reads.may_end.clear()
+    async with opened(server, reads, "core/y.py") as shown:
+        unread = ("Imported by", "Imports", "Left out", "In doubt", "Notes")
+        assert shown.strip == {
+            "Path": "core/y.py",
+            **dict.fromkeys(unread, "reading…"),
+        }
+        reads.found = CodeMapError("it broke")
+        reads.may_end.set()
+        await shown.until(lambda: "it broke" in shown.message)
+        assert {shown.strip[one] for one in unread} == {"not known"}
+
+        reads.found = FOUND
+        await shown.press("r")
+        await shown.until(lambda: shown.strip["Imports"] == "none")
+        # Of a file that was not read in full, no import is known to be all.
+        await shown.choose("alone.py")
+        assert shown.strip["Imports"] == "not known"
+        assert shown.strip["Imported by"] == "none"
+        assert shown.strip["In doubt"] == "1 here · 3 on the map"
+        # A test imports it, and no test is on the map.
+        await shown.choose("app.py")
+        assert shown.strip["Imported by"] == "none · 1 test left out"
+        await shown.press("t")
+        await shown.choose("app.py")
+        assert shown.strip["Imported by"] == "1 file"
+
+
+@pytest.mark.asyncio
+async def test_all_that_was_said_under_a_function_is_counted_and_in_full_on_one_key(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", 10, size=(170, 48)) as shown:
+        await shown.at(FunctionMapView)
+        step = shown.step
+        assert isinstance(step, FunctionMapView)
+        await shown.until(lambda: not step._is_reading_ahead and step.message is None)
+        position = step._position
+        assert position is not None
+        # As much as a map can have to say, over a real one.
+        every = told()
+        position.found = found = replace(
+            position.found,
+            incoming=(
+                *position.found.incoming,
+                *(one for one in every.incoming if one.kind == "possible"),
+            ),
+            checked=every.checked,
+            possibly_overridden_by=every.possibly_overridden_by,
+            unresolved=every.unresolved,
+            unresolved_names=every.unresolved_names,
+            unread=every.unread,
+            listing_warnings=every.listing_warnings,
+        )
+        step._show()
+        await shown.rest()
+
+        assert shown.strip == {
+            "Path": "app.py:9",
+            "Used by": "1 · 1 possible",
+            "Uses": "1 · 5 not resolved",
+            "Left out": "some uses · press ?",
+            "In doubt": "9 in doubt · ?",
+            "Notes": "2 · press ?",
+        }
+        for line in notes_below(found):
+            assert line.split(": ")[0] not in shown.text
+        said = await informed(shown)
+        for line in notes_below(found):
+            for one in line.removeprefix("not shown: ").split("; "):
+                assert one in said
+
+
+@pytest.mark.asyncio
+async def test_what_is_in_doubt_of_a_file_that_is_not_drawn_is_counted_too(
+    server: CodeServer, reads: Reads
+) -> None:
+    test = Path("tests/test_app.py")
+    imports = Imports(FILES, unread=frozenset({test}))
+    reads.found = ImportMap(imports, tests=frozenset({test}))
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        assert shown.strip["In doubt"] == "none here · 1 in all"
+        told = await informed(shown)
+        assert f"{test} (not on the map): not all it imports could be read" in told
+        await closed(shown)
+        await shown.press("t")
+        assert shown.strip["In doubt"] == "none here · 1 on the map"
+        # So is that of a file that is not marked.
+        await shown.choose("lib.py")
+        await shown.press("f")
+        assert shown.strip["In doubt"] == "none here · 1 in all"
+
+
+@pytest.mark.asyncio
+async def test_what_a_file_defines_says_that_some_names_are_not_listed(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        await shown.press("enter")
+        await shown.at(FileFunctionsView)
+        assert shown.strip == {
+            "Path": "app.py:4",
+            "Kind": "function",
+            "": "",
+            "Left out": "some names · press ?",
+            "In doubt": "none found",
+            "Notes": "none",
+        }
+        assert LEFT_OUT not in shown.text
+        said = await informed(shown)
+        assert LEFT_OUT in said
+        assert NO_MAP in said
+
+
+@pytest.mark.asyncio
+async def test_what_a_filter_hides_past_an_opened_entry_is_counted_and_told(
+    server: CodeServer, reads: Reads
+) -> None:
+    async with opened(server, reads, "app.py", 4, size=(170, 48)) as shown:
+        await shown.at(FunctionMapView)
+        await shown.press("right", "up", "right")
+        assert shown.selected == "load"
+        # Of the two that ``main`` uses it keeps one, and nothing that one uses.
+        await shown.press("slash", *"start", "enter")
+        assert shown.strip["Left out"] == "2 by filter · Esc · some uses"
+        said = await informed(shown)
+        assert "2 by the filter: what has no “start” in its name or path" in said
+        assert "start (app.py:9): 1 hidden by the filter" in said
+
+
 # --- The information screen ------------------------------------------------------
 
 
@@ -415,6 +627,15 @@ async def test_all_that_is_known_of_the_imports_is_on_one_key(
         assert lines[notes + 1 : marks] == ["· what was guessed"]
         # What every such map has is no remark on this one.
         assert lines[lines.index("What it can never see") + 1] == "· what holds always"
+        # The strip counts all of it.
+        assert shown.strip == {
+            "Path": "lib.py",
+            "Imported by": "1 file",
+            "Imports": "none",
+            "Left out": "1 test file · 1 not drawn",
+            "In doubt": "1 here · 3 on the map",
+            "Notes": "1 · press ?",
+        }
         assert lines[marks + 1] == "On the map of imports"
         for mark in (*IMPORT_MARKS.marks, *FUNCTION_MARKS.marks):
             assert f"{mark.symbol} {mark.meaning}" in lines
@@ -510,15 +731,11 @@ async def test_it_has_what_an_opened_map_could_not_tell_and_no_raw_control_chara
         await shown.at(FunctionMapView)
         await shown.until(lambda: shown.step.message is None)
         await shown.press("right", "right")
-        await shown.until(lambda: "ty found none here" in shown.text)
         told = await informed(shown)
-        opened_map = [
-            one.strip() for one in shown.rows if "ty found none here, types" in one
-        ]
-        assert opened_map
-        name = opened_map[-1].partition(" (")[0]
-        assert f"· {name} (" in told
-        assert "ty found none here, types aside" in told
+        # No row of the map has it, as the next column has no room under it.
+        assert "ty found none here, types aside" not in shown.text
+        about = [one for one in told.splitlines() if "ty found none here" in one]
+        assert any(one.startswith("· save (lib.py:5): ") for one in about), told
         await closed(shown)
 
         await shown.press("slash")

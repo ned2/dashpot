@@ -43,9 +43,11 @@ from dashpot.ui.import_map import ImportMapView
 from dashpot.ui.layers_view import LayersView
 from dashpot.ui.map_app import MapApp
 from dashpot.ui.map_colors import colors_of
-from dashpot.ui.map_step import MapStep, StepStatus
+from dashpot.ui.map_step import MapStep
+from dashpot.ui.map_strip import MapStrip
 from dashpot.ui.picture_view import PictureView
 from helpers import contrast, required, reread, settled, wait_until
+from strip_reader import strip_rows, strip_values
 
 WIDE = (120, 34)
 
@@ -153,10 +155,17 @@ class Shown:
 
     @property
     def status(self) -> str:
-        status = self.step.query_one(StepStatus)
-        # As it is on the screen, where a narrow pane cuts it.
-        rows = [status.render_line(row).text for row in range(status.size.height)]
-        return " ".join(one.strip() for one in rows)
+        """The rows of the strip, one after the other."""
+        return " ".join(strip_rows(self.step.query_one(MapStrip)))
+
+    @property
+    def strip(self) -> dict[str, str]:
+        return strip_values(self.step.query_one(MapStrip))
+
+    @property
+    def about(self) -> str:
+        """What the information screen has of the selection alone."""
+        return "; ".join(self.step.about_selection)
 
     @property
     def title(self) -> str:
@@ -416,7 +425,7 @@ async def test_a_field_set_on_an_object_is_gone_into_as_itself(
         await shown.at(ImportMapView)
         await shown.press("enter", "down", "down")
         assert shown.selected == "size"
-        assert "field Box.size" in shown.status
+        assert (shown.strip["Path"], shown.strip["Kind"]) == ("app.py:3", "field")
         await shown.press("enter")
         await shown.at(FunctionMapView)
         assert shown.selected == "Box.size"
@@ -764,7 +773,7 @@ async def test_directories_open_and_close_where_they_are(
     async with opened(server, reads, "core") as shown:
         await shown.at(ImportMapView)
         assert shown.selected == "core/ 4"
-        assert "core/ (4 files)" in shown.status
+        assert shown.strip["Path"] == "core/"
         await shown.press("space")
         assert shown.selected == "x.py"
         await shown.press("space")
@@ -786,7 +795,7 @@ async def test_directories_open_and_close_where_they_are(
 
 
 @pytest.mark.asyncio
-async def test_the_arrows_reach_every_box_and_what_is_said_under_them(
+async def test_the_arrows_reach_every_box_and_the_last_row(
     server: CodeServer, reads: Reads
 ) -> None:
     async with opened(server, reads, size=(60, 12)) as shown:
@@ -799,19 +808,16 @@ async def test_the_arrows_reach_every_box_and_what_is_said_under_them(
             met.add(shown.selected)
         assert len(met) == len(view.picture.boxes)
         await shown.choose("app.py")
-        assert "more under the map" in shown.status
-        assert "1 file not read in full" in shown.status
         for _ in range(10):
             await shown.press("down")
-        assert "what was guessed" in shown.text
-        assert "under the map" not in shown.status
+        assert "no imports to or from the rest" in shown.text
         # A short pane has the selection out of view by then. The first key up
         # comes back to it, and the next goes on from it.
         await shown.choose("lib.py")
         await shown.pilot.resize_terminal(60, 7)
         await shown.rest()
-        for _ in range(12):
-            await shown.press("down")
+        view.scroll_end(animate=False, force=True)
+        await shown.rest()
         before = view.selected
         assert "[" not in shown.text
         await shown.press("up")
@@ -845,11 +851,15 @@ async def test_links_are_marked_at_all_levels_or_shown_alone(
     async with opened(server, reads, "app.py") as shown:
         await shown.at(ImportMapView)
         await shown.choose("lib.py")
-        assert "imports 0 files, imported by 1" in shown.status
+        assert shown.strip["Imported by"] == "1 file"
+        assert shown.strip["Imports"] == "none"
         await shown.press("f")
         assert "core/" not in shown.text
-        assert "left out: 6 others, with no import to or from lib.py" in shown.text
-        assert "only marked: f shows all" in shown.status
+        assert shown.strip["Left out"] == "6 files · f · 1 test file · t"
+        assert shown.step.notes is not None
+        assert shown.step.notes.left_out[0] == (
+            "6 other files, with no import to or from lib.py"
+        )
         await shown.press("f")
         assert "core/" in shown.text
 
@@ -858,7 +868,9 @@ async def test_links_are_marked_at_all_levels_or_shown_alone(
         assert "← tests/" not in shown.text
         await shown.press("a")
         assert "← tests/" in shown.text
-        assert "leads to 0 files, and 2 to it" in shown.status
+        assert shown.strip["Imported by"] == "2 files · all levels"
+        assert shown.strip["Imports"] == "none · all levels"
+        assert shown.strip["Left out"] == "nothing"
         await shown.press("a", "t")
         assert "tests/" not in shown.text
 
@@ -872,16 +884,11 @@ async def test_the_panel_is_hidden_until_it_is_asked_for(
         await shown.at(ImportMapView)
         assert shown.panel == ""
         # What is in doubt is said to be there without it, and where to read it.
-        assert "2 in doubt: c says which" in shown.status
-        # It does not push out that there is more to read of the whole map.
-        view = shown.step.keys
-        assert isinstance(view, LayersView)
-        under = not view.is_in_view(view.picture.notes)
-        assert ("more under the map" in shown.status) == under
+        assert shown.strip["In doubt"] == "1 here · 3 on the map"
         await shown.press("c")
         for said in ("imported by 1 file", "app.py", "y.py: one", "y.py: two"):
             assert said in shown.panel
-        assert "2 in doubt: PageDown reads on in the list" in shown.status
+        assert shown.strip["In doubt"] == "1 here · 3 on the map"
         await shown.press("pagedown", "pageup")
         assert shown.selected == "core/ 4"
         await shown.press("c")
@@ -894,14 +901,13 @@ async def test_a_short_pane_gives_the_panel_all_but_the_selected_box(
 ) -> None:
     async with opened(server, reads, "core/y.py", size=(80, 11)) as shown:
         await shown.at(ImportMapView)
-        assert "2 in doubt: c says which" in shown.status
-        assert "more under the map" in shown.status
+        assert shown.strip["In doubt"] == "1 here · 3 on the map"
         await shown.press("c")
         assert len(shown.rows) == 2
         assert shown.selected == "y.py"
         assert "core/" in shown.rows[0]
         panel = shown.step.query_one("#import-list")
-        assert panel.size.height >= 5
+        assert panel.size.height >= 4
         before = panel.scroll_offset.y
         await shown.press("pagedown")
         assert panel.scroll_offset.y > before
@@ -1283,12 +1289,10 @@ async def test_a_file_is_listed_again_as_it_is_now(
         assert shown.selected == "start"
         server.write("app.py", "A = 1\n\n\ndef start():\n    pass\n")
         await shown.press("r")
-        await shown.until(lambda: "app.py:4" in shown.status)
+        await shown.until(lambda: shown.strip["Path"] == "app.py:4")
         assert shown.selected == "start"
-        assert "what is not listed is said under" in shown.status
-        for _ in range(4):
-            await shown.press("down")
-        assert "not listed: what the file imports" in shown.text
+        assert shown.step.notes is not None
+        assert "what the file imports" in shown.step.notes.left_out[0]
 
         (server.root / "app.py").write_text("def (")
         await shown.press("r")
@@ -1353,11 +1357,11 @@ async def test_a_search_selects_what_has_the_text_and_opens_what_holds_it(
         assert len(shown.rows) == len(layers)
         await shown.press("i", "n", "slash")
         assert shown.title.endswith("  1 of 2")
-        assert shown.status.startswith("core/in/w.py")
+        assert shown.strip["Path"] == "core/in/w.py"
         assert shown.selected == "w.py"
         await shown.press("down")
         assert shown.title.endswith("  2 of 2")
-        assert shown.status.startswith("core/in/z.py")
+        assert shown.strip["Path"] == "core/in/z.py"
         assert shown.selected == "z.py"
         await shown.press("down")
         assert shown.selected == "z.py"
@@ -1367,7 +1371,8 @@ async def test_a_search_selects_what_has_the_text_and_opens_what_holds_it(
         await shown.press("enter")
         assert shown.selected == "w.py"
         assert shown.app.focused is shown.step.keys
-        assert shown.status.startswith("core/in/w.py  ·  imports 0 files")
+        assert shown.strip["Path"] == "core/in/w.py"
+        assert shown.strip["Imports"] == "none"
         assert shown.step.query_one("#import-search").size.height == 0
         await shown.press("left")
         assert shown.selected != "w.py"
@@ -1411,7 +1416,7 @@ async def test_a_search_says_what_matches_and_is_not_on_the_map(
         assert shown.title.endswith(f"  {said}")
         await shown.press("escape", "t", "slash", *"test_")
         assert shown.title.endswith("  1 of 1")
-        assert shown.status.startswith("tests/test_app.py")
+        assert shown.strip["Path"] == "tests/test_app.py"
 
 
 @pytest.mark.asyncio
@@ -1429,7 +1434,7 @@ async def test_a_search_goes_on_in_what_is_read_meanwhile(
         assert shown.selected == "new.py"
         # Going elsewhere keeps what was found.
         shown.step.keys.focus()
-        await shown.until(lambda: shown.status.startswith("core/new.py"))
+        await shown.until(lambda: shown.strip["Path"] == "core/new.py")
 
 
 @pytest.mark.asyncio
@@ -1445,7 +1450,7 @@ async def test_a_read_that_fails_in_a_search_is_said_until_the_next_key(
         await shown.until(lambda: "it broke" in shown.message)
         await shown.press("down")
         assert shown.title.endswith("  1 of 1")
-        assert shown.status.startswith("core/in/z.py")
+        assert shown.strip["Path"] == "core/in/z.py"
 
 
 @pytest.mark.asyncio
@@ -1480,7 +1485,7 @@ async def test_what_is_typed_right_behind_the_key_of_a_search_is_searched(
         await shown.press("escape")
         for key, character in (("slash", "/"), ("w", "w"), ("enter", "\r")):
             shown.app.post_message(events.Key(key, character))
-        await shown.until(lambda: shown.status.startswith("core/in/w.py"))
+        await shown.until(lambda: shown.strip["Path"] == "core/in/w.py")
         assert shown.app.focused is shown.step.keys
 
 
@@ -1552,7 +1557,6 @@ async def test_v_opens_the_line_of_a_listed_import(
         await shown.press("c")
         await shown.until(lambda: "at app.py:3" in shown.panel)
         assert "at app.py:6" in shown.panel
-        assert "Tab selects an import" in shown.status
 
         await shown.press("tab")
         listed = shown.step.query_one(ImportList)
@@ -1572,8 +1576,10 @@ async def test_v_opens_the_line_of_a_listed_import(
         ]
         assert marked == [one for one in marked if "lib.py" in one]
         assert len(marked) == 1
-        assert "app.py imports lib.py" in shown.status
-        assert "v opens line 6" in shown.status
+        assert shown.strip["Path"] == "app.py:6"
+        assert shown.strip["Imported by"] == "-"
+        assert shown.strip["Imports"] == "lib.py"
+        assert shown.about == "app.py imports lib.py; on line 6"
         await shown.press("v")
         await shown.until(lambda: places == [(Path("app.py"), 6)])
 
@@ -1587,7 +1593,7 @@ async def test_v_opens_the_line_of_a_listed_import(
         await shown.press("backspace")
         assert shown.app.focused is shown.step.query_one(LayersView)
         assert listed.selected is None
-        assert shown.status.startswith("app.py  ·  imports 2 files")
+        assert (shown.strip["Path"], shown.strip["Imports"]) == ("app.py", "2 files")
         await shown.press("tab", "escape")
         assert shown.app.focused is shown.step.query_one(LayersView)
 
@@ -1604,7 +1610,8 @@ async def test_an_import_with_no_known_line_opens_nothing(
         # That file is on no disk.
         await shown.until(lambda: "which cannot be read, only supposed" in shown.panel)
         await shown.press("tab")
-        assert "only supposed: if it is installed" in shown.status
+        assert "only supposed: if it is installed" in shown.about
+        assert shown.strip["In doubt"] == "supposed"
         await shown.press("v")
         assert "no line is known for this import" in shown.message
 

@@ -623,8 +623,11 @@ from the other two in this:
   Diagnostics around it and never the map, and `r` reads the map again instead of
   refreshing.
 - A title row names the checkout and says what the marks on the map mean, or a message in
-  their place. The alert lies over its right end, since the map's last rows say what it
-  leaves out. `?` opens an information screen with everything that is known of the map in
+  their place. The alert lies over its right end. Three rows at the bottom say what is
+  selected, and count what the map leaves out, what is in doubt and what else there is to
+  know. They never move, and the alert must not cover them
+  ([ADR 0325](adr/0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
+  `?` opens an information screen with everything that is known of the map in
   full. `dashpot map` has both too
   ([ADR 0323](adr/0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
 - Its Footer shows each key whole and leaves out the least used where there is no room

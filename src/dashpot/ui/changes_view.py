@@ -8,7 +8,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, override
 
-from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
 from textual.message import Message
@@ -17,17 +16,28 @@ from textual.widget import Widget
 from ..codeflow.changes import Changes
 from ..codeflow.changes_picture import (
     ChangeRow,
-    about_file,
     draw_changes,
     key_near,
     rows_of,
+    said_of_file,
 )
 from ..codeflow.map_notes import MapNotes, notes_of_changes
 from ..codeflow.model import CodeMapError
 from ..core.commands import RunningCommands
-from .key_actions import action_binding, effective_keys_of
+from ..core.text import counted
+from .key_actions import action_binding
 from .map_marks import LIST_MARKS
 from .map_step import MapStep, outcome, why
+from .map_strip import (
+    NOT_SOUGHT,
+    READING,
+    Doubts,
+    Fact,
+    Pair,
+    Whole,
+    place,
+    told,
+)
 from .picture_view import PictureView
 
 # Reads what changed. It is given what says whether that is still wanted, and what to
@@ -53,7 +63,6 @@ class ChangesView(MapStep):
     """
 
     marks = LIST_MARKS
-    STATUS_ID = "changes-status"
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("up", "move(-1)", "Move", show=False, tooltip="select another"),
@@ -139,7 +148,7 @@ class ChangesView(MapStep):
         yield self.title
         yield self._no_map
         yield self._view
-        yield self._status
+        yield self._strip
 
     @property
     @override
@@ -256,14 +265,6 @@ class ChangesView(MapStep):
             picture = draw_changes(self._changes, self._rows, width=width)
             self._view.show(picture, self._selected)
         self._say()
-        # What is in view is known once it is laid out.
-        self.call_after_refresh(self._say)
-
-    @on(PictureView.Scrolled)
-    def _look_again(self, message: PictureView.Scrolled) -> None:
-        """Say whether what is left out is said out of view."""
-        message.stop()
-        self._say()
 
     @property
     @override
@@ -280,37 +281,42 @@ class ChangesView(MapStep):
                 yield self._progress
 
     @override
-    def _facts(self) -> Iterator[str]:
-        row = self._row
+    def _pairs(self) -> tuple[Pair, Pair, Pair]:
+        row, path = self._row, ""
         if row is None:
-            return
-        if row.changed is not None:
-            symbol = row.changed.symbol
-            state = "new" if row.changed.is_new else "changed"
-            yield f"{state} {symbol.kind} {symbol.name}"
-            yield symbol.place
+            about = (READING if self._changes is None else NOT_SOUGHT,)
+        elif row.changed is not None:
+            symbol, path = row.changed.symbol, row.changed.symbol.place
+            about = (f"{'new' if row.changed.is_new else 'changed'} {symbol.kind}",)
         elif row.file is not None:
-            # Its path is in the list already, and a narrow terminal cuts the last.
-            yield about_file(row.file)
-            yield row.file.path.as_posix()
+            about, path = said_of_file(row.file), row.file.path.as_posix()
         else:
-            yield f"{row.name}: {row.about}"
+            about = (row.about,)
+        return place("Path", path), told("Change", *about), Pair()
 
     @override
-    def _lacking(self) -> Iterator[str]:
-        row, picture = self._row, self._view.picture
-        if picture is None:
-            return
-        if row is not None and row.is_open is not None:
-            key = effective_keys_of(self.app).fill("{map.open-group}")
-            yield f"{key} {'closes' if row.is_open else 'opens'} it here"
-        if not self._view.is_in_view(picture.notes):
-            yield "what is left out is said under the list"
+    def _whole(self) -> Whole | None:
+        changes = self._changes
+        if changes is None:
+            return None
+        deleted = sum(one.deleted for one in (*changes.files, *changes.deleted))
+        left_out = (
+            (deleted, f"{counted(deleted, 'name')} deleted"),
+            (len(changes.deleted), f"{counted(len(changes.deleted), 'file')} deleted"),
+            (len(changes.others), f"{counted(len(changes.others), 'file')} not read"),
+        )
+        unread = len(changes.unread)
+        facts = (Fact(f"{counted(unread, 'file')} not compared"),) if unread else ()
+        return Whole(
+            tuple(Fact(said) for number, said in left_out if number),
+            Doubts(unread, facts),
+            len(changes.warnings),
+        )
 
     # --- Keys ---------------------------------------------------------------
 
     def action_move(self, by: int) -> None:
-        """Select the row before or after, or read on past the last."""
+        """Select the row before or after, or scroll to the end past the last."""
         self.say("")
         keys = [one.key for one in self._rows]
         if self._selected not in keys:
@@ -323,7 +329,7 @@ class ChangesView(MapStep):
             self._view.read_on(by)
 
     def action_page(self, pages: int) -> None:
-        """Select the row a screen before or after, or read on past the last."""
+        """Select the row a screen before or after, or scroll past the last."""
         by = pages * max(self._view.size.height - 2, 1)
         self.say("")
         keys = [one.key for one in self._rows]

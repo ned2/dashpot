@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-02
-amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
+amended-by: 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md, 0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md
 ---
 
 # Go from the imports to a function and back in one widget
@@ -48,7 +48,9 @@ first. In a trial, the lines in the picture helped far more than the list did, a
 list took their room. What is left out or in doubt is therefore said under the map,
 and the list has the detail. Note of 2027-01-03: the information screen that `?` opens
 has every doubt of every file in full
-([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)).
+([ADR 0323](0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md)),
+and under the map they are counted, no longer named
+([ADR 0325](0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
 
 ## Considered and rejected
 

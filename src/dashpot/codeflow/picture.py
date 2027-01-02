@@ -25,7 +25,6 @@ from .entries import (
     leads_on,
     notes_below,
     notes_beside,
-    notes_further,
     symbols_in,
     titles,
 )
@@ -77,8 +76,6 @@ class Picture:
     rows: tuple[tuple[Span, ...], ...]
     # The Focus, then every entry at any distance from it.
     nodes: tuple[Node, ...]
-    # The rows that say what the map itself does not show or could not read.
-    notes: range = range(0)
 
     @property
     def height(self) -> int:
@@ -143,6 +140,7 @@ def draw(
     folded: Collection[str] = (),
     by_file: bool = False,
     scrolls: bool = False,
+    is_explained: bool = True,
 ) -> Picture:
     """The picture of one Function Map, in ``width`` by ``height`` where it fits.
 
@@ -155,10 +153,12 @@ def draw(
     every group but those ``folded``. What the Focus uses is in the order it is used, or
     ``by_file`` with the nearest first. One that ``scrolls`` leaves nothing out for its
     height, which then only chooses how airy it is. Going on from an entry is for one
-    that scrolls: what it opens can be taller than asked.
+    that scrolls: what it opens can be taller than asked. Where it ``is_explained``,
+    what was not looked for or could not be read is said under it.
     """
     listing = Listing(opened, matching.lower(), folded, by_file)
-    asked = _Asked(found, width, height, listing, beyond or {}, ahead, scrolls)
+    below = tuple(notes_below(found)) if is_explained else ()
+    asked = _Asked(found, width, height, listing, beyond or {}, ahead, scrolls, below)
     paths = Paths.around(found, asked.beyond.values())
     drawn = _drawn(asked, paths)
     return drawn if drawn.width <= width else _drawn(asked, replace(paths, bare=True))
@@ -173,6 +173,8 @@ class _Asked:
     beyond: Mapping[str, FunctionMap]
     ahead: Mapping[str, FunctionMap] | None
     scrolls: bool
+    # What is said under it.
+    below: Sequence[str]
 
 
 @dataclass(slots=True)
@@ -181,8 +183,6 @@ class _Branch:
 
     entry: Entry
     beyond: _Column | None = None
-    # The map it was gone on to, which may have nothing on this side.
-    further: FunctionMap | None = None
     row: int = 0
     # What marks whether there is more past it: a chevron, or its blank.
     mark: str = ""
@@ -264,29 +264,15 @@ class _Column:
             if one.beyond is not None:
                 yield from one.beyond.columns()
 
-    def further(self) -> Iterator[FunctionMap]:
-        """Every map that its entries, and those they lead to, were gone on to."""
-        for column in self.columns():
-            yield from (one.further for one in column.branches if one.further)
-
 
 def _drawn(asked: _Asked, paths: Paths) -> Picture:
     found = asked.found
-    below = list(notes_below(found))
-    under = _in_width(below, asked.width)
+    under = _in_width(asked.below, asked.width)
     # Those rows, with a blank one over them.
     room = max(asked.height - _HEADING - len(under) - bool(under), 1)
     left = _side(asked, "incoming", room, paths)
     right = _side(asked, "outgoing", room, paths)
     _spaced(left, right, room, scrolls=asked.scrolls)
-    # These take no room from the rest, or going on would move everything.
-    own = len(under)
-    further: list[tuple[Side, FunctionMap]] = [
-        *(("incoming", one) for one in left.further()),
-        *(("outgoing", one) for one in right.further()),
-    ]
-    below += notes_further(found, further, paths, asked.listing)
-    under = _in_width(below, asked.width)
     name, place, tint = focus_text(found, paths)
     limit = max(_DECORATOR, cell_len(name), cell_len(place))
     # The Focus's name and its place take two rows of the room.
@@ -352,7 +338,6 @@ def _drawn(asked: _Asked, paths: Paths) -> Picture:
         width=max(one.end for one in spans),
         rows=in_rows(spans, max(one.row for one in spans) + 1),
         nodes=tuple(replace(one, column=one.column + moved) for one in nodes),
-        notes=range(last_row + 2, last_row + 2 + own) if own else range(0),
     )
 
 
@@ -401,7 +386,7 @@ def _column(
         if further is not None:
             onward = _prefix(one.entry.key)
             on = _column(asked, further, side, onward, fits, paths, path)
-            one.further, one.beyond = further, on if on.branches else None
+            one.beyond = on if on.branches else None
         if asked.ahead is not None and one.entry.symbol and one.beyond is None:
             one.mark = " "
             # Gone on to, it still leads on where the filter hides all of that.

@@ -20,7 +20,8 @@ from textual.message import Message
 from textual.widget import Widget
 from textual.widgets import Input
 
-from ..codeflow.import_details import ImportLines, Row, details, doubts_of
+from ..codeflow.canvas import shown
+from ..codeflow.import_details import ImportLines, Row, details
 from ..codeflow.import_map import FileImport, Files, ImportMap
 from ..codeflow.import_picture import Box, ImportPicture, draw_imports
 from ..codeflow.import_reader import ImportReader
@@ -35,13 +36,30 @@ from ..codeflow.layers import (
     opened_with,
     reached,
 )
-from ..codeflow.map_notes import MapNotes, notes_of_imports
+from ..codeflow.map_notes import (
+    MapNotes,
+    doubted,
+    left_out_importers,
+    notes_of_imports,
+)
 from ..core.text import counted
 from .import_list import ImportList
 from .key_actions import action_binding, effective_keys_of
 from .layers_view import LayersView
 from .map_marks import IMPORT_MARKS
 from .map_step import MapStep, outcome, why
+from .map_strip import (
+    NOT_KNOWN,
+    NOT_SOUGHT,
+    READING,
+    Doubts,
+    Fact,
+    Pair,
+    Whole,
+    count_or,
+    place,
+    told,
+)
 
 # From this many columns the panel is beside the map, and has this many.
 _BESIDE = 120
@@ -117,7 +135,6 @@ class ImportMapView(MapStep):
     """
 
     marks = IMPORT_MARKS
-    STATUS_ID = "import-status"
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("up", "step(-1)", "Move", show=False, tooltip="select another box"),
@@ -249,13 +266,13 @@ class ImportMapView(MapStep):
 
     @override
     def compose(self) -> ComposeResult:
-        """The layers, what the selected box imports, and what is going on."""
+        """The layers, the list of what the selected box imports, and the strip."""
         yield self.title
         yield self._no_map
         with Container(id="import-panes"):
             yield self._view
             yield self._list
-        yield self._status
+        yield self._strip
 
     @property
     @override
@@ -388,6 +405,7 @@ class ImportMapView(MapStep):
             height=room.height,
             deep=self._deep,
             only=self._only,
+            is_explained=False,
         )
 
     def _show(self) -> None:
@@ -404,8 +422,6 @@ class ImportMapView(MapStep):
         self._show_list(found, picture)
         self._read_lines(found)
         self._say()
-        # What is in view is known once it is laid out.
-        self.call_after_refresh(self._say)
 
     def _show_list(self, found: ImportMap, picture: ImportPicture) -> None:
         if not self.has_class("-listed"):
@@ -463,12 +479,6 @@ class ImportMapView(MapStep):
         self._show_list(found, self._view.picture)
         self._say()
 
-    @on(LayersView.Scrolled)
-    def _look_again(self, message: LayersView.Scrolled) -> None:
-        """Say what has gone out of view, and no longer what has come into it."""
-        message.stop()
-        self._say()
-
     @property
     @override
     def notes(self) -> MapNotes | None:
@@ -492,44 +502,107 @@ class ImportMapView(MapStep):
         super()._say()
 
     @override
-    def _facts(self) -> Iterator[str]:
-        selected = self._selected
-        if self._found is None:
-            return
-        if selected is None:
-            yield "there is nothing to draw"
-            return
+    def _pairs(self) -> tuple[Pair, Pair, Pair]:
+        found, selected = self._found, self._selected
+        if found is None or selected is None:
+            path = "" if self._start in (None, Path()) else self._start.as_posix()
+            unknown = NOT_KNOWN if self._problem else READING
+            if found is not None:
+                path, unknown = "nothing to draw", NOT_SOUGHT
+            return (
+                place("Path", path),
+                told("Imported by", unknown),
+                told("Imports", unknown),
+            )
         if (file_import := self._list.selected) is not None:
-            yield from self._said_of_import(file_import)
-            return
-        boxed = self._boxed(self._found)
-        files, importers, own = boxed.files, boxed.importers, boxed.held[selected]
-        is_file = selected in files
-        held = "" if is_file else f"/ ({counted(len(own), 'file')})"
-        yield f"{selected.as_posix()}{held}"
-        after = reached(files, own, deep=self._deep).difference(own)
-        before = reached(importers, own, deep=self._deep).difference(own)
-        if self._deep:
-            yield f"leads to {counted(len(after), 'file')}, and {len(before)} to it"
+            lines = self._lines.of.get(file_import)
+            at = f":{lines[0]}" if lines else ""
+            return (
+                place("Path", f"{file_import.importer.as_posix()}{at}"),
+                told("Imported by", NOT_SOUGHT),
+                place("Imports", file_import.imported.as_posix()),
+            )
+        boxed = self._boxed(found)
+        own, deep = boxed.held[selected], self._deep
+        after = len(reached(boxed.files, own, deep=deep).difference(own))
+        before = len(reached(boxed.importers, own, deep=deep).difference(own))
+        tests = 0
+        if not before and found.tests and not self._tests:
+            tests = left_out_importers(found, own, deep=deep)
+        levels = "all levels" if deep else ""
+        # Of a file that was not read in full, finding none does not mean none.
+        is_read = found.imports.unread.isdisjoint(own)
+        return (
+            place(
+                "Path", selected.as_posix() + ("" if selected in boxed.files else "/")
+            ),
+            told(
+                "Imported by",
+                count_or(before, "file"),
+                f"{counted(tests, 'test')} left out" if tests else "",
+                levels,
+            ),
+            told(
+                "Imports",
+                count_or(after, "file", none="none" if is_read else NOT_KNOWN),
+                levels,
+            ),
+        )
+
+    @override
+    def _whole(self) -> Whole | None:
+        found = self._found
+        if found is None:
+            return None
+        boxed, notes = self._boxed(found), self.notes
+        left_out = list[Fact]()
+        if hidden := self._view.picture.hidden:
+            key = self._key("map.only-marked")
+            left_out.append(Fact(counted(hidden, "file"), key))
+        if found.tests and not self._tests:
+            key = self._key("map.show-tests")
+            left_out.append(Fact(counted(len(found.tests), "test file"), key))
+        if unlisted := len(found.imports.unlisted):
+            left_out.append(Fact(f"{unlisted} not drawn"))
+        # Also those of files that are not drawn, which a person is to know of too.
+        number = doubted(found, {*found.imports.unread, *found.imports.doubts})
+        is_drawn = not hidden and number == doubted(found, boxed.files)
+        file_import = self._list.selected
+        is_supposed = file_import in found.imports.supposed
+        if file_import is not None:
+            here = "supposed" if is_supposed else "none here"
         else:
-            yield f"imports {counted(len(after), 'file')}, imported by {len(before)}"
+            box = self._selected
+            own = 0 if box is None else doubted(found, boxed.held.get(box, ()))
+            here = f"{own or 'none'} here"
+        facts = (
+            (Fact(here), Fact(f"{number} {'on the map' if is_drawn else 'in all'}"))
+            if number
+            else ()
+        )
+        if is_supposed and not number:
+            number, facts = 1, (Fact(here),)
+        return Whole(
+            tuple(left_out),
+            Doubts(number, facts),
+            len(notes.notes) if notes is not None else 0,
+        )
 
-    def _said_of_import(self, file_import: FileImport) -> Iterator[str]:
-        """Which import is selected in the list."""
-        one = file_import.importer.as_posix()
-        to = file_import.imported.as_posix()
-        yield f"{one} imports {to}"
-
-    def _lacking_of_import(
-        self, found: ImportMap, file_import: FileImport
-    ) -> Iterator[str]:
-        """What to know of the import that is selected in the list."""
+    @property
+    @override
+    def about_selection(self) -> tuple[str, ...]:
+        """Of an import that is selected in the list, all its lines and any doubt."""
+        found, file_import = self._found, self._list.selected
+        if found is None or file_import is None:
+            return ()
+        one, to = file_import.importer, file_import.imported
+        said = [f"{one.as_posix()} imports {to.as_posix()}"]
         if lines := self._lines.of.get(file_import):
-            key = self._key("map.open-in-editor")
-            yield f"{key} opens line {lines[0]}"
+            named = ", ".join(map(str, lines))
+            said.append(f"on line{'' if len(lines) == 1 else 's'} {named}")
         if (supposed := found.imports.supposed.get(file_import)) is not None:
-            yield f"only supposed: {supposed}"
-        yield "Esc goes back to the map"
+            said.append(f"only supposed: {supposed}")
+        return tuple(map(shown, said))
 
     @staticmethod
     def _count_of(search: _Search) -> Iterator[str]:
@@ -548,49 +621,6 @@ class ImportMapView(MapStep):
         for count, what in ((found.tests, "test"), (found.undrawn, "undrawn file")):
             if count:
                 yield f"{counted(count, what)} match{'es' if count == 1 else ''}"
-
-    @override
-    def _lacking(self) -> Iterator[str]:
-        """What a person must know of the map that may not be in view."""
-        found, selected = self._found, self._selected
-        if found is None or self._search is not None:
-            # None of the keys it names is one in a search.
-            return
-        if (file_import := self._list.selected) is not None:
-            yield from self._lacking_of_import(found, file_import)
-            return
-        if self._only:
-            yield f"only marked: {self._key('map.only-marked')} shows all"
-        # What tells where to read more comes first, as a narrow pane cuts the rest.
-        doubts: list[str] = []
-        if selected is not None:
-            doubts = doubts_of(found, self._boxed(found), selected)
-        if self._lists and any(one.file_import for one in self._list.rows):
-            yield "Tab selects an import"
-        if doubts and self._lists:
-            yield f"{len(doubts)} in doubt: PageDown reads on in the list"
-        elif doubts:
-            yield f"{len(doubts)} in doubt: {self._key('map.list-imports')} says which"
-        if not self._view.is_in_view(self._view.picture.notes):
-            yield from self._said_under(found)
-        if not self._lists:
-            yield from doubts[:1]
-
-    def _said_under(self, found: ImportMap) -> Iterator[str]:
-        """That there is more under the layers, and the gist of it."""
-        imports, more = found.imports, []
-        if imports.unread:
-            more.append(f"{counted(len(imports.unread), 'file')} not read in full")
-        if imports.unlisted:
-            more.append(f"{counted(len(imports.unlisted), 'imported file')} not drawn")
-        if found.tests and not self._tests:
-            more.append(f"{counted(len(found.tests), 'test file')} left out")
-        if more or imports.notes:
-            named = ", ".join(more)
-            yield "more under the map" + (f": {named}" if named else "")
-
-    def _key(self, action_id: str) -> str:
-        return effective_keys_of(self.app).fill(f"{{{action_id}}}")
 
     # --- Keys ---------------------------------------------------------------
 
@@ -632,7 +662,7 @@ class ImportMapView(MapStep):
             )
             self._select(nearest.path)
         else:
-            # What is said under the layers may be out of view.
+            # What is said of the boxes under them may be out of view.
             self._view.read_on(by)
 
     def action_scroll_page(self, pages: int) -> None:

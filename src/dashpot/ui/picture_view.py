@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import override
 
 from rich.segment import Segment
 from rich.style import Style
 from textual.geometry import Size
-from textual.message import Message
 from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
@@ -40,10 +38,6 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
     PictureView { scrollbar-size: 1 1; }
     """
 
-    @dataclass
-    class Scrolled(Message):
-        """Other rows or columns of the picture are in view than before."""
-
     def __init__(self) -> None:
         super().__init__()
         self.picture: Picture | None = None
@@ -59,34 +53,6 @@ class PictureView(ScrollView, can_focus=True, inherit_bindings=False):
         """The row of the screen that a node is on, counted from the view's top."""
         node = self.picture.node(key) if self.picture else None
         return None if node is None else node.row - self.scroll_offset.y
-
-    def is_in_view(self, rows: range) -> bool:
-        """Whether some rows of the picture are in view whole."""
-        if self.picture is None:
-            return False
-        left, top = self.scroll_offset
-        size = self.scrollable_content_region.size
-        ends = [
-            self.picture.rows[row][-1].end for row in rows if self.picture.rows[row]
-        ]
-        return (
-            top <= rows.start
-            and rows.stop <= top + size.height
-            and left <= _MARGIN
-            and max(ends, default=0) + _MARGIN <= left + size.width
-        )
-
-    @override
-    def watch_scroll_x(self, old_value: float, new_value: float) -> None:
-        """Tell whoever says what is out of view."""
-        super().watch_scroll_x(old_value, new_value)
-        self.post_message(self.Scrolled())
-
-    @override
-    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
-        """Tell whoever says what is out of view."""
-        super().watch_scroll_y(old_value, new_value)
-        self.post_message(self.Scrolled())
 
     def show(
         self, picture: Picture, selected: str, *, keep: tuple[str, int] | None = None

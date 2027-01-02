@@ -21,24 +21,36 @@ from textual.widget import Widget
 from textual.widgets import Input
 
 from ..codeflow.canvas import shown
-from ..codeflow.entries import (
-    Side,
-    leads_on,
-    notes_added,
-    notes_below,
-    notes_beside,
-    titles,
+from ..codeflow.entries import Listing, Side, leads_on
+from ..codeflow.map_notes import (
+    FunctionDoubts,
+    MapNotes,
+    filtered_out,
+    notes_of_entry,
+    notes_of_function,
 )
-from ..codeflow.map_notes import MapNotes, notes_of_function
 from ..codeflow.model import CodeMapError, FunctionMap, Symbol
 from ..codeflow.passage import Passage
 from ..codeflow.picture import FOCUS, Node, Picture, Way, draw
 from ..codeflow.reader import LinkReader, PutOffError
 from ..core.text import counted
 from .code_pane import MAYBE, USE, CodePane
-from .key_actions import action_binding, effective_keys_of
+from .key_actions import action_binding
 from .map_marks import FUNCTION_MARKS
 from .map_step import MapStep, outcome, why
+from .map_strip import (
+    NOT_KNOWN,
+    NOT_READ_YET,
+    NOT_SOUGHT,
+    READING,
+    Doubts,
+    Fact,
+    Pair,
+    Whole,
+    count_or,
+    place,
+    told,
+)
 from .picture_view import PictureView
 
 # The most maps kept to go back to.
@@ -50,14 +62,13 @@ MAX_AHEAD = 40
 _SETBACKS = 3
 # How often a map is read again from the start as files change under it.
 _ATTEMPTS = 3
-# The rows over the picture and under it, which are always there so that it keeps
-# its size.
-_ROWS_AROUND = 3
+# The row of the title over the picture.
+_TITLE = 1
 # The rows the code has where there are enough, its title's included, and the
 # fewest it is shown in. The map has this many before the code has any.
 _CODE_ROWS = 9
 _FEWEST_CODE_ROWS = 4
-_MAP_ROWS = 8
+_MAP_ROWS = 7
 # The most lines named of those that make one link.
 _LINES_NAMED = 3
 
@@ -162,8 +173,9 @@ class _Wish:
 class FunctionMapView(MapStep):
     """Move over a Function Map with the arrows, go into an entry, and go back.
 
-    The code of the selection is under it, across its width. The map is drawn the
-    same with the code or without, so that nothing in it moves as that is shown.
+    The code of the selection is under it, across its width, and over the strip. The
+    map is drawn the same with the code or without, so that nothing in it moves as
+    that is shown.
     What it shows first is at a line, or is the ``symbol`` that a line cannot tell
     from others. The reader is its own from here on, and closed when it is removed.
     With ``is_step`` the reader stays with what holds this, and going back from the
@@ -176,7 +188,6 @@ class FunctionMapView(MapStep):
     """
 
     marks = FUNCTION_MARKS
-    STATUS_ID = "map-status"
 
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding(
@@ -334,12 +345,12 @@ class FunctionMapView(MapStep):
 
     @override
     def compose(self) -> ComposeResult:
-        """The picture, what is selected and what is not shown, and the code."""
+        """The picture, the code of what is selected, and the strip."""
         yield self.title
         yield self._no_map
         yield self._view
-        yield self._status
         yield self._code
+        yield self._strip
 
     def on_mount(self) -> None:
         """Read the first map already where it is hidden until that is done."""
@@ -393,7 +404,7 @@ class FunctionMapView(MapStep):
     @property
     def _code_rows(self) -> int:
         """The rows there are for the code: a third, or what the map can spare."""
-        rows = self.size.height - _ROWS_AROUND
+        rows = self.size.height - _TITLE - self.strip_rows
         code = min(max(rows // 3, _CODE_ROWS), rows - _MAP_ROWS)
         return code if code >= _FEWEST_CODE_ROWS else 0
 
@@ -454,7 +465,7 @@ class FunctionMapView(MapStep):
             said = f"could not read {wish.name}: {why(found)}"
             if self._position is None:
                 self.post_message(self.Started(self, said))
-                key = effective_keys_of(self.app).fill("{map.go-in}")
+                key = self._key("map.go-in")
                 self._problem, said = f"{said}; {key} tries again", ""
             self.say(said, is_failure=bool(said))
             return
@@ -648,13 +659,11 @@ class FunctionMapView(MapStep):
             self._view.show(picture, position.selected, keep=keep)
             self._show_code()
         self._say()
-        # What is in view is known once it is laid out.
-        self.call_after_refresh(self._say)
         self._read_ahead()
 
     def _drawn(self, position: _Position) -> Picture:
         # As with the code shown, or showing it would move everything.
-        height = self.size.height - _ROWS_AROUND - self._code_rows
+        height = self.size.height - _TITLE - self.strip_rows - self._code_rows
         return draw(
             position.found,
             width=self._view.room.width,
@@ -670,6 +679,7 @@ class FunctionMapView(MapStep):
                 if not isinstance(one, str)
             },
             scrolls=True,
+            is_explained=False,
         )
 
     def _node(self) -> Node | None:
@@ -723,11 +733,27 @@ class FunctionMapView(MapStep):
         symbol = entry.symbol if entry else None
         return symbol or position.found.focus
 
-    @on(PictureView.Scrolled)
-    def _look_again(self, message: PictureView.Scrolled) -> None:
-        """Say what has gone out of view, and no longer what has come into it."""
-        message.stop()
-        self._say()
+    def _beyond(self, position: _Position) -> list[tuple[Side, FunctionMap]]:
+        """Each map that is opened and drawn, with the side that it is on.
+
+        What is opened in a closed group, or is filtered, is not on the map.
+        """
+        picture = self._view.picture
+        return [
+            (node.side, past)
+            for key, past in position.beyond.items()
+            if picture is not None
+            and (node := picture.node(key)) is not None
+            and node.side is not None
+        ]
+
+    def _not_read_past(self, position: _Position) -> Iterator[tuple[str, str]]:
+        """The label of each entry that could not be read past, and why."""
+        picture = self._view.picture
+        for key, past in position.ahead.items():
+            node = picture.node(key) if picture is not None else None
+            if isinstance(past, str) and node is not None and node.entry is not None:
+                yield node.entry.label, past
 
     @property
     @override
@@ -736,29 +762,23 @@ class FunctionMapView(MapStep):
         position = self._position
         if position is None:
             return None
-        picture = self._view.picture
-        # What is opened in a closed group, or is filtered, is not on the map.
-        drawn = [
-            (node.side, past)
-            for key, past in position.beyond.items()
-            if picture is not None
-            and (node := picture.node(key)) is not None
-            and node.side is not None
-        ]
-        notes = notes_of_function(position.found, drawn)
-        hidden, doubts = [], []
+        beyond = self._beyond(position)
+        listing = Listing(matching=self._matching.lower())
+        notes = notes_of_function(position.found, beyond, listing)
+        unlisted, doubts = [], []
         if self._matching:
-            looked_for = shown(self._matching)
-            hidden.append(f"what has no “{looked_for}” in its name or path")
+            number = filtered_out(position.found, beyond, listing)
+            unlisted.append(
+                f"{number} by the filter: what has no “{shown(self._matching)}” in its "
+                "name or path"
+            )
         if self._is_stale(position):
             doubts.append("files changed since this was read")
-        for key, past in position.ahead.items():
-            node = picture.node(key) if picture is not None else None
-            if isinstance(past, str) and node is not None and node.entry is not None:
-                doubts.append(shown(f"could not read past {node.entry.label}: {past}"))
+        for label, why_not in self._not_read_past(position):
+            doubts.append(shown(f"could not read past {label}: {why_not}"))
         return replace(
             notes,
-            left_out=(*hidden, *notes.left_out),
+            left_out=(*unlisted, *notes.left_out),
             in_doubt=(*doubts, *notes.in_doubt),
         )
 
@@ -768,66 +788,101 @@ class FunctionMapView(MapStep):
             yield f"asking {self._reader.server_name} about {self._wish.name}…"
 
     @override
-    def _facts(self) -> Iterator[str]:
+    def _pairs(self) -> tuple[Pair, Pair, Pair]:
         position, node = self._position, self._node()
         if position is None or node is None:
-            return
+            unknown = NOT_KNOWN if self._problem else READING
+            path, line = self._start
+            if self._symbol is not None:
+                line = self._symbol.name_line
+            return (
+                place("Path", f"{path.as_posix()}:{line}"),
+                told("Used by", unknown),
+                told("Uses", unknown),
+            )
         entry = node.entry
-        symbol = position.found.focus if entry is None else entry.symbol
-        if symbol is None:
-            if entry is not None:
-                key = effective_keys_of(self.app).fill("{map.open-group}")
-                yield entry.label.replace("  ", ": ")
-                yield f"{key} {'closes' if entry.is_open else 'opens'} it"
-            return
-        line = symbol.name_line if entry is None else entry.line
-        yield f"{symbol.kind} {symbol.path.as_posix()}:{line}"
-        if entry is not None and node.side is not None and symbol.kind != "module":
-            if entry.is_repeat:
-                yield "↺ already on the way here"
-            elif node.key not in position.ahead:
-                yield "not read past yet"
-            elif isinstance(past := position.ahead[node.key], str):
-                yield f"could not be read past: {past}"
-            elif not leads_on(past, node.side):
-                # What is missing first, where a narrow pane does not cut it.
-                beside = notes_beside(past, node.side)
-                if node.side == "outgoing":
-                    beside.reverse()
-                said = "; ".join([*beside, *notes_added(position.found, past)])
-                heading = titles(past)[node.side == "outgoing"].lower()
-                yield f"{heading}: {said}"
-        if not self._code.display and (at := self._used_at(position, node)):
-            # Otherwise the code says it.
-            yield at
+        if entry is None:
+            found = position.found
+            return (place("Path", found.focus.place), *_linked(found))
+        if entry.symbol is None:
+            label = entry.label.replace("  ", ": ")
+            return place("Path", ""), told("Group", label), Pair()
+        past = self._past(position, node)
+        at = f"{entry.symbol.path.as_posix()}:{entry.line}"
+        if isinstance(past, FunctionMap):
+            return place("Path", at), *_linked(past)
+        return place("Path", at), told("Used by", past), told("Uses", past)
+
+    def _past(self, position: _Position, node: Node) -> FunctionMap | str:
+        """The map of an entry where one was read, or what there is to say instead.
+
+        Nothing is read for it. An entry that leads back to where the way here came
+        through has its map from there.
+        """
+        symbol = node.entry.symbol if node.entry else None
+        if symbol is None or symbol.kind == "module":
+            return NOT_SOUGHT
+        if isinstance(past := position.ahead.get(node.key), FunctionMap):
+            return past
+        read = (position.found, *position.beyond.values(), *position.ahead.values())
+        for one in read:
+            if isinstance(one, FunctionMap) and one.focus == symbol:
+                return one
+        if past is not None:
+            return NOT_KNOWN
+        is_read_now = self._wish is not None and self._wish.beyond == node.key
+        return READING if is_read_now else NOT_READ_YET
 
     @override
-    def _lacking(self) -> Iterator[str]:
-        """What a person must know of the map that may not be in view."""
+    def _whole(self) -> Whole | None:
         position = self._position
         if position is None:
-            return
-        found = position.found
+            return None
+        found, beyond, notes = position.found, self._beyond(position), self.notes
+        doubts = FunctionDoubts.of(found, beyond)
+        counts = (
+            (doubts.not_resolved, "not resolved"),
+            (doubts.not_read, f"file{'' if doubts.not_read == 1 else 's'} not read"),
+            (doubts.may_be_missing, "may be missing"),
+            (sum(1 for _ in self._not_read_past(position)), "not read past"),
+            (doubts.possible, "possible"),
+        )
+        # There is always something that is not looked for (ADR 0270).
+        left_out = [Fact("some uses", f"press {self._key('app.legend')}")]
         if self._matching:
-            yield f"only what has “{self._matching}” in its name or path: Esc shows all"
-        if self._is_stale(position):
-            key = effective_keys_of(self.app).fill("{map.read-again}")
-            yield f"files changed since this was read: {key} reads it again"
-        picture = self._view.picture
-        if picture is not None and self._view.is_in_view(picture.notes):
-            # The picture says the rest itself.
-            return
-        # These are short, and first, so that a narrow pane does not cut them.
-        # The picture has them in full.
-        if found.unread:
-            yield f"{counted(len(found.unread), 'file')} not read"
-        if found.checked.complaints:
-            yield "links may be missing"
-        if found.listing_warnings:
-            yield "git gave warnings"
-        if found.checked.passed_over:
-            yield "the project's own server was not asked"
-        yield from notes_below(found)
+            listing = Listing(matching=self._matching.lower())
+            number = filtered_out(found, beyond, listing)
+            # Both are to fit, and the key of the first is the one to say.
+            left_out = [Fact(f"{number} by filter", "Esc"), Fact("some uses")]
+        return Whole(
+            tuple(left_out),
+            Doubts(
+                sum(number for number, _ in counts),
+                tuple(Fact(f"{number} {what}") for number, what in counts if number),
+            ),
+            len(notes.notes) if notes is not None else 0,
+            self._is_stale(position),
+        )
+
+    @property
+    @override
+    def about_selection(self) -> tuple[str, ...]:
+        """What kind of thing is selected, and what its own map would say of it."""
+        position, node = self._position, self._node()
+        if position is None or node is None or node.entry is None:
+            return ()
+        symbol = node.entry.symbol
+        if symbol is None:
+            return ()
+        said = [f"{symbol.kind} {symbol.name}"]
+        if at := self._used_at(position, node):
+            said.append(at)
+        if node.entry.is_repeat:
+            said.append("already on the way here, so it opens no further")
+        past = self._past(position, node)
+        if isinstance(past, FunctionMap) and past.focus != position.found.focus:
+            said += notes_of_entry(position.found, past)
+        return tuple(map(shown, said))
 
     def _is_stale(self, position: _Position) -> bool:
         """Whether the map may be of other text than the files now have.
@@ -861,7 +916,7 @@ class FunctionMapView(MapStep):
         if (other := picture.neighbour(node, way)) is not None:
             self._select(other.key)
         elif way in ("up", "down"):
-            # What is said under the picture may be out of view.
+            # What is said under a side may be out of view.
             self._view.read_on(1 if way == "down" else -1)
             self._say()
         elif node.side is not None and way == _SIDE_KEYS[node.side]:
@@ -1238,3 +1293,31 @@ def _alike(picture: Picture, node: Node, owner: str | None) -> list[Node]:
 
 def _line_of(node: Node) -> int:
     return node.entry.symbol.name_line if node.entry and node.entry.symbol else 0
+
+
+def _linked(found: FunctionMap) -> tuple[Pair, Pair]:
+    """How much uses what a map is of, and how much that uses."""
+    incoming, outgoing = (
+        [one.kind for one in links] for links in (found.incoming, found.outgoing)
+    )
+    possible = incoming.count("possible")
+
+    def some(number: int, what: str) -> str:
+        return f"{number} {what}" if number else ""
+
+    return (
+        told(
+            "Used by",
+            count_or(len(incoming) - possible, none="none found"),
+            some(possible, "possible"),
+            some(len(found.overrides), "overridden"),
+        ),
+        told(
+            "Uses",
+            count_or(len(outgoing), none="none found"),
+            f"{counted(found.outside, 'call')} outside" if found.outside else "",
+            some(found.unresolved + found.unresolved_names, "not resolved"),
+            some(len(found.overridden_by), "overriding it"),
+            some(found.within, "of its own code"),
+        ),
+    )

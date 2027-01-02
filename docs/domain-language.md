@@ -1204,7 +1204,16 @@ _Avoid_: icon; Glyph outside the Legend, as that is of a pane's cell
 **Title Row**:
 The row on top of every view of the Code Map: the Worktree's name, and at the other end
 what the Marks mean, or a message in their place, or what is typed to search or filter.
-_Avoid_: header; status row, which is under the map and says what is selected
+_Avoid_: header; Strip, which is under the map
+
+**Strip**:
+The three rows under every view of the Code Map, over the key bar: at the left where the
+selection is, what points to it and what it points to, and at the right how much the
+whole map leaves out and doubts, and how many other notes there are. It is always in the
+same place, as one row where the terminal is very short, and the Information Screen has
+in full what it counts
+([ADR 0325](adr/0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
+_Avoid_: status row or status bar; the status bar is the dashboard's row of Peer Screens
 
 **Information Screen**:
 What explains the screen that a person is on, opened with `?` and called "Info" in the key

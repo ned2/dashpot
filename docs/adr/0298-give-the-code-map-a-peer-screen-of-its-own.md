@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2027-01-02
-amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md, 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md
+amended-by: 0299-run-one-language-server-from-the-dashboard-and-see-it-end.md, 0323-name-the-marks-of-the-code-map-in-a-title-row-and-explain-the-rest-on-one-key.md, 0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md
 ---
 
 # Give the Code Map a Peer Screen of its own
@@ -52,7 +52,9 @@ with one language server that the dashboard starts then and stops.
 
 **The checkout can go away.** A Cleanup may remove the mapped Worktree: the screen keeps
 no process in it. A person who comes back to the screen or presses `r` is told that the
-checkout is gone and that the map is as it was last read.
+checkout is gone and that the map is as it was last read. Note of 2027-01-03: the strip
+under the map says that it is gone, and the information screen has the rest
+([ADR 0325](0325-count-what-a-map-leaves-out-and-doubts-in-a-strip-that-never-moves.md)).
 
 ## Considered and rejected
 

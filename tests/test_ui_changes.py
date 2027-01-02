@@ -29,9 +29,11 @@ from code_server import CodeServer
 from dashpot.codeflow.changes import (
     ChangedSymbol,
     Changes,
+    DeletedFile,
     FileChanges,
     read_changes,
 )
+from dashpot.codeflow.changes_picture import how_compared, not_compared, not_listed
 from dashpot.codeflow.channel import send_place
 from dashpot.codeflow.import_reader import ImportReader
 from dashpot.codeflow.languages import language_of
@@ -46,6 +48,7 @@ from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.import_map import ImportMapView
 from dashpot.ui.information_screen import InformationScreen
 from dashpot.ui.map_app import MapApp
+from dashpot.ui.map_strip import MapStrip
 from dashpot.ui.picture_view import PictureView
 from dashpot.ui.session_table import SessionTable
 from dashpot.ui.worktree_table import WorktreeTable
@@ -154,11 +157,14 @@ async def test_it_opens_on_what_changed_and_comes_back_to_it_as_it_was(
         assert "what changed in x since main" in shown.text
         assert shown.selected == "▾ app.py"
         assert shown.app.focused is shown.step.keys
-        assert "1 changed, code outside  ·  app.py" in shown.status
-        assert "Space closes it here" in shown.status
+        assert shown.strip["Path"] == "app.py"
+        assert shown.strip["Change"] == "1 changed · code outside"
         await shown.press("down", "down", "down", "space", "down", "down")
         assert shown.selected == "  t"
-        assert "new function t  ·  test_app.py:1" in shown.status
+        assert (shown.strip["Path"], shown.strip["Change"]) == (
+            "test_app.py:1",
+            "new function",
+        )
         await shown.press("up", "up", "up", "up")
         assert shown.selected == "  main"
         before = shown.rows
@@ -194,14 +200,48 @@ async def test_nothing_that_is_said_changes_the_size_of_the_list(
         await shown.at(ChangesView)
         before = shown.step.keys.region
         assert before.y == 1
+        strip = shown.step.query_one(MapStrip)
+        under = strip.region
+        assert (under.y, under.height) == (size[1] - 4, 3)
         for key in ("down", "l", "v"):
             await shown.press(key)
             assert shown.step.keys.region == before
+            assert strip.region == under
         shown.step.say("the tool said why " * 30, is_failure=True)
         await shown.rest()
         assert shown.title.endswith((" ?", "? has all of it"))
         assert shown.step.title.region.height == 1
         assert shown.step.keys.region == before
+
+
+@pytest.mark.asyncio
+async def test_all_that_was_said_under_the_changes_is_counted_and_in_full_on_one_key(
+    tmp_path: Path, changes: ChangeReads, reads: Reads
+) -> None:
+    (one, *_) = CHANGES.files
+    changes.found = found = Changes(
+        "x since main",
+        (replace(one, deleted=2),),
+        deleted=(DeletedFile(Path("gone.py"), 1),),
+        unread=((Path("bad.py"), "it is no text"),),
+        others=(Path("a.toml"), Path("b.toml")),
+        warnings=("git warned",),
+    )
+    async with opened(tmp_path, changes, reads, size=(200, 48)) as shown:
+        await shown.at(ChangesView)
+        strip = shown.strip
+        assert strip["Path"] == one.path.as_posix()
+        assert strip["Change"] == "1 changed, 2 deleted · code outside"
+        assert strip["Left out"] == "3 names deleted + 2 more · ?"
+        assert strip["In doubt"] == "1 file not compared"
+        assert strip["Notes"] == "1 · press ?"
+        said = (*not_listed(found), *not_compared(found), *found.warnings)
+        assert len(said) == 5
+        assert not any(line in shown.text for line in said)
+        await shown.pilot.press("question_mark")
+        told = information_text(await await_screen(shown.app, InformationScreen))
+        for line in (*said, *how_compared(found)):
+            assert line in told
 
 
 @pytest.mark.asyncio
@@ -339,7 +379,7 @@ async def test_what_was_nothing_out_of_sight_is_not_said_of_a_later_list(
         await shown.press("backspace")
         await shown.until(lambda: shown.step is left and "reading" not in shown.message)
         assert "nothing changed" not in shown.message
-        assert "1 changed, code outside  ·  app.py" in shown.status
+        assert shown.strip["Change"] == "1 changed · code outside"
 
 
 @pytest.mark.asyncio
@@ -476,7 +516,7 @@ async def changes_shown(shown: Dashboard) -> None:
             shown.is_shown
             and bool(shown.screen.query(CodeMapView))
             and isinstance(shown.map.step, ChangesView)
-            and "  ·  " in shown.status
+            and shown.map.step.selected_path is not None
         )
     )
 
@@ -495,7 +535,7 @@ async def test_m_on_a_row_shows_what_changed_in_its_worktree(project: Path) -> N
         assert finder.asked == [project]
         assert finder.reads[0].count == 0
         assert shown.map.step.keys.has_focus
-        assert "1 changed  ·  app.py" in shown.status
+        assert shown.strip["Change"] == "1 changed"
 
         # Once more, from the row: as it now is, over what was opened.
         await shown.press("enter")
@@ -583,7 +623,7 @@ async def test_what_was_listed_of_a_worktree_stays_once_that_is_gone(
         assert shown.map.step is changes
         assert changes.selected_path == Path("app.py")
         await shown.press("down", "up")
-        await shown.until(lambda: "the map is as last read" in shown.head)
+        await shown.until(lambda: shown.strip["In doubt"] == "checkout is gone")
 
 
 @pytest.mark.asyncio
@@ -692,7 +732,7 @@ async def test_a_changed_function_is_gone_into_and_come_back_from(
         await changes_by_key(shown)
         await shown.press("down")
         changes = shown.map.step
-        assert "changed function start" in shown.status
+        assert shown.strip["Change"] == "changed function"
         # The list itself asks no language server.
         assert server.starts == 0
         await shown.press("enter")
@@ -702,7 +742,7 @@ async def test_a_changed_function_is_gone_into_and_come_back_from(
         await shown.press("backspace")
         assert shown.map.step is changes
         assert changes.keys.has_focus
-        await shown.until(lambda: "changed function start" in shown.status)
+        await shown.until(lambda: shown.strip["Change"] == "changed function")
     server.assert_nothing_is_left()
 
 

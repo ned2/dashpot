@@ -48,12 +48,13 @@ from dashpot.ui.key_actions import EffectiveKeys
 from dashpot.ui.key_settings import check_key_overrides
 from dashpot.ui.launch import checkout_finder
 from dashpot.ui.layers_view import LayersView
-from dashpot.ui.map_step import StepStatus
+from dashpot.ui.map_strip import MapStrip
 from dashpot.ui.map_title import MapTitle
 from dashpot.ui.mapped_checkout import MappedCheckout
 from dashpot.ui.status_bar import PEER_ORDER, PeerStatusBar
 from factories import git
 from helpers import gone, information_text, required, reread, settled, wait_until
+from strip_reader import strip_rows, strip_values
 from test_ui_code_map import FOUND, Reads, leave_steps_untold
 
 # A map that is shown listens for the places that are sent to it.
@@ -147,7 +148,19 @@ class Shown:
 
     @property
     def status(self) -> str:
-        return str(self.map.step.query_one(StepStatus).render())
+        """The rows of the strip, one after the other."""
+        return " ".join(strip_rows(self.map.step.query_one(MapStrip)))
+
+    @property
+    def text(self) -> str:
+        """What is in view of the map itself."""
+        view = self.map.step.keys
+        rows = range(view.size.height)
+        return "\n".join(view.render_line(row).text.rstrip() for row in rows)
+
+    @property
+    def strip(self) -> dict[str, str]:
+        return strip_values(self.map.step.query_one(MapStrip))
 
     @property
     def message(self) -> str:
@@ -445,9 +458,16 @@ async def test_nothing_that_is_said_or_typed_changes_the_size_of_its_map(
             await shown.rest()
             title = shown.map.step.title
             assert title.region.height == 1
-            held.add((title.region, shown.map.step.keys.region))
+            strip = shown.map.step.query_one(MapStrip)
+            # On the three rows over the key bar, as in every other view.
+            assert (strip.region.y, strip.region.height) == (size[1] - 4, 3)
+            held.add((title.region, shown.map.step.keys.region, strip.region))
         assert shown.head.endswith((" ?", "? has all of it"))
         assert len(held) == 1
+        # The map has every row between, of which a status bar that wraps takes one.
+        held_by_map = shown.map.step.keys.region
+        assert held_by_map.y == shown.map.step.title.region.bottom
+        assert held_by_map.bottom == size[1] - 4
 
 
 @pytest.mark.asyncio
@@ -989,7 +1009,9 @@ async def test_imports_read_while_it_is_hidden_are_there_to_come_back_to(
         for _ in range(5):
             await shown.pilot.pause()
         await shown.show()
-        await shown.until(lambda: "imports" in shown.status)
+        await shown.until(
+            lambda: shown.strip["Imports"].endswith(("file", "files", "none"))
+        )
         assert finder.reads[0].count == 2
         assert shown.map.step.keys.has_focus
 
@@ -1047,13 +1069,14 @@ async def test_a_checkout_that_is_gone_is_said_to_be(
         await shown.leave()
         kept = project.rename(project.with_name("kept"))
         await shown.show()
-        await shown.until(lambda: "this checkout is gone" in shown.head)
+        await shown.until(lambda: "checkout is gone" in shown.strip["In doubt"])
+        assert "the map is as last read" in shown.map.heading.standing
         # What was read of it can still be looked at.
         assert isinstance(shown.map.step, ImportMapView)
         await shown.leave()
         kept.rename(project)
         await shown.show()
-        await shown.until(lambda: "this checkout is gone" not in shown.head)
+        await shown.until(lambda: "gone" not in shown.strip["In doubt"])
 
 
 @pytest.mark.asyncio
@@ -1064,11 +1087,11 @@ async def test_reading_again_sees_whether_the_checkout_is_there(
         await shown.read()
         kept = project.rename(project.with_name("kept"))
         await shown.press("r")
-        # It comes first, where a long name cannot push it out of the row.
-        await shown.until(lambda: "this checkout is gone; the map" in shown.head)
+        # In fewer words, as the number in doubt has its place beside it.
+        await shown.until(lambda: "checkout gone · " in shown.strip["In doubt"])
         kept.rename(project)
         await shown.press("r")
-        await shown.until(lambda: "gone" not in shown.head)
+        await shown.until(lambda: "gone" not in shown.strip["In doubt"])
         # From the list of a file too, which reads only that file.
         while required(shown.map.step.selected_path).suffix != ".py":
             await shown.press("right")
@@ -1076,10 +1099,12 @@ async def test_reading_again_sees_whether_the_checkout_is_there(
         await shown.until(lambda: isinstance(shown.map.step, FileFunctionsView))
         project.rename(project.with_name("kept"))
         await shown.press("r")
-        # That it could not be read is said first, until the next key.
+        # That it could not be read is said until the next key, and this beside it.
         await shown.until(lambda: "could not read" in shown.head)
+        assert "checkout is gone" in shown.strip["In doubt"]
         await shown.press("down")
-        await shown.until(lambda: "this checkout is gone; the map" in shown.head)
+        assert "could not read" not in shown.head
+        assert "checkout is gone" in shown.strip["In doubt"]
 
 
 # --- With a real checkout --------------------------------------------------------

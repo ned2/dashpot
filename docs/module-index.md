@@ -290,13 +290,14 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`codeflow/entries.py`](../src/dashpot/codeflow/entries.py) | What the picture lists on each side, in which order and groups, and what it says in words. |
 | | [`codeflow/canvas.py`](../src/dashpot/codeflow/canvas.py) | Text at its places in terminal cells, cut or wrapped to a width, and the lines that join it. |
 | Code of an entry | [`codeflow/passage.py`](../src/dashpot/codeflow/passage.py) | Which lines of a file an entry is about, and those lines read from it, made safe to draw and cut where they are too long. |
-| | [`ui/code_pane.py`](../src/dashpot/ui/code_pane.py) | Shows those lines under the map, coloured and wrapped, and says where they are from. |
+| | [`ui/code_pane.py`](../src/dashpot/ui/code_pane.py) | Shows those lines between the map and the strip, coloured and wrapped, and says where they are from. |
 | Map to move over | [`codeflow/reader.py`](../src/dashpot/codeflow/reader.py) | Reads the Function Maps of one checkout while a map is open: one language server, what it answered, and when files changed. |
-| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The map of one function after another: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
+| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The map of one function after another: moving, going in and back, groups, the filter, reading ahead, and what the strip says of it. |
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
 | | [`ui/code_map.py`](../src/dashpot/ui/code_map.py) | The whole widget: the maps a person went through, from the imports into a function and back, and what they share. |
-| | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, the title row, and the two lines under it. |
+| | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, the title row, and the strip. |
 | Title Row | [`ui/map_title.py`](../src/dashpot/ui/map_title.py) | The row over every view: the Worktree's name, and the Marks, a message or what is typed. |
+| Strip | [`ui/map_strip.py`](../src/dashpot/ui/map_strip.py) | The rows under every view: what is selected, and how much the map leaves out, doubts and notes, cut to the room there is. |
 | Mark | [`ui/map_marks.py`](../src/dashpot/ui/map_marks.py) | What each mark means, in a few words and in full: the one place that says it. |
 | Information Screen | [`ui/information_screen.py`](../src/dashpot/ui/information_screen.py) | Shows parts of text, terms and keys in full over any screen; knows nothing of a map. |
 | | [`ui/screen_information.py`](../src/dashpot/ui/screen_information.py) | What `?` explains on a screen of the dashboard: its keys and its sections of the Legend, as those parts. |
@@ -328,7 +329,7 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Chooses the language server to ask, and says which may not run and why; words the question about Trust. Also finds another program of the person's, such as an editor. |
 | Import Map | [`codeflow/import_map.py`](../src/dashpot/codeflow/import_map.py) | The values of an Import Map: what each file imports, and which files are tests or could not be read. |
 | | [`codeflow/import_reader.py`](../src/dashpot/codeflow/import_reader.py) | Keeps one Import Map for all that show it while a map is open, and stops the read of it. |
-| | [`ui/import_map.py`](../src/dashpot/ui/import_map.py) | The map to move over: opening directories, what is marked or shown alone, and what it says under the picture. |
+| | [`ui/import_map.py`](../src/dashpot/ui/import_map.py) | The map to move over: opening directories, what is marked or shown alone, and what the strip says of it. |
 | | [`codeflow/import_search.py`](../src/dashpot/codeflow/import_search.py) | Finds the files and directories of an Import Map by part of their path, and counts the matches it leaves out. |
 | | [`ui/import_list.py`](../src/dashpot/ui/import_list.py) | The list beside the map, in which a person selects one import. |
 | | [`ui/map_colors.py`](../src/dashpot/ui/map_colors.py) | The colours of every map and of the code, each made readable on its background in the theme that is on. |

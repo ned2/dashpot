@@ -27,11 +27,19 @@ def message_part(said: Said) -> Part:
     return Part(_MESSAGE_HEADINGS[said.kind], (Passage((Line(said.text),)),))
 
 
-def map_part(name: str, path: str, notes: MapNotes | None, standing: str = "") -> Part:
+def map_part(
+    name: str,
+    path: str,
+    notes: MapNotes | None,
+    *,
+    standing: str = "",
+    selected: tuple[str, ...] = (),
+) -> Part:
     """Which checkout this is, and what its map leaves out or is in doubt of.
 
     ``standing`` is what holds of the whole map for now, such as that its checkout
-    is gone. Without ``notes`` there is no map yet to say anything of.
+    is gone, and ``selected`` what there is to say of the selection alone. Without
+    ``notes`` there is no map yet to say anything of.
     """
     about = Passage(
         (
@@ -51,6 +59,7 @@ def map_part(name: str, path: str, notes: MapNotes | None, standing: str = "") -
             told("Left out", notes.left_out, "nothing"),
             told("In doubt", (*doubts, *notes.in_doubt), "none found"),
             told("Notes", notes.notes, "none"),
+            *((told("The selected one", selected),) if selected else ()),
         ),
     )
 
