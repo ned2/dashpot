@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -97,10 +98,11 @@ class LocalMarkdownIssuesSource(IssueSource):
             return super().find(hint)
         root = self.root.resolve()
         directory = (root / self.issues_path).resolve()
-        if not directory.is_dir() or not directory.is_relative_to(root):
-            return super().find(hint)
         candidate = directory / f"{hint.reference}.md"
         try:
+            # Python 3.13 raises here where the directory cannot be reached.
+            if not directory.is_dir() or not directory.is_relative_to(root):
+                return super().find(hint)
             resolved = candidate.resolve()
             if not resolved.is_relative_to(directory) or not candidate.is_file():
                 return super().find(hint)
@@ -185,17 +187,22 @@ def read_local_issue_documents(
                 f"Configured Local Issue path must stay inside the checkout {checkout}: "
                 f"{issues_path}",
             )
-        if not path.exists():
+        configured = checkout / issues_path
+        # Path.exists and Path.is_dir answer False for a path that cannot be
+        # reached, on Python 3.14 and later, which would pass it off as absent.
+        try:
+            is_directory = stat.S_ISDIR(configured.stat().st_mode)
+        except (FileNotFoundError, NotADirectoryError) as exc:
             raise IssueSourceRefreshError(
                 "markdown-not-found",
-                f"Configured Local Issue path does not exist: {checkout / issues_path}",
-            )
+                f"Configured Local Issue path does not exist: {configured}",
+            ) from exc
         # The contract orders documents by repository-relative POSIX path;
         # sorting Paths compares their parts, which puts "a/b.md" before
         # "a-b.md" though "/" sorts after "-" as text.
         paths = (
             sorted(_issue_files(path), key=lambda found: found.as_posix())
-            if path.is_dir()
+            if is_directory
             else [path]
         )
         documents: list[LocalIssueDocument] = []

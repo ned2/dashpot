@@ -48,6 +48,8 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   stay, marked stale, or none are shown, and the Diagnostic names the directory.
   Its Issues used to disappear while the rest read as complete, so `dashpot
   issue list --state ready` could list an Issue that was blocked.
+  Where the configured path is below a directory that cannot be searched, the
+  Diagnostic says that permission was denied, not that the path does not exist.
 - See every Open Blocker of a Local Issue in the Issue view, including one that
   only the blocking Issue's file names.
 - See which OpenCode or Claude Code session waits for you to answer a
