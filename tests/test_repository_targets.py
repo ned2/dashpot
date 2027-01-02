@@ -15,7 +15,7 @@ from dashpot.core.diagnostics import Diagnostic
 from dashpot.core.git import Git
 from dashpot.core.worktree_paths import same_path
 from dashpot.repository.observe import observe_observation_targets
-from dashpot.sessions.processes import ProcessLiveness
+from dashpot.sessions.processes import ProcessLiveness, lock_holder_probe
 from factories import (
     SequenceRunner,
     add_submodule,
@@ -135,6 +135,39 @@ def test_an_unattributed_lock_stays_an_observation(tmp_path: Path) -> None:
 
     # No process is named, so there is no holder to have exited.
     assert [item.code for item in inventory.targets[0].diagnostics] == ["target-locked"]
+
+
+@pytest.mark.parametrize(
+    "digits",
+    [
+        # The first number beyond ``pid_t``, which ``kill`` cannot be asked about.
+        pytest.param(str(2**31), id="beyond-pid_t"),
+        # Either side of the longest number Python converts by default.
+        pytest.param("9" * 4300, id="longest-converted"),
+        pytest.param("9" * 4301, id="too-long-to-convert"),
+    ],
+)
+def test_a_lock_naming_a_number_too_large_to_be_a_pid_has_an_unknown_holder(
+    tmp_path: Path, digits: str
+) -> None:
+    worktree = tmp_path / "held"
+    worktree.mkdir()
+    porcelain = (
+        f"worktree {worktree}\0HEAD aaa111\0branch refs/heads/main\0"
+        f"locked pid {digits}\0\0"
+    )
+    times = iter([1.0, 1.001])
+
+    inventory = observe_observation_targets(
+        [worktree],
+        git=over(SequenceRunner(completed(porcelain), completed())),
+        clock=lambda: next(times),
+        process_lookup=lock_holder_probe,
+    )
+
+    (diagnostic,) = inventory.targets[0].diagnostics
+    assert diagnostic.code == "target-locked"
+    assert diagnostic.message == f"Observation Target is locked: pid {digits}"
 
 
 def test_preserves_locked_prunable_and_missing_targets_but_excludes_bare(
