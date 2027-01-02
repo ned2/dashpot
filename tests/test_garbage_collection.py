@@ -13,7 +13,11 @@ import pytest
 
 from conftest import GARBAGE_THRESHOLD, SUITE_CHECKOUT
 
+# A garbage collection can come at any moment. One that finds what an earlier test
+# left behind while a later test is being set up fails that test before its body
+# runs, so nothing the run must report depends on the body of a later test.
 LEAKS = '''
+import gc
 import os
 
 class Cycle:
@@ -28,15 +32,22 @@ async def never_awaited():
 # Alive, so frozen, when the first test starts.
 KEPT = [Cycle(open(os.devnull))]
 
-def test_leaves_a_file_open():
+def test_leaves_a_file_open_and_awaits_no_coroutine():
     Cycle(open(__file__))
-
-def test_awaits_no_coroutine():
     Cycle(never_awaited())
 
-def test_lets_go_of_what_its_module_opened():
+def test_runs_last():
+    pass
+
+def teardown_module():
+    # Part of the last test's teardown, which runs even when its setup fails.
     KEPT.clear()
 '''
+
+COLLECTS_BEFORE_EACH_TEST = """
+def setup_function():
+    gc.collect()
+"""
 
 
 def test_the_suite_sets_the_collector_unless_told_not_to(
@@ -48,16 +59,21 @@ def test_the_suite_sets_the_collector_unless_told_not_to(
     assert (gc.get_freeze_count() > 0) is its_own
 
 
+# One worker, since two would take a test each, and no later test would then run
+# where the first one left things open.
 @pytest.mark.parametrize(
     "arguments",
-    [("-n", "2"), ("-n", "0"), ("-n", "2", "--python-gc")],
-    ids=["workers", "serial", "python-gc"],
+    [("-n", "1"), ("-n", "0"), ("-n", "1", "--python-gc")],
+    ids=["worker", "serial", "python-gc"],
+)
+@pytest.mark.parametrize(
+    "collects", ["", COLLECTS_BEFORE_EACH_TEST], ids=["unforced", "collected-early"]
 )
 def test_a_resource_left_open_until_the_last_test_fails_the_run(
-    arguments: tuple[str, ...], tmp_path: Path
+    arguments: tuple[str, ...], collects: str, tmp_path: Path
 ) -> None:
     leaks = tmp_path / "test_leaks.py"
-    leaks.write_text(LEAKS)
+    leaks.write_text(LEAKS + collects)
     # This suite's own configuration and fixtures, over the tests above alone.
     command = [sys.executable, "-m", "pytest", "-q", "-p", "conftest", *arguments]
     # Its own temporary tree, since pytest keeps only the last three it made.
