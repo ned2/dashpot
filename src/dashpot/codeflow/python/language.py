@@ -10,7 +10,7 @@ from ..import_map import FileImport, Imports
 from ..language import ImportReader, Language, ServerProgram, Source
 from .environment import environment_owner
 from .imports import read_import_lines, read_imports
-from .source import read_source
+from .source import parse_source, read_source
 from .tests_setting import configured_tests, is_test_path
 
 
@@ -53,6 +53,10 @@ class Python(Language):
     @override
     def read(self, root: Path, path: Path, *, in_tests: bool = False) -> Source:
         return read_source(root, path, in_tests=in_tests)
+
+    @override
+    def parse(self, path: Path, text: str, *, in_tests: bool = False) -> Source:
+        return parse_source(path, text, in_tests=in_tests)
 
     @override
     def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:

@@ -20,7 +20,7 @@ from .key_actions import action_binding
 from .keyed_table import capture_selection
 from .list_pane import ListPane
 from .list_rows import ListCell
-from .review_table import REVIEW_BINDING, ReviewTable
+from .review_table import CHANGES_BINDING, REVIEW_BINDING, ReviewTable
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,7 @@ class SessionTable(ReviewTable[ListCell]):
     BINDINGS: ClassVar[list[BindingType]] = [
         action_binding("sessions.show-pane", "show_pane", "Show tmux pane"),
         REVIEW_BINDING,
+        CHANGES_BINDING,
         action_binding("sessions.copy-resume", "copy_resume", "Copy resume command"),
     ]
     showing = reactive(False, bindings=True)
@@ -58,7 +59,7 @@ class SessionTable(ReviewTable[ListCell]):
 
     @override
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ("show_pane", "review_changes", "copy_resume"):
+        if action in ("show_pane", "review_changes", "map_changes", "copy_resume"):
             offer = self.offers()
             # Only an Orphaned Agent Run has a session to resume, so the key is
             # offered on that row alone rather than crowding every row's footer.

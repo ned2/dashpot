@@ -226,7 +226,7 @@ class ImportMapView(MapStep):
 
     def on_show(self) -> None:
         """Read the imports as this first comes into view."""
-        if self._found is None and not self._is_reading and not self._is_failure:
+        if self._found is None and not self._is_reading and not self._problem:
             if self._reader.found is not None:
                 self._take(self._reader.found)
             else:

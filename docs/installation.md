@@ -342,6 +342,7 @@ after an edit.
 | `dashboard.fetch` | `f` | Dashboard and the Cleanup preview | Fetch and prune the remotes |
 | `dashboard.cleanup` | `x` | Dashboard | Preview a Cleanup of the selected Branch or Worktree |
 | `dashboard.review-changes` | `d` | Sessions and Worktrees | Review the changes of the row's Worktree |
+| `dashboard.map-changes` | `m` | Sessions and Worktrees | Show [what changed in the row's Worktree](#see-what-changed-in-a-worktree), as functions |
 | `sessions.show-pane` | `Enter` | Sessions | Show the session's tmux pane |
 | `sessions.copy-resume` | `y` | Sessions | Copy the command that resumes the session |
 | `worktrees.open` | `Enter` | Worktrees | Open the Worktree |
@@ -369,13 +370,13 @@ after an edit.
 | `map.go-in` | `Enter` | [Every map](#move-over-the-map) | Go into what is selected |
 | `map.go-back` | `Backspace` | Every map | Go back to the one before |
 | `map.read-again` | `r` | Every map | Read the map again, with what is opened in it |
-| `map.open-group` | `Space` | The maps of a function and of the imports | Open or close a group or directory, or what is past an entry |
+| `map.open-group` | `Space` | The maps of a function and of the imports, and what changed | Open or close a group, directory or file, or what is past an entry |
 | `map.filter` | `/` | The map of a function | Filter by name or path |
 | `map.change-order` | `o` | The map of a function | Change the order of what the function uses |
 | `map.show-code` | `c` | The map of a function | Show or hide the code |
 | `map.open-in-editor` | `v` | Every map | Open what is selected in your editor |
-| `map.show-file-imports` | `i` | The map of a function, and the functions of a file | Show the file in the map of the imports |
-| `map.show-all-imports` | `m` | The map of a function, and the functions of a file | Show the map of all imports |
+| `map.show-file-imports` | `i` | The map of a function, the functions of a file, and what changed | Show the file in the map of the imports |
+| `map.show-all-imports` | `m` | The map of a function, the functions of a file, and what changed | Show the map of all imports |
 | `map.mark-all-levels` | `a` | [The map of the imports](#move-over-the-imports) | Mark what the selected one leads to and what leads to it, or only its own imports |
 | `map.only-marked` | `f` | The map of the imports | Show only what is marked, or everything |
 | `map.show-tests` | `t` | The map of the imports | Show or hide the tests |
@@ -1371,6 +1372,53 @@ with `kill` and its process ID, or quit the dashboard.
 Where there is no map to show, such as outside a Git checkout, the screen says why,
 and `r` tries again. If the checkout is removed, the map stays as it was last read,
 and says that when you come back to it.
+
+### See what changed in a Worktree
+
+`m` on a row of the Sessions or Worktrees pane shows what changed in its Worktree, as
+functions, classes and values under the file they are in. It compares with the same
+commit as [`d`](#review-a-worktrees-changes) does, so what is not committed and files
+that Git does not track are included. It needs neither ruff nor a language server, and
+runs nothing of the project's.
+
+```text
+what changed in 42-faster-orders since origin/main
+3 new or changed in 2 files outside tests, and 9 new or changed in 1 file of tests
+
+▾ src/shop/orders.py  1 changed, 1 new, 1 deleted, code outside
+    load_order        changed function :40
+    _cached           new function :61
+▾ src/shop/rows.py    1 changed
+    read_rows         changed function :7
+▸ tests               1 file, 9 new or changed
+
+not listed: 1 deleted function, class or value: 1 in src/shop/orders.py
+"code outside" is code in no function, class or value, such as an import, which has no entry
+of its own
+compared by name within each file: what was renamed is new and deleted, and what only moved
+within its file is not listed
+```
+
+The files with the most in them come first, and the tests are last, in one group that
+is closed. Of a large change not every file is open. Files that the Code Map does not
+read, and any that could not be compared, are named under the list.
+
+| Key | What it does |
+| --- | --- |
+| `Up`, `Down`, `PageUp`, `PageDown` | Select another row, and past the last, read what is said under the list |
+| `Enter` | Go into the selected function, or into a file: the list of all it defines |
+| `Space` | Open or close the selected file, the file around the selected function, or the tests |
+| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
+| `i`, `m` | Show the file among [the imports](#move-over-the-imports), or all imports |
+| `Backspace` | Go back. From anything you went to from the list, it comes back to the list, which is then read again |
+| `r` | Read again what changed |
+
+`m` on the row of a Worktree that the Code Map has already keeps what you opened there:
+the changes as they now are come on top, and `Backspace` goes back. On a row of another
+Worktree the Code Map goes to that one, and starts anew.
+
+Where nothing changed, or that could not be told, the map of the imports is shown
+instead, and the line under it says why.
 
 ## Draw the imports of a checkout
 

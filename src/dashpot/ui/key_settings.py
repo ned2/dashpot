@@ -130,6 +130,7 @@ def key_contexts() -> tuple[KeyContext, ...]:
     """
     # Loaded with the first Key Override there is to check, as the dashboard's
     # start would otherwise pay for a Code Map that is not shown (ADR 0298).
+    from .changes_view import ChangesView
     from .code_map import CodeMapView
     from .file_functions import FileFunctionsView
     from .function_map import FunctionMapView
@@ -174,6 +175,7 @@ def key_contexts() -> tuple[KeyContext, ...]:
                 ("imports", (LayersView, ImportMapView)),
                 ("list of imports", (ImportList, ImportMapView)),
                 ("functions of a file", (PictureView, FileFunctionsView)),
+                ("what changed", (PictureView, ChangesView)),
             )
         ),
         key_context("Issue view", VerticalScroll, IssueScreen, app=True),

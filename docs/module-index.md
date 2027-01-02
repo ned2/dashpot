@@ -300,6 +300,9 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
 | | [`ui/mapped_checkout.py`](../src/dashpot/ui/mapped_checkout.py) | Finds the checkout that the dashboard maps, with what reads it, when the Code Map is first shown. |
 | | [`ui/open_places.py`](../src/dashpot/ui/open_places.py) | Opens the Places that a map asks for, each once at a time, and says why one did not open. |
+| Changed Symbol | [`codeflow/changes.py`](../src/dashpot/codeflow/changes.py) | Reads what differs between a commit and a checkout as it now is, as Symbols by file; runs no program of the checkout's. |
+| | [`codeflow/changes_picture.py`](../src/dashpot/codeflow/changes_picture.py) | Lists those by file, with the tests in a group, and says what the list leaves out. |
+| | [`ui/changes_view.py`](../src/dashpot/ui/changes_view.py) | The list to move over, which `m` on a row opens: reads it on a thread, and goes into a file or function. |
 | Outline | [`codeflow/outline.py`](../src/dashpot/codeflow/outline.py) | Reads what a file defines, and draws the list of it. |
 | | [`ui/file_functions.py`](../src/dashpot/ui/file_functions.py) | The list of a file's functions, classes and values, from which one goes into a Function Map. |
 | Place, sent by `--goto` | [`codeflow/channel.py`](../src/dashpot/codeflow/channel.py) | Sends a Place to the map open on a checkout that was used last, over a socket only the same user can reach. |

@@ -1191,6 +1191,14 @@ it. It is how a person goes from a file of an Import Map to a Function Map.
 _Avoid_: table of contents; the functions of a file, for the whole, which has classes
 and values too
 
+**Changed Symbol**:
+A Symbol with lines of its own that differ from those of the commit that a Worktree's
+changes are reviewed from, or whose name that commit has not in the file, which makes it
+a new one. A line is the innermost Symbol's alone, so a class has not changed because a
+method of it did. A deleted Symbol is only counted
+([ADR 0308](adr/0308-compare-changed-code-by-name-and-run-no-filter.md)).
+_Avoid_: diff or hunk, which are of lines; modified or touched function
+
 ## Source queries
 
 **Query Source**:

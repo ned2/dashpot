@@ -255,6 +255,10 @@ class Language(ABC):
         """Read one file of the checkout; ``path`` is relative to its root."""
 
     @abstractmethod
+    def parse(self, path: Path, text: str, *, in_tests: bool = False) -> Source:
+        """Read the text that a file has or had, its lines ended by newlines alone."""
+
+    @abstractmethod
     def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
         """Which files are tests, by their names or by the project's settings."""
 

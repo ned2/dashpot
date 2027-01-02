@@ -111,6 +111,7 @@ LIGHT_PATHS = (
             "tree_sitter",
             "dashpot.codeflow",
             "dashpot.repository.editor_launcher",
+            "dashpot.ui.changes_view",
             "dashpot.ui.code_map",
             "dashpot.ui.import_map",
             "dashpot.ui.map_app",

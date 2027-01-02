@@ -211,7 +211,10 @@ from helpers import wait_until
 
 def loaded():
     heavy = ("dashpot.codeflow", "tree_sitter", "dashpot.repository.editor_launcher")
-    own = ("dashpot.ui.code_map", "dashpot.ui.import_map", "dashpot.ui.map_app")
+    own = (
+        "dashpot.ui.changes_view", "dashpot.ui.code_map", "dashpot.ui.import_map",
+        "dashpot.ui.map_app",
+    )
     return sorted(
         one for one in sys.modules
         if one in own or any(one == name or one.startswith(name + ".") for name in heavy)
