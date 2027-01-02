@@ -1,19 +1,34 @@
-"""What both Peer Screens share so switching between them redoes no settled work.
+"""What every Peer Screen shares: its chrome, and a switch that redoes no settled work.
 
 Textual restyles every widget of the screen a mode switch resumes, and rebuilds
 a Footer each time its screen is suspended or resumed. The Peer Screens are long-lived,
-so a switch usually finds both as it left them.
+so a switch usually finds each as it left it.
 """
 
 from __future__ import annotations
 
-from typing import override
+from collections.abc import Callable
+from typing import TYPE_CHECKING, cast, override
 
 from textual import events
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import Container
+from textual.css.query import NoMatches
 from textual.screen import Screen
-from textual.widgets import Footer
+from textual.widget import Widget
+from textual.widgets import Footer, Static
+
+from .alerts import Alert, list_diagnostics, summarize_alerts
+from .list_pane import ListPane
+from .messages import BodyResized
+from .navigation_summary import navigation_summary
+from .status_bar import PeerStatusBar
+
+if TYPE_CHECKING:
+    # Only named in annotations: the app imports this module.
+    from .app import DashpotApp
+    from .panes import ListPaneId
 
 type ShownKeys = tuple[bool, tuple[tuple[Binding, bool, str], ...]]
 type StyleInputs = tuple[str, frozenset[str], frozenset[str]]
@@ -62,6 +77,54 @@ class PeerFooter(Footer):
         await super().recompose()
 
 
+class PeerBody(Container):
+    """One peer's pane stack and the height budget its list panes fit into."""
+
+    def on_resize(self, event: events.Resize) -> None:
+        self.post_message(BodyResized(event.size))
+
+
+def paint_readout(
+    widget: Static,
+    readout: Alert | None,
+    *,
+    shown: str,
+    text: Callable[[Alert], str],
+) -> None:
+    """Show one shared readout with its severity, or hide it entirely.
+
+    A readout quotes Diagnostics, errors and Project labels, so ``widget`` is
+    one composed with ``markup=False``.
+    """
+    widget.set_class(readout is not None, shown)
+    for severity in ("error", "warning", "info"):
+        widget.set_class(
+            readout is not None and readout.severity == severity, f"-{severity}"
+        )
+    widget.update("" if readout is None else text(readout))
+
+
+def peer_surfaces_mounted(
+    screen: Screen[None],
+    pane_ids: tuple[ListPaneId, ...],
+    *,
+    extra_selectors: tuple[str, ...] = (),
+) -> bool:
+    """Whether updates can still reach one peer's complete rendered surface."""
+    try:
+        panes = tuple(screen.query_one(f"#{pane_id}", ListPane) for pane_id in pane_ids)
+        widgets = (
+            screen.query_one(PeerStatusBar),
+            screen.query_one("#alert", Static),
+            screen.query_one("#diagnostics", Static),
+            *(screen.query_one(selector, Widget) for selector in extra_selectors),
+            *(pane.table for pane in panes),
+        )
+    except NoMatches:
+        return False
+    return all(widget.is_mounted for widget in widgets)
+
+
 class PeerScreen(Screen[None]):
     """A long-lived screen restyled on resume only when it may have missed a change.
 
@@ -73,6 +136,83 @@ class PeerScreen(Screen[None]):
     # The inputs the screen was last styled with, from when a switch leaves it
     # until it resumes; without them Textual's own choice stands.
     _left_style_inputs: StyleInputs | None = None
+
+    @property
+    def dashpot(self) -> DashpotApp:
+        """Narrow `self.app` once: the store and the runners live there.
+
+        Use `dashpot` for Dashpot-owned state (the store, the observation
+        and page runners, the flows) and plain `app` for the Textual API.
+        """
+        return cast("DashpotApp", self.app)
+
+    def status_bar(self) -> PeerStatusBar:
+        """The persistent peer navigation chrome on this screen."""
+        return self.query_one(PeerStatusBar)
+
+    def surfaces_mounted(self) -> bool:
+        """Report whether updates can still reach every surface of this screen."""
+        return peer_surfaces_mounted(self, ())
+
+    def cycle_list_focus(self, step: int) -> bool:
+        """Move focus to the next list when a list has it; otherwise decline."""
+        return False
+
+    def selected_project_id(self) -> str | None:
+        """The Project of what is selected here, if it is in one Dashpot observes."""
+        return None
+
+    def reconcile_lists(self) -> None:
+        """Re-list every record this screen shows from the shared store."""
+
+    def redraw(self, *, lists: bool) -> None:
+        """Reconcile every surface with the shared facts.
+
+        ``lists`` re-lists the records too, which only a landed change or page
+        needs; the status bar and readouts always repaint.
+        """
+        if lists:
+            self.reconcile_lists()
+        self.update_status()
+        self.update_diagnostics()
+
+    def update_status(self) -> None:
+        """Render current location and the shared Project Totals summary."""
+        if self.is_mounted:
+            self.status_bar().show_summary(
+                navigation_summary(self.dashpot.store.totals)
+            )
+
+    def update_alert(self) -> None:
+        """Render the exceptional-state readout, or hide it entirely."""
+        app = self.dashpot
+        alert = summarize_alerts(
+            app.store,
+            failures=app.observations.errors,
+            refreshing=app.observations.refreshing,
+            fetching=tuple(app.fetches.fetching),
+            page_states=app.queries.page_states,
+            first_observations_in_flight=(
+                app.observations.first_observations_in_flight
+            ),
+        )
+        paint_readout(
+            self.query_one("#alert", Static),
+            alert,
+            shown="-visible",
+            text=lambda value: value.text,
+        )
+
+    def update_diagnostics(self) -> None:
+        """Render every Diagnostic in the Diagnostics box, then the alert."""
+        app = self.dashpot
+        paint_readout(
+            self.query_one("#diagnostics", Static),
+            list_diagnostics(app.own_diagnostics(), app.observed_diagnostics()),
+            shown="-has-messages",
+            text=lambda value: value.lines,
+        )
+        self.update_alert()
 
     def style_inputs(self) -> StyleInputs:
         """What the application contributes to every widget's styles."""

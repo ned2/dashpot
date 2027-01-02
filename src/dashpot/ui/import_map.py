@@ -708,6 +708,7 @@ class ImportMapView(MapStep):
 
     def action_read_again(self) -> None:
         """Read every import again, keeping what is opened and selected."""
+        self.post_message(self.ReadAgain())
         self.say("")
         if not self._is_reading:
             self._read()

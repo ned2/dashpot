@@ -75,6 +75,7 @@ PLACEHOLDER = re.compile(r"\{[a-z-]+\.[a-z-]+\}")
 SHIPPED_KEYS = {
     "app.show-dashboard": "1",
     "app.show-issues-pull-requests": "2",
+    "app.show-code-map": "3",
     "app.previous-peer": "ctrl+shift+left",
     "app.next-peer": "ctrl+shift+right",
     "app.quit": "q",
@@ -449,7 +450,7 @@ def rebound() -> dict[str, str]:
     """A free key of its own for every action, none of them built in."""
     letters = iter(
         [
-            *"ABCDEFGHIJKLMNOPQRSTUVWYZbhjkuwz03456789",
+            *"ABCDEFGHIJKLMNOPQRSTUVWYZbghjkluwz0456789",
             *(f"f{number}" for number in (1, 2, 3, 4, 5, 6, 9, 10, 11, 12)),
         ]
     )
@@ -757,7 +758,7 @@ async def test_the_built_in_cycling_keys_still_work_from_a_filter() -> None:
         await wait_until(lambda: current_screen(app) is app.query_screen)
         await settle_screen(app, pilot, "the query peer")
         app.query_screen.query_one("#issue-search", Input).focus()
-        await pilot.press("ctrl+shift+right")
+        await pilot.press("ctrl+shift+left")
         await wait_until(lambda: current_screen(app) is app.dashboard)
 
 

@@ -10,7 +10,7 @@ from pathlib import Path
 from ..core.commands import CommandResult
 from ..core.git import LOCAL_GIT_TIMEOUT, Git, git_runner
 from ..core.working_directory import current_directory
-from ..core.worktree_paths import repository_worktrees
+from ..core.worktree_paths import enclosing_worktree, repository_worktrees
 from .languages import LANGUAGES
 from .model import CodeMapError
 from .places import (
@@ -51,6 +51,18 @@ def checkout_git(place: Path, timeout: float = LOCAL_GIT_TIMEOUT) -> Git:
         return run([git, "-c", "core.fsmonitor=false", *asked], cwd, limit)
 
     return Git(place, timeout, unwatched)
+
+
+def checkout_of(path: Path, timeout: float) -> Path:
+    """The root of the checkout that holds a file or directory."""
+    start = path if path.is_dir() else path.parent
+    root = enclosing_worktree(start, checkout_git(start, timeout))
+    if root is None:
+        raise CodeMapError(f"{path} is not in a Git checkout")
+    if not path.is_relative_to(root):
+        # Git's ``core.worktree`` can name a directory anywhere.
+        raise CodeMapError(f"git gives {root} as the checkout, and {path} is not in it")
+    return root
 
 
 def project_checkouts(root: Path, git: Git) -> list[Path]:

@@ -160,10 +160,14 @@ async def test_modified_arrows_cycle_peers_with_wrap_from_query_inputs() -> None
         await wait_until(lambda: first_load_landed(app))
 
         await pilot.press("ctrl+shift+left")
+        await wait_until(lambda: current_screen(app) is app.code_map_screen)
+        await pilot.press("ctrl+shift+left")
         await wait_until(lambda: current_screen(app) is app.query_screen)
         search = app.query_screen.issue_filter_bar.search
         search.focus()
 
+        await pilot.press("ctrl+shift+right")
+        await wait_until(lambda: current_screen(app) is app.code_map_screen)
         await pilot.press("ctrl+shift+right")
         await wait_until(lambda: current_screen(app) is app.dashboard)
         await pilot.press("ctrl+shift+right")

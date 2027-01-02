@@ -18,7 +18,6 @@ from textual.app import App, ComposeResult, SystemCommand
 from textual.binding import Binding, BindingType
 from textual.containers import Container, Vertical
 from textual.content import Content
-from textual.css.query import NoMatches
 from textual.geometry import Size
 from textual.message import Message
 from textual.screen import Screen
@@ -59,7 +58,6 @@ from ..repository.cleanup import CleanupAdapter, FinishedCleanupAdapter
 from ..repository.fetch import RemoteFetcher
 from ..repository.worktree_launcher import LauncherConfiguration, WorktreeOpener
 from ..sessions.session_panes import PaneShower, SessionPaneSwitcher
-from .alerts import Alert, list_diagnostics, summarize_alerts
 from .attendance import Attendance, AttendanceChange
 from .change_events import (
     AgentSessionChanges,
@@ -68,6 +66,7 @@ from .change_events import (
 )
 from .cleanup_flow import CleanupFlow, CleanupSelection
 from .cleanup_view import CleanupReportScreen, CleanupScreen
+from .code_map_screen import CheckoutFinder, CodeMapScreen, find_nothing
 from .column_editor import IssueColumnEditor
 from .event_files import EventSource
 from .fetch_flow import RemoteFetchFlow
@@ -104,7 +103,6 @@ from .messages import (
     SessionPaneShown,
     WorktreeLaunched,
 )
-from .navigation_summary import navigation_summary
 from .observation_runner import (
     Acceptance,
     DroppedObservation,
@@ -120,7 +118,12 @@ from .panes import (
     PaneContext,
     PaneSpec,
 )
-from .peer_screen import PeerFooter, PeerScreen
+from .peer_screen import (
+    PeerBody,
+    PeerFooter,
+    PeerScreen,
+    peer_surfaces_mounted,
+)
 from .refresh_spans import Refresh, refresh_trigger
 from .review_table import ReviewTable
 from .runtime_events_view import EventProject, EventsPane, EventTable
@@ -145,54 +148,6 @@ FOCUS_CYCLE_BINDINGS: tuple[BindingType, ...] = (
 ISSUE_PANE_MINIMUM = PANE_FRAME + ItemFilterBar.HEIGHT + 1
 
 
-class PeerBody(Container):
-    """One peer's pane stack and the height budget its list panes fit into."""
-
-    def on_resize(self, event: events.Resize) -> None:
-        self.post_message(BodyResized(event.size))
-
-
-def paint_readout(
-    widget: Static,
-    readout: Alert | None,
-    *,
-    shown: str,
-    text: Callable[[Alert], str],
-) -> None:
-    """Show one shared readout with its severity, or hide it entirely.
-
-    A readout quotes Diagnostics, errors and Project labels, so ``widget`` is
-    one composed with ``markup=False``.
-    """
-    widget.set_class(readout is not None, shown)
-    for severity in ("error", "warning", "info"):
-        widget.set_class(
-            readout is not None and readout.severity == severity, f"-{severity}"
-        )
-    widget.update("" if readout is None else text(readout))
-
-
-def peer_surfaces_mounted(
-    screen: Screen[None],
-    pane_ids: tuple[ListPaneId, ...],
-    *,
-    extra_selectors: tuple[str, ...] = (),
-) -> bool:
-    """Whether updates can still reach one peer's complete rendered surface."""
-    try:
-        panes = tuple(screen.query_one(f"#{pane_id}", ListPane) for pane_id in pane_ids)
-        widgets = (
-            screen.query_one(PeerStatusBar),
-            screen.query_one("#alert", Static),
-            screen.query_one("#diagnostics", Static),
-            *(screen.query_one(selector, Widget) for selector in extra_selectors),
-            *(pane.table for pane in panes),
-        )
-    except NoMatches:
-        return False
-    return all(widget.is_mounted for widget in widgets)
-
-
 def current_screen(app: App[Any]) -> object:
     """The screen the app is showing, for a check of which one it is.
 
@@ -213,44 +168,6 @@ def cycle_table_focus(
     return True
 
 
-def update_peer_status(screen: Screen[None], app: DashpotApp) -> None:
-    """Render one peer's location and shared Project Totals summary."""
-    if screen.is_mounted:
-        screen.query_one(PeerStatusBar).show_summary(
-            navigation_summary(app.store.totals)
-        )
-
-
-def update_peer_alert(screen: Screen[None], app: DashpotApp) -> None:
-    """Render one peer's exceptional-state readout, or hide it."""
-    alert = summarize_alerts(
-        app.store,
-        failures=app.observations.errors,
-        refreshing=app.observations.refreshing,
-        fetching=tuple(app.fetches.fetching),
-        page_states=app.queries.page_states,
-        first_observations_in_flight=app.observations.first_observations_in_flight,
-    )
-    paint_readout(
-        screen.query_one("#alert", Static),
-        alert,
-        shown="-visible",
-        text=lambda value: value.text,
-    )
-
-
-def update_peer_diagnostics(screen: Screen[None], app: DashpotApp) -> None:
-    """Render one peer's Diagnostics and exceptional-state readouts."""
-    readout = list_diagnostics(app.own_diagnostics(), app.observed_diagnostics())
-    paint_readout(
-        screen.query_one("#diagnostics", Static),
-        readout,
-        shown="-has-messages",
-        text=lambda value: value.lines,
-    )
-    update_peer_alert(screen, app)
-
-
 class DashboardScreen(PeerScreen):
     """Present Sessions, Worktrees and Branches as the default long-lived peer."""
 
@@ -258,11 +175,6 @@ class DashboardScreen(PeerScreen):
         action_binding("dashboard.fetch", "fetch", "Fetch & prune remotes"),
         action_binding("dashboard.cleanup", "cleanup", "Delete Branch/Worktree"),
     ]
-
-    @property
-    def dashpot(self) -> DashpotApp:
-        """The application that owns shared observations and mutations."""
-        return cast("DashpotApp", self.app)
 
     @override
     def compose(self) -> ComposeResult:
@@ -277,10 +189,6 @@ class DashboardScreen(PeerScreen):
             yield Static("", id="alert", markup=False)
         yield Static("", id="diagnostics", markup=False)
         yield PeerFooter()
-
-    def status_bar(self) -> PeerStatusBar:
-        """The persistent peer navigation chrome on this screen."""
-        return self.query_one(PeerStatusBar)
 
     def list_pane(self, pane_id: ListPaneId) -> ListPane:
         """One Dashboard list pane by its declared id."""
@@ -303,6 +211,7 @@ class DashboardScreen(PeerScreen):
         """The Dashboard tables in composition order."""
         return tuple(self.query_one("#body").query(FocusCursorTable))
 
+    @override
     def surfaces_mounted(self) -> bool:
         """Report whether updates can still reach every Dashboard surface."""
         return peer_surfaces_mounted(
@@ -339,6 +248,7 @@ class DashboardScreen(PeerScreen):
                 return None if key is None else CleanupSelection(kind, key)
         return None
 
+    @override
     def selected_project_id(self) -> str | None:
         """The Project of the row under the focused table's cursor, if it has one."""
         for pane in self.list_panes():
@@ -349,6 +259,7 @@ class DashboardScreen(PeerScreen):
                 return None if project is None else project.project_id
         return None
 
+    @override
     def cycle_list_focus(self, step: int) -> bool:
         """Move focus within the Dashboard table cycle when one owns it."""
         return cycle_table_focus(self.focus_tables(), self.focused, step)
@@ -485,28 +396,10 @@ class DashboardScreen(PeerScreen):
         # The command names a path, which is text, never markup.
         self.app.notify(f"Resume command sent to clipboard: {command}", markup=False)
 
-    def redraw(self, *, lists: bool) -> None:
-        """Reconcile every Dashboard surface with the shared facts.
-
-        ``lists`` re-lists the panes' records too, which only a landed
-        change or page needs; the status bar and readouts always repaint.
-        """
-        if lists:
-            self.reconcile_list_panes()
-        self.update_status()
-        self.update_diagnostics()
-
-    def update_status(self) -> None:
-        """Render current location and the shared Project Totals summary."""
-        update_peer_status(self, self.dashpot)
-
-    def update_diagnostics(self) -> None:
-        """Render every Diagnostic and the exceptional-state alert."""
-        update_peer_diagnostics(self, self.dashpot)
-
-    def update_alert(self) -> None:
-        """Render the shared exceptional-state readout, or hide it."""
-        update_peer_alert(self, self.dashpot)
+    @override
+    def reconcile_lists(self) -> None:
+        """Re-list every pane."""
+        self.reconcile_list_panes()
 
 
 class IssuesPullRequestsScreen(PeerScreen):
@@ -552,15 +445,6 @@ class IssuesPullRequestsScreen(PeerScreen):
             if spec.controls is not None and spec.query_kind is not None:
                 self.filter_bars[spec.query_kind] = spec.controls()
 
-    @property
-    def dashpot(self) -> DashpotApp:
-        """Narrow `self.app` once: the store and the runners live there.
-
-        Use `dashpot` for Dashpot-owned state (the store, the observation
-        and page runners, the flows) and plain `app` for the Textual API.
-        """
-        return cast("DashpotApp", self.app)
-
     def page_kind(self) -> ResourceKind:
         """The paged kind of the list pane holding focus, else the Issue table's."""
         for spec in QUERY_PANE_SPECS:
@@ -571,6 +455,7 @@ class IssuesPullRequestsScreen(PeerScreen):
                 return spec.query_kind
         return "issues"
 
+    @override
     def selected_project_id(self) -> str | None:
         """The Project of the Issue under the cursor, unless another pane has focus."""
         if self.page_kind() != "issues":
@@ -611,10 +496,6 @@ class IssuesPullRequestsScreen(PeerScreen):
         """The Issue table; `query_one` cannot name the cell type itself."""
         return self.query_one("#issues", IssueTable)
 
-    def status_bar(self) -> PeerStatusBar:
-        """The persistent peer navigation chrome on this screen."""
-        return self.query_one(PeerStatusBar)
-
     def list_pane(self, pane_id: ListPaneId) -> ListPane:
         """One list pane by its spec's id."""
         return self.query_one(f"#{pane_id}", ListPane)
@@ -650,6 +531,7 @@ class IssuesPullRequestsScreen(PeerScreen):
             if table.display
         )
 
+    @override
     def surfaces_mounted(self) -> bool:
         """Report whether dashboard updates can still reach every surface.
 
@@ -678,6 +560,7 @@ class IssuesPullRequestsScreen(PeerScreen):
                 return
         self.issue_filter_bar.search.focus()
 
+    @override
     def cycle_list_focus(self, step: int) -> bool:
         """Move focus to the next list when a list has it; otherwise decline."""
         return cycle_table_focus(self.focus_tables(), self.focused, step)
@@ -861,31 +744,12 @@ class IssuesPullRequestsScreen(PeerScreen):
         if self.is_mounted:
             self.issue_table_controller.show_row(str(event.row_key.value))
 
-    def redraw(self, *, lists: bool) -> None:
-        """Reconcile every Issues & Pull Requests surface with the shared facts.
-
-        ``lists`` re-lists the Issue table and the list panes too, which only
-        a landed change or page needs; the status bar and readouts always
-        repaint.
-        """
-        if lists:
-            self.issue_table_controller.reconcile_rows()
-            self.update_issue_inventory()
-            self.reconcile_list_panes()
-        self.update_status()
-        self.update_diagnostics()
-
-    def update_status(self) -> None:
-        """Render current location and the shared Project Totals summary."""
-        update_peer_status(self, self.dashpot)
-
-    def update_diagnostics(self) -> None:
-        """Render every Diagnostic in the Diagnostics box, then the alert above it."""
-        update_peer_diagnostics(self, self.dashpot)
-
-    def update_alert(self) -> None:
-        """Render the exceptional-state readout, or hide it entirely."""
-        update_peer_alert(self, self.dashpot)
+    @override
+    def reconcile_lists(self) -> None:
+        """Re-list the Issue table, its totals and the list panes."""
+        self.issue_table_controller.reconcile_rows()
+        self.update_issue_inventory()
+        self.reconcile_list_panes()
 
 
 class DashpotApp(App[None]):
@@ -894,6 +758,7 @@ class DashpotApp(App[None]):
     MODES: ClassVar[dict[str, str | Callable[[], Screen[Any]]]] = {
         "dashboard": "dashboard",
         "issues-pull-requests": "issues-pull-requests",
+        "code-map": "code-map",
     }
     DEFAULT_MODE = "dashboard"
     # Textual declares this as an instance attribute, so ClassVar is not an
@@ -911,6 +776,7 @@ class DashpotApp(App[None]):
             "Issues & Pull Requests",
             show=False,
         ),
+        action_binding("app.show-code-map", "show_code_map", "Code Map", show=False),
         action_binding(
             "app.previous-peer",
             "previous_peer",
@@ -953,6 +819,7 @@ class DashpotApp(App[None]):
         runtime_stats_seconds: float = 1.0,
         git_timeout: float = 10,
         effective_keys: EffectiveKeys = DEFAULT_KEYS,
+        find_checkout: CheckoutFinder = find_nothing,
     ) -> None:
         super().__init__()
         # The key each Key Action has in this run, read once at the start;
@@ -962,7 +829,9 @@ class DashpotApp(App[None]):
         self._dashboard = DashboardScreen()
         self._query_screen = IssuesPullRequestsScreen()
         self.install_screen(self._dashboard, "dashboard")
+        self._code_map_screen = CodeMapScreen(find_checkout)
         self.install_screen(self._query_screen, "issues-pull-requests")
+        self.install_screen(self._code_map_screen, "code-map")
         self.launcher_configuration = launcher_configuration or LauncherConfiguration()
         self.pane_shower = pane_shower or SessionPaneSwitcher(None)
         self.reviewer = reviewer or ReviewLauncher(None, None, default_settings_path())
@@ -1066,13 +935,19 @@ class DashpotApp(App[None]):
         """The installed Issues & Pull Requests peer."""
         return self._query_screen
 
-    def peer_screens(self) -> tuple[DashboardScreen, IssuesPullRequestsScreen]:
-        """Both long-lived peers in direct-navigation order."""
-        return self.dashboard, self.query_screen
+    @property
+    def code_map_screen(self) -> CodeMapScreen:
+        """The installed Code Map peer, which has no widget until it is first shown."""
+        return self._code_map_screen
 
-    def mounted_peers(self) -> tuple[DashboardScreen | IssuesPullRequestsScreen, ...]:
-        """The peers an update can still reach on every surface, in navigation order.
+    def peer_screens(self) -> tuple[PeerScreen, ...]:
+        """Every long-lived peer in direct-navigation order."""
+        return self.dashboard, self.query_screen, self.code_map_screen
 
+    def mounted_peers(self) -> tuple[PeerScreen, ...]:
+        """The peers an update can reach on every surface, in navigation order.
+
+        The Code Map has nothing to update before it is first shown.
         A late message can be dispatched during shutdown while a peer's
         widgets are being unmounted one by one, so every redraw asks here.
         """
@@ -1114,6 +989,10 @@ class DashpotApp(App[None]):
         """Switch directly to Issues & Pull Requests when a peer is active."""
         self.show_peer("issues-pull-requests")
 
+    def action_show_code_map(self) -> None:
+        """Switch directly to the Code Map when a peer is active."""
+        self.show_peer("code-map")
+
     def cycle_peer(self, offset: int) -> None:
         """Move through the ordered Peer Screens, wrapping at either edge."""
         if (
@@ -1142,11 +1021,15 @@ class DashpotApp(App[None]):
         ahead = priority_key_actions().get(action)
         if ahead is not None and self.typed_into_focus(ahead):
             return None
-        direct_actions = {"show_dashboard", "show_issues_pull_requests"}
+        direct_actions = {
+            "show_dashboard",
+            "show_issues_pull_requests",
+            "show_code_map",
+        }
         peer_actions = {*direct_actions, "previous_peer", "next_peer"}
         if action in peer_actions:
             peer = current_screen(self)
-            available = isinstance(peer, DashboardScreen | IssuesPullRequestsScreen)
+            available = isinstance(peer, PeerScreen)
             if action in direct_actions:
                 available = available and not isinstance(peer.focused, Input)
             return True if available else None
@@ -1218,18 +1101,14 @@ class DashpotApp(App[None]):
         # Textual's tab binding names `app.focus_next`, so list-focus cycling
         # is forwarded to the dashboard whenever it is the visible screen.
         screen = current_screen(self)
-        if isinstance(
-            screen, DashboardScreen | IssuesPullRequestsScreen
-        ) and screen.cycle_list_focus(1):
+        if isinstance(screen, PeerScreen) and screen.cycle_list_focus(1):
             return
         super().action_focus_next()
 
     @override
     def action_focus_previous(self) -> None:
         screen = current_screen(self)
-        if isinstance(
-            screen, DashboardScreen | IssuesPullRequestsScreen
-        ) and screen.cycle_list_focus(-1):
+        if isinstance(screen, PeerScreen) and screen.cycle_list_focus(-1):
             return
         super().action_focus_previous()
 
@@ -1273,12 +1152,10 @@ class DashpotApp(App[None]):
 
     def selected_project_id(self) -> str | None:
         """The Project of the row selected on the current Peer Screen, if any."""
-        peer = (
-            self.query_screen
-            if self.current_mode == "issues-pull-requests"
-            else self.dashboard
+        peers: dict[str, PeerScreen] = dict(
+            zip(PEER_ORDER, self.peer_screens(), strict=True)
         )
-        return peer.selected_project_id()
+        return peers[self.current_mode].selected_project_id()
 
     def project_label(self, project_id: str) -> str:
         """The Project's label, or its identity when it is no longer observed."""
@@ -1287,9 +1164,10 @@ class DashpotApp(App[None]):
 
     async def on_ready(self) -> None:
         self.main_loop = asyncio.get_running_loop()
-        # Mount both installed peers before collection starts, then restore the
-        # default peer. Their long-lived widgets can accept every result even
-        # before a person first switches screens.
+        # Mount the two peers that list what is observed before collection starts,
+        # then restore the default one. Their long-lived widgets can accept every
+        # result even before a person first switches screens. The Code Map shows
+        # none of it, so it costs nothing until it is first shown (ADR 0298).
         await self.switch_mode("issues-pull-requests")
         # Noted as ``show_peer`` notes it, so the first switch there is cheap too.
         self.query_screen.note_style_inputs()
@@ -1997,6 +1875,10 @@ def legend_keys() -> tuple[KeyGroup, ...]:
     listed under their own names, wherever the Legend was opened from, so
     Enter on a Worktree is never confused with Enter on an Issue.
     """
+    # Only the Legend needs these before the Code Map is first shown (ADR 0298).
+    from .code_map import CodeMapView
+    from .import_map import ImportMapView
+
     return (
         KeyGroup(
             "global",
@@ -2014,6 +1896,7 @@ def legend_keys() -> tuple[KeyGroup, ...]:
         KeyGroup("Issues pane", tuple(IssueTable.BINDINGS)),
         KeyGroup("Sessions pane", tuple(SessionTable.BINDINGS)),
         KeyGroup("Worktrees pane", tuple(WorktreeTable.BINDINGS)),
+        KeyGroup("Code Map", (*ImportMapView.BINDINGS, *CodeMapView.BINDINGS)),
         KeyGroup("Issue view", tuple(IssueScreen.BINDINGS)),
         KeyGroup("column editor", tuple(IssueColumnEditor.BINDINGS)),
         KeyGroup("Cleanup preview", tuple(CleanupScreen.BINDINGS)),

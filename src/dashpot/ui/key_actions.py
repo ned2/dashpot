@@ -26,6 +26,7 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
     {
         "app.show-dashboard": "1",
         "app.show-issues-pull-requests": "2",
+        "app.show-code-map": "3",
         "app.previous-peer": "ctrl+shift+left",
         "app.next-peer": "ctrl+shift+right",
         "app.quit": "q",

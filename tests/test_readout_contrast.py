@@ -35,12 +35,13 @@ from dashpot.repository.cleanup.targets import (
     UnlistedWorker,
 )
 from dashpot.ui.alerts import SEVERITY_GLYPH, Alert, AlertItem
-from dashpot.ui.app import DashpotApp, current_screen, paint_readout
+from dashpot.ui.app import DashpotApp, current_screen
 from dashpot.ui.cleanup_view import CleanupChoice, CleanupScreen, CleanupTargetView
 from dashpot.ui.finished_view import FinishedWorktreesScreen
 from dashpot.ui.focus_table import FocusCursorTable
 from dashpot.ui.glyphs import Glyph
 from dashpot.ui.legend import LEGEND, LegendScreen, legend_glyphs
+from dashpot.ui.peer_screen import paint_readout
 from helpers import contrast, wait_until
 from test_dashboard_cleanup import (
     BLOCKED_TREE,

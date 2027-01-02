@@ -27,23 +27,16 @@ from .app import (
     priority_key_actions,
 )
 from .cleanup_view import CleanupChoice, CleanupScreen
-from .code_map import CodeMapView
+from .code_map_screen import CodeMapScreen
 from .column_editor import IssueColumnEditor
-from .file_functions import FileFunctionsView
 from .finished_view import FinishedWorktreesScreen
-from .function_map import FunctionMapView
-from .import_list import ImportList
-from .import_map import ImportMapView
 from .issue_table import IssueTable
 from .issue_view import IssueScreen
 from .key_actions import BUILT_IN_KEYS, DEFAULT_KEYS, EffectiveKeys
 from .key_names import UnknownKeyError, canonical_key, key_text
-from .layers_view import LayersView
 from .legend import LegendScreen
-from .map_app import MapApp
 from .marked_widgets import MarkedSelectionList
 from .panes import DASHBOARD_PANE_SPECS, QUERY_PANE_SPECS
-from .picture_view import PictureView
 from .runtime_events_view import EventsPane, EventTable
 from .runtime_stats_view import RuntimeStatsPane, StatsSection
 from .runtime_view import RuntimeScreen
@@ -63,6 +56,7 @@ PEER_SCREEN_ACTIONS = frozenset(
     {
         "app.show-dashboard",
         "app.show-issues-pull-requests",
+        "app.show-code-map",
         "app.previous-peer",
         "app.next-peer",
         "app.runtime-events",
@@ -70,9 +64,14 @@ PEER_SCREEN_ACTIONS = frozenset(
     }
 )
 # Pairs that share a key because only one of them is ever offered: the
-# Runtime screen reloads files only where it is showing files, and its own
-# bindings are asked before the app's.
-SHARED_KEY_PAIRS = frozenset({frozenset({"app.refresh", "runtime.reload-files"})})
+# Runtime screen reloads files only where it is showing files, and the Code Map
+# always reads its own again. Their bindings are asked before the app's.
+SHARED_KEY_PAIRS = frozenset(
+    {
+        frozenset({"app.refresh", "runtime.reload-files"}),
+        frozenset({"app.refresh", "map.read-again"}),
+    }
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,6 +128,17 @@ def key_contexts() -> tuple[KeyContext, ...]:
     the keys it uses from every other action, which waits until the focus is
     elsewhere.
     """
+    # Loaded with the first Key Override there is to check, as the dashboard's
+    # start would otherwise pay for a Code Map that is not shown (ADR 0298).
+    from .code_map import CodeMapView
+    from .file_functions import FileFunctionsView
+    from .function_map import FunctionMapView
+    from .import_list import ImportList
+    from .import_map import ImportMapView
+    from .layers_view import LayersView
+    from .map_app import MapApp
+    from .picture_view import PictureView
+
     ahead_of_controls = frozenset(priority_key_actions().values())
     peers = (
         *((DashboardScreen, "Dashboard", spec) for spec in DASHBOARD_PANE_SPECS),
@@ -150,6 +160,21 @@ def key_contexts() -> tuple[KeyContext, ...]:
             IssuesPullRequestsScreen,
             app=True,
             peer=True,
+        ),
+        *(
+            key_context(
+                f"Code Map, {name}",
+                *nodes,
+                CodeMapView,
+                CodeMapScreen,
+                app=True,
+                peer=True,
+            )
+            for name, nodes in (
+                ("imports", (LayersView, ImportMapView)),
+                ("list of imports", (ImportList, ImportMapView)),
+                ("functions of a file", (PictureView, FileFunctionsView)),
+            )
         ),
         key_context("Issue view", VerticalScroll, IssueScreen, app=True),
         *(

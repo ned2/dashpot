@@ -224,11 +224,12 @@ calls them. The `work` commands, which change the Work Store, are under
 | Concept | Module | Role |
 | --- | --- | --- |
 | Dashboard | [`ui/launch.py`](../src/dashpot/ui/launch.py) | Assembles the dashboard around one collector and runs it until it closes. |
-| Peer Screen | [`ui/app.py`](../src/dashpot/ui/app.py) | `DashpotApp` and its two Peer Screens, `DashboardScreen` and `IssuesPullRequestsScreen`, with their panes. |
-| | [`ui/peer_screen.py`](../src/dashpot/ui/peer_screen.py) | What both Peer Screens share so a switch neither restyles a screen nor rebuilds a Footer that has not changed. |
+| Peer Screen | [`ui/app.py`](../src/dashpot/ui/app.py) | `DashpotApp` and two of its Peer Screens, `DashboardScreen` and `IssuesPullRequestsScreen`, with their panes. |
+| | [`ui/code_map_screen.py`](../src/dashpot/ui/code_map_screen.py) | The third Peer Screen: names the checkout it maps, changes it, and says why there is no map. |
+| | [`ui/peer_screen.py`](../src/dashpot/ui/peer_screen.py) | What the Peer Screens share: their status bar, alert, Diagnostics and Footer, and that a switch neither restyles a screen nor rebuilds a Footer that has not changed. |
 | | [`dashpot.tcss`](../src/dashpot/dashpot.tcss) | The dashboard's stylesheet, which `ui/app.py` loads from the package root. |
 | | [`ui/messages.py`](../src/dashpot/ui/messages.py) | The messages the dashboard posts to itself: off-loop outcomes and a layout. |
-| | [`ui/status_bar.py`](../src/dashpot/ui/status_bar.py) | Renders navigation and exact Project Totals on both Peer Screens. |
+| | [`ui/status_bar.py`](../src/dashpot/ui/status_bar.py) | Renders navigation and exact Project Totals on every Peer Screen. |
 | | [`ui/navigation_summary.py`](../src/dashpot/ui/navigation_summary.py) | Derives the Peer Screen navigation summary from Project Totals. |
 | | [`ui/alerts.py`](../src/dashpot/ui/alerts.py) | The alert line and the Diagnostics box. |
 | Observation runners | [`ui/observation_runner.py`](../src/dashpot/ui/observation_runner.py) | Runs the keyed observations behind the dashboard, one per key at a time, and sizes its thread pool. |
@@ -296,6 +297,8 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`ui/code_map.py`](../src/dashpot/ui/code_map.py) | The whole widget: the maps a person went through, from the imports into a function and back, and what they share. |
 | | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, and the two lines under it. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
+| | [`ui/mapped_checkout.py`](../src/dashpot/ui/mapped_checkout.py) | Finds the checkout that the dashboard maps, with what reads it, when the Code Map is first shown. |
+| | [`ui/open_places.py`](../src/dashpot/ui/open_places.py) | Opens the Places that a map asks for, each once at a time, and says why one did not open. |
 | Outline | [`codeflow/outline.py`](../src/dashpot/codeflow/outline.py) | Reads what a file defines, and draws the list of it. |
 | | [`ui/file_functions.py`](../src/dashpot/ui/file_functions.py) | The list of a file's functions, classes and values, from which one goes into a Function Map. |
 | Place, sent by `--goto` | [`codeflow/channel.py`](../src/dashpot/codeflow/channel.py) | Sends a Place to the map open on a checkout that was used last, over a socket only the same user can reach. |

@@ -819,6 +819,7 @@ class FunctionMapView(MapStep):
 
     def action_read_again(self) -> None:
         """Read the map again, from wherever on it the selection is."""
+        self.post_message(self.ReadAgain())
         self._forget_remark()
         if self._position is not None:
             self._read_again(self._position, self._opening())

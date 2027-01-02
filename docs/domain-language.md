@@ -994,9 +994,10 @@ _Avoid_: deriving the default from the Worktree the command runs in
 ## Presentation
 
 **Peer Screen**:
-One of Dashpot's two long-lived primary navigation destinations of equal rank:
-Dashboard, or Issues & Pull Requests. Issue Detail, Legend, Runtime and
-Cleanup are temporary screens over a Peer Screen rather than peers of it.
+One of Dashpot's three long-lived primary navigation destinations of equal rank:
+Dashboard, Issues & Pull Requests, or Code Map. Issue Detail, Legend, Runtime and
+Cleanup are temporary screens over a Peer Screen rather than peers of it
+([ADR 0298](adr/0298-give-the-code-map-a-peer-screen-of-its-own.md)).
 _Avoid_: tab; a Peer Screen is a full primary destination, not a pane selector
 
 **Glyph**:
@@ -1004,9 +1005,10 @@ One rendered symbol paired with the fact it stands for and, when the cell
 colours it, its light and dark colour. Every pane renders from `Glyph`
 values, so a symbol is never separated from its meaning. A symbol has one
 meaning wherever it is seen, except the shared Issue and Pull Request state
-block, whose colours distinguish its states, and the `↑` that the Branches
-`INTEGRATED` cell and the Issues header sort marker share, each read on its
-own surface
+block, whose colours distinguish its states, the `↑` that the Branches
+`INTEGRATED` cell and the Issues header sort marker share, and the `◆` of
+fresh totals in the status bar and of a Box that nothing imports, each read on
+its own surface
 ([ADR 0040](adr/0040-summarize-integration-across-a-branch-rows-refs.md)).
 The shared agent-activity column (`◈`) uses `▲` asking, `●` running, `◐`
 waiting, and `○` unknown. Sessions shows one Agent Session, or on a Worker's
@@ -1086,7 +1088,7 @@ _Avoid_: keymap; there is no second complete set of keys, only what differs
 
 **Code Map**:
 Dashpot's view of how the code of one checkout fits together, asked for with
-`dashpot map`. It reads the code and what a language server or an import reader
+`dashpot map` or shown on the Peer Screen of that name. It reads the code and what a language server or an import reader
 says of it, changes nothing in the checkout, and needs no Project
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
 _Avoid_: call graph for the whole; calls are one part of it. The list of

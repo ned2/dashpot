@@ -13,7 +13,7 @@ SummaryFreshness = Literal["fresh", "stale"]
 
 @dataclass(frozen=True, slots=True)
 class NavigationSummary:
-    """The exact open counts and aggregate freshness shown on both peers."""
+    """The exact open counts and aggregate freshness shown on every Peer Screen."""
 
     issues: str
     pull_requests: str

@@ -35,7 +35,7 @@ from dashpot.codeflow.reader import LinkReader
 from dashpot.core.commands import CommandError, run_command
 from dashpot.ui import code_map
 from dashpot.ui.code_map import CodeMapView
-from dashpot.ui.code_pane import CodeLines
+from dashpot.ui.code_pane import CodeLines, CodePane
 from dashpot.ui.file_functions import FileFunctionsView
 from dashpot.ui.function_map import FunctionMapView
 from dashpot.ui.import_list import MARK, ImportList
@@ -1100,6 +1100,26 @@ async def test_nothing_is_read_before_it_is_first_shown(
         assert reads.count == 1
 
 
+def leave_steps_untold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have Textual tell no step that it is shown, nor its size, as it can after a scroll.
+
+    It tells neither of what comes into view just as it rebuilds its layout after
+    something has scrolled.
+    """
+    reflow = Compositor.reflow
+
+    def untold(layout: Compositor, parent: Widget, size: Size) -> ReflowResult:
+        found = reflow(layout, parent, size)
+        steps = {
+            one
+            for one in found.shown
+            if any(isinstance(around, MapStep) for around in one.ancestors_with_self)
+        }
+        return found._replace(shown=found.shown - steps)
+
+    monkeypatch.setattr(Compositor, "reflow", untold)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("size", [(80, 24), (130, 34)])
 async def test_every_step_is_drawn_where_textual_does_not_tell_it_is_shown(
@@ -1132,20 +1152,7 @@ async def test_every_step_is_drawn_where_textual_does_not_tell_it_is_shown(
         return found
 
     expected = await screens()
-    # It tells neither that nor the size of what comes into view just as it rebuilds
-    # its layout after something has scrolled.
-    reflow = Compositor.reflow
-
-    def untold(layout: Compositor, parent: Widget, size: Size) -> ReflowResult:
-        found = reflow(layout, parent, size)
-        steps = {
-            one
-            for one in found.shown
-            if any(isinstance(around, MapStep) for around in one.ancestors_with_self)
-        }
-        return found._replace(shown=found.shown - steps)
-
-    monkeypatch.setattr(Compositor, "reflow", untold)
+    leave_steps_untold(monkeypatch)
 
     assert await screens() == expected
 
@@ -1777,3 +1784,54 @@ async def test_no_color_loses_nothing_that_is_said(
         assert shown.selected == "x.py"
         assert "→ y.py" in shown.text
         assert "← app.py" in shown.text
+
+
+@pytest.mark.parametrize("kind", ["imports", "function"])
+@pytest.mark.asyncio
+async def test_a_map_reads_though_textual_does_not_say_that_it_is_shown(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    leave_steps_untold(monkeypatch)
+    step = (
+        ImportMapView(ImportReader(Reads()), server.root)
+        if kind == "imports"
+        else FunctionMapView(server.reader(), Path("app.py"), 10)
+    )
+
+    class OneStep(App[None]):
+        @override
+        def compose(self) -> ComposeResult:
+            yield step
+
+    async with OneStep().run_test(size=(90, 30)):
+        await wait_until(lambda: step.selected_path is not None, timeout=10)
+        if isinstance(step, FunctionMapView):
+            await wait_until(lambda: step._position is not None, timeout=10)
+            # It has given the code its part of the rows too.
+            code = step.query_one(CodePane)
+            await wait_until(lambda: code.size.height == step._code_rows)
+
+
+@pytest.mark.asyncio
+async def test_imports_are_read_on_the_way_back_though_textual_does_not_say_so(
+    server: CodeServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    leave_steps_untold(monkeypatch)
+    reads = Reads()
+    shown = CodeMapView(
+        server.root, ImportReader(reads), start=Path("app.py"), opens_file=True
+    )
+
+    class OneMap(App[None]):
+        @override
+        def compose(self) -> ComposeResult:
+            yield shown
+
+    async with OneMap().run_test(size=WIDE) as pilot:
+        await wait_until(lambda: isinstance(shown.step, FileFunctionsView))
+        shown.step.keys.focus()
+        await pilot.pause()
+        assert reads.count == 0
+        await pilot.press("backspace")
+        await wait_until(lambda: reads.count == 1)
+        assert isinstance(shown.step, ImportMapView)
