@@ -218,7 +218,8 @@ class _Outgoing:
 
     def _use(self, place: Place, targets: Iterable[Symbol]) -> None:
         found = list(targets)
-        if any(name_place(one) == place for one in found):
+        here = (self.focus.path, place)
+        if any((one.path, name_place(one)) == here for one in found):
             # This is where it is defined, which is a use of it only where a
             # method sets a field of its object.
             self.within += place in self.source.set_on_self
