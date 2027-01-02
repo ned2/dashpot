@@ -1,0 +1,339 @@
+"""Read the Function Maps of one checkout for as long as a map of it is open.
+
+One language server answers them all. What was read is kept until a file of the
+checkout changes, and then everything is read anew, the server included: it is
+told of no edit, so what it holds could be of the text before one.
+"""
+
+from __future__ import annotations
+
+import threading
+from collections import OrderedDict
+from collections.abc import Callable, Collection, Generator, Mapping
+from contextlib import contextmanager, suppress
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import override
+
+from pydantic import TypeAdapter
+
+from ..core.commands import recording_command
+from .checkout import Checkout, SourceFiles, source_files
+from .language import Language, ServerProgram, Source
+from .links import links_around
+from .lsp import LanguageServer
+from .model import CodeMapError, FunctionMap, Symbol
+from .programs import find_server
+
+# How many Function Maps are kept, the last ones asked for.
+MAX_MAPS = 256
+# How long a read that somebody waits for lets the one before it finish its
+# question, before the server is stopped to end it.
+_PATIENCE = 3.0
+# How often a read starts again because files changed under it.
+_ATTEMPTS = 3
+# The endings of the files at the top of a checkout that hold its settings, which
+# can change what a language server answers.
+_SETTINGS = frozenset({".toml", ".ini", ".cfg"})
+
+
+class PutOffError(CodeMapError):
+    """A read that stopped for a later one, or for a change to the files."""
+
+
+# When a file was last written, and how long it is; None for one that is gone.
+type _Stamp = tuple[int, int] | None
+
+
+@dataclass(frozen=True, slots=True)
+class _Look:
+    """The files of a checkout at one moment, to tell whether any has changed."""
+
+    listed: SourceFiles
+    stamps: Mapping[Path, _Stamp]
+
+
+@dataclass(slots=True)
+class _Held:
+    """What was read of a checkout whose files are still as they were."""
+
+    look: _Look
+    checkout: Checkout
+    maps: OrderedDict[Symbol, FunctionMap] = field(default_factory=OrderedDict)
+
+    def keep(self, symbol: Symbol, found: FunctionMap) -> None:
+        """Hold a map, and let go of the one not asked for the longest."""
+        self.maps[symbol] = found
+        self.maps.move_to_end(symbol)
+        if len(self.maps) > MAX_MAPS:
+            self.maps.popitem(last=False)
+
+
+class _Server(LanguageServer):
+    """A language server that asks leave before each question, its first included."""
+
+    def __init__(
+        self,
+        program: ServerProgram,
+        argv: tuple[str, ...],
+        root: Path,
+        *,
+        timeout: float,
+        settings: Mapping[str, object],
+        leave: Callable[[_Server], None],
+    ) -> None:
+        self._leave = leave
+        super().__init__(program, argv, root, timeout=timeout, settings=settings)
+
+    @override
+    def _ask[T](
+        self, method: str, params: Mapping[str, object], shape: TypeAdapter[T]
+    ) -> T:
+        self._leave(self)
+        return super()._ask(method, params, shape)
+
+
+class LinkReader:
+    """Answers with Function Maps, from any thread and one at a time.
+
+    The server starts with the first read, so a map can open before it is ready.
+    One that failed is stopped, and the next read starts another. A read gives
+    way, with a ``PutOffError``, to any that is asked for after it. No program is
+    run from ``checkouts`` or from ``root``.
+    """
+
+    def __init__(
+        self,
+        root: Path,
+        language: Language,
+        *,
+        checkouts: Collection[Path],
+        timeout: float,
+    ) -> None:
+        self.root = root
+        self.server_name = language.server.name
+        # How many times files were found changed since the first read.
+        self.changes = 0
+        self._language = language
+        self._checkouts = {root, *checkouts}
+        self._timeout = timeout
+        # Files asked about by name, which Git may ignore.
+        self._named: frozenset[Path] = frozenset()
+        # Held by the one read that is going on.
+        self._reading = threading.Lock()
+        self._held: _Held | None = None
+        self._server: _Server | None = None
+        # Held while a server is being stopped, so that no one goes on before it has.
+        self._stopping = threading.Lock()
+        # Counts the reads somebody waits for. Any but the last is out of date.
+        self._asked = 0
+        self._counting = threading.Lock()
+        # The count as it was when the read going on began.
+        self._turn = 0
+        self._is_closed = False
+
+    def check(self, path: Path, line: int) -> None:
+        """Refuse a place that no map can be drawn of, before one is opened."""
+        _symbol_at(self._language.read(self.root, path), line)
+        find_server(self._language.server, self._checkouts)
+
+    def at(self, path: Path, line: int) -> FunctionMap:
+        """The map of what is at a line of a file, relative to the checkout."""
+        with self._asking():
+            self._named |= {path}
+            return self._read(lambda checkout: _symbol_at(checkout.read(path), line))
+
+    def of(self, symbol: Symbol) -> FunctionMap:
+        """The map of a symbol read before, wherever edits have since moved it."""
+        with self.together() as read:
+            return read(symbol)
+
+    @contextmanager
+    def together(self) -> Generator[Callable[[Symbol], FunctionMap]]:
+        """Read several maps that were asked for as one, as ``of`` reads each.
+
+        Any later read is asked for after all of them, and ends them all.
+        """
+        with self._asking():
+            yield lambda symbol: self._read(lambda checkout: _current(checkout, symbol))
+
+    def ahead_of(self, symbol: Symbol) -> FunctionMap:
+        """The map of a symbol that nobody has asked for yet.
+
+        It is put off where something is asked for before it is read.
+        """
+        # Counted before its turn, so that one asked for meanwhile is not missed.
+        turn = self._asked
+        with self._reading:
+            self._turn = turn
+            return self._read(lambda checkout: _current(checkout, symbol), attempts=1)
+
+    def has_changed(self, path: Path) -> bool:
+        """Whether a file is no longer as it was when last looked at for a read."""
+        held = self._held
+        return held is None or held.look.stamps.get(path) != _stamp(self.root / path)
+
+    def give_up(self) -> None:
+        """Let go of what was asked for, as nobody waits for it any more."""
+        with self._counting:
+            self._asked += 1
+
+    def close(self) -> None:
+        """Stop the server, which also ends a read that waits for its answer."""
+        self._is_closed = True
+        self._stop()
+
+    @contextmanager
+    def _asking(self) -> Generator[None]:
+        """Take the reader for a read somebody waits for; any other gives way."""
+        with self._counting:
+            self._asked += 1
+            turn = self._asked
+        if not self._reading.acquire(timeout=_PATIENCE):
+            if turn != self._asked:
+                # The server may be busy with what was asked for after this.
+                raise PutOffError("something else was asked for")
+            # The one going on has waited all this time for one answer.
+            self._stop()
+            self._reading.acquire()
+        try:
+            self._turn = turn
+            yield
+        finally:
+            self._reading.release()
+
+    def _check_turn(self) -> None:
+        """Stop a read that nobody waits for any more."""
+        if self._is_closed:
+            raise CodeMapError("the map was closed")
+        if self._turn != self._asked:
+            raise PutOffError("something else was asked for")
+
+    def _before_asking(self, server: _Server) -> None:
+        """Stop a read before its next question, and know a server by its first."""
+        if self._server is not server:
+            # Known before it has answered, so that it can be stopped meanwhile.
+            self._server = server
+            if self._is_closed:
+                raise CodeMapError("the map was closed")
+            return
+        self._check_turn()
+
+    def _read(
+        self, find: Callable[[Checkout], Symbol], *, attempts: int = _ATTEMPTS
+    ) -> FunctionMap:
+        for _ in range(attempts):
+            self._check_turn()
+            held = self._up_to_date()
+            symbol = find(held.checkout)
+            found = held.maps.get(symbol)
+            if found is None:
+                found = self._links_around(held.checkout, symbol)
+                if self._look() != held.look:
+                    # Some of the answers may be of the text after an edit.
+                    continue
+            held.keep(symbol, found)
+            return found
+        said = "files of the checkout changed while they were read"
+        raise PutOffError(said) if attempts == 1 else CodeMapError(said)
+
+    def _links_around(self, checkout: Checkout, symbol: Symbol) -> FunctionMap:
+        try:
+            return links_around(checkout, self._started(checkout), symbol)
+        except PutOffError:
+            # It stopped between two questions, so the server has none left.
+            raise
+        except BaseException as exc:
+            self._stop()
+            if isinstance(exc, CodeMapError) and not self._is_closed:
+                # The server may have been stopped to end this read.
+                self._check_turn()
+            raise
+
+    def _up_to_date(self) -> _Held:
+        """Drop what is held if any file changed, the server too, and give what is."""
+        look = self._look()
+        if self._held is not None and self._held.look == look:
+            return self._held
+        if self._held is not None:
+            self._held = None
+            self.changes += 1
+        self._stop()
+        # Every file named is listed, so any of them stands for the rest.
+        listed = replace(look.listed, files=look.listed.files | self._named)
+        asked_for = next(iter(self._named or listed.files), Path())
+        checkout = Checkout(self.root, self._language, listed, asked_for)
+        self._held = _Held(look, checkout)
+        return self._held
+
+    def _look(self) -> _Look:
+        listed = source_files(self.root, self._language, self._timeout)
+        paths = {*listed.files, *self._named}
+        with suppress(OSError):
+            paths |= {
+                Path(one.name) for one in self.root.iterdir() if one.suffix in _SETTINGS
+            }
+        return _Look(listed, {path: _stamp(self.root / path) for path in paths})
+
+    def _started(self, checkout: Checkout) -> _Server:
+        if self._server is not None:
+            return self._server
+        wanted = self._language.server
+        command = find_server(wanted, self._checkouts)
+        directories = {one.parent for one in checkout.files}
+        # The span is of its start alone: it ends on no one thread.
+        with recording_command(command):
+            return _Server(
+                wanted,
+                command,
+                self.root,
+                timeout=self._timeout,
+                settings=self._language.settings(directories),
+                leave=self._before_asking,
+            )
+
+    def _stop(self) -> None:
+        with self._stopping:
+            server = self._server
+            if server is not None:
+                server.stop()
+                # A read may have started another meanwhile.
+                if self._server is server:
+                    self._server = None
+
+
+def _stamp(path: Path) -> _Stamp:
+    try:
+        found = path.stat()
+    except OSError:
+        return None
+    return found.st_mtime_ns, found.st_size
+
+
+def _symbol_at(source: Source, line: int) -> Symbol:
+    found = source.symbol_at(line)
+    if found.kind == "module":
+        place = f"{found.path.as_posix()}:{line}"
+        raise CodeMapError(f"no function, class or value at {place}")
+    return found
+
+
+def _current(checkout: Checkout, symbol: Symbol) -> Symbol:
+    """A symbol as its file now has it: the nearest of its name to where it was."""
+    source = checkout.source(symbol.path) or checkout.read(symbol.path)
+    named = [
+        one
+        for one in {*source.symbols, *source.set_on_self.values()}
+        if one.name == symbol.name
+    ]
+    if not named:
+        raise CodeMapError(f"{symbol.name} is no longer in {symbol.path.as_posix()}")
+    return min(
+        named,
+        key=lambda one: (
+            one.kind != symbol.kind,
+            abs(one.name_line - symbol.name_line),
+            one.name_line,
+            one.column,
+        ),
+    )

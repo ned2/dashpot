@@ -888,6 +888,9 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
 - See the same as a picture with `dashpot map FILE:LINE --draw`, with callers on
   the left and what the function uses on the right. It fits the terminal, or the
   `--size` you give. This is experimental too.
+- Move over that picture in the terminal with `dashpot map FILE:LINE` alone: the
+  arrows select and open what is past an entry, `Enter` goes into one, and
+  `Backspace` goes back. This is experimental too.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

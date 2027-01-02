@@ -1147,6 +1147,30 @@ def test_the_command_is_told_one_way_to_show_it(
     assert said in capsys.readouterr().err
 
 
+def test_a_callee_defined_at_the_place_of_its_call_in_another_file_is_listed(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Both names are at the fifth character of the fifth line.
+    added(
+        checkout, "src/near.py", "from far import target\n\n\ndef go():\n    target()\n"
+    )
+    added(checkout, "src/far.py", "\n\n\n\ndef target(): ...\n")
+
+    found = mapped(checkout, "src/near.py", 4)
+
+    (link,) = found.outgoing
+    assert (link.target.path, link.target.name_line) == (Path("src/far.py"), 5)
+    assert (link.target.column, link.lines) == (4, (5,))
+    assert (found.within, found.unresolved) == (0, 0)
+    for option, said in (
+        ("--print", "  target  src/far.py:5"),
+        ("--json", '"path": "src/far.py"'),
+        ("--draw", "far.py:5"),
+    ):
+        assert main(["map", f"{checkout}/src/near.py:4", option]) == 0
+        assert said in capsys.readouterr().out
+
+
 def own_ty(checkout: Path) -> Path:
     """Put in a checkout a ty that leaves a mark if it is ever run."""
     own = checkout / "bin/ty"
@@ -1195,7 +1219,7 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
 @pytest.mark.parametrize(
     ("arguments", "said"),
     [
-        (["src/app.py:8"], "can only be printed so far; add --print"),
+        (["src/app.py:8"], "the map opens in a terminal; without one, add --print"),
         (["src/app.py", "--print"], "src/app.py names no line; give it as FILE:LINE"),
         (["src/app.py:8", "--print", "--timeout", "inf"], "Must be <= 3600"),
         (["src/gone.py:1", "--print"], "no such file: src/gone.py"),

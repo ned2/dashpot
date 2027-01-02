@@ -29,13 +29,16 @@ from .app import (
 from .cleanup_view import CleanupChoice, CleanupScreen
 from .column_editor import IssueColumnEditor
 from .finished_view import FinishedWorktreesScreen
+from .function_map import FunctionMapView
 from .issue_table import IssueTable
 from .issue_view import IssueScreen
 from .key_actions import BUILT_IN_KEYS, DEFAULT_KEYS, EffectiveKeys
 from .key_names import UnknownKeyError, canonical_key, key_text
 from .legend import LegendScreen
+from .map_app import MapApp
 from .marked_widgets import MarkedSelectionList
 from .panes import DASHBOARD_PANE_SPECS, QUERY_PANE_SPECS
+from .picture_view import PictureView
 from .runtime_events_view import EventsPane, EventTable
 from .runtime_stats_view import RuntimeStatsPane, StatsSection
 from .runtime_view import RuntimeScreen
@@ -170,6 +173,7 @@ def key_contexts() -> tuple[KeyContext, ...]:
             opened_by="worktrees.remove-finished",
         ),
         key_context("Legend", VerticalScroll, LegendScreen),
+        key_context("Function Map", PictureView, FunctionMapView, MapApp),
         KeyContext(
             "a filter or menu",
             ahead_of_controls,

@@ -428,12 +428,20 @@ def test_a_theme_colour_of_the_terminal_is_taken_whole_and_others_are_mixed() ->
     ) == {"text": "#FFFFFF", "text-muted": "#7F7F7F"}
 
 
+# The map that ``dashpot map`` opens, which the dashboard does not hold.
+_MAP_MODULES = frozenset(
+    f"dashpot.ui.{name}" for name in ("function_map", "map_app", "picture_view")
+)
+
+
 def shipped_bindings() -> set[tuple[str, str]]:
-    """Every shown ``(key, description)`` a class under ``dashpot.ui`` binds."""
+    """Every shown ``(key, description)`` a class of the dashboard binds."""
     found: set[tuple[str, str]] = set()
     for module_info in pkgutil.iter_modules(
         [str(SOURCE_DIR / "ui")], prefix="dashpot.ui."
     ):
+        if module_info.name in _MAP_MODULES:
+            continue
         module = importlib.import_module(module_info.name)
         for value in vars(module).values():
             if (
