@@ -60,31 +60,52 @@ _ENDED_BY_ONE = "ended by one process, unknown whether another still runs it"
 
 
 @dataclass(frozen=True, slots=True)
-class RecordedRuns:
-    """Every Agent Run the Repository's Work Stores record.
+class UnreadRuns:
+    """A record in a Worktree's Work Store, or the whole store, that was not read.
 
-    ``complete`` is false when some record could not be read, so a session
-    or sub-agent with no run or assignment here may still have one.
-    ``unlistable`` names the Worktrees whose whole Work Store could not be.
+    ``reason`` names what it was and says why.
     """
 
+    worktree: Path
+    reason: str
+    whole_store: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RecordedRuns:
+    """Every Agent Run the Repository's Work Stores record, and what was not read."""
+
     runs: tuple[ActiveWork, ...]
-    complete: bool
-    unlistable: tuple[Path, ...] = ()
+    unread: tuple[UnreadRuns, ...] = ()
+
+    @property
+    def complete(self) -> bool:
+        """Whether every record was read.
+
+        If not, a session or sub-agent with no run or assignment here may
+        still have one.
+        """
+        return not self.unread
+
+    @property
+    def unlistable(self) -> tuple[Path, ...]:
+        """The Worktrees whose whole Work Store could not be read."""
+        return tuple(one.worktree for one in self.unread if one.whole_store)
 
     @classmethod
     def read(cls, worktrees: Iterable[Path]) -> RecordedRuns:
         """Read the Work Store of each of ``worktrees``."""
         runs: list[ActiveWork] = []
-        complete = True
-        unlistable: list[Path] = []
+        unread: list[UnreadRuns] = []
         for worktree in worktrees:
             active, diagnostics = WorkStore(worktree).active()
             runs.extend(active)
-            complete = complete and not diagnostics
-            if unlistable_work_store(diagnostics) is not None:
-                unlistable.append(worktree)
-        return cls(tuple(runs), complete, tuple(unlistable))
+            unlisted = unlistable_work_store(diagnostics)
+            unread.extend(
+                UnreadRuns(worktree, one.message, whole_store=one is unlisted)
+                for one in diagnostics
+            )
+        return cls(tuple(runs), tuple(unread))
 
     def of(self, record: HookRecordClassification) -> tuple[list[ActiveWork], bool]:
         """The session's Agent Runs, and whether no other run may be its own.

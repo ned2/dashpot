@@ -125,6 +125,18 @@ class UnlistedWorker(PublishedModel):
     lead_worktree: str
 
 
+class UnreadAssignments(PublishedModel):
+    """A Work Store, or a record in it, that may assign a Worker to this Worktree.
+
+    It could not be read, so an ``UnlistedWorker`` may be missing. Like one,
+    it is a warning and no blocker. ``worktree`` is the one whose Work Store
+    it is, and ``detail`` names the store or the record and says why.
+    """
+
+    worktree: str
+    detail: str
+
+
 class CleanupBlocker(PublishedModel):
     """One reason a Cleanup target is unavailable, with the command that acts on it.
 
@@ -307,10 +319,12 @@ class CleanupPreview(PublishedModel):
     ``unchecked_processes`` says why the processes inside a Worktree could
     not all be checked, when they could not (ADR 0104). ``unlisted_workers``
     are the Workers a Lead declared to work in a Worktree and that are not
-    listed as working, which warn and are left out of ``fingerprint``
-    (ADR 0206). ``sub_agent_warnings`` are the sub-agents a Finished Worktree
-    is offered despite, left out of it too; ``finished`` is the verdict on
-    that when sub-agents are listed, and ``person_doubt`` why it was withheld
+    listed as working, and ``unread_assignments`` the other Worktrees' Work
+    Store records that may name one more and could not be read. Both warn and
+    are left out of ``fingerprint`` (ADR 0206). ``sub_agent_warnings`` are the
+    sub-agents a Finished Worktree is offered despite, left out of it too;
+    ``finished`` is the verdict on that when sub-agents are listed, and
+    ``person_doubt`` why it was withheld
     from a command that may be an agent's (ADR 0213).
     """
 
@@ -322,6 +336,7 @@ class CleanupPreview(PublishedModel):
     refusals: LaxSequence[str] = ()
     unchecked_processes: str | None = None
     unlisted_workers: LaxSequence[UnlistedWorker] = ()
+    unread_assignments: LaxSequence[UnreadAssignments] = ()
     sub_agent_warnings: LaxSequence[SubagentWarning] = ()
     finished: FinishedVerdict | None = None
     person_doubt: str | None = None
@@ -387,7 +402,8 @@ def fingerprint(preview: CleanupPreview) -> str:
     checked — so a confirmation and a retained choice agree on what
     changed (ADR 0019). The unlisted Workers are left out: they warn of what
     a Lead declared, and hold nothing, as a ``sub-agent`` blocker's
-    assignments do not (ADR 0206). So are the sub-agents a Finished Worktree
+    assignments do not (ADR 0206). The assignments that could not be read
+    are left out with them, and so are the sub-agents a Finished Worktree
     is offered despite, whether one starts or stops: a new one says nothing
     about this Worktree, and what it does there fails a condition when each
     step checks them again. Why a block was kept narrates the block (ADR 0213).
@@ -398,6 +414,7 @@ def fingerprint(preview: CleanupPreview) -> str:
             "fingerprint",
             "targets",
             "unlisted_workers",
+            "unread_assignments",
             "sub_agent_warnings",
             "finished",
             "person_doubt",

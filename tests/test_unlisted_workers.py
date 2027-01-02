@@ -55,6 +55,7 @@ from test_dashboard_cleanup import (
     observed,
 )
 from test_sub_agent_blocker import LIVE, assignment, bind_lead, list_agents
+from test_unlistable_stores import mode, not_as_root
 
 WORKER = "aworker"
 
@@ -246,6 +247,120 @@ def test_a_relaunched_worker_on_one_issue_is_warned_of_once(tmp_path: Path) -> N
     assert warned(preview) == [warning(root), warning(root, "example/project#9")]
 
 
+# --- A Work Store that could not be read (#1049) ------------------------------
+
+
+def unread(reason: str, at: Path) -> str:
+    """What each surface says of a store or record it could not read."""
+    return (
+        f"{reason}. A Worker Assignment recorded there may name this Worktree, so "
+        f"a warning of a Worker may be missing here. Check with any Lead at {at} "
+        "before removing the Worktree."
+    )
+
+
+def damaged_record(at: Path) -> str:
+    """Damage the one Agent Run recorded at ``at``; why it cannot be read."""
+    (path,) = WorkStore(at).directory.glob("*.json")
+    path.write_text("[]")
+    return f"Cannot read Work Store record {path}: record is not an object"
+
+
+@not_as_root
+def test_every_surface_says_the_leads_work_store_could_not_be_listed(
+    tmp_path: Path,
+) -> None:
+    root, target, sibling = waiting_worker(tmp_path)
+    store = WorkStore(root).directory
+    readable = preview_of(root, target)
+
+    with mode(store, 0):
+        preview = preview_of(root, target)
+        report = check_worktree(root, target, lookup=LIVE)
+        # No record says which Worktree the Worker was sent to.
+        other = preview_of(root, sibling)
+
+    reason = f"Cannot list the Work Store at {store}: Permission denied"
+    lines = describe_cleanup_preview(preview)
+    assert f"      {unread(reason, root)}" in lines
+    assert f"           {unread(reason, root)}" in describe_removability(report)
+    assert f"      {unread(reason, root)}" in describe_cleanup_preview(other)
+    expected = [{"worktree": str(root), "detail": reason}]
+    for document in (cleanup_preview_document(preview), removability_document(report)):
+        assert document["unreadAssignments"] == expected
+        assert document["unlistedWorkers"] == []
+    # It warns, and blocks nothing.
+    assert preview.targets == readable.targets
+    assert preview.targets[0].available
+    assert report.removable
+
+
+def test_one_unreadable_record_is_named_beside_the_workers_that_were_read(
+    tmp_path: Path,
+) -> None:
+    root, target, sibling = waiting_worker(tmp_path)
+    bind_lead(sibling)
+    reason = damaged_record(sibling)
+
+    preview = preview_of(root, target)
+    report = check_worktree(root, target, lookup=LIVE)
+
+    lines = describe_cleanup_preview(preview)
+    at = lines.index(f"      {warning(root)}")
+    assert lines[at + 1] == f"      {unread(reason, sibling)}"
+    assert f"           {unread(reason, sibling)}" in describe_removability(report)
+    assert preview.unread_assignments == report.unread_assignments
+    assert [(one.worktree, one.detail) for one in preview.unread_assignments] == [
+        (str(sibling), reason)
+    ]
+    assert report.removable
+
+
+def test_the_worktrees_own_damaged_store_is_the_blockers_to_say(
+    tmp_path: Path,
+) -> None:
+    root, target, _sibling = sub_agent_worktrees(tmp_path)
+    bind_lead(target)
+    reason = damaged_record(target)
+
+    preview = preview_of(root, target)
+
+    assert [(one.kind, one.detail) for one in preview.targets[0].blockers] == [
+        ("work-store", reason)
+    ]
+    assert preview.unread_assignments == ()
+    assert check_worktree(root, target, lookup=LIVE).unread_assignments == ()
+
+
+def test_readable_stores_leave_nothing_to_say(tmp_path: Path) -> None:
+    root, target, _sibling = waiting_worker(tmp_path)
+
+    preview = preview_of(root, target)
+    report = check_worktree(root, target, lookup=LIVE)
+
+    assert preview.unread_assignments == report.unread_assignments == ()
+    for lines in (describe_cleanup_preview(preview), describe_removability(report)):
+        assert not [line for line in lines if "Worker Assignment" in line]
+
+
+def test_a_record_damaged_after_the_preview_does_not_make_it_stale(
+    tmp_path: Path,
+) -> None:
+    root, target, _sibling = waiting_worker(tmp_path)
+    before = preview_of(root, target)
+    reason = damaged_record(root)
+    request = WorktreeCleanupRequest(root, target)
+    confirmation = CleanupConfirmation(
+        request, before.fingerprint, (before.targets[0].identity,)
+    )
+
+    planned = perform_cleanup(confirmation, lookup=LIVE, dry_run=True)
+
+    assert describe_cleanup_report(planned)[-1] == f"     {unread(reason, root)}"
+    assert perform_cleanup(confirmation, lookup=LIVE).succeeded
+    assert not target.exists()
+
+
 # --- It warns and never blocks ------------------------------------------------
 
 
@@ -394,6 +509,37 @@ async def test_the_dialog_warns_beside_the_worktree_in_plain_text(
         assert body.max_scroll_x == 0
         assert shown.region.right <= body.region.right
         # A warning, so the Worktree is still offered.
+        assert not screen.query(".cleanup-blocker")
+        assert not screen.query_one("#cleanup-confirm", Button).disabled
+        await pilot.press("escape")
+
+
+@pytest.mark.asyncio
+async def test_the_dialog_says_a_work_store_record_could_not_be_read(
+    tmp_path: Path,
+) -> None:
+    base = tmp_path / "[red]lead"
+    base.mkdir()
+    root, target, _sibling = waiting_worker(base)
+    reason = damaged_record(root)
+    snapshot = observed(
+        local("main"), local("feat"), anchor=str(root), worktree=str(target)
+    )
+    app = dashboard_app(
+        SequenceCollector(snapshot), refresh_seconds=0, cleaner=InspectingCleaner(LIVE)
+    )
+
+    async with app.run_test(size=(100, 60)) as pilot:
+        await wait_until(lambda: first_load_landed(app))
+        await focus_row(
+            app, pilot, "worktrees-pane", row_key("worktree", PROJECT, str(target))
+        )
+        await pilot.press("x")
+        screen = await await_screen(app, CleanupScreen)
+        await settle_screen(app, pilot, "the Cleanup preview")
+
+        (shown,) = screen.query(".cleanup-warning").results(Static)
+        assert str(shown.render()) == unread(reason, root)
         assert not screen.query(".cleanup-blocker")
         assert not screen.query_one("#cleanup-confirm", Button).disabled
         await pilot.press("escape")

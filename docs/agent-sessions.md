@@ -188,8 +188,8 @@ show` names the store too. A `work` command that changes a run is refused
 while a Work Store it reads for that run cannot be listed. An unlistable hook
 store refuses one only where no record elsewhere shows that the session runs,
 and a hook moves no Agent Run to another Worktree meanwhile. An unlistable Work Store hides the Worker Assignments in
-it, so the [warning of a Worker](#an-assigned-worker-that-is-not-listed)
-assigned to another Worktree is not given there.
+it, so the offer to remove another Worktree says that a
+[warning of a Worker](#an-assigned-worker-that-is-not-listed) may be missing.
 
 ### Sub-agents and Worktree Cleanup
 
@@ -543,6 +543,20 @@ the JSON of the preview, of `worktree check`, and of the preview a
 `worktree remove` report carries, `unlistedWorkers` holds each one's
 `workerId`, `issueId` and `issueReferenceHint`, and its Lead's `harness`,
 `sessionId` and `leadWorktree`.
+
+The assignment is in the Work Store of the Worktree the Lead works in. When
+another Worktree's Work Store, or a record in it, cannot be read, the same
+places say that a warning may be missing, and name it:
+
+```text
+Cannot list the Work Store at /repo/.dashpot/state/work: Permission denied. A Worker Assignment recorded there may name this Worktree, so a warning of a Worker may be missing here. Check with any Lead at /repo before removing the Worktree.
+```
+
+This blocks nothing and makes no preview stale either. In the JSON
+`unreadAssignments` has one entry for each such store or record: its
+`worktree`, and a `detail` with what could not be read and why. The Work Store
+of the Worktree being removed is not among them, since it
+[blocks the removal](#a-store-that-cannot-be-listed).
 
 #### A Finished Worktree
 

@@ -23,6 +23,7 @@ from dashpot.core.command_outcomes import OutcomeNote
 from dashpot.core.event_log import EventLogDestination
 from dashpot.event_logs import LEVEL_VARIABLE
 from dashpot.repository.cleanup.obstacles import assess_worktree_occupancy
+from dashpot.repository.cleanup.sub_agents import RecordedRuns
 from dashpot.repository.cleanup.unlisted_workers import unlisted_workers
 from dashpot.sessions.hook_publish import publish_hook_event
 from dashpot.sessions.hook_records import (
@@ -487,7 +488,7 @@ def test_a_forgotten_worker_is_warned_of_until_its_lead_unassigns_it(
     start_issue_work(a, "build-observer", lookup=LIVE, environ=CLAUDE_ENVIRON)
     assign_worker(a, "fix-crash", STOPPED, b, lookup=LIVE, environ=CLAUDE_ENVIRON)
     runs = WorkStore(a).active()
-    assert unlisted_workers(b, [a, b], LIVE) == ()
+    assert unlisted_workers(b, [a, b], RecordedRuns.read([a, b]), LIVE) == ()
 
     assigned = (
         f"Worker {STOPPED} is still assigned to fix-crash, so Cleanup may warn "
@@ -512,11 +513,11 @@ def test_a_forgotten_worker_is_warned_of_until_its_lead_unassigns_it(
     ]
     # The Agent Run, its Issue Binding and its Worker Assignment stand.
     assert WorkStore(a).active() == runs
-    (warned,) = unlisted_workers(b, [a, b], LIVE)
+    (warned,) = unlisted_workers(b, [a, b], RecordedRuns.read([a, b]), LIVE)
     assert warned.worker_id == STOPPED
 
     unassign_worker(a, STOPPED, lookup=LIVE, environ=CLAUDE_ENVIRON)
-    assert unlisted_workers(b, [a, b], LIVE) == ()
+    assert unlisted_workers(b, [a, b], RecordedRuns.read([a, b]), LIVE) == ()
 
 
 def test_nothing_is_said_of_a_codex_worker_cleanup_would_not_warn_of(

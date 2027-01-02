@@ -5,7 +5,8 @@ listed as working until it resumes, so no ``sub-agent`` blocker covers it
 (ADR 0188). Its Lead's Worker Assignment may still name the Worktree a
 person is about to remove. That says where the Lead sent it, never where it
 is (ADR 0096), and a finished Worker looks the same, so it warns beside that
-Worktree and blocks nothing (ADR 0206).
+Worktree and blocks nothing (ADR 0206). A Work Store that could not be read
+may hold such an assignment, which is said in the same place.
 """
 
 from __future__ import annotations
@@ -21,11 +22,14 @@ from ...sessions.orphaned_runs import orphaned_process
 from ...sessions.processes import ProcessLookup
 from ...sessions.session_exits import WAITING_SUBAGENTS_UNLISTED
 from .sub_agents import RecordedRuns
-from .targets import UnlistedWorker
+from .targets import UnlistedWorker, UnreadAssignments
 
 
 def unlisted_workers(
-    path: Path, worktrees: Sequence[Path], lookup: ProcessLookup
+    path: Path,
+    worktrees: Sequence[Path],
+    recorded: RecordedRuns,
+    lookup: ProcessLookup,
 ) -> tuple[UnlistedWorker, ...]:
     """The Workers declared to work at ``path`` that no session lists as working.
 
@@ -48,7 +52,7 @@ def unlisted_workers(
             session_id=work.session_id,
             lead_worktree=work.working_directory,
         )
-        for work in RecordedRuns.read(worktrees).runs
+        for work in recorded.runs
         if work.session_id is not None and work.harness in WAITING_SUBAGENTS_UNLISTED
         for worker in work.workers
         if same_path(Path(worker.worktree), path)
@@ -70,13 +74,31 @@ def unlisted_workers(
     return tuple(worker for key, worker in declared.items() if key not in listed)
 
 
-def unlisted_worker_warnings(workers: Iterable[UnlistedWorker]) -> list[str]:
+def unread_assignments(
+    path: Path, recorded: RecordedRuns
+) -> tuple[UnreadAssignments, ...]:
+    """What could not be read and may assign a Worker to ``path``.
+
+    The Work Store of ``path`` itself is left out: a ``work-store`` blocker
+    already names it, and holds the Worktree (ADR 0282).
+    """
+    return tuple(
+        UnreadAssignments(worktree=str(one.worktree), detail=one.reason)
+        for one in recorded.unread
+        if not same_path(one.worktree, path)
+    )
+
+
+def unlisted_worker_warnings(
+    workers: Iterable[UnlistedWorker], unread: Iterable[UnreadAssignments]
+) -> list[str]:
     """One sentence group for each Worker, saying what to do; alike ones once.
 
     A Lead that relaunched a Worker without unassigning the first has two on
-    one Issue, which read the same without their agent IDs.
+    one Issue, which read the same without their agent IDs. What could not
+    be read follows, and is not said to assign a Worker, only that it may.
     """
-    return list(
+    warnings = list(
         dict.fromkeys(
             f"A Worker assigned to {worker.issue_reference_hint} was declared to "
             "work in this Worktree, and is not listed as working. It may have "
@@ -87,3 +109,10 @@ def unlisted_worker_warnings(workers: Iterable[UnlistedWorker]) -> list[str]:
             for worker in workers
         )
     )
+    warnings.extend(
+        f"{one.detail}. A Worker Assignment recorded there may name this "
+        "Worktree, so a warning of a Worker may be missing here. Check with any "
+        f"Lead at {one.worktree} before removing the Worktree."
+        for one in unread
+    )
+    return warnings

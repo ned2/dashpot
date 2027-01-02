@@ -1451,6 +1451,9 @@ Worker whose Lead declared it to work there and that is not listed as working,
 which `--json` lists as `unlistedWorkers`: a warning to check with the Lead,
 which leaves `removable` true
 ([an assigned Worker that is not listed](docs/agent-sessions.md#an-assigned-worker-that-is-not-listed)).
+It also names each Work Store of another Worktree, or record in one, that could
+not be read and so may hide such a Worker. `--json` lists these as
+`unreadAssignments`, and `removable` stays true.
 When the host's processes
 could not all be read, as inside a sandbox, it says so beneath that, and
 `--json` carries the sentence as `uncheckedProcesses`; `removable` stays

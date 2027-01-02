@@ -273,6 +273,7 @@ REMOVABILITY_KEYS = {
     "uncheckedProcesses",
     "ignored",
     "unlistedWorkers",
+    "unreadAssignments",
     "subAgentWarnings",
     "finished",
     "personDoubt",

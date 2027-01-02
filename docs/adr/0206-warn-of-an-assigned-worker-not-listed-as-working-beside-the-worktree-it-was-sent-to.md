@@ -6,6 +6,14 @@ amended-by: 0213-let-a-person-remove-a-finished-worktree-while-sub-agents-are-li
 
 # Warn of an assigned Worker not listed as working beside the Worktree it was sent to
 
+**Note, 2027-01-03.** The consequences below say that a Worker whose assignment
+is in a Work Store record that cannot be read is covered by the general note
+alone. That no longer holds for another Worktree's Work Store: the same
+surfaces name the store or the record and say that a warning may be missing,
+and the JSON carries it as `unreadAssignments`. Like the warning, it blocks
+nothing and is outside the fingerprint
+([#1049](https://github.com/ned2/dashpot/issues/1049)).
+
 A Claude Code sub-agent that ends its turn to wait on its own background work
 is not listed as working until it resumes
 ([ADR 0188](0188-leave-a-claude-code-sub-agent-unlisted-while-it-waits-on-its-own-background-work.md)).

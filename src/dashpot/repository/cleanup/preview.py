@@ -508,6 +508,7 @@ def _preview(
             update={
                 "unchecked_processes": assessment.unchecked_processes,
                 "unlisted_workers": assessment.unlisted_workers,
+                "unread_assignments": assessment.unread_assignments,
                 "sub_agent_warnings": assessment.sub_agent_warnings,
                 "finished": assessment.finished,
                 "person_doubt": assessment.person_doubt,
@@ -588,13 +589,16 @@ def unchecked_processes_note(preview: CleanupPreview) -> str | None:
 def unlisted_worker_notes(preview: CleanupPreview) -> list[str]:
     """The unlisted Workers a preview that would remove a Worktree warns of.
 
-    Like the sub-agent scope, they are said only of a Worktree the preview
-    would remove, a person's acknowledgement included: a blocked one is not
-    offered (ADR 0206).
+    After them comes what could not be read and may name one more. Like the
+    sub-agent scope, both are said only of a Worktree the preview would
+    remove, a person's acknowledgement included: a blocked one is not offered
+    (ADR 0206).
     """
     if sub_agent_scope(preview) is None:
         return []
-    return unlisted_worker_warnings(preview.unlisted_workers)
+    return unlisted_worker_warnings(
+        preview.unlisted_workers, preview.unread_assignments
+    )
 
 
 def sub_agent_warning_lines(

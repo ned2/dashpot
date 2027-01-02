@@ -70,6 +70,7 @@ from .targets import IntegrationFact as IntegrationFact
 from .targets import SubagentWarning as SubagentWarning
 from .targets import TargetKind as TargetKind
 from .targets import UnlistedWorker as UnlistedWorker
+from .targets import UnreadAssignments as UnreadAssignments
 from .targets import (
     WorktreeCleanupRequest as WorktreeCleanupRequest,
 )

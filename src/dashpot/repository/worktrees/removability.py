@@ -22,6 +22,7 @@ from ..cleanup.targets import (
     FinishedVerdict,
     SubagentWarning,
     UnlistedWorker,
+    UnreadAssignments,
 )
 from ..cleanup.unlisted_workers import unlisted_worker_warnings
 from ..refs import LOCAL_REF_PREFIX
@@ -35,7 +36,8 @@ class WorktreeRemovability(PublishedModel):
     not all be checked, when they could not (ADR 0104). ``ignored`` lists
     the ignored paths an unforced removal deletes with it, as the Cleanup
     preview does. ``unlisted_workers`` are the Workers declared to work here
-    that are not listed as working, which leave it ``removable`` (ADR 0206).
+    that are not listed as working, and ``unread_assignments`` what could not
+    be read and may name one more; both leave it ``removable`` (ADR 0206).
     ``sub_agent_warnings``, ``finished`` and ``person_doubt`` are the Cleanup
     preview's: the listed sub-agents a person may remove a Finished Worktree
     despite, and that verdict or why it was withheld (ADR 0213).
@@ -51,6 +53,7 @@ class WorktreeRemovability(PublishedModel):
     unchecked_processes: str | None = None
     ignored: LaxSequence[str] = ()
     unlisted_workers: LaxSequence[UnlistedWorker] = ()
+    unread_assignments: LaxSequence[UnreadAssignments] = ()
     sub_agent_warnings: LaxSequence[SubagentWarning] = ()
     finished: FinishedVerdict | None = None
     person_doubt: str | None = None
@@ -138,6 +141,7 @@ def check_worktree(
         unchecked_processes=assessment.unchecked_processes,
         ignored=assessment.ignored,
         unlisted_workers=assessment.unlisted_workers,
+        unread_assignments=assessment.unread_assignments,
         sub_agent_warnings=assessment.sub_agent_warnings,
         finished=assessment.finished,
         person_doubt=assessment.person_doubt,
@@ -151,7 +155,7 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
     obstacles and the commands to run are indented beneath them so a block
     scans as one Worktree and the commands stand apart from the facts. A
     removable verdict carries the occupancy gaps the Cleanup preview states
-    (#357, ADR 0104) and its warning of an unlisted Worker (ADR 0206),
+    (#357, ADR 0104) and its warnings of an unlisted Worker (ADR 0206),
     aligned beneath it; a blocked one claims no absence of occupants. A
     Finished Worktree's listed sub-agents are named under either (ADR 0213).
     """
@@ -170,7 +174,9 @@ def describe_removability(report: WorktreeRemovability) -> list[str]:
             lines.append(f"           {report.unchecked_processes}")
         lines.extend(
             f"           {warning}"
-            for warning in unlisted_worker_warnings(report.unlisted_workers)
+            for warning in unlisted_worker_warnings(
+                report.unlisted_workers, report.unread_assignments
+            )
         )
     if report.obstacles:
         lines.append("Obstacles")

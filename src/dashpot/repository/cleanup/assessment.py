@@ -21,14 +21,15 @@ from .obstacles import (
     ignored_content,
 )
 from .protection import assess_protected_checkouts
-from .sub_agents import sub_agent_warning
+from .sub_agents import RecordedRuns, sub_agent_warning
 from .targets import (
     CleanupBlocker,
     FinishedVerdict,
     SubagentWarning,
     UnlistedWorker,
+    UnreadAssignments,
 )
-from .unlisted_workers import unlisted_workers
+from .unlisted_workers import unlisted_workers, unread_assignments
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,7 @@ class WorktreeAssessment:
     an unforced removal deletes with it, and ``unchecked_processes`` why the
     processes inside it could not all be checked, when they could not.
     ``unlisted_workers`` warn and block nothing (ADR 0206), as do
+    ``unread_assignments``, which may hide one more, and
     ``sub_agent_warnings``, the listed sub-agents a person may remove a
     Finished Worktree despite. ``finished`` is that verdict when it was
     asked for, and ``person_doubt`` why it was not (ADR 0213).
@@ -48,6 +50,7 @@ class WorktreeAssessment:
     ignored: tuple[str, ...]
     unchecked_processes: str | None
     unlisted_workers: tuple[UnlistedWorker, ...]
+    unread_assignments: tuple[UnreadAssignments, ...]
     sub_agent_warnings: tuple[SubagentWarning, ...] = ()
     finished: FinishedVerdict | None = None
     person_doubt: str | None = None
@@ -111,12 +114,14 @@ def assess_worktree(
                 merged=finished.merged,
             )
     warned = verdict is not None and verdict.finished
+    recorded = RecordedRuns.read(located.worktrees)
     return WorktreeAssessment(
         # A finished Worktree has no blocker but its listed sub-agents.
         () if warned else tuple(blockers),
         tuple(ignored),
         unchecked,
-        unlisted_workers(path, located.worktrees, lookup),
+        unlisted_workers(path, located.worktrees, recorded, lookup),
+        unread_assignments(path, recorded),
         tuple(sub_agent_warning(blocker, path) for blocker in listed) if warned else (),
         verdict,
         doubt,
