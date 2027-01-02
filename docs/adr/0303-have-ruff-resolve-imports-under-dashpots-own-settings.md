@@ -36,9 +36,10 @@ hostile settings, a `.venv` and programs of its own. It started no program and
 opened no connection. It read only Dashpot's settings, the person's own Git ignore
 files, and directories and Python files of the checkout. What pytest's `pythonpath`
 names outside the checkout is left out for that reason, as ruff would look for files
-there. It gets a `PATH` without the checkout's places all the same, as the `ruff` a
-person has may be a script. A ruff of the project's own is passed over and named in
-the output, even in a trusted Repository.
+there. A link that is in the checkout itself is followed, as Python follows it. It
+gets a `PATH` without the checkout's places all the same, as the `ruff` a person has
+may be a script. A ruff of the project's own is passed over and named in the output,
+even in a trusted Repository.
 
 **Dashpot settles an import that may lead to the wrong file.** It reads the import
 statements of the file in question, and:

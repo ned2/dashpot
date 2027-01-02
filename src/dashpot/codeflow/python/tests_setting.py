@@ -57,8 +57,8 @@ def configured_tests(root: Path, files: Collection[Path]) -> frozenset[Path]:
 def configured_path(root: Path) -> tuple[Path, ...]:
     """The directories of the checkout that ``pythonpath`` has imports start from.
 
-    One outside it is left out, also where a link leads there, so that a project has
-    nothing looked at but itself.
+    One outside it is left out, also where a link leads there, so that this setting
+    has nothing looked at but the project.
     """
     named = (Path(os.path.normpath(one)) for one in _paths(root, "pythonpath"))
     return tuple(one for one in named if _is_inside(root, one))
