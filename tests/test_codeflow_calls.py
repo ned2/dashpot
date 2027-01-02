@@ -370,6 +370,7 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
         (["src/app.py:8", "--print", "--timeout", "inf"], "Must be <= 3600"),
         (["src/gone.py:1", "--print"], "no such file: src/gone.py"),
         (["pyproject.toml:1", "--print"], "cannot read pyproject.toml yet; it reads"),
+        ([f"src/app.py:{'9' * 5000}", "--print"], "no file has a line of 5000 digits"),
     ],
 )
 def test_the_command_refuses_what_it_cannot_map(
@@ -384,3 +385,34 @@ def test_the_command_refuses_what_it_cannot_map(
     assert main(["map", *arguments]) == 2
 
     assert said in capsys.readouterr().err
+
+
+def test_a_file_outside_every_checkout_is_told_from_a_git_that_failed(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    apart = checkout.parent / "apart.py"
+    apart.write_text("def run():\n    pass\n")
+
+    assert main(["map", f"{apart}:1", "--print"]) == 2
+    assert f"{apart} is not in a Git checkout" in capsys.readouterr().err
+
+    (checkout.parent / ".git").write_text("no pointer")
+    assert main(["map", f"{apart}:1", "--print"]) == 2
+    assert "invalid gitfile format" in capsys.readouterr().err
+
+
+def test_an_inherited_variable_does_not_choose_another_repository(
+    checkout: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    command = ["map", f"{checkout}/src/lib.py:6", "--print"]
+    assert main(command) == 0
+    plain = capsys.readouterr().out
+    other = checkout.parent / "other"
+    subprocess.run(["git", "init", "-q", str(other)], check=True)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+
+    assert main(command) == 0
+
+    assert "called by" in plain
+    assert capsys.readouterr().out == plain

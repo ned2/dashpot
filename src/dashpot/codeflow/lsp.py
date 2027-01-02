@@ -17,6 +17,7 @@ from urllib.parse import unquote, urlsplit
 
 from pydantic import TypeAdapter, ValidationError
 
+from ..core.commands import inherited_environment
 from ..core.pydantic import describe_validation_error
 from .model import CodeMapError
 from .protocol import (
@@ -68,6 +69,7 @@ class LanguageServer:
             self._process = subprocess.Popen(
                 argv,
                 cwd=root,
+                env=inherited_environment(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

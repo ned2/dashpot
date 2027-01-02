@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -14,6 +15,7 @@ from dashpot.codeflow.lsp import LanguageServer, from_server, path_of, to_server
 from dashpot.codeflow.model import CodeMapError
 from dashpot.codeflow.programs import find_server
 from dashpot.codeflow.protocol import Position
+from dashpot.core.commands import REPOSITORY_VARIABLES
 from helpers import gone
 
 # Speaks the protocol as the named mode has it, and writes the process IDs of
@@ -29,6 +31,8 @@ child = subprocess.Popen([sys.executable, "-c", stubborn], stdout=subprocess.PIP
 child.stdout.readline()
 with open(os.environ["FAKE_PIDS"], "w") as pids:
     print(os.getpid(), child.pid, file=pids)
+with open(os.environ["FAKE_PIDS"] + ".env", "w") as environment:
+    json.dump(dict(os.environ), environment)
 
 def receive():
     length = 0
@@ -162,6 +166,20 @@ def test_a_server_is_told_its_settings_and_only_its_own_answer_counts(
     assert_nothing_is_left(pids)
     # Stopping it again does nothing.
     server.stop()
+
+
+def test_a_server_inherits_a_persons_settings_but_no_repository(
+    tmp_path: Path, pids: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in REPOSITORY_VARIABLES:
+        monkeypatch.setenv(name, "inherited")
+    monkeypatch.setenv("GIT_SSH_COMMAND", "ssh -F own")
+
+    started(tmp_path, "well").stop()
+
+    found = json.loads(Path(f"{pids}.env").read_text())
+    assert not REPOSITORY_VARIABLES & found.keys()
+    assert found["GIT_SSH_COMMAND"] == "ssh -F own"
 
 
 def test_a_server_that_is_no_program_is_told_of(tmp_path: Path) -> None:

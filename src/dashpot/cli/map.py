@@ -12,8 +12,12 @@ from ..codeflow.calls import map_function
 from ..codeflow.model import CodeMapError, FunctionMap
 from ..core.git import Git
 from ..core.text import counted
-from ..core.worktree_paths import repository_worktrees, worktree_root
+from ..core.worktree_paths import enclosing_worktree, repository_worktrees
 from .shared import print_lines
+
+# The most digits a line number may have. Python refuses to read one of
+# thousands of digits, and no file has a line beyond this.
+MAX_LINE_DIGITS = 18
 
 
 def map_code(
@@ -46,7 +50,9 @@ def map_code(
     if not print_:
         raise CodeMapError("the Code Map can only be printed so far; add --print")
     file, line = split_place(place)
-    root = worktree_root(file.parent, Git(file.parent, timeout))
+    root = enclosing_worktree(file.parent, Git(file.parent, timeout))
+    if root is None:
+        raise CodeMapError(f"{file} is not in a Git checkout")
     found = map_function(
         root,
         file.relative_to(root),
@@ -64,7 +70,7 @@ def own_checkouts(root: Path, timeout: float) -> list[Path]:
     found: list[Path] = []
     at: Path | None = root
     while at is not None:
-        found += repository_worktrees(at, git=git)
+        found += repository_worktrees(at, git)
         above = git.at(at).text("rev-parse", "--show-superproject-working-tree")
         at = Path(above) if above else None
     return found
@@ -75,6 +81,8 @@ def split_place(place: str) -> tuple[Path, int]:
     name, _, number = place.rpartition(":")
     if not (name and number.isascii() and number.isdecimal()):
         raise CodeMapError(f"{place} names no line; give it as FILE:LINE")
+    if len(number) > MAX_LINE_DIGITS:
+        raise CodeMapError(f"no file has a line of {len(number)} digits")
     file = Path(name).resolve()
     if not file.is_file():
         raise CodeMapError(f"no such file: {name}")

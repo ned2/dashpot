@@ -12,7 +12,8 @@ from collections.abc import Collection, Iterable, Mapping
 from functools import lru_cache
 from pathlib import Path
 
-from ..core.commands import recording_command, run_command
+from ..core.commands import recording_command
+from ..core.git import Git
 from .language import Language, Place, Source
 from .languages import language_of
 from .lsp import LanguageServer, from_server, path_of, to_server
@@ -57,10 +58,8 @@ def map_function(
 def source_files(root: Path, language: Language, timeout: float) -> frozenset[Path]:
     """Every file of a language that Git tracks or would, in one checkout."""
     patterns = [f"*{suffix}" for suffix in language.suffixes]
-    listed = run_command(
-        ["git", "ls-files", "-z", "-co", "--exclude-standard", "--", *patterns],
-        root,
-        timeout,
+    listed = Git(root, timeout).run(
+        "ls-files", "-z", "-co", "--exclude-standard", "--", *patterns
     )
     if listed.returncode != 0:
         raise CodeMapError(f"git could not list the files of {root}")
