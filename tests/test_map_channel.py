@@ -124,12 +124,35 @@ async def test_a_map_that_ends_as_it_is_asked_gives_way_to_another(
 
 
 @pytest.mark.asyncio
+async def test_a_map_listens_only_where_it_can_be_reached(
+    checkout: Path, runtime_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outcomes: list[bool] = []
+    # A system allows the path of a socket 103 or 107 bytes.
+    for length in range(55, 75):
+        held = runtime_directory / ("x" * (length - len(str(runtime_directory)) - 1))
+        held.mkdir()
+        monkeypatch.setenv("XDG_RUNTIME_DIR", str(held))
+        try:
+            async with listening(checkout) as (_, got):
+                assert await send(checkout)
+                assert got == [(APP, 3)]
+        except CodeMapError as exc:
+            assert "cannot listen for a place" in str(exc)
+            outcomes.append(False)
+        else:
+            outcomes.append(True)
+    assert outcomes == sorted(outcomes, reverse=True)
+    assert set(outcomes) == {True, False}
+
+
+@pytest.mark.asyncio
 async def test_what_a_map_killed_as_it_started_left_goes_in_time(
     checkout: Path, runtime_directory: Path
 ) -> None:
     async with listening(checkout):
         (alive,) = sockets(runtime_directory)
-        starting, old = alive.with_suffix(".new"), alive.with_name("0-0.new")
+        starting, old = alive.with_suffix(".init"), alive.with_name("0-0.init")
         for one in (starting, old):
             leave_dead_socket(one)
         os.utime(old, (1, 1))

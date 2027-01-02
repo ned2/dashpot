@@ -365,14 +365,20 @@ after an edit.
 | `runtime.previous-row` | `Up` | Runtime Stats | Move to the previous row |
 | `runtime.next-row` | `Down` | Runtime Stats | Move to the next row |
 | `runtime.show-events` | `Enter` | Runtime Stats | Show the events behind a figure |
-| `map.go-in` | `Enter` | [The map of a function](#move-over-the-map) | Go into the selected entry |
-| `map.go-back` | `Backspace` | The map of a function | Go back to the one before |
-| `map.read-again` | `r` | The map of a function | Read the map again, with what is opened in it |
-| `map.open-group` | `Space` | The map of a function | Open or close a group, or what is past an entry |
+| `map.go-in` | `Enter` | [Every map](#move-over-the-map) | Go into what is selected |
+| `map.go-back` | `Backspace` | Every map | Go back to the one before |
+| `map.read-again` | `r` | Every map | Read the map again, with what is opened in it |
+| `map.open-group` | `Space` | The maps of a function and of the imports | Open or close a group or directory, or what is past an entry |
 | `map.filter` | `/` | The map of a function | Filter by name or path |
 | `map.change-order` | `o` | The map of a function | Change the order of what the function uses |
 | `map.show-code` | `c` | The map of a function | Show or hide the code |
-| `map.open-in-editor` | `v` | The map of a function | Open what is selected in your editor |
+| `map.open-in-editor` | `v` | Every map | Open what is selected in your editor |
+| `map.show-file-imports` | `i` | The map of a function, and the functions of a file | Show the file in the map of the imports |
+| `map.show-all-imports` | `m` | The map of a function, and the functions of a file | Show the map of all imports |
+| `map.mark-all-levels` | `a` | [The map of the imports](#move-over-the-imports) | Mark what the selected one leads to and what leads to it, or only its own imports |
+| `map.only-marked` | `f` | The map of the imports | Show only what is marked, or everything |
+| `map.show-tests` | `t` | The map of the imports | Show or hide the tests |
+| `map.list-imports` | `c` | The map of the imports | List what the selected one imports and what imports it, or hide that |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -1020,8 +1026,8 @@ Colour is used only in a terminal, and not when `NO_COLOR` is set.
 
 ### Move over the map
 
-Without an option, `dashpot map` opens the picture that `--draw` prints, to move
-over from one function to the next:
+Given a place and no other option, `dashpot map` opens the picture that `--draw`
+prints, to move over from one function to the next:
 
 ```sh
 dashpot map src/shop/app.py:42
@@ -1040,6 +1046,7 @@ picture says what it is and where. Under that is its code.
 | `/` | Filter by name or path. `Enter` keeps the filter and returns to the map, and `Esc` clears it |
 | `o` | List what the function uses by file, with the nearest first, or again in the order it uses them |
 | `c` | Hide the code, or show it |
+| `i`, `m` | Show the function's file among [the imports](#move-over-the-imports), or all imports. `Backspace` comes back to the map as it was |
 | `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
 | `PageDown`, `PageUp` | Scroll the code |
 | `q` | Quit |
@@ -1209,6 +1216,9 @@ trust it. `--goto` needs no server, and never asks.
 An open map looks at your answer each time it starts a server, which it does after files
 change. Where you have taken trust back by then and nothing else can answer, the map says
 so and stays open. Until then the server that is running goes on answering.
+A map that you opened [at the imports](#move-over-the-imports) needs a server only when
+you first go into a function, and cannot ask you then. It stays where it is and shows the
+`dashpot trust add` command: run that in another terminal, and press `Enter` again.
 
 For a trusted Repository it asks the project's ty, or else its basedpyright, then yours.
 It looks in the checkout's `.venv/bin` and on `PATH`. The line `ty was asked` names the
@@ -1223,6 +1233,61 @@ Repository that has been moved, copied or cloned again has no answer. An environ
 outside the checkout counts as the project's where `UV_PROJECT_ENVIRONMENT` names it or
 where the project is installed in it from its directory. Dashpot cannot tell any other
 from your own, so keep one that you do not trust off `PATH`.
+
+## Move over the imports
+
+With a directory or nothing, `dashpot map` opens a map of every import between the
+Python files of a checkout. From it you go into a file, then into a function of it,
+and back:
+
+```sh
+dashpot map
+dashpot map src/shop
+dashpot map src/shop/app.py
+```
+
+A file without a line opens at the list of what it defines, and `Backspace` then goes to
+the file among the imports.
+
+The map needs [ruff](#draw-the-imports-of-a-checkout), and the picture is the one that is
+described there, with the selected box in brackets and the lines of its own imports.
+`←` marks what imports it and `→` what it imports. No language server is needed until
+you go into a function.
+
+| Key | What it does |
+| --- | --- |
+| `Left`, `Right` | Select the box before or after, through all of them |
+| `Up`, `Down` | Select the nearest box of the next row, and past the last, read what is said under the map |
+| `Enter` | Open a directory, or go into a file: a list of what it defines |
+| `Backspace` | Close the directory around the selected box, or go back to the map before. After `i` or `m` that leaves the directories alone that were open from the start |
+| `Space` | Open the selected directory, or close the one around the selected box |
+| `a` | Mark all that the selected box leads to, and all that leads to it, or again only its own imports |
+| `f` | Show only what is marked, or everything |
+| `t` | Show or hide the tests |
+| `c` | List what the selected box imports and what imports it, by file, or hide that list |
+| `PageDown`, `PageUp` | Scroll that list, or where it is hidden the map |
+| `r` | Read the imports again after an edit. What is opened and selected stays so where it still exists |
+| `v` | [Open the selected file in your editor](#open-a-place-in-your-editor) |
+| `q` | Quit |
+
+Everything that the map leaves out or is unsure of is said without that list: under
+the map, or in the two lines at the bottom, which say how much there is to read and
+where. `c` has the doubts about the selected box in full, up to 20 of them: open a
+directory to have those of each file. The list is beside the map in a wide terminal and under
+it in any other. A short pane keeps two rows of the map over it, with the selected
+box, and the arrows still move.
+
+With `a`, what a box leads to is followed from file to file. So a directory is marked
+only if one of its files is on the way, not because some other file in it is.
+
+The list of a file has its functions, classes and values in the order of the file,
+each class's own under it, and says what it leaves out. `Enter` goes into
+[the map of the selected one](#move-over-the-map). In both, `i` goes the other way:
+to the file among the imports.
+
+The imports are read once, when the map of them is first shown, and again only when you
+press `r`. `--goto` [works from here too](#move-an-open-map-from-your-editor), and
+`Backspace` then comes back.
 
 ## Draw the imports of a checkout
 
@@ -1266,7 +1331,7 @@ imports it
                              └────────────────┐
                                               │
                        ┌─────────────┐ ┌──────────────┐
-                       │   orders.py │ │   reports/ 3 │
+                       │   orders.py │ │  [reports/ 3]│
                        └─────────────┘ └──────────────┘
                                               │
                              ┌────────────────┘
@@ -1287,6 +1352,7 @@ where imports start is guessed from where the files are, so an import can be mis
 lead to the wrong file; only import statements were read
 ```
 
+The directory you name is in brackets where it is a box of its own.
 The picture fits the terminal, or 120 columns by 40 rows where the output is none.
 `--size WIDTH HEIGHT` changes that. A checkout with more layers than fit is drawn
 taller.

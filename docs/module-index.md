@@ -52,7 +52,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
 | | [`preflight_permissions.py`](../src/dashpot/preflight_permissions.py) | Tells whether a launch profile drops the user's own Codex permissions profile, reading only profile names, and whether `sandbox_mode` is set, from two files. |
-| | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: finds the place asked about, and shows its Function Map as text, JSON or a picture, or opens it to move over. Given a directory or nothing, draws every import of the checkout. |
+| | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: finds the place asked about, and shows its Function Map as text, JSON or a picture, or opens it to move over. Given a directory or nothing, draws every import of the checkout, or opens the map of them; given a file alone, opens what it defines. |
 | | [`cli/map_lines.py`](../src/dashpot/cli/map_lines.py) | The lines of `dashpot map --print`. |
 | | [`cli/map_picture.py`](../src/dashpot/cli/map_picture.py) | The lines of `dashpot map --draw`, in a terminal's colours. |
 | | [`cli/trust.py`](../src/dashpot/cli/trust.py) | `dashpot trust`: gives, lists and takes back Trust, and puts a question at a terminal. |
@@ -291,9 +291,13 @@ calls them. The `work` commands, which change the Work Store, are under
 | Code of an entry | [`codeflow/passage.py`](../src/dashpot/codeflow/passage.py) | Which lines of a file an entry is about, and those lines read from it, made safe to draw and cut where they are too long. |
 | | [`ui/code_pane.py`](../src/dashpot/ui/code_pane.py) | Shows those lines under the map, coloured and wrapped, and says where they are from. |
 | Map to move over | [`codeflow/reader.py`](../src/dashpot/codeflow/reader.py) | Reads the Function Maps of one checkout while a map is open: one language server, what it answered, and when files changed. |
-| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The widget: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
+| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The map of one function after another: moving, going in and back, groups, the filter, reading ahead, and what it says under the picture. |
 | | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
+| | [`ui/code_map.py`](../src/dashpot/ui/code_map.py) | The whole widget: the maps a person went through, from the imports into a function and back, and what they share. |
+| | [`ui/map_step.py`](../src/dashpot/ui/map_step.py) | What each of those maps has in common: going in and out, and the two lines under it. |
 | | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
+| Outline | [`codeflow/outline.py`](../src/dashpot/codeflow/outline.py) | Reads what a file defines, and draws the list of it. |
+| | [`ui/file_functions.py`](../src/dashpot/ui/file_functions.py) | The list of a file's functions, classes and values, from which one goes into a Function Map. |
 | Place, sent by `--goto` | [`codeflow/channel.py`](../src/dashpot/codeflow/channel.py) | Sends a Place to the map open on a checkout that was used last, over a socket only the same user can reach. |
 | Place, opened on `v` | [`repository/editor_launcher.py`](../src/dashpot/repository/editor_launcher.py) | Opens a Place in the person's editor, through `editor_command` or in a tmux window; it changes nothing. |
 | Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |
@@ -309,6 +313,10 @@ calls them. The `work` commands, which change the Work Store, are under
 | | [`codeflow/places.py`](../src/dashpot/codeflow/places.py) | Tells which checkout a path is of, by files alone, and leaves their places out of `PATH`. |
 | | [`codeflow/programs.py`](../src/dashpot/codeflow/programs.py) | Chooses the language server to ask, and says which may not run and why; words the question about Trust. Also finds another program of the person's, such as an editor. |
 | Import Map | [`codeflow/import_map.py`](../src/dashpot/codeflow/import_map.py) | The values of an Import Map: what each file imports, and which files are tests or could not be read. |
+| | [`codeflow/import_reader.py`](../src/dashpot/codeflow/import_reader.py) | Keeps one Import Map for all that show it while a map is open, and stops the read of it. |
+| | [`ui/import_map.py`](../src/dashpot/ui/import_map.py) | The map to move over: opening directories, what is marked or shown alone, and what it says under the picture. |
+| | [`ui/layers_view.py`](../src/dashpot/ui/layers_view.py) | Paints the picture with its directories' names kept in view, and scrolls to the selected Box. |
+| Doubt | [`codeflow/import_details.py`](../src/dashpot/codeflow/import_details.py) | Says of one Box which files import which, and each Doubt about them. |
 | | [`codeflow/imports.py`](../src/dashpot/codeflow/imports.py) | Reads the Import Map of a checkout, each language's files by its own tool. |
 | Import Root | [`codeflow/python/imports.py`](../src/dashpot/codeflow/python/imports.py) | Guesses where Python's imports start, has ruff resolve them, and settles those it may have followed to the wrong file. |
 | Box | [`codeflow/layers.py`](../src/dashpot/codeflow/layers.py) | Gathers files into Boxes by which directories are open, and puts the Boxes in layers, with loops in one. |

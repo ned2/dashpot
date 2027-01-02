@@ -1,7 +1,7 @@
 """The Function Map to move over: into what it links to, and back, with its code.
 
-A widget that any screen can hold. It reads on threads, through a reader that it
-closes when it is removed, and never takes the keyboard focus by itself.
+A widget that any screen can hold, alone or as a step of the Code Map. It reads on
+threads, and never takes the keyboard focus by itself.
 """
 
 from __future__ import annotations
@@ -17,8 +17,8 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding, BindingType
-from textual.containers import Vertical
 from textual.message import Message
+from textual.widget import Widget
 from textual.widgets import Input, Static
 
 from ..codeflow.canvas import shortened, shown, wrapped
@@ -34,10 +34,10 @@ from ..codeflow.model import CodeMapError, FunctionMap, Symbol
 from ..codeflow.passage import Passage
 from ..codeflow.picture import FOCUS, Node, Picture, Way, draw
 from ..codeflow.reader import LinkReader, PutOffError
-from ..core.errors import DashpotError, failure_text, one_line
 from ..core.text import counted
 from .code_pane import MAYBE, USE, CodePane
 from .key_actions import action_binding, effective_keys_of
+from .map_step import MapStep, outcome, why
 from .picture_view import PictureView
 
 # The most maps kept to go back to.
@@ -157,12 +157,15 @@ class _Wish:
     is_sent: bool = False
 
 
-class FunctionMapView(Vertical):
+class FunctionMapView(MapStep):
     """Move over a Function Map with the arrows, go into an entry, and go back.
 
     The code of the selection is under it, across its width. The map is drawn the
     same with the code or without, so that nothing in it moves as that is shown.
-    The reader is its own from here on.
+    What it shows first is at a line, or is the ``symbol`` that a line cannot tell
+    from others. The reader is its own from here on, and closed when it is removed.
+    With ``is_step`` the reader stays with what holds this, and going back from the
+    first map leaves it.
     """
 
     DEFAULT_CSS = f"""
@@ -216,18 +219,26 @@ class FunctionMapView(Vertical):
         changes: int
 
     @dataclass
-    class OpenPlace(Message):
-        """A wish to have a place open in an editor, which is not this widget's to do."""
+    class Started(Message):
+        """That the first map is there, or why it could not be read."""
 
-        root: Path
-        # Relative to ``root``, the checkout's.
-        path: Path
-        line: int
+        step: FunctionMapView
+        problem: str = ""
 
-    def __init__(self, reader: LinkReader, path: Path, line: int) -> None:
+    def __init__(
+        self,
+        reader: LinkReader,
+        path: Path,
+        line: int,
+        *,
+        symbol: Symbol | None = None,
+        is_step: bool = False,
+    ) -> None:
         super().__init__()
         self._reader = reader
         self._start = (path, line)
+        self._symbol = symbol
+        self._is_step = is_step
         self._position: _Position | None = None
         self._history: deque[_Position] = deque(maxlen=MAX_BACK)
         # Counts what was asked for; an answer to anything but the last is late.
@@ -262,12 +273,48 @@ class FunctionMapView(Vertical):
         yield self._code
 
     def on_mount(self) -> None:
-        """Read the first map."""
-        self._read_first()
+        """Read the first map already where it is hidden until that is done."""
+        if not self.display:
+            self._read_first()
+
+    def on_show(self) -> None:
+        """Read the first map as this first comes into view."""
+        if not self._asked:
+            self._read_first()
 
     async def on_unmount(self) -> None:
         """Stop the language server, off the event loop as it can take a second."""
-        await asyncio.to_thread(self._reader.close)
+        if not self._is_step:
+            await asyncio.to_thread(self._reader.close)
+
+    @property
+    @override
+    def keys(self) -> Widget:
+        """The picture."""
+        return self._view
+
+    @property
+    @override
+    def selected_path(self) -> Path | None:
+        """The file of the selection, or of the Focus where that is of several."""
+        position, node = self._position, self._node()
+        if position is None:
+            return self._start[0]
+        entry = node.entry if node else None
+        symbol = entry.symbol if entry else None
+        return (symbol or position.found.focus).path
+
+    @override
+    def say(self, remark: str, *, is_failure: bool = False) -> None:
+        """Say something until the next key."""
+        self._remark, self._is_failure = remark, is_failure
+        self._say()
+
+    @override
+    def come_back(self) -> None:
+        """Say whether files have changed, and go on reading ahead."""
+        self._say()
+        self._read_ahead()
 
     def on_resize(self) -> None:
         """Draw the map again for its new size, once it is laid out."""
@@ -291,6 +338,10 @@ class FunctionMapView(Vertical):
 
     def _read_first(self) -> None:
         path, line = self._start
+        symbol = self._symbol
+        if symbol is not None:
+            self._ask(lambda: self._reader.of(symbol), _Wish(symbol.name))
+            return
         name = f"{path.as_posix()}:{line}"
         self._ask(lambda: self._reader.at(path, line), _Wish(name))
 
@@ -302,7 +353,7 @@ class FunctionMapView(Vertical):
         """
         if self._position is None:
             # There is no other map to fall back on, so this is the one to try again.
-            self._start = (path, line)
+            self._start, self._symbol = (path, line), None
         if not self.children:
             # It is about to read that one, or has been removed.
             return
@@ -319,7 +370,7 @@ class FunctionMapView(Vertical):
             # Another key may have come before this thread did.
             if number != self._asked:
                 return
-            found = _outcome(read)
+            found = outcome(read)
             self.post_message(self.Answered(number, wish, found, self._reader.changes))
 
         self.run_worker(work, thread=True, exit_on_error=False)
@@ -335,8 +386,9 @@ class FunctionMapView(Vertical):
         self._wish = None
         wish, found = message.wish, message.found
         if isinstance(found, Exception):
-            self._remark = f"could not read {wish.name}: {_why(found)}"
+            self._remark = f"could not read {wish.name}: {why(found)}"
             if self._position is None:
+                self.post_message(self.Started(self, self._remark))
                 key = effective_keys_of(self.app).fill("{map.go-in}")
                 self._remark += f"; {key} tries again"
             self._is_failure = True
@@ -349,6 +401,8 @@ class FunctionMapView(Vertical):
             if position is not None:
                 keep = self._take_again(position, found, wish)
         elif wish.beyond is None or position is None:
+            if position is None:
+                self.post_message(self.Started(self))
             if (
                 wish.is_sent
                 and position is not None
@@ -468,6 +522,9 @@ class FunctionMapView(Vertical):
         """
         if self._is_reading_ahead or self._wish or not self.children:
             return
+        if not self.display:
+            # Another step is shown, which may want the server.
+            return
         if self._is_filtering:
             # Each letter opens other groups. What is past them can wait.
             return
@@ -483,7 +540,7 @@ class FunctionMapView(Vertical):
         self._is_reading_ahead = True
 
         def work() -> None:
-            read = _outcome(lambda: self._reader.ahead_of(symbol))
+            read = outcome(lambda: self._reader.ahead_of(symbol))
             changes = self._reader.changes
             self.post_message(self.ReadAhead(position, key, read, changes))
 
@@ -504,7 +561,7 @@ class FunctionMapView(Vertical):
         if message.changes == position.changes and not isinstance(found, PutOffError):
             # An exception would keep what was read up to it in memory.
             is_read = isinstance(found, FunctionMap)
-            position.ahead[message.key] = found if is_read else _why(found)
+            position.ahead[message.key] = found if is_read else why(found)
         if message.changes != position.changes:
             self._setbacks = _SETBACKS
         if position is self._position:
@@ -930,8 +987,9 @@ class FunctionMapView(Vertical):
             self._say()
             self._read_ahead()
 
-    def action_go_back(self) -> None:
-        """Return to the Focus before this one, as it was left.
+    @override
+    def go_out(self) -> None:
+        """Return to the Focus before this one, as it was left, or leave this map.
 
         While an entry is being read, that is given up instead.
         """
@@ -948,6 +1006,9 @@ class FunctionMapView(Vertical):
             # The map is still to be read again, without opening anything.
             self._remark = f"no longer opening {wish.name}"
             self._read_again(self._position)
+            return
+        if not self._history and self._is_step:
+            self.post_message(self.Left(self))
             return
         if not self._history:
             self._remark = "nothing to go back to"
@@ -1044,7 +1105,7 @@ def _again(
                 except PutOffError:
                     raise
                 except Exception as exc:
-                    failures[same.key] = _why(exc)
+                    failures[same.key] = why(exc)
             if reader.changes == changes:
                 whole = _whole(found, beyond)
                 return _Again(found, changes, before, whole, beyond, failures, keys)
@@ -1089,19 +1150,3 @@ def _alike(picture: Picture, node: Node, owner: str | None) -> list[Node]:
 
 def _line_of(node: Node) -> int:
     return node.entry.symbol.name_line if node.entry and node.entry.symbol else 0
-
-
-def _outcome[T](read: Callable[[], T]) -> T | Exception:
-    """What a read gives, or what went wrong, which is the map's to say."""
-    try:
-        return read()
-    except Exception as exc:
-        # Any other than a DashpotError is a fault of Dashpot's own, and must
-        # not end an app that only holds the map.
-        return exc
-
-
-def _why(failure: Exception) -> str:
-    if isinstance(failure, DashpotError):
-        return one_line(failure_text(failure))
-    return one_line(f"{type(failure).__name__}: {failure}")

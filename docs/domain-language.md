@@ -1176,6 +1176,19 @@ standing for every file below it. Opening a directory gives each thing in it a
 Box of its own.
 _Avoid_: node; module for a directory
 
+**Doubt**:
+What a person must know of one file before trusting what an Import Map shows of it:
+it was not read in full, an import of it is drawn on a supposition, or a file with an
+imported name was passed over. Each is said of every file it is about, and the map
+itself always says that there is one.
+_Avoid_: warning or error; nothing failed, and the import may well be right
+
+**Outline**:
+The Symbols that one file defines, in the order of the file, each class's own under
+it. It is how a person goes from a file of an Import Map to a Function Map.
+_Avoid_: table of contents; the functions of a file, for the whole, which has classes
+and values too
+
 ## Source queries
 
 **Query Source**:

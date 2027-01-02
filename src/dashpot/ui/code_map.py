@@ -1,0 +1,250 @@
+"""The Code Map whole: from every import into a file, into a function, and back.
+
+A widget that any screen can hold. It knows neither an editor, nor what sends it
+places, nor the command line, and reads nothing before it is shown.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from pathlib import Path
+from typing import ClassVar, override
+
+from textual.app import ComposeResult
+from textual.binding import BindingType
+from textual.containers import Vertical
+
+from ..codeflow.import_reader import ImportReader
+from ..codeflow.model import CodeMapError, Symbol
+from ..codeflow.reader import LinkReader
+from .file_functions import FileFunctionsView
+from .function_map import FunctionMapView
+from .import_map import ImportMapView
+from .key_actions import action_binding
+from .map_step import MapStep, why
+
+# The most steps kept to go back along.
+MAX_STEPS = 30
+
+
+class CodeMapView(Vertical):
+    """The steps a person went, of which the last is shown and the rest are kept.
+
+    ``start`` is the file or directory to select among the imports, or with a
+    ``line`` the place whose function is shown first. With ``opens_file`` it is a
+    file that was gone into already, out of the imports. ``open_reader`` gives the
+    reader for a file's language, and no language server starts before a function is
+    shown or gone into. Both readers are this widget's own from here on, and all its
+    steps share them.
+    """
+
+    DEFAULT_CSS = """
+    CodeMapView { height: 1fr; }
+    """
+
+    BINDINGS: ClassVar[list[BindingType]] = [
+        action_binding("map.show-file-imports", "show_file_imports", "Its imports"),
+        action_binding("map.show-all-imports", "show_all_imports", "All imports"),
+    ]
+
+    def __init__(
+        self,
+        root: Path,
+        imports: ImportReader,
+        open_reader: Callable[[Path], LinkReader],
+        start: Path | None = None,
+        line: int | None = None,
+        *,
+        opens_file: bool = False,
+    ) -> None:
+        super().__init__()
+        self.root = root
+        self._imports = imports
+        self._open_reader = open_reader
+        self._reader: LinkReader | None = None
+        first: MapStep
+        if start is not None and line is not None:
+            reader = self.reader_for(start)
+            first = FunctionMapView(reader, start, line, is_step=True)
+        else:
+            first = ImportMapView(imports, root, start)
+        self._steps: list[MapStep] = [first]
+        if start is not None and line is None and opens_file:
+            # The imports are not read before they are gone back to.
+            first.display = False
+            self._steps.append(FileFunctionsView(root, start))
+        # The step that was left last. A key can still be on its way through it, and
+        # would be lost with it, so it goes only when another is left.
+        self._left: MapStep | None = None
+        # A function's map that takes the place of the last step once it is read.
+        self._coming: FunctionMapView | None = None
+
+    @override
+    def compose(self) -> ComposeResult:
+        """The steps there are at first."""
+        yield from self._steps
+
+    @property
+    def step(self) -> MapStep:
+        """The step that is shown."""
+        return self._steps[-1]
+
+    def reader_for(self, path: Path) -> LinkReader:
+        """The one reader of what functions use."""
+        if self._reader is None:
+            self._reader = self._open_reader(path)
+        return self._reader
+
+    async def on_unmount(self) -> None:
+        """Stop what reads, off the event loop as a server can take a second."""
+        await asyncio.to_thread(self.close)
+
+    def close(self) -> None:
+        """Stop every program that was started to read."""
+        self._imports.close()
+        if self._reader is not None:
+            self._reader.close()
+
+    # --- Going from step to step --------------------------------------------
+
+    def go_to(self, path: Path, line: int) -> None:
+        """Show what is at a place, which was asked for from outside.
+
+        What is shown before stays until that is read, and is then gone back to.
+        """
+        if not self.children:
+            # It has been removed, or is not there yet.
+            return
+        if isinstance(self.step, FunctionMapView):
+            self.step.go_to(path, line)
+            return
+        name = f"{path.as_posix()}:{line}"
+        try:
+            reader = self.reader_for(path)
+        except CodeMapError as exc:
+            self.step.say(f"could not read {name}: {why(exc)}", is_failure=True)
+            return
+        self._await(
+            FunctionMapView(reader, path, line, is_step=True), name, reader.server_name
+        )
+
+    def on_map_step_went_into(self, message: MapStep.WentInto) -> None:
+        """Show what a file defines, or the map of a function."""
+        message.stop()
+        if message.step is not self.step:
+            # The key came twice before the first was done.
+            return
+        target = message.target
+        if isinstance(target, Symbol):
+            reader = self.reader_for(target.path)
+            self._await(
+                FunctionMapView(
+                    reader,
+                    target.path,
+                    target.name_line,
+                    symbol=target,
+                    is_step=True,
+                ),
+                target.name,
+                reader.server_name,
+            )
+        else:
+            self._enter(FileFunctionsView(self.root, target))
+
+    def _await(self, coming: FunctionMapView, name: str, server: str) -> None:
+        """Read a function's map out of sight, so that a failure moves nothing."""
+        self._drop_coming()
+        self._coming = coming
+        coming.display = False
+        self.mount(coming)
+        self.step.wait_for(f"asking {server} about {name}…")
+
+    def _drop_coming(self) -> None:
+        if self._coming is not None:
+            if self._reader is not None:
+                self._reader.give_up()
+            self._coming.remove()
+            self._coming = None
+            self.step.wait_for("")
+
+    def on_function_map_view_started(self, message: FunctionMapView.Started) -> None:
+        """Show a function's map once it is read, or say why it could not be."""
+        message.stop()
+        coming = self._coming
+        if coming is None or message.step is not coming:
+            return
+        if message.problem:
+            self._drop_coming()
+            self.step.say(message.problem, is_failure=True)
+        else:
+            self._coming = None
+            self.step.wait_for("")
+            self._enter(coming)
+
+    def on_map_step_gave_up(self, message: MapStep.GaveUp) -> None:
+        """Stay where one is, and read no more for elsewhere."""
+        message.stop()
+        if message.step is not self.step:
+            # It was read just before the key, which then goes back from it.
+            self.step.action_go_back()
+            return
+        self._drop_coming()
+        self.step.say("no longer reading it")
+
+    def _enter(self, step: MapStep) -> None:
+        """Show a step after the last one."""
+        self._drop_coming()
+        before = self.step
+        self._steps.append(step)
+        if not step.is_attached:
+            self.mount(step)
+        self._swap(before, step)
+        if len(self._steps) > MAX_STEPS:
+            self._steps.pop(0).remove()
+
+    def _swap(self, before: MapStep, after: MapStep) -> None:
+        after.display = True
+        if before.has_focus_within:
+            # At once, as ``focus`` would let a key come between that is for nobody.
+            self.screen.set_focus(after.keys)
+        before.display = False
+        after.make_sure_it_is_told()
+        self.refresh_bindings()
+
+    def on_map_step_left(self, message: MapStep.Left) -> None:
+        """Go back to the step before, as it was left."""
+        message.stop()
+        if message.step is not self.step:
+            # The key came again before the last was done, and is for what shows now.
+            self.step.action_go_back()
+            return
+        if len(self._steps) == 1:
+            self.step.say("nothing to go back to")
+            return
+        left = self._steps.pop()
+        self._swap(left, self.step)
+        if self._left is not None:
+            self._left.remove()
+        self._left = left
+        self.step.come_back()
+
+    # --- Keys ---------------------------------------------------------------
+
+    @override
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Offer the way to the imports where they are not shown."""
+        if action in ("show_file_imports", "show_all_imports"):
+            return not isinstance(self.step, ImportMapView)
+        return super().check_action(action, parameters)
+
+    def action_show_file_imports(self) -> None:
+        """Show the file of the selection among the imports."""
+        self._show_imports(self.step.selected_path)
+
+    def action_show_all_imports(self) -> None:
+        """Show every import, as at first."""
+        self._show_imports(None)
+
+    def _show_imports(self, start: Path | None) -> None:
+        self._enter(ImportMapView(self._imports, self.root, start, is_first=False))

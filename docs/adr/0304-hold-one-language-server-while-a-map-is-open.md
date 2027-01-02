@@ -1,6 +1,7 @@
 ---
-status: accepted
+status: amended
 date: 2027-01-02
+amended-by: 0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md
 ---
 
 # Hold one language server while a map is open, and a new one after any change
@@ -48,6 +49,11 @@ a line with no function or no ty on `PATH`, ends the command.
 
 ## Consequences
 
+- Amended by
+  [ADR 0306](0306-go-from-the-imports-to-a-function-and-back-in-one-widget.md)
+  ([#1019](https://github.com/ned2/dashpot/issues/1019)): where `FunctionMapView` is
+  one step of a larger widget, that widget owns the reader, and all its steps share
+  it.
 - A key can wait up to three seconds for a question that is being read ahead. The
   server is then stopped and a new one started, which takes longest in a large
   checkout.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # The files each file imports. All are relative to the checkout's root.
@@ -27,6 +27,8 @@ class Imports:
     # What a person has to know to read the rest rightly: what the tools that were
     # asked complained of, and what was guessed.
     notes: tuple[str, ...] = ()
+    # What is doubtful of one file, which ``notes`` says of all of them together.
+    doubts: Mapping[Path, tuple[str, ...]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)

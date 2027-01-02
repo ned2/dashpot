@@ -117,9 +117,15 @@ SHIPPED_KEYS = {
     "map.change-order": "o",
     "map.show-code": "c",
     "map.open-in-editor": "v",
+    "map.show-file-imports": "i",
+    "map.show-all-imports": "m",
+    "map.mark-all-levels": "a",
+    "map.only-marked": "f",
+    "map.show-tests": "t",
+    "map.list-imports": "c",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
-# a removal dialog's tick boxes and buttons or a Function Map's entries.
+# a removal dialog's tick boxes and buttons or what a map shows.
 FIXED_BINDINGS = {
     ("CleanupReportScreen", "enter"),
     ("CleanupReportScreen", "escape"),
@@ -127,6 +133,9 @@ FIXED_BINDINGS = {
     ("FinishedRemovalScreen", "escape"),
     *(("FunctionMapView", key) for key in ("down", "left", "right", "up")),
     *(("FunctionMapView", key) for key in ("escape", "pagedown", "pageup")),
+    *(("ImportMapView", key) for key in ("down", "left", "right", "up")),
+    *(("ImportMapView", key) for key in ("pagedown", "pageup")),
+    *(("FileFunctionsView", key) for key in ("down", "up")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),
     ("IssueScreen", "escape"),
@@ -436,7 +445,12 @@ def test_only_dashpots_own_ids_are_filled() -> None:
 
 def rebound() -> dict[str, str]:
     """A free key of its own for every action, none of them built in."""
-    letters = iter("ABCDEFGHIJKLMNOPQRSTUVWYZbhijkmtuvwz03456789")
+    letters = iter(
+        [
+            *"ABCDEFGHIJKLMNOPQRSTUVWYZbhjkuwz03456789",
+            *(f"f{number}" for number in (1, 2, 3, 4, 5, 6, 9, 10, 11, 12)),
+        ]
+    )
     return {
         name: "f7"
         if name == "app.previous-peer"

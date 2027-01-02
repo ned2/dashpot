@@ -76,7 +76,7 @@ class Entry:
     @property
     def tint(self) -> Tint | None:
         """How its name is coloured."""
-        return None if self.symbol is None else _tint(self.symbol)
+        return None if self.symbol is None else tint_of(self.symbol)
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,7 +170,8 @@ def _files_of(found: FunctionMap) -> set[Path]:
     return {one.path for one in symbols}
 
 
-def _tint(symbol: Symbol) -> Tint | None:
+def tint_of(symbol: Symbol) -> Tint | None:
+    """How the name of a Symbol is coloured."""
     if symbol.is_value:
         return "value"
     if symbol.kind == "class":
@@ -273,7 +274,7 @@ def _linked(link: Link, side: Side, paths: Paths) -> Entry:
 
 def _kind_said(symbol: Symbol) -> str:
     """The kind of a Symbol whose name is coloured for it, as ``<module>`` says its own."""
-    return symbol.kind if _tint(symbol) in ("class", "value") else ""
+    return symbol.kind if tint_of(symbol) in ("class", "value") else ""
 
 
 # --- What each side lists ----------------------------------------------------
@@ -482,7 +483,7 @@ def focus_text(found: FunctionMap, paths: Paths) -> tuple[str, str, Tint | None]
     focus = found.focus
     said = _kind_said(focus)
     place = f"{paths.at(focus.path)}:{focus.name_line}"
-    return shown(focus.name), place + (f" ({said})" if said else ""), _tint(focus)
+    return shown(focus.name), place + (f" ({said})" if said else ""), tint_of(focus)
 
 
 def notes_beside(found: FunctionMap, side: Side, listing: Listing = ALL) -> list[str]:

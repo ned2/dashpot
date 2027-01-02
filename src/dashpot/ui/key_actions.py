@@ -68,6 +68,12 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "map.change-order": "o",
         "map.show-code": "c",
         "map.open-in-editor": "v",
+        "map.show-file-imports": "i",
+        "map.show-all-imports": "m",
+        "map.mark-all-levels": "a",
+        "map.only-marked": "f",
+        "map.show-tests": "t",
+        "map.list-imports": "c",
     }
 )
 

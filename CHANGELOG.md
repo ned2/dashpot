@@ -911,6 +911,15 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   could not be read. It needs [ruff](https://docs.astral.sh/ruff/) 0.8 or newer,
   which you install yourself outside the Repository's Worktrees. It is
   experimental, and may change in any release.
+- Find your way into a checkout's code from the top: `dashpot map`, with a directory or
+  nothing, opens the map of all imports. `Enter` opens a directory, goes into a file to
+  what it defines, and from there into a function's map, and `Backspace` comes all the
+  way back. `dashpot map FILE` starts at what that file defines. `a` marks all that a
+  file leads to, `f` shows only that, and `c` lists the imports file by file. In a
+  function's map, `i` shows its file among the imports and `m` shows them all. The new
+  keys can be changed under `[keys]`. This is experimental too. A `[keys]` setting that
+  gives one of these keys to `app.quit` or to another key of the map now clashes, and
+  is refused as any clash is.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`

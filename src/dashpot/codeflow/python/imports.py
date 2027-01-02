@@ -13,6 +13,7 @@ import glob
 import json
 import sys
 import warnings
+from collections import defaultdict
 from collections.abc import Collection, Generator, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -93,6 +94,7 @@ def read_imports(
         frozenset(unread),
         frozenset(settled.unlisted),
         (*notes, _GUESSED),
+        settled.doubts(),
     )
 
 
@@ -366,6 +368,39 @@ class _Settled:
                 "drawn as imported, though Python finds them only if their project is "
                 f"installed, and not a library of the name: {_by(self.installed)}"
             )
+
+    def doubts(self) -> dict[Path, tuple[str, ...]]:
+        """The same for each file by itself, at either end of an import."""
+        found: dict[Path, list[str]] = defaultdict(list)
+        for one in sorted(self.passed_over):
+            found[one].append(
+                "it has a name that is imported, and is not drawn as that, as it may "
+                "be a library's or another file's"
+            )
+        kinds = (
+            (
+                self.unsettled,
+                "may import",
+                "the Python that runs Dashpot cannot read the file that would",
+            ),
+            (
+                self.supposed,
+                "is taken to import",
+                "Python finds it only if it is run from a directory above the file, or "
+                "the file adds to sys.path",
+            ),
+            (
+                self.installed,
+                "is taken to import",
+                "Python finds it only if its project is installed, and not a library "
+                "of the name",
+            ),
+        )
+        for links, does, why in kinds:
+            for one, to in sorted(links):
+                found[one].append(f"it {does} {to.as_posix()}: {why}")
+                found[to].append(f"{one.as_posix()} {does} it: {why}")
+        return {one: tuple(said) for one, said in found.items()}
 
     def of(self, path: Path, targets: Collection[Path]) -> frozenset[Path]:
         """What a file imports, of what ruff says it does."""

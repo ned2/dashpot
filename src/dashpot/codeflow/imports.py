@@ -30,6 +30,7 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
     unlisted: set[Path] = set()
     tests: set[Path] = set()
     notes: list[str] = []
+    doubts: dict[Path, tuple[str, ...]] = {}
     for language in LANGUAGES:
         listed = source_files(root, language, timeout)
         notes += (f"git said while listing the files: {one}" for one in listed.warnings)
@@ -45,6 +46,7 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             unread |= found.unread
             unlisted |= found.unlisted
             notes += found.notes
+            doubts |= found.doubts
         unread |= listed.unread
         tests |= language.tests(root, named)
     if not files:
@@ -54,7 +56,13 @@ def read_import_map(root: Path, *, timeout: float) -> ImportMap:
             f"no files in {root} that the Code Map reads; it reads {known}{said}"
         )
     return ImportMap(
-        Imports(files, frozenset(unread), frozenset(unlisted - unread), tuple(notes)),
+        Imports(
+            files,
+            frozenset(unread),
+            frozenset(unlisted - unread),
+            tuple(notes),
+            doubts,
+        ),
         frozenset(tests),
     )
 
