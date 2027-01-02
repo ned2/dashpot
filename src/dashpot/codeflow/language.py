@@ -9,10 +9,11 @@ about places in the text, and never the syntax tree they came from
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .import_map import Imports
 from .model import Symbol
 
 # A name's place: its 1-based line and 0-based character offset.
@@ -220,6 +221,18 @@ class ServerProgram:
     knows_filled_parameters: bool = True
 
 
+@dataclass(frozen=True, slots=True)
+class ImportReader:
+    """The program that reads a language's imports, and how a person installs it.
+
+    It runs nothing of the project's, whatever the project's settings say.
+    """
+
+    # The program, as found on ``PATH``, and its arguments.
+    command: tuple[str, ...]
+    install: str
+
+
 class Language(ABC):
     """One programming language the Code Map can read."""
 
@@ -227,6 +240,7 @@ class Language(ABC):
     suffixes: tuple[str, ...]
     # Those that can answer, best first.
     servers: tuple[ServerProgram, ...]
+    import_reader: ImportReader
     # Where a project keeps programs of its own, relative to its checkout's root.
     own_programs: Path
     # The names of directories that hold what others wrote, wherever they are.
@@ -243,6 +257,21 @@ class Language(ABC):
     @abstractmethod
     def tests(self, root: Path, files: Collection[Path]) -> frozenset[Path]:
         """Which files are tests, by their names or by the project's settings."""
+
+    @abstractmethod
+    def imports(
+        self,
+        root: Path,
+        files: Collection[Path],
+        *,
+        command: Sequence[str],
+        search_path: str,
+        timeout: float,
+    ) -> Imports:
+        """What each of some files of a checkout imports.
+
+        ``command`` starts the import reader, with ``search_path`` for its ``PATH``.
+        """
 
     def owner_of(
         self, program: Path, root: Path, checkouts: Collection[Path]

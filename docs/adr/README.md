@@ -209,5 +209,6 @@ of date.
 | 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | accepted | — |
 | 0301 | [Open a place in the person's editor, and let an editor move an open map](0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |
+| 0303 | [Have ruff resolve imports under Dashpot's own settings](0303-have-ruff-resolve-imports-under-dashpots-own-settings.md) | accepted | — |
 | 0304 | [Hold one language server while a map is open, and a new one after any change](0304-hold-one-language-server-while-a-map-is-open.md) | accepted | — |
 | 0305 | [Show the selected code under the map, as the file now is, and count all that is hidden](0305-show-the-code-under-the-map-as-the-file-now-is.md) | accepted | — |

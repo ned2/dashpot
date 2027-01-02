@@ -1,4 +1,4 @@
-"""``dashpot map``: what uses one function, class or value, and what it uses."""
+"""``dashpot map``: the links of one Symbol, or every import of a checkout."""
 
 from __future__ import annotations
 
@@ -32,8 +32,12 @@ NO_MAP_EXIT_CODE = 3
 
 def map_code(
     place: Annotated[
-        str, Parameter(help="FILE:LINE, for any line of a function, class or value")
-    ],
+        str | None,
+        Parameter(
+            help="FILE:LINE, for any line of a function, class or value; a directory, "
+            "or nothing, for every import of the checkout"
+        ),
+    ] = None,
     /,
     *,
     print_: Annotated[
@@ -49,7 +53,8 @@ def map_code(
         Parameter(
             name="--draw",
             show_default=False,
-            help="print the map as a picture, callers left and callees right",
+            help="print a picture: of the map, callers left and callees right, or of "
+            "every import",
         ),
     ] = False,
     json_output: JsonOutput = False,
@@ -74,16 +79,19 @@ def map_code(
         float,
         Parameter(
             validator=validators.Number(gt=0, lte=3600),
-            help="seconds allowed for each answer of the language server, and for git",
+            help="seconds allowed for each answer of the language server, and for "
+            "each run of ruff or git",
         ),
     ] = 30,
 ) -> int:
     """Show what in a checkout uses a function, class or value, and what it uses.
 
-    Without an option it opens a map to move over, from one to the next.
+    Without an option it opens a map to move over, from one to the next. Given a
+    directory or nothing, it draws how the files of the checkout import each other.
     Experimental: it may change in any release. It reads Python, with a ty of
-    yours. The project's own ty or basedpyright is used once you have said that
-    you trust the Repository; `dashpot trust` does so and takes it back.
+    yours, or for imports a ruff. The project's own ty or basedpyright is used once
+    you have said that you trust the Repository; `dashpot trust` does so and takes
+    it back.
     """
     ways = {
         "--print": print_,
@@ -92,21 +100,35 @@ def map_code(
         "--goto": goto_,
     }
     given = [name for name, is_given in ways.items() if is_given]
-    if not given and not (sys.stdin.isatty() and sys.stdout.isatty()):
-        raise CodeMapError(
-            "the map opens in a terminal; without one, add --print, --draw or --json"
-        )
     if len(given) > 1:
         raise CodeMapError(f"{' and '.join(given)} cannot be given together")
     if size is not None and not draw_:
         raise CodeMapError("--size is for --draw")
+    directory = named_directory(place)
+    if directory is not None:
+        if not draw_:
+            way = "use" if given else "add"
+            raise CodeMapError(f"imports can only be drawn so far; {way} --draw")
+        # Only a picture needs it (ADR 0190).
+        from .map_imports import draw_import_map
+
+        root = checkout_of(directory, timeout)
+        lines = draw_import_map(
+            root,
+            None if place is None else directory.relative_to(root),
+            checkouts=own_checkouts(root, timeout),
+            timeout=timeout,
+            size=size,
+        )
+        print_lines(lines)
+        return 0
+    if not given and not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise CodeMapError(
+            "the map opens in a terminal; without one, add --print, --draw or --json"
+        )
+    assert place is not None
     file, line = split_place(place)
-    root = enclosing_worktree(file.parent, checkout_git(file.parent, timeout))
-    if root is None:
-        raise CodeMapError(f"{file} is not in a Git checkout")
-    if not file.is_relative_to(root):
-        # Git's ``core.worktree`` can name a directory anywhere.
-        raise CodeMapError(f"git gives {root} as the checkout, and {file} is not in it")
+    root = checkout_of(file, timeout)
     path = file.relative_to(root)
     if goto_:
         return go_to(root, path, line)
@@ -167,6 +189,29 @@ def chosen_server(root: Path, language: Language, timeout: float) -> Choice:
             outcome.action = "trusted" if answer else "not-trusted"
         choice = server_for(root, language, timeout)
     return choice
+
+
+def named_directory(place: str | None) -> Path | None:
+    """The directory a place names, the working one for none; ``None`` for a file."""
+    directory = current_directory()
+    if place is not None:
+        directory /= place
+    try:
+        return directory.resolve() if directory.is_dir() else None
+    except OSError:
+        return None
+
+
+def checkout_of(path: Path, timeout: float) -> Path:
+    """The root of the checkout that holds a file or directory."""
+    start = path if path.is_dir() else path.parent
+    root = enclosing_worktree(start, Git(start, timeout))
+    if root is None:
+        raise CodeMapError(f"{path} is not in a Git checkout")
+    if not path.is_relative_to(root):
+        # Git's ``core.worktree`` can name a directory anywhere.
+        raise CodeMapError(f"git gives {root} as the checkout, and {path} is not in it")
+    return root
 
 
 def split_place(place: str) -> tuple[Path, int]:

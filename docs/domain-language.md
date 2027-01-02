@@ -1086,8 +1086,8 @@ _Avoid_: keymap; there is no second complete set of keys, only what differs
 
 **Code Map**:
 Dashpot's view of how the code of one checkout fits together, asked for with
-`dashpot map`. It reads the code and a language server's answers, changes
-nothing in the checkout, and needs no Project
+`dashpot map`. It reads the code and what a language server or an import reader
+says of it, changes nothing in the checkout, and needs no Project
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
 _Avoid_: call graph for the whole; calls are one part of it. The list of
 Dashpot's own modules is the module index, not a Code Map
@@ -1156,6 +1156,25 @@ on no other Repository's behalf, a submodule's included
 ([ADR 0297](adr/0297-trust-a-repository-before-running-its-own-programs.md)).
 _Avoid_: trusting a program, a Branch or a Worktree; a harness's own trust of a
 directory, which is its own setting
+
+**Import Map**:
+Every import between the files of one checkout, which files are tests, and which
+files could not be read, so a file is never said to import nothing when it was
+only not read. Its picture has layers: each box is above all it imports, except
+in a loop, whose boxes share a layer.
+_Avoid_: dependency graph; libraries are not in it
+
+**Import Root**:
+A directory of a checkout where the absolute imports of some file may start. The
+project does not say which these are, so Dashpot guesses them from where the
+files are.
+_Avoid_: source root; package root, which is a package's own directory
+
+**Box**:
+What an Import Map's picture has one place for: a file, or a closed directory
+standing for every file below it. Opening a directory gives each thing in it a
+Box of its own.
+_Avoid_: node; module for a directory
 
 ## Source queries
 

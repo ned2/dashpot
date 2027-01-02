@@ -1,4 +1,4 @@
-"""Which files a project's own pytest settings say are its tests.
+"""Which files a project's own pytest settings say are its tests, and where imports start.
 
 A project can keep its tests in a directory no name gives away, and its
 ``testpaths`` setting then says which. Settings that cannot be read say nothing:
@@ -8,6 +8,7 @@ the map is still right without them, and only lists such tests as other code.
 from __future__ import annotations
 
 import configparser
+import os
 import shlex
 import tomllib
 from collections import defaultdict
@@ -38,7 +39,8 @@ def configured_tests(root: Path, files: Collection[Path]) -> frozenset[Path]:
     A directory counts only where most of its files are named as tests. The
     setting may as well name a package that keeps its tests beside its code.
     """
-    patterns = [PurePosixPath(one).as_posix() for one in _test_paths(root)]
+    named = _paths(root, "testpaths")
+    patterns = [PurePosixPath(one).as_posix() for one in named]
     directories: dict[Path, list[Path]] = defaultdict(list)
     for path in files:
         for directory in path.parents:
@@ -52,14 +54,20 @@ def configured_tests(root: Path, files: Collection[Path]) -> frozenset[Path]:
     return frozenset(tests)
 
 
-def _test_paths(root: Path) -> list[str]:
+def configured_path(root: Path) -> tuple[Path, ...]:
+    """The directories of the checkout that ``pythonpath`` has imports start from."""
+    named = (Path(os.path.normpath(one)) for one in _paths(root, "pythonpath"))
+    return tuple(one for one in named if not one.is_absolute())
+
+
+def _paths(root: Path, setting: str) -> list[str]:
     for name, table in _TABLES:
         settings = _table(root / name, table)
         if settings is None:
             if name in _ONLY_PYTEST and (root / name).is_file():
                 return []
             continue
-        named = settings.get("testpaths", [])
+        named = settings.get(setting, [])
         try:
             listed = (
                 shlex.split(named, comments=True) if isinstance(named, str) else named

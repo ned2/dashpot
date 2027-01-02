@@ -1,0 +1,77 @@
+---
+status: accepted
+date: 2027-01-02
+---
+
+# Have ruff resolve imports under Dashpot's own settings
+
+The Import Map ([#1019](https://github.com/ned2/dashpot/issues/1019)) needs to
+know which file each import of a checkout leads to. `ruff analyze graph` answers
+that for a whole checkout in about a second. But it depends on two things that it
+cannot know or that the project decides:
+
+- It looks for absolute imports only in the checkout's root and `src`, unless its
+  settings name other Import Roots, and it takes a directory without an
+  `__init__.py` for no package.
+- It reads every `pyproject.toml` and `ruff.toml` it passes, and what those
+  extend. A project can leave files out that way, and a `required-version` in any
+  directory stops ruff altogether.
+
+It also looks in every Import Root for every file, while Python looks for a
+script's neighbours only when it runs that script. Given `examples/requests.py`,
+ruff takes each `import requests` of the checkout for that file.
+
+## Decision
+
+**ruff is given a settings file of Dashpot's own, and reads none of the
+project's.** It names the guessed Import Roots and the directories that are no
+package. It is written to a temporary directory outside the checkout, as a large
+checkout has too many of them for a command line.
+
+**Dashpot settles an import that may lead to the wrong file.** It reads the import
+statements of the file in question, and:
+
+- of several files with the imported name, takes the one Python would find first. A
+  package outside every Import Root of the file can be installed. Of several, the
+  nearest above the file is taken, as a checkout can hold several projects;
+- takes the name of a loose script, or of a directory without an `__init__.py`,
+  for a library's, unless it is in an Import Root of the file that imports it. Those
+  are its own directory or its package's, for a test that of a `conftest.py` above
+  it, what pytest's `pythonpath` names, and the checkout's root and `src`. A file
+  that mentions `sys.path` may have any, and a name of several parts may start in
+  any directory above the file, where its program may be run from;
+- takes a name of the standard library for the standard library, unless it is in
+  the file's own directory or package's, or where pytest has a test look first.
+
+The checkout's root and `src` count for every file, since a program is often run
+from there. Counting them only for the files directly in them would lose many real
+imports, where a library's name on a file there is rare.
+
+**What is passed over is named,** unless it has a name of the standard library,
+and the picture always says that Import Roots are guessed.
+
+**A file that ruff could not read is named, and never shown as importing
+nothing.** ruff gives such a file an empty answer or none, and tells of it only in
+a warning, so the warnings are read for the files they name. Any other warning is
+passed on as it is.
+
+## Considered and rejected
+
+- **The project's own ruff settings.** They are written for linting. Here, the
+  scripts that Dashpot's own settings exclude were missing from the prototype's
+  map.
+- **Leaving ruff's links as they are and saying that they are guessed.** A false
+  link is worse than a missing one that is named.
+- **Asking ruff once for each Import Root.** That is slow where there are many, and
+  the file with the import has to be read anyway to tell `import requests` from
+  `from examples import requests`.
+- **Resolving imports with Python alone.** It would repeat what ruff does, more
+  slowly, for every file instead of for the few in doubt.
+
+## Consequences
+
+- The warnings' wording is ruff's, and can change. A line that names no file of
+  the checkout is shown whole, so a file is not silently lost.
+- ruff 0.8 is the oldest release this was tried with.
+- An import that a project's own path settings resolve, other than pytest's
+  `pythonpath`, can be missing.

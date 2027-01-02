@@ -1,0 +1,414 @@
+"""Which Python files import which, as ``ruff analyze graph`` resolves them.
+
+ruff has to be told the import roots, the directories where absolute imports
+start, which are guessed from where the files are. It looks in all of them for
+every file alike, where Python looks in few, so an import that it may have
+followed to the wrong file is settled by the syntax of the one that has it.
+"""
+
+from __future__ import annotations
+
+import ast
+import glob
+import json
+import sys
+import warnings
+from collections.abc import Collection, Generator, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from pydantic import TypeAdapter, ValidationError
+
+from ...core.commands import nonzero_exit_fails, run_command
+from ..import_map import Imports
+from ..language import ServerProgram
+from ..model import CodeMapError
+from ..programs import find_server
+from .tests_setting import configured_path
+
+RUFF = ServerProgram("ruff", ("analyze", "graph", "--preview"), "uv tool install ruff")
+# How many bytes of file names one ruff is given. All the arguments of a command
+# have 1 MiB on macOS, its environment included.
+MAX_NAMED = 200_000
+_GUESSED = (
+    "where imports start is guessed from where the files are, so an import can be "
+    "missing or lead to the wrong file; only import statements were read"
+)
+_GRAPH: TypeAdapter[dict[str, list[str]]] = TypeAdapter(dict[str, list[str]])
+_TOP = Path()
+_SRC = Path("src")
+_STANDARD = sys.stdlib_module_names
+
+# The parts of a dotted name.
+type Dotted = tuple[str, ...]
+
+
+def read_imports(
+    root: Path,
+    files: Collection[Path],
+    tests: frozenset[Path],
+    *,
+    checkouts: Collection[Path],
+    timeout: float,
+) -> Imports:
+    """What each of some Python files of a checkout imports."""
+    command = find_server(RUFF, {root, *checkouts})
+    layout = _Layout.of(frozenset(files), tests, configured_path(root))
+    found: dict[Path, frozenset[Path]] = {}
+    complaints: list[str] = []
+    # Given settings of Dashpot's own, ruff reads none of the project's, which could
+    # leave files out or stop it. A large checkout has too many directories to name
+    # on a command line, and nothing is written in the checkout.
+    with _written(layout.settings(root)) as settings:
+        for named in _batches(sorted(f"./{one.as_posix()}" for one in files)):
+            asked = [*command, "--config", str(settings), "--", *named]
+            with nonzero_exit_fails(CodeMapError):
+                ended = run_command(asked, root, timeout)
+            said = [one.strip() for one in ended.stderr.splitlines() if one.strip()]
+            if ended.returncode != 0:
+                why = " ".join(said) or f"it ended with status {ended.returncode}"
+                raise CodeMapError(f"ruff could not read the imports: {why}")
+            found |= layout.graph(ended.stdout)
+            complaints += said
+    # ruff gives a file that it cannot parse no imports, and one that it cannot open
+    # either none or no entry, which depends on its release. It warns of both.
+    unread = {path for path in files if path not in found}
+    notes: list[str] = []
+    for line in complaints:
+        blamed = _blamed(line, root, layout.files)
+        if blamed is None:
+            notes.append(f"ruff said: {line}")
+        else:
+            unread.add(blamed)
+    settled = _Settled(root, layout)
+    imports = {path: settled.of(path, found.get(path, frozenset())) for path in files}
+    if settled.passed_over:
+        named = ", ".join(one.as_posix() for one in sorted(settled.passed_over))
+        notes.append(
+            "taken for a library, though a file elsewhere in the checkout has the "
+            f"name that is imported: {named}"
+        )
+    if settled.unsettled:
+        named = ", ".join(
+            f"{one.as_posix()} of {to.as_posix()}"
+            for one, to in sorted(settled.unsettled)
+        )
+        notes.append(
+            "may be imports, and are not drawn, as the Python that runs Dashpot "
+            f"cannot read the file that has them: {named}"
+        )
+    return Imports(
+        imports,
+        frozenset(unread),
+        frozenset(settled.unlisted),
+        (*notes, _GUESSED),
+    )
+
+
+def _batches(names: Sequence[str]) -> Iterator[Sequence[str]]:
+    """Names in lists that each fit on a command line."""
+    start = size = 0
+    for at, name in enumerate(names):
+        length = len(name.encode(errors="surrogateescape")) + 1
+        if at > start and size + length > MAX_NAMED:
+            yield names[start:at]
+            start, size = at, 0
+        size += length
+    yield names[start:]
+
+
+def _blamed(line: str, root: Path, files: Collection[Path]) -> Path | None:
+    """The file a warning is about: ``Failed to … for <path>: <why>``."""
+    _, _, rest = line.partition(f"{root}/")
+    parts = rest.split(": ")
+    for end in range(1, len(parts) + 1):
+        path = Path(": ".join(parts[:end]))
+        if path in files:
+            return path
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Layout:
+    """Where the Python files of a checkout are, and where imports may start."""
+
+    files: frozenset[Path]
+    tests: frozenset[Path]
+    # The directories with an ``__init__.py``, and those with files but none.
+    packages: frozenset[Path]
+    loose: frozenset[Path]
+    # Where the project's own settings have imports start.
+    configured: tuple[Path, ...]
+    # Each file by its name, and the import root of each directory of them. They are
+    # asked for with every import, of which a large checkout has hundreds of
+    # thousands.
+    named: Mapping[str, Path]
+    roots: Mapping[Path, Path]
+
+    @classmethod
+    def of(
+        cls,
+        files: frozenset[Path],
+        tests: frozenset[Path],
+        configured: tuple[Path, ...],
+    ) -> _Layout:
+        """Tell the packages from the directories that are none."""
+        holding = {path.parent for path in files}
+        packages = frozenset(path.parent for path in files if path.stem == "__init__")
+        roots = {one: _outside(one, packages) for one in holding}
+        named = {path.as_posix(): path for path in files}
+        loose = frozenset(holding - packages)
+        return cls(files, tests, packages, loose, configured, named, roots)
+
+    def root_of(self, path: Path) -> Path:
+        """The directory that holds a file's outermost package, or the file itself."""
+        return self.roots[path.parent]
+
+    def graph(self, answer: str) -> dict[Path, frozenset[Path]]:
+        """What ruff says that each file imports."""
+        try:
+            graph = _GRAPH.validate_json(answer)
+        except ValidationError as exc:
+            raise CodeMapError("ruff's answer could not be read") from exc
+        # One Path for each file, however often it is imported.
+        return {
+            self.named.get(name) or Path(name): frozenset(
+                self.named.get(one) or Path(one) for one in imported
+            )
+            for name, imported in graph.items()
+        }
+
+    def settings(self, root: Path) -> str:
+        """The settings that give ruff every import root there may be.
+
+        It looks only in the checkout's root and ``src`` by itself, and takes a
+        directory without an ``__init__.py`` for no package at all.
+        """
+        first = (_TOP, _SRC, *self.configured)
+        others = {self.root_of(path) for path in self.files}.difference(first)
+        roots = [*dict.fromkeys(first), *sorted(others)]
+        # ruff takes each of these for a pattern, and the root of the checkout
+        # with them if it has to add that itself.
+        src = _toml(glob.escape(str(root / one)) for one in roots)
+        loose = _toml(one.as_posix() for one in sorted(self.loose - {_TOP}))
+        return f"src = {src}\nnamespace-packages = {loose}\n"
+
+    def roots_for(self, path: Path) -> tuple[Path, ...]:
+        """Where a file's own place has Python look first for what it imports.
+
+        A script's own directory comes first. pytest adds the directory of each
+        ``conftest.py`` above a test, and those that its settings name.
+        """
+        roots = [self.root_of(path)]
+        if path in self.tests:
+            conftests = (one / "conftest.py" for one in path.parents)
+            roots += (self.root_of(one) for one in conftests if one in self.files)
+            roots += self.configured
+        return tuple(dict.fromkeys(roots))
+
+    def look_up(self, roots: Collection[Path], name: Dotted) -> Path | None:
+        """The file Python finds for a module, looking in import roots in order.
+
+        The first root with a package or file of the name's first part is the only
+        one that counts, even if it lacks the rest. A directory that is no package
+        comes after all of those, and after the standard library.
+        """
+        for root in roots:
+            found = self._module(root, name[:1])
+            for length in range(2, len(name) + 1):
+                if found is None or found.stem != "__init__":
+                    break
+                found = self._module(root, name[:length]) or found
+            if found is not None:
+                return found
+        if name[0] in _STANDARD:
+            return None
+        return next(filter(None, (self._module(root, name) for root in roots)), None)
+
+    def above(self, path: Path, name: Dotted) -> Path | None:
+        """The package's file by a name that is nearest above a file, if any is.
+
+        In a checkout of several projects, each can have a package of that name. A
+        loose script there is found only by the files beside it.
+        """
+        for root in (root for one in path.parents for root in (one, one / _SRC)):
+            found = None if root in self.packages else self.look_up([root], name)
+            if found is not None and (
+                found.parent in self.packages
+                or (len(name) > 1 and _dotted(found)[-len(name) :] == name)
+            ):
+                return found
+        return None
+
+    def _module(self, root: Path, name: Dotted) -> Path | None:
+        whole = "/".join(name if root == _TOP else (root.as_posix(), *name))
+        # Python prefers a package to a file of the same name.
+        return self.named.get(f"{whole}/__init__.py") or self.named.get(f"{whole}.py")
+
+
+@contextmanager
+def _written(settings: str) -> Generator[Path]:
+    """A file of settings for ruff, outside the checkout, until it is done with."""
+    try:
+        held = TemporaryDirectory(prefix="dashpot-map-", ignore_cleanup_errors=True)
+    except OSError as exc:
+        raise CodeMapError(f"cannot write ruff's settings: {exc}") from exc
+    with held:
+        path = Path(held.name, "ruff.toml")
+        try:
+            path.write_text(settings, encoding="utf-8")
+        except OSError as exc:
+            raise CodeMapError(f"cannot write ruff's settings: {exc}") from exc
+        yield path
+
+
+def _toml(names: Iterator[str]) -> str:
+    # ruff puts the environment's values in a path: ``$$`` is a plain ``$``. TOML's
+    # strings are JSON's, but for the last character.
+    plain = [one.replace("$", "$$") for one in names]
+    return json.dumps(plain, ensure_ascii=False).replace("\x7f", "\\u007f")
+
+
+def _outside(directory: Path, packages: Collection[Path]) -> Path:
+    """The first directory from one upwards that is no package."""
+    while directory in packages and directory != _TOP:
+        directory = directory.parent
+    return directory
+
+
+@dataclass(slots=True)
+class _Settled:
+    """Puts right what ruff followed to a file that Python would not have."""
+
+    root: Path
+    layout: _Layout
+    # Files that share the name of what was imported, and were not taken for it.
+    passed_over: set[Path] = field(default_factory=set)
+    # Files that may import another, and whose import statements Python cannot read.
+    unsettled: set[tuple[Path, Path]] = field(default_factory=set)
+    # Files that are imported, and that Git ignores or the Code Map does not read.
+    unlisted: set[Path] = field(default_factory=set)
+
+    def of(self, path: Path, targets: Collection[Path]) -> frozenset[Path]:
+        """What a file imports, of what ruff says it does."""
+        layout = self.layout
+        near = layout.roots_for(path) if targets else ()
+        # A program can be run from the last two, whichever files it has.
+        roots = tuple(dict.fromkeys((*near, *layout.configured, _TOP, _SRC)))
+        # Those that are packages themselves, as ``src`` is in some projects.
+        within = [one for one in roots if one in layout.packages]
+
+        def find(name: Dotted) -> Path | None:
+            if name[0] in _STANDARD:
+                return layout.look_up(near, name)
+            return layout.look_up(roots, name) or layout.above(path, name)
+
+        named: _Named | None = None
+        found: set[Path] = set()
+        for one in sorted(targets):
+            # A stub stands for the module beside it.
+            target = one.with_suffix(".py") if one.suffix == ".pyi" else one
+            if target not in layout.files:
+                self.unlisted.add(one)
+                continue
+            start = layout.root_of(target)
+            # A package can be installed, and is then found from anywhere.
+            is_package = target.parent != start
+            inner = [one for one in within if target.is_relative_to(one)]
+            names = [_dotted(target.relative_to(one)) for one in (start, *inner)]
+            leads = [find(name) if name else target for name in names]
+            sure = (target, None) if is_package and names[0][0] not in _STANDARD else ()
+            if leads[0] in (target, *sure) and all(to == target for to in leads[1:]):
+                found.add(target)
+                continue
+            named = named or _named(self.root, path)
+            if target in named.relative:
+                found.add(target)
+                continue
+            if not named.is_read:
+                self.unsettled |= {(path, to) for to in (*leads, target) if to}
+                continue
+            whole = _dotted(target)
+            # Within a package, only an import root has a name start.
+            meant = [
+                whole[at:]
+                for at in range(len(whole))
+                if whole[at:] in named.absolute
+                and (
+                    Path(*whole[:at]) in roots
+                    or Path(*whole[:at]) not in layout.packages
+                )
+            ]
+            if not meant:
+                # It is named in a way that only ruff can tell.
+                found.add(target)
+            for name in meant:
+                to = find(name)
+                if to is not None:
+                    found.add(to)
+                elif name[0] in _STANDARD:
+                    continue
+                elif named.changes_path:
+                    found.add(target)
+                else:
+                    self.passed_over.add(target)
+        return frozenset(found - {path})
+
+
+@dataclass(frozen=True, slots=True)
+class _Named:
+    """What the import statements of one file name."""
+
+    absolute: frozenset[Dotted] = frozenset()
+    # Relative ones, as the files they may lead to.
+    relative: frozenset[Path] = frozenset()
+    # Whether it says ``sys.path``, and so may add import roots of its own.
+    changes_path: bool = False
+    is_read: bool = True
+
+
+def _named(root: Path, path: Path) -> _Named:
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            text = (root / path).read_bytes()
+            tree = ast.parse(text)
+    except (OSError, SyntaxError, ValueError, RecursionError, MemoryError):
+        return _Named(is_read=False)
+    absolute: set[Dotted] = set()
+    relative: set[Path] = set()
+    for node in _statements(tree):
+        if isinstance(node, ast.Import):
+            absolute |= {tuple(one.name.split(".")) for one in node.names}
+        elif isinstance(node, ast.ImportFrom):
+            base = tuple(node.module.split(".")) if node.module else ()
+            names = {base, *((*base, one.name) for one in node.names)}
+            if node.level:
+                above = Path(*path.parts[: max(len(path.parts) - node.level, 0)])
+                modules = [above.joinpath(*one) for one in names]
+                relative.update(one / "__init__.py" for one in modules)
+                relative.update(one.parent / f"{one.name}.py" for one in modules)
+            else:
+                absolute |= names
+    return _Named(frozenset(absolute), frozenset(relative), b"sys.path" in text)
+
+
+def _statements(tree: ast.Module) -> Iterator[ast.AST]:
+    """Every statement of a file, without the expressions that most of it is."""
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        yield node
+        for name in ("body", "orelse", "finalbody", "handlers", "cases"):
+            held = getattr(node, name, None)
+            # The body of a ``lambda`` or a conditional expression is no list.
+            if isinstance(held, list):
+                pending += held
+
+
+def _dotted(path: Path) -> Dotted:
+    """A file as the parts of its module's name."""
+    parts = path.with_suffix("").parts
+    return parts[:-1] if parts[-1] == "__init__" else parts

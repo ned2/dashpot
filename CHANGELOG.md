@@ -905,6 +905,12 @@ Git Repository state, Pull Requests, and active coding-agent sessions.
   ty needs no trust. Where nothing else can answer, the command asks you at a terminal;
   `dashpot trust add`, `remove` and `list` give, take back and show your answers, which
   are kept outside the Repository.
+- See how the Python files of a checkout build on each other with
+  `dashpot map --draw`: every import in layers, each file or directory above
+  what it imports, with lines for a directory you name. It names any file that
+  could not be read. It needs [ruff](https://docs.astral.sh/ruff/) 0.8 or newer,
+  which you install yourself outside the Repository's Worktrees. It is
+  experimental, and may change in any release.
 
 This release establishes the first compatibility baseline. Documented commands,
 JSON key sets and semantics, Local Issue Markdown, and `.dashpot/config.json`
