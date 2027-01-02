@@ -329,15 +329,16 @@ after an edit.
 
 | ID | Built-in key | Where | What it does |
 | --- | --- | --- | --- |
-| `app.show-dashboard` | `1` | Both Peer Screens | Show Dashboard |
-| `app.show-issues-pull-requests` | `2` | Both Peer Screens | Show Issues & Pull Requests |
-| `app.previous-peer` | `Ctrl+Shift+Left` | Both Peer Screens | Move to the previous Peer Screen |
-| `app.next-peer` | `Ctrl+Shift+Right` | Both Peer Screens | Move to the next Peer Screen |
+| `app.show-dashboard` | `1` | Every Peer Screen | Show Dashboard |
+| `app.show-issues-pull-requests` | `2` | Every Peer Screen | Show Issues & Pull Requests |
+| `app.show-code-map` | `3` | Every Peer Screen | Show the [Code Map](#explore-the-code-in-the-dashboard) |
+| `app.previous-peer` | `Ctrl+Shift+Left` | Every Peer Screen | Move to the previous Peer Screen |
+| `app.next-peer` | `Ctrl+Shift+Right` | Every Peer Screen | Move to the next Peer Screen |
 | `app.quit` | `q` | Everywhere but in a dialog | Quit |
 | `app.legend` | `?` | Everywhere but in a dialog | Open the Legend, and close it again |
-| `app.refresh` | `r` | Everywhere but in a dialog | Refresh everything |
-| `app.runtime-events` | `e` | Both Peer Screens | Open the Runtime screen on its Events tab |
-| `app.runtime-stats` | `s` | Both Peer Screens | Open the Runtime screen on its Stats tab |
+| `app.refresh` | `r` | Everywhere but in a dialog, and on the Code Map, where `r` reads the map again | Refresh everything |
+| `app.runtime-events` | `e` | Every Peer Screen | Open the Runtime screen on its Events tab |
+| `app.runtime-stats` | `s` | Every Peer Screen | Open the Runtime screen on its Stats tab |
 | `dashboard.fetch` | `f` | Dashboard and the Cleanup preview | Fetch and prune the remotes |
 | `dashboard.cleanup` | `x` | Dashboard | Preview a Cleanup of the selected Branch or Worktree |
 | `dashboard.review-changes` | `d` | Sessions and Worktrees | Review the changes of the row's Worktree |
@@ -413,8 +414,9 @@ The dashboard checks the whole table when it opens. It refuses a key that:
   `Ctrl+M` from `Enter`;
 - is one of the fixed keys where the action is offered;
 - another action has in the same place. Two actions offered in different
-  places may share a key, and so may Refresh and Reload Files, as they do
-  built in, because only one of them is offered at a time;
+  places may share a key. So may Refresh and Reload Files, and Refresh and the
+  map's Read again, as they do built in, because only one of them is offered at
+  a time;
 - opens a Cleanup or the list of finished Worktrees and also does something
   inside it, so holding the key down can never confirm a removal.
 
@@ -1325,6 +1327,38 @@ on what supposition.
 The imports are read once, when the map of them is first shown, and again only when you
 press `r`. `--goto` [works from here too](#move-an-open-map-from-your-editor), and
 `Backspace` then comes back.
+
+## Explore the code in the dashboard
+
+Press `3` in the dashboard, or click `Code Map` in its status bar, for the same map of
+the imports. It is experimental, as `dashpot map` is. It shows the checkout that you
+started `dashpot` in, and names it at the top. With `--workspace` that is still the
+directory you started it in.
+
+It needs [ruff](#draw-the-imports-of-a-checkout) on `PATH`, but no language server. The
+imports are read when you first show the Code Map, so the dashboard starts as fast as
+without it. `1`, `2` and `3` go between the screens, and the map stays as you left it.
+
+The [keys of the map](#move-over-the-imports) work here as in the terminal:
+
+- `Enter` opens a directory, and goes into a file to a list of what it defines. The
+  dashboard does not map a function yet: `Enter` on one shows the `dashpot map`
+  command that does, to run in a terminal at the root of the checkout.
+- `r` reads the map again and refreshes nothing else of the dashboard. A refresh of
+  the dashboard, by itself or from another screen, never changes the map. To refresh
+  from here too, [give `map.read-again` another key](#change-the-dashboards-keys).
+- `/` finds a file or directory, and takes every character you type, `1` and `q`
+  among them, until `Enter` or `Escape`.
+- `v` opens what is selected [in your editor](#open-a-place-in-your-editor).
+  `--goto` cannot come back to this map: it moves only one that `dashpot map` opened
+  in a terminal.
+
+In a narrow terminal the last row leaves out the least used keys. They work all the
+same, and `?` lists every one.
+
+Where there is no map to show, such as outside a Git checkout, the screen says why,
+and `r` tries again. If the checkout is removed, the map stays as it was last read,
+and says that when you come back to it.
 
 ## Draw the imports of a checkout
 

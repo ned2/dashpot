@@ -204,6 +204,7 @@ class FileFunctionsView(MapStep):
 
     def action_read_again(self) -> None:
         """Read the file again."""
+        self.post_message(self.ReadAgain())
         self.say("")
         self._read()
 

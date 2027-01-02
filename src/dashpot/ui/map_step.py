@@ -43,6 +43,10 @@ class MapStep(Vertical):
         target: Path | Symbol
 
     @dataclass
+    class ReadAgain(Message):
+        """A person asked for what is shown to be read again, which this step does."""
+
+    @dataclass
     class Left(Message):
         """Backspace came where this step has nothing of its own to go back to."""
 
@@ -69,6 +73,14 @@ class MapStep(Vertical):
         would stay empty. This is to be asked for as a step comes into view.
         """
         self._is_told = False
+        self.tell_if_untold()
+
+    def tell_if_untold(self) -> None:
+        """Be told once this is laid out, unless it was told since it came into view.
+
+        For whoever holds the map and shows it again. What was told already is not
+        drawn again, which would scroll away from what a person was reading.
+        """
         self.call_after_refresh(self._tell_if_shown)
 
     @on(events.Show)

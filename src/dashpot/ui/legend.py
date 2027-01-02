@@ -68,6 +68,27 @@ WORKTREE_ACTIONS_SECTION = (
     "{dashboard.review-changes} · {worktrees.copy-path}"
 )
 ISSUE_COLUMNS_SECTION = "column headers"
+CODE_MAP_LABEL = "CODE MAP"
+CODE_MAP_SECTION = "boxes"
+# What a box of the Import Map is marked with. They are written here, as the
+# dashboard's start loads this and nothing of the Code Map (ADR 0298).
+CODE_MAP_GLYPHS = (
+    Glyph("[ ]", "the selected file or directory"),
+    Glyph("←", "imports the selected one"),
+    Glyph("→", "is imported by the selected one"),
+    Glyph("↔", "both imports the selected one and is imported by it"),
+    Glyph("◆", "nothing in the checkout imports it: a place to start reading"),
+    Glyph("?", "not everything that it imports could be read"),
+)
+CODE_MAP_NOTE = (
+    "experimental; each box is a file, or a closed directory with the number of its "
+    "files; imports point down and a dotted line is a loop, so a box rests on those "
+    "below it, and of two side by side neither imports the other; "
+    "{map.go-in} opens a directory or lists what a file defines, {map.go-back} goes "
+    "back, {map.search} finds a path, {map.list-imports} lists the imports of the "
+    "selection, where Tab selects one, and "
+    "{map.read-again} reads again what is shown, which no refresh does"
+)
 RELATED_ROWS_SECTION = "emphasis"
 RELATED_ROWS_NOTE = (
     "Sessions, Worktrees, and Branches emphasize direct relationships within "
@@ -176,6 +197,7 @@ LEGEND: tuple[LegendSection, ...] = (
         issue_cells.LEGEND_SORT,
         ISSUE_COLUMNS_NOTE,
     ),
+    LegendSection(CODE_MAP_LABEL, CODE_MAP_SECTION, CODE_MAP_GLYPHS, CODE_MAP_NOTE),
     LegendSection(RELATED_ROWS_LABEL, RELATED_ROWS_SECTION, (), RELATED_ROWS_NOTE),
     LegendSection(DIAGNOSTICS_LABEL, "severity", alerts.LEGEND),
 )

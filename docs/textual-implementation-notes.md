@@ -18,11 +18,13 @@ root stylesheet via `../dashpot.tcss`.
 
 ## Recommended shape
 
-Build one `App` with two installed long-lived Peer Screens. `DashboardScreen`
+Build one `App` with three installed long-lived Peer Screens. `DashboardScreen`
 is the default mode; `IssuesPullRequestsScreen` is its direct peer. Each owns
 its composition, panes and contextual bindings, while the app keeps the
-scheduler, store, shared status facts and mode navigation. Both screens are
+scheduler, store, shared status facts and mode navigation. These two are
 mounted before collection starts so inactive widgets receive accepted results.
+The third, `CodeMapScreen`, lists no such result: it is mounted when first shown, and
+imports the map's modules, which load parsers and wire models, only then.
 
 ```text
 DashpotApp
@@ -36,17 +38,27 @@ DashpotApp
 │   │   └── alert (layer: readout, dock: bottom)
 │   ├── diagnostics
 │   └── PeerFooter
-└── IssuesPullRequestsScreen
+├── IssuesPullRequestsScreen
+│   ├── PeerStatusBar
+│   ├── query-body (PeerBody)
+│   │   ├── query-list-row
+│   │   │   ├── pull-requests-pane (ListPane / ItemFilterBar)
+│   │   │   └── issues-pane
+│   │   │       ├── ItemFilterBar
+│   │   │       └── IssueTable (#issues)
+│   │   └── alert (layer: readout, dock: bottom)
+│   ├── diagnostics
+│   └── PeerFooter
+└── CodeMapScreen (mounted when first shown)
     ├── PeerStatusBar
-    ├── query-body (PeerBody)
-    │   ├── query-list-row
-    │   │   ├── pull-requests-pane (ListPane / ItemFilterBar)
-    │   │   └── issues-pane
-    │   │       ├── ItemFilterBar
-    │   │       └── IssueTable (#issues)
-    │   └── alert (layer: readout, dock: bottom)
+    ├── code-map-head
+    │   ├── code-map-checkout
+    │   └── alert
+    ├── code-map-body
+    │   ├── code-map-said (only where there is no map)
+    │   └── CodeMapView
     ├── diagnostics
-    └── PeerFooter
+    └── CodeMapFooter
 ```
 
 The list panes come from `DASHBOARD_PANE_SPECS` and `QUERY_PANE_SPECS` in

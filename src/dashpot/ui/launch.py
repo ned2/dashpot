@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ..core.event_log import EventLog
 from ..core.pydantic import build_deferred_models
@@ -24,6 +26,10 @@ from .attendance import Attendance, tmux_attachment
 from .key_actions import DEFAULT_KEYS
 from .key_settings import configure_keys
 
+if TYPE_CHECKING:
+    from .code_map_screen import CheckoutFinder
+    from .mapped_checkout import MappedCheckout
+
 
 def harness_check() -> bool | None:
     """Whether any harness is integrated; ``None`` when that could not be told."""
@@ -31,6 +37,18 @@ def harness_check() -> bool | None:
     from ..sessions.integrate import any_harness_integrated
 
     return any_harness_integrated()
+
+
+def checkout_finder(timeout: float) -> CheckoutFinder:
+    """What finds a checkout for the Code Map, with its imports and editor to come."""
+
+    def find(place: Path | None) -> MappedCheckout:
+        # Loaded by the pool thread that looks, once the Code Map is first shown.
+        from .mapped_checkout import find_checkout
+
+        return find_checkout(place, os.environ, timeout)
+
+    return find
 
 
 def run_dashboard(
@@ -84,6 +102,7 @@ def run_dashboard(
         effective_keys=(DEFAULT_KEYS if default_keys else configure_keys()),
         pane_shower=tmux_pane_switcher(os.environ, timeout),
         harness_check=harness_check,
+        find_checkout=checkout_finder(timeout),
     )
     try:
         dashboard.run()

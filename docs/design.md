@@ -400,7 +400,8 @@ free-form and may contain spaces.
 [Issue #262](https://github.com/ned2/dashpot/issues/262) accepted the first
 additional long-lived screen as one vertical design. [Issue #270](https://github.com/ned2/dashpot/issues/270)
 ships that design: navigation, state restoration, both peers' contents and the
-shared status summary are one coherent interface.
+shared status summary are one coherent interface. Everything below about the two peers
+holds as it did then; the third, [Code Map](#the-code-map-peer), has its own section.
 
 ### Screen topology and layout
 
@@ -412,13 +413,13 @@ temporary screens and dismiss to the peer that opened them. Peer switching
 does not add Back history.
 
 The persistent top row is Dashpot's own status bar, not Textual's default
-`Header`. It names both peers, marks the active one without relying on colour,
+`Header`. It names every peer, marks the active one without relying on colour,
 and makes each complete label clickable. `1` and `2` are the equivalent direct
-keyboard paths. `Ctrl+Shift+Left` and `Ctrl+Shift+Right` move through the peers
-in status-bar order and wrap at either end. Each choice is a distinct one-row
-background-filled block, separated by one cell like a tmux window list. The
-active block uses a contrasting fill and bold text, so current location does
-not depend on colour.
+keyboard paths, and `3` that of the Code Map. `Ctrl+Shift+Left` and
+`Ctrl+Shift+Right` move through the peers in status-bar order and wrap at either
+end. Each choice is a distinct one-row background-filled block, separated by one
+cell like a tmux window list. The active block uses a contrasting fill and bold
+text, so current location does not depend on colour.
 The wireframes surround the active label with `*` to represent bold rather
 than literal characters. `◆` marks fresh displayed totals and `◇` marks a
 retained stale total; the wireframes spell those marks as `<fresh>` and
@@ -606,10 +607,31 @@ across screens; relationship emphasis that is meaningful among Sessions,
 Worktrees and Branches remains within Dashboard. An ordinary peer switch never
 chases, filters or repositions the other screen.
 
+### The Code Map peer
+
+The third Peer Screen, on `3`, holds the widget that `dashpot map` shows, opened on the
+imports of the checkout that the dashboard was started in
+([ADR 0298](adr/0298-give-the-code-map-a-peer-screen-of-its-own.md)). It has the same
+status bar, Diagnostics and Footer, and the same keys for peers, Runtime, Legend and
+quit. It differs from the other two in this:
+
+- It is mounted, and its modules loaded, only when it is first shown. The dashboard's
+  start pays for none of it, except to check a person's Key Overrides.
+- The map shows no observation. The refresh loop updates the totals, alert and
+  Diagnostics around it and never the map, and `r` reads the map again instead of
+  refreshing.
+- One row names the checkout, and the alert shares that row, since the map's last rows
+  say what it leaves out.
+- Its Footer shows each key whole and leaves out the least used where there is no room
+  for all, but never `q` or `?`.
+- Its state is the widget's: the steps a person went, each with what was opened and
+  selected. It lasts until another checkout is mapped
+  ([`code_map_screen.py`](../src/dashpot/ui/code_map_screen.py)).
+
 ### Navigation summary
 
 The right side of the status bar renders exactly
-`Open PRs: {value} | Open Issues: {value}` on both peers. It reads independent
+`Open PRs: {value} | Open Issues: {value}` on every peer. It reads independent
 Project Totals, never the filtered Query Pages. Pane titles retain their open
 and closed inventories, and filter bars retain the accepted page's matching count:
 the three readouts intentionally report different facts. No repository-wide

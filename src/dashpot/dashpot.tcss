@@ -251,10 +251,42 @@ DetailRow.-list > .field-value {
     color: $text-muted;
 }
 
-#alert {
-    display: none;
+PeerBody > #alert {
     layer: readout;
     dock: bottom;
+}
+
+/* One row that names the mapped checkout, with the alert at its end while there is
+   one: on the last row it would cover what the map says that it lacks. */
+#code-map-head {
+    height: 1;
+    background: $surface;
+}
+
+#code-map-checkout {
+    width: 1fr;
+    height: 1;
+    padding: 0 1;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+#code-map-head > #alert {
+    width: auto;
+    max-width: 60%;
+}
+
+#code-map-body {
+    height: 1fr;
+}
+
+#code-map-said {
+    padding: 1;
+    color: $text-muted;
+}
+
+#alert {
+    display: none;
     width: 1fr;
     height: 1;
     padding: 0 1;
@@ -336,6 +368,17 @@ Footer > FooterKey {
 
 Footer > FooterKey.-command-palette {
     width: auto;
+}
+/* Each key whole: what there is no room for is left out. */
+CodeMapFooter > FooterKey,
+CodeMapFooter > FooterKey.-command-palette {
+    width: auto;
+    dock: none;
+    border: none;
+    padding: 0;
+}
+CodeMapFooter > FooterKey.-left-out {
+    display: none;
 }
 
 Screen.-compact #diagnostics {

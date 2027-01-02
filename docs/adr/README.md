@@ -66,7 +66,7 @@ of date.
 | 0048 | [Adopt Python 3.13 typing backports on the 3.12 baseline](0048-adopt-python-3-13-typing-backports-on-the-3-12-baseline.md) | superseded | [0105](0105-raise-the-python-floor-to-3-13.md) |
 | 0049 | [Interrupt observation commands at dashboard exit](0049-interrupt-observation-commands-at-dashboard-exit.md) | amended | [0224](0224-leave-a-command-that-may-be-renewing-a-gh-login-to-finish.md) |
 | 0050 | [Describe every pane column once for the tooltip and the Legend](0050-describe-every-pane-column-once-for-the-tooltip-and-the-legend.md) | accepted | — |
-| 0051 | [Adopt long-lived peer dashboard screens](0051-adopt-long-lived-peer-dashboard-screens.md) | amended | [0217](0217-override-dashboard-keys-one-action-at-a-time.md) |
+| 0051 | [Adopt long-lived peer dashboard screens](0051-adopt-long-lived-peer-dashboard-screens.md) | amended | [0217](0217-override-dashboard-keys-one-action-at-a-time.md), [0298](0298-give-the-code-map-a-peer-screen-of-its-own.md) |
 | 0052 | [Read machine-local settings as TOML](0052-read-machine-local-settings-as-toml.md) | amended | [0217](0217-override-dashboard-keys-one-action-at-a-time.md) |
 | 0053 | [Continue an Orphaned Agent Run when its session resumes](0053-continue-an-orphaned-agent-run-when-its-session-resumes.md) | amended | [0072](0072-keep-every-codex-host-process-non-exclusive.md), [0075](0075-end-an-orphaned-run-at-its-replacements-session-end.md), [0176](0176-tell-a-resumed-codex-session-that-its-agent-run-ended.md), [0187](0187-settle-a-background-claude-code-sessions-end-by-whether-it-starts-again.md) |
 | 0054 | [Finish a Worktree with its Branch by default](0054-finish-a-worktree-with-its-branch-by-default.md) | accepted | — |
@@ -206,6 +206,7 @@ of date.
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
 | 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
 | 0297 | [Trust a Repository before running its own programs](0297-trust-a-repository-before-running-its-own-programs.md) | accepted | — |
+| 0298 | [Give the Code Map a Peer Screen of its own](0298-give-the-code-map-a-peer-screen-of-its-own.md) | accepted | — |
 | 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | accepted | — |
 | 0301 | [Open a place in the person's editor, and let an editor move an open map](0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |

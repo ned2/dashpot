@@ -6,7 +6,6 @@ import asyncio
 import os
 import signal
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
 from pathlib import Path
 from typing import ClassVar, override
 
@@ -14,12 +13,9 @@ from rich.console import RenderableType
 from textual import events
 from textual.app import App, ComposeResult
 from textual.binding import BindingType
-from textual.message import Message
 from textual.widgets import Footer
 from textual.widgets._footer import FooterKey
-from textual.worker import get_current_worker
 
-from ..codeflow.canvas import shown
 from ..codeflow.channel import PlaceListener
 from ..codeflow.git import checkout_git, project_checkouts
 from ..codeflow.import_reader import ImportReader
@@ -30,7 +26,6 @@ from ..codeflow.model import CodeMapError
 from ..codeflow.outline import read_outline
 from ..codeflow.programs import Choice
 from ..codeflow.reader import LinkReader
-from ..core.errors import failure_text, one_line
 from ..core.pydantic import build_deferred_models
 from ..project.settings import SettingsError, default_settings_path, load_settings
 from ..repository.editor_launcher import (
@@ -41,14 +36,11 @@ from ..repository.editor_launcher import (
 from .code_map import CodeMapView
 from .key_actions import DEFAULT_KEYS, EffectiveKeys, action_binding
 from .map_step import MapStep
+from .open_places import OpenPlaces
 
 # What ends the command from outside: a request, an interrupt, and the terminal
 # going away. Each would otherwise end it before it has stopped the server.
 ENDINGS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
-
-
-# How long, in seconds, it is said why no editor opened, which can be a setting.
-_PROBLEM_TIME = 10
 
 # For an app that is given no way to open a place.
 _NO_EDITOR = refusing_opener("this map opens no editor")
@@ -87,13 +79,6 @@ class MapApp(App[None]):
         action_binding("app.quit", "quit", "Quit"),
     ]
 
-    @dataclass
-    class Opened(Message):
-        """That a place was asked to be opened, or why it could not be."""
-
-        place: tuple[Path, int]
-        problem: str | None
-
     def __init__(
         self,
         code_map: CodeMapView,
@@ -108,8 +93,7 @@ class MapApp(App[None]):
         self._problems = problems
         self._endings = endings
         self._open_place = open_place
-        # What an editor is being started for, as a key that is held repeats.
-        self._opening: set[tuple[Path, int]] = set()
+        self._places = OpenPlaces(self)
         self._listener = PlaceListener(code_map.root, code_map.go_to)
         self.effective_keys = effective_keys
         self.set_keymap(dict(effective_keys.overrides))
@@ -163,36 +147,7 @@ class MapApp(App[None]):
     def on_map_step_open_place(self, message: MapStep.OpenPlace) -> None:
         """Open a place in the person's editor, off the event loop."""
         message.stop()
-        root, path, line = message.root, message.path, message.line
-        place = path, line
-        if place in self._opening:
-            return
-        self._opening.add(place)
-
-        def work() -> None:
-            worker, problem = get_current_worker(), None
-            try:
-                self._open_place(root, path, line, lambda: not worker.is_cancelled)
-            # Whatever went wrong, the map itself goes on.
-            except Exception as exc:
-                problem = one_line(failure_text(exc))
-            self.post_message(self.Opened(place, problem))
-
-        self.run_worker(work, thread=True, exit_on_error=False)
-
-    def on_map_app_opened(self, message: Opened) -> None:
-        """Say why a place did not open."""
-        self._opening.discard(message.place)
-        if message.problem is not None:
-            path, line = message.place
-            said = f"{path.as_posix()}:{line} did not open: {message.problem}"
-            self.notify(
-                # A file's name, or what an editor printed, can hold an escape.
-                shown(said),
-                severity="error",
-                timeout=_PROBLEM_TIME,
-                markup=False,
-            )
+        self._places.open(self._open_place, message.root, message.path, message.line)
 
     def _end(self, by: signal.Signals) -> None:
         # As a shell gives the status of a command that a signal ended.

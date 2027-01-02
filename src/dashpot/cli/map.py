@@ -9,7 +9,7 @@ from typing import Annotated
 
 from cyclopts import Parameter, validators
 
-from ..codeflow.git import checkout_git
+from ..codeflow.git import checkout_git, checkout_of
 from ..codeflow.language import Language
 from ..codeflow.languages import language_of
 from ..codeflow.links import map_function
@@ -17,7 +17,6 @@ from ..codeflow.model import CodeMapError
 from ..codeflow.programs import Choice, server_for, trust_question
 from ..codeflow.trust import keep_answer
 from ..core.working_directory import current_directory
-from ..core.worktree_paths import enclosing_worktree
 from .map_lines import function_map_lines
 from .shared import JsonOutput, command_outcome, print_lines
 from .trust import ask_at_terminal
@@ -227,18 +226,6 @@ def named_directory(place: str | None) -> Path | None:
         return directory.resolve() if directory.is_dir() else None
     except OSError:
         return None
-
-
-def checkout_of(path: Path, timeout: float) -> Path:
-    """The root of the checkout that holds a file or directory."""
-    start = path if path.is_dir() else path.parent
-    root = enclosing_worktree(start, checkout_git(start, timeout))
-    if root is None:
-        raise CodeMapError(f"{path} is not in a Git checkout")
-    if not path.is_relative_to(root):
-        # Git's ``core.worktree`` can name a directory anywhere.
-        raise CodeMapError(f"git gives {root} as the checkout, and {path} is not in it")
-    return root
 
 
 def split_place(place: str) -> tuple[str, int | None]:

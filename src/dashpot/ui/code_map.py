@@ -35,8 +35,9 @@ class CodeMapView(Vertical):
     ``line`` the place whose function is shown first. With ``opens_file`` it is a
     file that was gone into already, out of the imports. ``open_reader`` gives the
     reader for a file's language, and no language server starts before a function is
-    shown or gone into. Both readers are this widget's own from here on, and all its
-    steps share them.
+    shown or gone into. Without it, going into a function is left to whatever holds
+    this widget. Both readers are this widget's own from here on, and all its steps
+    share them.
     """
 
     DEFAULT_CSS = """
@@ -52,7 +53,7 @@ class CodeMapView(Vertical):
         self,
         root: Path,
         imports: ImportReader,
-        open_reader: Callable[[Path], LinkReader],
+        open_reader: Callable[[Path], LinkReader] | None = None,
         start: Path | None = None,
         line: int | None = None,
         *,
@@ -93,6 +94,8 @@ class CodeMapView(Vertical):
     def reader_for(self, path: Path) -> LinkReader:
         """The one reader of what functions use."""
         if self._reader is None:
+            if self._open_reader is None:
+                raise CodeMapError("no function is mapped here")
             self._reader = self._open_reader(path)
         return self._reader
 
@@ -135,11 +138,15 @@ class CodeMapView(Vertical):
 
     def on_map_step_went_into(self, message: MapStep.WentInto) -> None:
         """Show what a file defines, or the map of a function."""
-        message.stop()
+        target = message.target
         if message.step is not self.step:
             # The key came twice before the first was done.
+            message.stop()
             return
-        target = message.target
+        if isinstance(target, Symbol) and self._open_reader is None:
+            # It goes on to whatever holds this.
+            return
+        message.stop()
         if isinstance(target, Symbol):
             reader = self.reader_for(target.path)
             self._await(

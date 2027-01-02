@@ -104,6 +104,19 @@ def without(*loaded: str) -> tuple[str, ...]:
 LIGHT_PATHS = (
     ("dashpot", ("pydantic", "dashpot.core")),
     ("dashpot.entry", ("pydantic", "dashpot.core")),
+    # The dashboard's start, which pays nothing for a Code Map not shown (ADR 0298).
+    (
+        "dashpot.ui.launch",
+        (
+            "tree_sitter",
+            "dashpot.codeflow",
+            "dashpot.repository.editor_launcher",
+            "dashpot.ui.code_map",
+            "dashpot.ui.import_map",
+            "dashpot.ui.map_app",
+            "dashpot.ui.mapped_checkout",
+        ),
+    ),
     # What Codex runs after every model request (ADR 0226).
     (
         "dashpot.sessions.turn_reports",

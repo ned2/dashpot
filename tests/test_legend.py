@@ -36,6 +36,7 @@ from dashpot.ui.key_actions import DEFAULT_KEYS
 from dashpot.ui.list_pane import ISSUE_PANE_LABEL
 from dashpot.ui.list_rows import DescribedColumn, ListColumn, column_help
 from dashpot.ui.panes import LIST_PANE_SPECS
+from dashpot.ui.status_bar import FRESH_TOTALS_GLYPH
 from helpers import required
 
 SOURCE_DIR = Path(dashpot.__file__).parent
@@ -105,6 +106,17 @@ def test_every_rendered_glyph_map_is_in_the_legend() -> None:
     assert glyphs.ACTIVITY_COLUMN_GLYPH.symbol in symbols
 
 
+def test_the_glyphs_of_a_box_are_those_that_its_picture_draws() -> None:
+    from dashpot.codeflow import import_picture
+
+    assert {glyph.symbol for glyph in legend.CODE_MAP_GLYPHS} == {
+        " ".join(import_picture._BRACKETS),
+        *import_picture._MARKS.values(),
+        import_picture._START,
+        import_picture._UNREAD,
+    }
+
+
 def test_a_symbol_carries_one_meaning() -> None:
     meanings: dict[str, set[str]] = {}
     for glyph in legend.legend_glyphs():
@@ -112,11 +124,13 @@ def test_a_symbol_carries_one_meaning() -> None:
 
     # Issue and Pull Request state blocks share colour encoding, and the
     # Branches INTEGRATED cell's ↑ (work above the Integration Branch) is
-    # the Issues header sort marker's ↑ read on a different surface; every
-    # other symbol means one thing wherever it is seen.
+    # the Issues header sort marker's ↑ read on a different surface. The ◆ of
+    # fresh totals is in the status bar alone, and the Import Map's ◆ in a
+    # box. Every other symbol means one thing wherever it is seen.
     shared = {
         issue_cells.ISSUE_STATE_GLYPHS["open"].symbol,
         branch_cells.UNINTEGRATED_GLYPH.symbol,
+        FRESH_TOTALS_GLYPH.symbol,
     }
     assert (
         branch_cells.UNINTEGRATED_GLYPH.symbol == issue_cells.SORT_GLYPHS[False].symbol
@@ -141,6 +155,7 @@ def test_legend_follows_the_screen_top_to_bottom() -> None:
         "BRANCHES",
         "PULL REQUESTS",
         "ISSUES",
+        legend.CODE_MAP_LABEL,
         legend.RELATED_ROWS_LABEL,
         legend.DIAGNOSTICS_LABEL,
     ]

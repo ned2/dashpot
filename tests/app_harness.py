@@ -78,6 +78,7 @@ from dashpot.repository.worktree_launcher import LauncherConfiguration
 from dashpot.sessions.session_panes import PaneShower
 from dashpot.ui.app import DashpotApp, IssuesPullRequestsScreen, current_screen
 from dashpot.ui.attendance import Attendance
+from dashpot.ui.code_map_screen import CheckoutFinder, find_nothing
 from dashpot.ui.detail_fields import detail_items_text
 from dashpot.ui.issue_view import IssueScreen, issue_metadata_items, selection_title
 from dashpot.ui.key_actions import DEFAULT_KEYS, EffectiveKeys
@@ -597,6 +598,7 @@ def dashboard_app(
     runtime_stats_seconds: float = 1.0,
     git_timeout: float = 10,
     effective_keys: EffectiveKeys = DEFAULT_KEYS,
+    find_checkout: CheckoutFinder = find_nothing,
 ) -> DashpotApp:
     """Build the shipped app over a collector, its queries served from a snapshot.
 
@@ -636,6 +638,7 @@ def dashboard_app(
         runtime_stats_seconds=runtime_stats_seconds,
         git_timeout=git_timeout,
         effective_keys=effective_keys,
+        find_checkout=find_checkout,
     )
     # These tests assert settled layout and state, not intermediate animation frames.
     # Keep real rendering and Pilot synchronization while avoiding optional motion.

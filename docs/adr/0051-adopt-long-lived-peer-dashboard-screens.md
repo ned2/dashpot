@@ -1,7 +1,7 @@
 ---
 status: amended
 date: 2026-09-20
-amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md
+amended-by: 0217-override-dashboard-keys-one-action-at-a-time.md, 0298-give-the-code-map-a-peer-screen-of-its-own.md
 ---
 
 # Adopt long-lived peer dashboard screens
@@ -142,3 +142,7 @@ representative wireframes live in
 - Amended 2026-12-29 by [ADR 0217](0217-override-dashboard-keys-one-action-at-a-time.md):
   a key that a person configures for a cycling action does not take a focused
   filter's keys. The built-in `Ctrl+Shift+Left` and `Ctrl+Shift+Right` still do.
+- Amended 2027-01-02 by [ADR 0298](0298-give-the-code-map-a-peer-screen-of-its-own.md):
+  there are three Peer Screens, the third being the Code Map on `3`. It is mounted
+  only when first shown, `r` there reads the map again and refreshes nothing else, and
+  its alert is beside the name of the checkout.

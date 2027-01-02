@@ -1,4 +1,4 @@
-"""Render navigation and exact Project Totals on both Peer Screens."""
+"""Render navigation and exact Project Totals on every Peer Screen."""
 
 from __future__ import annotations
 
@@ -16,12 +16,13 @@ from .glyphs import MUTED_COLORS, Glyph
 from .key_actions import effective_keys_of
 from .navigation_summary import NavigationSummary
 
-PeerName = Literal["dashboard", "issues-pull-requests"]
-PEER_ORDER: tuple[PeerName, ...] = ("dashboard", "issues-pull-requests")
+PeerName = Literal["dashboard", "issues-pull-requests", "code-map"]
+PEER_ORDER: tuple[PeerName, ...] = ("dashboard", "issues-pull-requests", "code-map")
 # Each choice names the key that shows it.
 PEER_LABELS: dict[PeerName, str] = {
     "dashboard": "{app.show-dashboard} Dashboard",
     "issues-pull-requests": ("{app.show-issues-pull-requests} Issues & Pull Requests"),
+    "code-map": "{app.show-code-map} Code Map",
 }
 
 FRESH_TOTALS_GLYPH = Glyph("◆", "every displayed open total is fresh", MUTED_COLORS)

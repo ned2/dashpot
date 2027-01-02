@@ -2403,7 +2403,7 @@ async def test_settings_that_are_wrong_are_told_of(
     path.write_text('[keys]\nmap.go-in = "q"\n')
     keys, problems = map_app._keys()
     assert keys.overrides == {}
-    assert "app.quit and map.go-in are both q in Import Map" in problems[0]
+    assert "app.quit and map.go-in are both q in Code Map, imports" in problems[0]
 
     app = MapApp(
         code_map(server.reader(), 10),
