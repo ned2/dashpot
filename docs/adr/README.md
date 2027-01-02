@@ -205,4 +205,5 @@ of date.
 | 0284 | [Date the last fetch by the newest record with content in any checkout](0284-date-the-last-fetch-by-the-newest-record-with-content-in-any-checkout.md) | accepted | — |
 | 0285 | [Write a comparison merge's objects to a temporary directory](0285-write-a-comparison-merges-objects-to-a-temporary-directory.md) | accepted | — |
 | 0286 | [Tell a Git failure from no Repository by the files Git searched](0286-tell-a-git-failure-from-no-repository-by-the-files-git-searched.md) | accepted | — |
+| 0300 | [Draw a Function Map as data, with names whole and doubts always shown](0300-draw-a-function-map-as-data-with-names-whole.md) | accepted | — |
 | 0302 | [Ask about every place that has a Symbol's name](0302-ask-about-every-place-that-has-a-symbols-name.md) | accepted | — |
