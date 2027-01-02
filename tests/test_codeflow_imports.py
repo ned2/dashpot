@@ -343,6 +343,45 @@ def test_no_package_is_chosen_of_several_that_projects_install(
     assert found.imports.notes[0].endswith(": s/a/app/models.py, s/b/src/app/models.py")
 
 
+def test_a_file_beside_an_installed_package_is_only_supposed(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "libs/one/pyproject.toml": "",
+            "libs/one/x.py": "",
+            "libs/one/one/__init__.py": "",
+            "libs/one/one/x.py": "",
+            "libs/two/tests/t.py": "import one.x\n",
+        }
+    )
+
+    found = read(root)
+
+    # Run from ``libs``, Python finds this one, and the package's if it is installed.
+    assert links(found) == {"libs/two/tests/t.py": ["libs/one/x.py"]}
+    (supposed, _) = found.imports.notes
+    assert supposed.endswith(": libs/one/x.py by libs/two/tests/t.py")
+
+
+def test_a_named_import_can_be_passed_over_by_one_file_alone(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "app/pyproject.toml": "",
+            "app/__init__.py": "",
+            "app/requests.py": "",
+            "app/core.py": "import requests\nfrom app.requests import x\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"app/core.py": ["app/requests.py"]}
+    assert len(found.imports.notes) == 1
+
+
 def test_many_doubtful_imports_are_counted(checkout: Checkout) -> None:
     root = checkout(
         {f"s/p{one}/lib/x.py": "" for one in range(25)}
@@ -401,6 +440,7 @@ def test_no_import_starts_in_a_package_with_a_project_file(checkout: Checkout) -
             "app/requests.py": "",
             "app/json.py": "",
             "app/core.py": "import json, requests\n",
+            "app/both.py": "import requests\nimport app.requests\n",
             "app/sub/__init__.py": "",
             "app/sub/far.py": "import requests\nfrom app import json\n",
         }
@@ -408,7 +448,10 @@ def test_no_import_starts_in_a_package_with_a_project_file(checkout: Checkout) -
 
     found = read(root)
 
-    assert links(found) == {"app/sub/far.py": ["app/json.py"]}
+    assert links(found) == {
+        "app/both.py": ["app/requests.py"],
+        "app/sub/far.py": ["app/json.py"],
+    }
     (passed_over, _) = found.imports.notes
     assert passed_over.endswith(": app/requests.py")
 

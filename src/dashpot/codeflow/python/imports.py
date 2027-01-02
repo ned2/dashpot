@@ -387,6 +387,7 @@ class _Settled:
         text: bytes | None = None
         named: _Named | None = None
         found: set[Path] = set()
+        passed_over: set[Path] = set()
         for one in sorted(targets):
             # A stub stands for the module beside it.
             target = one.with_suffix(".py") if one.suffix == ".pyi" else one
@@ -428,7 +429,7 @@ class _Settled:
                 found.add(target)
             elif not meant:
                 # Only ruff can tell why it would be imported.
-                self.passed_over.add(target)
+                passed_over.add(target)
             for name in meant:
                 if to := find(name):
                     found.add(to)
@@ -436,7 +437,9 @@ class _Settled:
                     continue
                 elif to := above(name):
                     found.add(to)
-                    if to != path and self.layout.root_of(to) not in installs(name):
+                    # The project nearest above can have installed the same file.
+                    same = (layout.look_up([one], name) for one in installs(name))
+                    if to != path and to not in same:
                         self.supposed.add((path, to))
                 elif is_beside:
                     # The absolute name can be a library's.
@@ -453,7 +456,9 @@ class _Settled:
                 else:
                     # Nothing tells which of several is installed.
                     several = (layout.look_up([one], name) for one in installs(name))
-                    self.passed_over |= {target, *(to for to in several if to)}
+                    passed_over |= {target, *(to for to in several if to)}
+        # A file can be imported by another of its names.
+        self.passed_over |= passed_over - found
         return frozenset(found - {path})
 
     def _starts(self, directory: Path) -> tuple[Path, ...]:
