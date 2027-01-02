@@ -49,7 +49,8 @@ so a call in one is the surrounding code's, not the function's.
 was checked and what was not. Until every kind of use is looked for, finding no
 caller is worded as what the server found, never as the function being unused. A
 call that cannot be followed, one that stays inside the function, one that leads
-to a file that is not read, and a file that cannot be read are all told of.
+to a file that is not read, a file that cannot be read, and a list of files that
+Git warns of are all told of.
 
 **The server is the person's to install, and never a checkout's own.** Dashpot
 says what is missing and how to install it. A project's `.venv` often holds a ty

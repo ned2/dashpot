@@ -369,6 +369,8 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
         (["src/app.py", "--print"], "src/app.py names no line; give it as FILE:LINE"),
         (["src/app.py:8", "--print", "--timeout", "inf"], "Must be <= 3600"),
         (["src/gone.py:1", "--print"], "no such file: src/gone.py"),
+        (["src/app.py/x.py:1", "--print"], "no such file: src/app.py/x.py"),
+        ([f"{'x' * 300}.py:1", "--print"], "File name too long"),
         (["pyproject.toml:1", "--print"], "cannot read pyproject.toml yet; it reads"),
         ([f"src/app.py:{'9' * 5000}", "--print"], "no file has a line of 5000 digits"),
     ],
@@ -416,3 +418,69 @@ def test_an_inherited_variable_does_not_choose_another_repository(
 
     assert "called by" in plain
     assert capsys.readouterr().out == plain
+
+
+def test_zeros_before_a_line_number_do_not_make_it_too_long(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["map", f"{checkout}/src/lib.py:{'0' * 30}6", "--print"]) == 0
+
+    assert capsys.readouterr().out.startswith("helper  src/lib.py:6")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads any file")
+@pytest.mark.parametrize("closed", ["tests", "tests/test_app.py"])
+def test_a_tracked_file_that_cannot_be_opened_is_named(
+    checkout: Path, closed: str
+) -> None:
+    subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
+    (checkout / "src/gone.py").write_text("")
+    subprocess.run(["git", "-C", str(checkout), "add", "."], check=True)
+    (checkout / "src/gone.py").unlink()
+    kept = (checkout / closed).stat().st_mode
+    (checkout / closed).chmod(0)
+    try:
+        found = mapped(checkout, "src/lib.py", 6)
+    finally:
+        (checkout / closed).chmod(kept)
+
+    # A file that was deleted is not missing from the answer.
+    assert found.unread == (Path("tests/test_app.py"),)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root lists any directory")
+def test_a_directory_git_cannot_look_in_is_told_of(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / "tests").chmod(0)
+    try:
+        assert main(["map", f"{checkout}/src/lib.py:6", "--print"]) == 0
+    finally:
+        (checkout / "tests").chmod(0o755)
+
+    shown = capsys.readouterr().out
+    assert "git may not have listed every file: " in shown
+    assert "tests/" in shown
+
+
+def test_gits_own_reason_is_given_where_it_cannot_list_the_files(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (checkout / ".git/index").write_text("no index")
+
+    assert main(["map", f"{checkout}/src/lib.py:6", "--print"]) == 2
+
+    assert "index file smaller than expected" in capsys.readouterr().err
+
+
+def test_a_checkout_git_places_elsewhere_is_refused(
+    checkout: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    other = checkout.parent / "other"
+    other.mkdir()
+    git = ["git", "-C", str(checkout), "config", "core.worktree", str(other)]
+    subprocess.run(git, check=True)
+
+    assert main(["map", f"{checkout}/src/lib.py:6", "--print"]) == 2
+
+    assert f"git gives {other} as the checkout" in capsys.readouterr().err

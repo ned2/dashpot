@@ -66,5 +66,8 @@ class FunctionMap:
     within: int = 0
     # How many calls it makes whose target the server could not say.
     unresolved: int = 0
-    # Files that name the Focus, or that it calls into, and that could not be read.
+    # Files that could not be opened, and any that names the Focus, or that it
+    # calls into, and could not be parsed.
     unread: tuple[Path, ...] = ()
+    # What Git said beside its list of files, which may then lack some.
+    listing_warning: str = ""

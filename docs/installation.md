@@ -901,14 +901,16 @@ or an annotation counts for the code around the function, which is shown as
 `<module>` at the top level of a file.
 
 Untracked files that Git ignores are left out, as are `.pyi` stubs and files that
-are not UTF-8. Tests are always included, even where the project's own ty
-settings exclude them.
+are not UTF-8. A file that cannot be opened is named, and where Git cannot look in
+a directory, what it says is shown. Tests are always included, even where the
+project's own ty settings exclude them.
 
 Dashpot never runs a ty that is inside one of the Repository's Worktrees, such as
 one in an activated `.venv`, since the project decides what that program does
 ([ADR 0270](adr/0270-show-how-a-checkouts-code-fits-together-beside-its-declared-work.md)).
 If that is the only one on `PATH`, it says so. ty is stopped when the command
-ends. Each of its answers has 30 seconds, which `--timeout` changes.
+ends. Each of its answers, and each Git command, has 30 seconds, which
+`--timeout` changes.
 
 ## Open Worktrees and copy paths
 

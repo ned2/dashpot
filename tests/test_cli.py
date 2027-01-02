@@ -808,6 +808,7 @@ GONE = (
         ["work", "show"],
         ["events"],
         ["events", "remove", "--before", "2026-09-01"],
+        ["map", "app.py:1", "--print"],
         ["issue", "show", "1"],
         ["issue", "list"],
         ["pr", "list"],

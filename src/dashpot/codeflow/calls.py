@@ -7,13 +7,16 @@ call.
 
 from __future__ import annotations
 
+import os
+import stat
 from collections import defaultdict
 from collections.abc import Collection, Iterable, Mapping
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
-from ..core.commands import recording_command
-from ..core.git import Git
+from ..core.commands import nonzero_exit_fails, recording_command
+from ..core.git import Git, GitError, last_stderr_line
 from .language import Language, Place, Source
 from .languages import language_of
 from .lsp import LanguageServer, from_server, path_of, to_server
@@ -37,7 +40,8 @@ def map_function(
     """
     language = language_of(path)
     # Git may ignore the file, which is asked for by name all the same.
-    files = source_files(root, language, timeout) | {path}
+    listed = source_files(root, language, timeout)
+    files = listed.files | {path}
     focus = language.read(root, path).enclosing(line)
     if focus.kind == "module":
         raise CodeMapError(f"no function or class at {path.as_posix()}:{line}")
@@ -52,22 +56,55 @@ def map_function(
             settings=language.settings({one.parent for one in files}),
         ) as server,
     ):
-        return _CallFinder(root, language, files, server).around(focus)
+        found = _CallFinder(root, language, files, server).around(focus)
+    return replace(
+        found,
+        unread=tuple(sorted({*found.unread, *listed.unread})),
+        listing_warning=listed.warning,
+    )
 
 
-def source_files(root: Path, language: Language, timeout: float) -> frozenset[Path]:
+@dataclass(frozen=True, slots=True)
+class SourceFiles:
+    """The files of one language in one checkout, and what is known to be missing."""
+
+    files: frozenset[Path]
+    # Listed, but not to be opened.
+    unread: frozenset[Path]
+    # What Git said beside its list, as where it could not look in a directory.
+    warning: str
+
+
+def source_files(root: Path, language: Language, timeout: float) -> SourceFiles:
     """Every file of a language that Git tracks or would, in one checkout."""
     patterns = [f"*{suffix}" for suffix in language.suffixes]
-    listed = Git(root, timeout).run(
-        "ls-files", "-z", "-co", "--exclude-standard", "--", *patterns
-    )
+    # Not ``text``, which would strip a space that starts the first path.
+    args = ("ls-files", "-z", "-co", "--exclude-standard", "--", *patterns)
+    with nonzero_exit_fails(GitError):
+        listed = Git(root, timeout).run(*args)
     if listed.returncode != 0:
-        raise CodeMapError(f"git could not list the files of {root}")
-    return frozenset(
-        Path(name)
-        for name in listed.stdout.split("\0")
-        if name and (root / name).is_file()
+        raise GitError(args, root, returncode=listed.returncode, stderr=listed.stderr)
+    files: set[Path] = set()
+    unread: set[Path] = set()
+    for name in filter(None, listed.stdout.split("\0")):
+        readable = _is_readable(root / name)
+        if readable is not None:
+            (files if readable else unread).add(Path(name))
+    return SourceFiles(
+        frozenset(files), frozenset(unread), last_stderr_line(listed.stderr)
     )
+
+
+def _is_readable(path: Path) -> bool | None:
+    """Whether a listed file can be opened; ``None`` where there is no file."""
+    try:
+        mode = path.stat().st_mode
+    except (FileNotFoundError, NotADirectoryError):
+        # Git lists a tracked file that has been deleted.
+        return None
+    except OSError:
+        return False
+    return os.access(path, os.R_OK) if stat.S_ISREG(mode) else None
 
 
 class _CallFinder:

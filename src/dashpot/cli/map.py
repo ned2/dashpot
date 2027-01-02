@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import stat
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated
@@ -10,8 +11,10 @@ from cyclopts import Parameter, validators
 
 from ..codeflow.calls import map_function
 from ..codeflow.model import CodeMapError, FunctionMap
+from ..core.errors import failure_text
 from ..core.git import Git
 from ..core.text import counted
+from ..core.working_directory import current_directory
 from ..core.worktree_paths import enclosing_worktree, repository_worktrees
 from .shared import print_lines
 
@@ -53,6 +56,9 @@ def map_code(
     root = enclosing_worktree(file.parent, Git(file.parent, timeout))
     if root is None:
         raise CodeMapError(f"{file} is not in a Git checkout")
+    if not file.is_relative_to(root):
+        # Git's ``core.worktree`` can name a directory anywhere.
+        raise CodeMapError(f"git gives {root} as the checkout, and {file} is not in it")
     found = map_function(
         root,
         file.relative_to(root),
@@ -81,10 +87,20 @@ def split_place(place: str) -> tuple[Path, int]:
     name, _, number = place.rpartition(":")
     if not (name and number.isascii() and number.isdecimal()):
         raise CodeMapError(f"{place} names no line; give it as FILE:LINE")
+    number = number.lstrip("0") or "0"
     if len(number) > MAX_LINE_DIGITS:
         raise CodeMapError(f"no file has a line of {len(number)} digits")
-    file = Path(name).resolve()
-    if not file.is_file():
+    file = Path(name)
+    if not file.is_absolute():
+        file = current_directory() / file
+    try:
+        file = file.resolve()
+        found = stat.S_ISREG(file.stat().st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        found = False
+    except OSError as exc:
+        raise CodeMapError(f"cannot read {name}: {failure_text(exc)}") from exc
+    if not found:
         raise CodeMapError(f"no such file: {name}")
     return file, int(number)
 
@@ -114,7 +130,13 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
     )
     for call in found.callees:
         yield f"  {call.callee.name}  {call.callee.place}"
-    if found.within or found.outside or found.unresolved or found.unread:
+    if (
+        found.within
+        or found.outside
+        or found.unresolved
+        or found.unread
+        or found.listing_warning
+    ):
         yield ""
     if found.within:
         yield f"{counted(found.within, 'call')} of its own code, not listed"
@@ -127,6 +149,8 @@ def function_map_lines(found: FunctionMap) -> Iterator[str]:
         yield f"{counted(found.unresolved, 'call')} that could not be followed"
     for path in found.unread:
         yield f"could not be read: {path.as_posix()}"
+    if found.listing_warning:
+        yield f"git may not have listed every file: {found.listing_warning}"
     yield ""
     yield f"Only calls were checked, and only those that {found.server} can tell."
     if focus.kind == "property":
