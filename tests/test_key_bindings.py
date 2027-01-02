@@ -109,14 +109,17 @@ SHIPPED_KEYS = {
     "runtime.previous-row": "up",
     "runtime.next-row": "down",
     "runtime.show-events": "enter",
+    "map.go-in": "enter",
+    "map.go-back": "backspace",
 }
 # The keys that stay as they are: the way out of a dialog, and moving between
-# a removal dialog's tick boxes and buttons.
+# a removal dialog's tick boxes and buttons or a Function Map's entries.
 FIXED_BINDINGS = {
     ("CleanupReportScreen", "enter"),
     ("CleanupReportScreen", "escape"),
     ("CleanupScreen", "escape"),
     ("FinishedRemovalScreen", "escape"),
+    *(("FunctionMapView", key) for key in ("down", "left", "right", "up")),
     ("FinishedWorktreesScreen", "escape"),
     ("IssueColumnEditor", "escape"),
     ("IssueScreen", "escape"),

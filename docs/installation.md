@@ -363,6 +363,8 @@ after an edit.
 | `runtime.previous-row` | `Up` | Runtime Stats | Move to the previous row |
 | `runtime.next-row` | `Down` | Runtime Stats | Move to the next row |
 | `runtime.show-events` | `Enter` | Runtime Stats | Show the events behind a figure |
+| `map.go-in` | `Enter` | [The map of a function](#move-over-the-map) | Go into the selected entry |
+| `map.go-back` | `Backspace` | The map of a function | Go back to the one before |
 
 Write a key as the character it types, such as `x`, `X`, `?` or `/`, or by its
 name: `Enter`, `Space`, `Up`, `Home`, `PageUp`, `Delete` or `F5`, for example.
@@ -871,7 +873,8 @@ uv tool install ty
 
 Name a file and any line of the function, class or value. A field that only
 methods set, as `self.size = 1` does, cannot be asked for, since its line is the
-method's:
+method's. Alone, that opens a [map to move over](#move-over-the-map) in the
+terminal. `--print` prints the same as text:
 
 ```sh
 dashpot map src/app.py:42 --print
@@ -998,6 +1001,47 @@ be wider than the terminal. `dashpot map src/shop/app.py:42 --draw | less -S` sh
 one without wrapping it. What could not be followed or read, and what was not looked
 for, is always said, even where that makes the picture taller than the terminal.
 Colour is used only in a terminal, and not when `NO_COLOR` is set.
+
+### Move over the map
+
+Without an option, `dashpot map` opens the picture that `--draw` prints, to move
+over from one function to the next:
+
+```sh
+dashpot map src/shop/app.py:42
+```
+
+The selected name is in brackets, as in `[read_rows]`, and the line under the
+picture says what it is and where.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Select the next entry that way. On an entry at the outer edge, the arrow outwards opens what is past it, beside the map as it is |
+| `Enter` | Go into the selected entry: it becomes the Focus. On the Focus, read the map again |
+| `Backspace` | Go back to the map before, with the same entry selected. While an entry is being read, stop waiting for it instead |
+| `q` | Quit |
+
+`Enter`, `Backspace` and `q` can be [changed](#change-the-dashboards-keys). Groups do not open
+here yet: `--print` lists what is in one.
+
+`›` or `‹` beside an entry says that it leads further. Up to 40 entries of a map
+are looked at before you ask, and one that was not says `not read past yet` when
+it is selected, rather than that it leads nowhere. `↺` marks an entry that is
+already on the way to where it stands, which the arrows do not open again.
+
+A picture larger than the terminal scrolls with the selection.
+
+One ty answers for as long as the map is open, and is stopped when it closes, also
+where the terminal is closed or the command is told to stop. Where ty stops or does
+not answer in time, the map says so and stays as it was; the next key that needs an
+answer starts ty again.
+
+Files may change while the map is open. Anything read after a change is read from
+the files as they then are, with a new ty. A map already on the screen stays as it
+was until you ask, and no more of it opens: once a change has been noticed, the
+last line says `files changed since this was read`, and `Enter` on the Focus reads
+it again. A change is noticed when something is read, or when the file of the
+selected entry is the one that changed.
 
 ### What is read
 

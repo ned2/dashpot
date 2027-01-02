@@ -60,6 +60,8 @@ BUILT_IN_KEYS: Mapping[str, str] = MappingProxyType(
         "runtime.previous-row": "up",
         "runtime.next-row": "down",
         "runtime.show-events": "enter",
+        "map.go-in": "enter",
+        "map.go-back": "backspace",
     }
 )
 

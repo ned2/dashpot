@@ -1195,7 +1195,7 @@ def test_the_command_never_runs_a_server_of_the_repositorys_own(
 @pytest.mark.parametrize(
     ("arguments", "said"),
     [
-        (["src/app.py:8"], "can only be printed so far; add --print"),
+        (["src/app.py:8"], "the map opens in a terminal; without one, add --print"),
         (["src/app.py", "--print"], "src/app.py names no line; give it as FILE:LINE"),
         (["src/app.py:8", "--print", "--timeout", "inf"], "Must be <= 3600"),
         (["src/gone.py:1", "--print"], "no such file: src/gone.py"),

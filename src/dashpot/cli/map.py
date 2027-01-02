@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import stat
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -62,14 +63,15 @@ def map_code(
 ) -> int:
     """Show what in a checkout uses a function, class or value, and what it uses.
 
+    Without an option it opens a map to move over, from one to the next.
     Experimental: it may change in any release. It reads Python, with a ty that
     is installed outside the checkout.
     """
     ways = {"--print": print_, "--draw": draw_, "--json": json_output}
     given = [name for name, is_given in ways.items() if is_given]
-    if not given:
+    if not given and not (sys.stdin.isatty() and sys.stdout.isatty()):
         raise CodeMapError(
-            "the Code Map can only be printed so far; add --print, --draw or --json"
+            "the map opens in a terminal; without one, add --print, --draw or --json"
         )
     if len(given) > 1:
         raise CodeMapError(f"{' and '.join(given)} cannot be given together")
@@ -82,13 +84,13 @@ def map_code(
     if not file.is_relative_to(root):
         # Git's ``core.worktree`` can name a directory anywhere.
         raise CodeMapError(f"git gives {root} as the checkout, and {file} is not in it")
-    found = map_function(
-        root,
-        file.relative_to(root),
-        line,
-        checkouts=own_checkouts(root, timeout),
-        timeout=timeout,
-    )
+    path, checkouts = file.relative_to(root), own_checkouts(root, timeout)
+    if not given:
+        # Only an opened map needs Textual (ADR 0190).
+        from ..ui.map_app import run_map
+
+        return run_map(root, path, line, checkouts=checkouts, timeout=timeout)
+    found = map_function(root, path, line, checkouts=checkouts, timeout=timeout)
     if json_output:
         # Printing text needs none of it (ADR 0190).
         from ..serialization import function_map_document, render_json

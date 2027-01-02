@@ -52,7 +52,7 @@ rules are in [AGENTS.md](../AGENTS.md#code-conventions).
 | Codex launch preflight | [`preflight.py`](../src/dashpot/preflight.py) | Resolves Repository paths, validates sandbox probe results, and publishes the bounded capability report. |
 | | [`preflight_probe.py`](../src/dashpot/preflight_probe.py) | Standard-library-only, bounded provisioning queries inside the named Codex profile; emits boolean observations only. |
 | | [`preflight_permissions.py`](../src/dashpot/preflight_permissions.py) | Tells whether a launch profile drops the user's own Codex permissions profile, reading only profile names, and whether `sandbox_mode` is set, from two files. |
-| | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: finds the place asked about, and shows its Function Map as text, JSON or a picture. |
+| | [`cli/map.py`](../src/dashpot/cli/map.py) | `dashpot map`: finds the place asked about, and shows its Function Map as text, JSON or a picture, or opens it to move over. |
 | | [`cli/map_lines.py`](../src/dashpot/cli/map_lines.py) | The lines of `dashpot map --print`. |
 | | [`cli/map_picture.py`](../src/dashpot/cli/map_picture.py) | The lines of `dashpot map --draw`, in a terminal's colours. |
 | | [`cli/events.py`](../src/dashpot/cli/events.py) | `dashpot events`: read the Event Log, or remove its older files. |
@@ -286,6 +286,10 @@ calls them. The `work` commands, which change the Work Store, are under
 | Picture of a Function Map | [`codeflow/picture.py`](../src/dashpot/codeflow/picture.py) | Draws a Function Map as data: rows of text, where each entry is, and which are next to each other. |
 | | [`codeflow/entries.py`](../src/dashpot/codeflow/entries.py) | What the picture lists on each side, in which order and groups, and what it says in words. |
 | | [`codeflow/canvas.py`](../src/dashpot/codeflow/canvas.py) | Text at its places in terminal cells, cut or wrapped to a width, and the lines that join it. |
+| Map to move over | [`codeflow/reader.py`](../src/dashpot/codeflow/reader.py) | Reads the Function Maps of one checkout while a map is open: one language server, what it answered, and when files changed. |
+| | [`ui/function_map.py`](../src/dashpot/ui/function_map.py) | The widget: moving, going in and back, reading ahead, and what it says under the picture. |
+| | [`ui/picture_view.py`](../src/dashpot/ui/picture_view.py) | Paints a picture with one entry selected, and scrolls to keep that in view. |
+| | [`ui/map_app.py`](../src/dashpot/ui/map_app.py) | The app around the widget that `dashpot map` opens, and how it ends. |
 | Language seam | [`codeflow/language.py`](../src/dashpot/codeflow/language.py) | `Language` and the `Source` it reads a file into: all that shared code knows of a programming language. |
 | | [`codeflow/languages.py`](../src/dashpot/codeflow/languages.py) | The languages the Code Map reads, and which one a file is in. |
 | | [`codeflow/python/language.py`](../src/dashpot/codeflow/python/language.py) | Python's files, its language server ty, and the settings ty is given. |

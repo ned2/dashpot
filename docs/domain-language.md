@@ -1101,8 +1101,9 @@ _Avoid_: definition or node; a Symbol is not its place in a picture
 
 **Focus**:
 The Symbol a Function Map is drawn around: the innermost one around the line
-that was given.
-_Avoid_: selection; keyboard focus, which a pane or control has
+that was given, or the one a person went into from another map.
+_Avoid_: selection, which is the entry of the map that a key acts on; keyboard
+focus, which a pane or control has
 
 **Function Map**:
 One Focus with the Links in and out of it, and its Overrides. It names what it
