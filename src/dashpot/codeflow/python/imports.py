@@ -198,7 +198,9 @@ class _Layout:
         directory without an ``__init__.py`` for no package at all.
         """
         first = (_TOP, _SRC, *self.configured)
-        others = {self.root_of(path) for path in self.files}.difference(first)
+        starts = {self.root_of(path) for path in self.files}
+        # A directory of packages that is none itself may be part of their names.
+        others = starts.union(*(one.parents for one in starts)).difference(first)
         roots = [*dict.fromkeys(first), *sorted(others)]
         # ruff takes each of these for a pattern, and the root of the checkout
         # with them if it has to add that itself.
@@ -401,19 +403,14 @@ class _Settled:
                 found.add(target)
                 continue
             named = named or _named(path, text)
-            if target in named.relative:
-                found.add(target)
-                # It can have an absolute name that leads to another as well.
-                absolute = (find(name) for name in names if name in named.absolute)
-                found |= {to for to in absolute if to}
-                continue
             if not named.is_read:
                 leads += map(above, names)
                 self.unsettled |= {(path, to) for to in (*leads, target) if to}
                 continue
             meant = [name for name in names if name in named.absolute]
-            if not meant:
-                # It is named in a way that only ruff can tell.
+            is_beside = target in named.relative
+            # Without either, it is named in a way that only ruff can tell.
+            if is_beside or not meant:
                 found.add(target)
             for name in meant:
                 if to := find(name):
@@ -424,6 +421,9 @@ class _Settled:
                     found.add(to)
                     if to != path and self.layout.root_of(to) not in installs(name):
                         self.supposed.add((path, to))
+                elif is_beside:
+                    # The absolute name can be a library's.
+                    continue
                 elif named.changes_path and len(installs(name)) < 2:
                     found.add(target)
                     self.supposed.add((path, target))

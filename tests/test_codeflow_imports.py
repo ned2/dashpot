@@ -208,11 +208,37 @@ def test_each_project_of_a_checkout_has_its_own_package(
             f"{one}/tests/unit/test_n.py": "from app.models import A\n",
         }
 
-    assert links(read(checkout(files))) == {
+    found = read(checkout(files))
+
+    assert links(found) == {
         f"{one}/{user}": [f"{one}/{place}/models.py"]
         for one in ("s/a", "s/b")
         for user in ("tests/unit/test_n.py", "scripts/run.py")
     }
+    # Where the project can install it too, nothing else need be supposed.
+    assert len(found.imports.notes) == (1 if built else 2)
+
+
+def test_a_package_in_a_directory_that_is_none_is_found_by_its_whole_name(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "libs/one/pyproject.toml": "",
+            "libs/one/src/ns/one/__init__.py": "",
+            "libs/one/src/ns/one/m.py": "",
+            "libs/one/tests/t.py": "import ns.one.m\n",
+            "libs/two/src/two/__init__.py": "",
+            "libs/two/src/two/c.py": "import ns.one.m\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"libs/one/tests/t.py": ["libs/one/src/ns/one/m.py"]}
+    (passed_over, supposed, _) = found.imports.notes
+    assert passed_over.endswith(": libs/one/src/ns/one/m.py")
+    assert supposed.endswith(": libs/one/src/ns/one/m.py by libs/one/tests/t.py")
 
 
 @pytest.mark.parametrize(
@@ -346,6 +372,22 @@ def test_a_file_can_import_two_of_one_name(checkout: Checkout) -> None:
     assert links(read(root)) == {
         "a/c/run.py": ["a/b/requests.py", "a/c/requests.py"],
     }
+
+
+def test_a_library_can_have_the_name_of_a_file_imported_beside_it(
+    checkout: Checkout,
+) -> None:
+    root = checkout(
+        {
+            "a/b/requests.py": "",
+            "a/c/run.py": "import requests\nfrom ..b import requests as r\n",
+        }
+    )
+
+    found = read(root)
+
+    assert links(found) == {"a/c/run.py": ["a/b/requests.py"]}
+    assert len(found.imports.notes) == 1
 
 
 def test_a_name_is_known_in_any_of_its_forms(checkout: Checkout) -> None:

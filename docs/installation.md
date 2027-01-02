@@ -1326,10 +1326,11 @@ and where pytest's `pythonpath` says. Then:
   by the files beside it, by tests below a `conftest.py` beside it, and by files
   that mention `sys.path`.
 - Any other import of the name of a script or package in the checkout is taken for a
-  library, and the picture names the file it passed over. Of each of these lists the
-  picture has the first 20, and says how many more there are. So an import is missing
+  library, and the picture names the file it passed over. So an import is missing
   where a project keeps its package in a directory such as `lib/` that only its
   build settings name.
+- Of each of these lists the picture has the first 20, and says how many more there
+  are.
 - A name of the standard library is taken for the standard library, unless a file
   of that name is where the importing file itself, or pytest for a test, would look first.
 - A relative import is missing in a directory whose name is no Python name, such as
