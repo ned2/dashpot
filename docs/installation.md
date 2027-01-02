@@ -311,7 +311,8 @@ formats.
 
 ## Change the dashboard's keys
 
-Give a dashboard action another key in the `[keys]` table of the
+Give an action of the dashboard, or of a
+[map in a terminal](#explore-a-checkouts-code), another key in the `[keys]` table of the
 [machine-local settings](#machine-local-settings)
 ([ADR 0217](adr/0217-override-dashboard-keys-one-action-at-a-time.md)):
 
@@ -367,7 +368,7 @@ after an edit.
 | `runtime.previous-row` | `Up` | Runtime Stats | Move to the previous row |
 | `runtime.next-row` | `Down` | Runtime Stats | Move to the next row |
 | `runtime.show-events` | `Enter` | Runtime Stats | Show the events behind a figure |
-| `map.go-in` | `Enter` | [Every map](#move-over-the-map) | Go into what is selected |
+| `map.go-in` | `Enter` | [Every map](#move-over-the-map-of-a-function) | Go into what is selected |
 | `map.go-back` | `Backspace` | Every map | Go back to the one before |
 | `map.read-again` | `r` | Every map | Read the map again, with what is opened in it |
 | `map.open-group` | `Space` | The maps of a function and of the imports, and what changed | Open or close a group, directory or file, or what is past an entry |
@@ -875,27 +876,445 @@ An open review blocks removing its Worktree, as any
 background daemon keeps the directory of the review that started it, and can go
 on blocking the Worktree until about a minute after the last review closes.
 
-## Map the calls of a function
+## Explore a checkout's code
 
-`dashpot map` shows what in a checkout uses a function, class or value, and what
-it uses. It is experimental: it reads Python only, and the command, its text and
-its JSON may change in any release.
-It works in any Git checkout, configured for Dashpot or not.
+The Code Map shows how the code of a checkout fits together, and lets you go from one
+place in it to the next. It is experimental: it reads Python only, and its screens, the
+`dashpot map` command, its text and its JSON may change in any release. It changes
+nothing in the checkout.
 
-It needs a Python language server, which Dashpot does not install.
-[ty](https://docs.astral.sh/ty/) on `PATH` works in every checkout:
+There are four places to start. From what changed and from the imports you go on into a
+file, and from there into a function, and `Backspace` always comes back:
+
+| To see | In the dashboard | In a terminal |
+| --- | --- | --- |
+| [What changed in a Worktree](#see-what-changed-in-a-worktree), as functions | `m` on a row of Sessions or Worktrees | None |
+| [Which file imports which](#move-over-the-imports) | `3` | `dashpot map` |
+| What one file defines | `Enter` on the file | `dashpot map src/app.py` |
+| [What uses a function, class or value, and what it uses](#move-over-the-map-of-a-function) | `Enter` on one that either list names | `dashpot map src/app.py:42` |
+
+`dashpot map` works in any Git checkout, configured for Dashpot or not. It can also
+[print](#print-the-map-of-a-function) or draw a map and end.
+
+Dashpot does not install the programs that read the code for it:
+
+- The imports need [ruff](https://docs.astral.sh/ruff/) 0.8 or newer on `PATH`.
+- The map of a function needs a Python language server.
+  [ty](https://docs.astral.sh/ty/) on `PATH` works in every checkout. A project's own ty
+  or [basedpyright](https://docs.basedpyright.com/) is used once you
+  [trust the Repository](#trust-a-repository-to-run-its-own-code).
+- What changed, and what a file defines, need neither.
 
 ```sh
+uv tool install ruff
 uv tool install ty
 ```
 
-A project's own ty or [basedpyright](https://docs.basedpyright.com/) is used once you
-[trust the Repository](#trust-a-repository-to-run-its-own-code).
+### Explore the code in the dashboard
 
-Name a file and any line of the function, class or value. A field that only
-methods set, as `self.size = 1` does, cannot be asked for, since its line is the
-method's. Alone, that opens a [map to move over](#move-over-the-map) in the
-terminal. `--print` prints the same as text:
+Press `3` in the dashboard, or click `Code Map` in its status bar, for the same map of
+the imports as `dashpot map` opens. It names the checkout that it shows
+at the top: the one you started `dashpot` in, also with `--workspace`, until you
+press [`m` on a row](#see-what-changed-in-a-worktree) of another Worktree.
+
+The imports are read when you first show the Code Map, so the dashboard starts as fast as
+without it. `1`, `2` and `3` go between the screens, and the map stays as you left it.
+
+The [keys of the map](#move-over-the-imports) work here as in the terminal:
+
+- `Enter` opens a directory, goes into a file to a list of what it defines, and
+  goes into one of those to its map. The dashboard asks you nothing: where only the
+  project's own language server could answer, it shows the `dashpot trust add` command
+  to [trust the Repository](#trust-a-repository-to-run-its-own-code). Run that in a
+  terminal, and press `Enter` again.
+- `r` reads the map again and refreshes nothing else of the dashboard. A refresh of
+  the dashboard, by itself or from another screen, never changes the map. To refresh
+  from here too, [give `map.read-again` another key](#change-the-dashboards-keys).
+- `/` finds a file or directory, and takes every character you type, `1` and `q`
+  among them, until `Enter` or `Escape`.
+- `v` opens what is selected [in your editor](#open-a-place-in-your-editor).
+  [`--goto`](#move-an-open-map-from-your-editor) moves this map too, once you have
+  shown it, and switches to it from the other two screens. While something else is open
+  over them, such as a Cleanup to confirm, `--goto` is refused and says so.
+
+In a narrow terminal the last row leaves out the least used keys. They work all the
+same, and `?` lists every one.
+
+The language server starts when you first go into a function, and there is never more
+than one. It can hold hundreds of megabytes, so it is stopped when nothing was asked of
+it for ten minutes. The map stays as it is, and the next question starts a server again,
+which can take a few seconds. It also ends when you quit Dashpot, before the Code Map
+goes to another Worktree, and before a Cleanup in the dashboard removes the Worktree it
+is in. A Cleanup in another terminal, such as
+`dashpot worktree remove`, names it as a process inside the Worktree. You can end it
+with `kill` and its process ID, or quit the dashboard.
+
+Where there is no map to show, such as outside a Git checkout, the screen says why,
+and `r` tries again. If the checkout is removed, the map stays as it was last read,
+and says that when you come back to it.
+
+### See what changed in a Worktree
+
+`m` on a row of the Sessions or Worktrees pane shows what changed in its Worktree, as
+functions, classes and values under the file they are in. It compares with the same
+commit as [`d`](#review-a-worktrees-changes) does, so what is not committed and files
+that Git does not track are included. A file that was moved is compared with what it was,
+once `git mv` or `git add` has told Git of it.
+Nothing of the project's is run for it.
+
+```text
+what changed in 42-faster-orders since origin/main
+3 new or changed in 2 files outside tests, and 9 new or changed in 1 file of tests
+
+▾ src/shop/orders.py  1 changed, 1 new, 1 deleted, code outside
+    load_order        changed function :40
+    _cached           new function :61
+▾ src/shop/rows.py    1 changed
+    read_rows         changed function :7
+▸ tests               1 file, 9 new or changed
+
+not listed: 1 deleted function, class or value: 1 in src/shop/orders.py
+"code outside" is code in no function, class or value, such as an import, which has no entry
+of its own
+compared by name within each file: what was renamed is new and deleted, and what only moved
+within its file is not listed
+```
+
+The files with the most in them come first, and the tests are last, in one group that is
+closed unless nothing else changed. Of a large change not every file is open. Files that
+the Code Map does not read, and any that could not be compared, are named under the list.
+
+| Key | What it does |
+| --- | --- |
+| `Up`, `Down`, `PageUp`, `PageDown` | Select another row, and past the last, read what is said under the list |
+| `Enter` | Go into [the map of the selected one](#move-over-the-map-of-a-function), or into a file: the list of all it defines |
+| `Space` | Open or close the selected file, the file around the selected function, or the tests |
+| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
+| `i`, `m` | Show the file among [the imports](#move-over-the-imports), or all imports |
+| `Backspace` | Go back. From anything you went to from the list, it comes back to the list, which is then read again |
+| `r` | Read again what changed |
+
+`m` on the row of a Worktree that the Code Map has already keeps what you opened there:
+the changes as they now are come on top, and `Backspace` goes back. On a row of another
+Worktree the Code Map goes to that one, and starts anew.
+
+Where nothing changed, or that could not be told, the map of the imports is shown
+instead, and the line under it says why. If a later read fails, the list from before
+stays.
+
+### Move over the imports
+
+With a directory or nothing, `dashpot map` opens a map of every import between the
+Python files of a checkout. From it you go into a file, then into a function of it,
+and back:
+
+```sh
+dashpot map
+dashpot map src/shop
+dashpot map src/shop/app.py
+```
+
+A file without a line opens at the list of what it defines, and `Backspace` then goes to
+the file among the imports.
+
+```text
+imports point down, loops aside · side by side, neither imports the other · ◆ nothing here
+imports it
+
+    ./                 src/shop/
+
+
+    ┌──────────────┐   ┌────────────┐
+    │   tools/ 2 ◆ │   │ ← cli.py ◆ │
+    └──────────────┘   └────────────┘
+                             └────────────────┐
+                                              │
+                       ┌─────────────┐ ┌──────────────┐
+                       │   orders.py │ │  [reports/ 3]│
+                       └─────────────┘ └──────────────┘
+                                              │
+                             ┌────────────────┘
+                       ┌───────────┐
+                       │ → rows.py │
+                       └───────────┘
+
+
+these import nothing else here
+
+no imports to or from the rest
+                       ┌───────────────┐
+                       │   __init__.py │
+                       └───────────────┘
+
+left out: 2 test files, and what they import
+where imports start is guessed from where the files are, so an import can be missing or
+lead to the wrong file; only import statements were read
+```
+
+Each box is above everything it imports, so what the rest builds on is at the
+bottom. Files that import each other in a loop share a layer. A column holds the
+boxes of one directory. A name that ends in `/` is a closed directory, with how
+many files are in it. Directories are opened at first only as far as the whole
+can still be taken in.
+
+The selected box is in brackets, with the lines of its own imports: `←` marks what
+imports it and `→` what it imports. An import can be missing or wrong, and the map says
+[where it is unsure](#what-the-picture-can-have-wrong).
+
+| Key | What it does |
+| --- | --- |
+| `Left`, `Right` | Select the box before or after, through all of them |
+| `Up`, `Down` | Select the nearest box of the next row, and past the last, read what is said under the map |
+| `Enter` | Open a directory, or go into a file: a list of what it defines |
+| `Backspace` | Close the directory around the selected box, or go back to the map before. After `i` or `m` that leaves the directories alone that were open from the start |
+| `/` | [Search](#search-the-imports) for a file or directory by any part of its path |
+| `Space` | Open the selected directory, or close the one around the selected box |
+| `a` | Mark all that the selected box leads to, and all that leads to it, or again only its own imports |
+| `f` | Show only what is marked, or everything |
+| `t` | Show or hide the tests |
+| `c` | List what the selected box imports and what imports it, by file, or hide that list |
+| `PageDown`, `PageUp` | Scroll that list, or where it is hidden the map |
+| `r` | Read the imports again after an edit. What is opened and selected stays so where it still exists |
+| `Tab` | With the list shown, go to it, to [select an import](#see-where-an-import-is) |
+| `v` | [Open the selected file in your editor](#open-a-place-in-your-editor), or the line of the import selected in the list |
+| `q` | Quit |
+
+Everything that the map leaves out or is unsure of is said without that list: under
+the map, or in the two lines at the bottom, which say how much there is to read and
+where. `c` has the doubts about the selected box in full, up to 20 of them: open a
+directory to have those of each file. The list is beside the map in a wide terminal and under
+it in any other. A short pane keeps two rows of the map over it, with the selected
+box, and the arrows still move.
+
+With `a`, what a box leads to is followed from file to file. So a directory is marked
+only if one of its files is on the way, not because some other file in it is.
+
+The list of a file has its functions, classes and values in the order of the file,
+each class's own under it, and says what it leaves out. `Enter` goes into
+[the map of the selected one](#move-over-the-map-of-a-function). In both, `i` goes the
+other way: to the file among the imports.
+
+The colours are those of your Dashpot theme, made darker or lighter where a word could
+not be read in them. They say nothing that the words and marks do not.
+
+#### Search the imports
+
+`/` asks for part of a path, in any case, such as `view`, `ui/` or `.py`. What has it is
+selected as you type, and every directory around it is opened. `Up` and `Down` go
+through all that match, which are counted at the bottom. A file or directory with that
+very name comes first, then those whose name starts with it. `Enter` stays at what
+you found, and `Escape` goes back to what was opened and selected before.
+
+It looks at the paths of files and directories, not at the names of functions: go into a
+file for those. A test that is left out of the map, or an imported file that is not drawn,
+cannot be selected, but if its path matches the line at the bottom says so. `t` shows
+the tests. If Git gave a warning while it listed the files, such as of a directory it could
+not look in, a search that finds nothing says so.
+
+#### See where an import is
+
+The list that `c` shows names the line of each import's statement, in the file that has
+it: `at app.py:3, 41` is two statements. `Tab` goes to the list, where `Up` and `Down`
+select an import, marked `▸`, and a click does too. `v` then opens its first line
+in your editor, and `Enter` goes into the file at the other end of it. `Escape` or
+`Backspace` goes back to the map.
+
+Lines are read as you select a box, from the files as they are then. After an edit, select
+it again to have them anew. If files changed since the imports were read, an import that
+is gone is `on no line that was found`; `r` reads the imports again. An import that
+Python may not find, as where it is only found if the program is run from a certain
+directory, is `only supposed`, and the bottom line says on what supposition.
+
+#### When the imports are read
+
+The imports are read once, when the map of them is first shown, and again only when you
+press `r`. `--goto` [works from here too](#move-an-open-map-from-your-editor), and
+`Backspace` then comes back.
+
+### Move over the map of a function
+
+Name a file and any line of a function, class or value, and `dashpot map` opens a map
+with what uses it on the left and what it uses on the right. From there you move from one
+function to the next:
+
+```sh
+dashpot map src/shop/app.py:42
+```
+
+A field that only methods set, as `self.size = 1` does, cannot be asked for, since its
+line is the method's.
+
+```text
+CALLERS       FOCUS          CALLEES
+
+     main ─┐
+app.py:88  ├─ send_order ─── read_rows
+           │  app.py:40      rows.py:7
+ ▸ 1 test ─┘                 + 3 calls outside what is read
+                             + 1 call not resolved
+
+not shown: uses that do not write its name in code; imports, exports and code that only names or replaces it; classes it
+names only as types or to reach into; fields it gives by keyword; files not ending in .py
+```
+
+The line number of a user is that of its first call, or else of where it first
+sets, reads or names the function or value, in that order. Any other is where the
+name is defined. Users in the function's own file come
+first, and what it uses is in the order it is first used. `▸` marks a group: the
+tests, the values it uses and the possible users each have one, and where a side
+has more than 12 entries the rest are grouped by file or directory. `↺` marks the
+function itself, where it uses itself. A dashed line is for what is named, possible, an
+override or a value that is used, rather than called. Paths leave off the
+`src/<package>/` they share.
+
+The selected name is in brackets, as in `[read_rows]`, and the line under the
+picture says what it is and where. Under that is its code.
+
+| Key | What it does |
+| --- | --- |
+| Arrows | Select the next entry that way. On an entry at the outer edge, the arrow outwards opens what is past it, beside the map as it is |
+| `Enter` | Go into the selected entry: it becomes the Focus. On the Focus, read the map again, as `r` does |
+| `Backspace` | Go back to the map before, with the same entry selected. While an entry is being read, stop waiting for it instead |
+| `r` | Read the map again after an edit. The selected entry, and the entries and groups opened, stay so where they still exist |
+| `Space` | Open or close the selected group. On any other entry, open what is past it, or close all that was opened there |
+| `/` | Filter by name or path. `Enter` keeps the filter and returns to the map, and `Esc` clears it |
+| `o` | List what the function uses by file, with the nearest first, or again in the order it uses them |
+| `c` | Hide the code, or show it |
+| `i`, `m` | Show the function's file among [the imports](#move-over-the-imports), or all imports. `Backspace` comes back to the map as it was |
+| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
+| `PageDown`, `PageUp` | Scroll the code |
+| `q` | Quit |
+
+The arrows, `PageDown`, `PageUp` and `Esc` stay as they are, and the other keys
+can be [changed](#change-the-dashboards-keys).
+
+Many callers in one file, all tests, values and possible uses are each folded into
+a group, which says how many it holds. `Enter` opens and closes one as `Space`
+does, and so does the arrow outwards, which then goes into it.
+
+A filter shows only the entries with its text in their name or path, in any case,
+and opens every group so that none hides a match. Under each side it says how many
+it hides. It stays on as you go in and back, until you clear it.
+
+The code of the selected entry is under the map, over its whole width. Over it are
+the file and lines, and where the link is: `→` marks the lines of a caller that use
+the function and `?` those that only may, and for what a function uses,
+`used at app.py:12` names the line. The
+code is read from the file as it now is, and the line over it says so if files
+changed since the map was read. Hiding the code moves nothing but what has to
+scroll, and a terminal too short for both shows the map alone. Of a very long
+function only the 1,000 lines on either side of the link are shown, and of a very
+long line the first 500 columns.
+
+`›` or `‹` beside an entry says that it leads further. Up to 40 entries of a map
+are looked at before you ask, and one that was not says `not read past yet` when
+it is selected, rather than that it leads nowhere. `↺` marks an entry that is
+already on the way to where it stands, which the arrows do not open again.
+
+A picture larger than the terminal scrolls with the selection.
+
+One language server answers while the map is open. It is stopped when the map closes, also
+where the terminal is closed or the command is told to stop, and when nothing was asked
+of it for ten minutes. Where it stops or does not answer in time, the map says so and
+stays as it was. The next key that needs an answer starts one again.
+
+Files may change while the map is open. Anything read after a change is read from
+the files as they then are, with a new server. A map already on the screen stays as it
+was until you ask, and no more of it opens: once a change has been noticed, the
+last line says `files changed since this was read`, and `r` reads
+it again. A change is noticed when something is read, or when the file of the
+selected entry is the one that changed.
+
+### Open a place in your editor
+
+`v` opens the selected entry in your editor: a caller at the line where it uses the
+function, and anything else where it is defined. Which editor that is, only you say,
+and nothing in a checkout can. Name it in your
+[settings](#machine-local-settings) as an argument array:
+
+```toml
+editor_command = ['my-editor', '+{line}', '{path}']
+```
+
+`{path}` stands for the file's absolute path, and `{line}` for the line. At least one
+argument has to be `{path}` or `{path}:{line}`, with nothing else in it. `{line}` can
+be anywhere after the program. Dashpot runs the command without a shell, so a file may
+have any name. Name no shell or remote login in it, which would read that name as code.
+
+The command gets no terminal, so that it cannot take over the map's. Use one that
+opens a window of its own, or that hands the file to an editor already running. One
+that fails within ten seconds is told of over the map. One that runs for longer is
+left alone, and stays open when the map closes.
+
+Without `editor_command`, in tmux, `v` opens `$VISUAL`, or else `$EDITOR`, in a new
+tmux window, as `$EDITOR +12 /path/to/app.py`. That suits an editor that runs in a
+terminal, and the map is there again when you leave it. Outside tmux, or for an editor
+that does not take a line as `+12`, set `editor_command`. Outside tmux, `v` starts
+nothing until then, and says so.
+
+The line is the one it was when the map was read. Where files changed since, the map
+says so, and `r` finds the lines anew.
+
+An editor that is the project's own is passed over on `PATH`, as
+[a language server is](#trust-a-repository-to-run-its-own-code), also where you trust the
+Repository. Your editor itself is not held back: what it runs for a file it
+opens, such as a project's own editor settings, is between you and it.
+
+### Move an open map from your editor
+
+`--goto` has the map that is open on a checkout go to another function, class or value:
+
+```sh
+dashpot map /path/to/checkout/src/app.py:42 --goto
+```
+
+It needs no terminal, so an editor can run it. The map then has that as its Focus, and
+`Backspace` goes back to what it showed before, with any filter it had. Where several
+maps are open on the checkout, the one used last answers: opened, sent a place, or
+pressed a key or clicked in. The dashboard's [Code Map](#explore-the-code-in-the-dashboard)
+is one of them once you have shown it.
+
+| Exit status | What it means |
+| --- | --- |
+| 0 | The map has the place, and reads it. If that fails, the map says so, and stays as it was |
+| 3 | No map is open on the checkout |
+| 2 | Anything else, such as a line in no function, class or value, or a dashboard that has something open over its map. The reason is on standard error |
+
+To have a key for it in your editor, bind one to a command that:
+
+1. saves the file, since the map reads it from disk;
+2. runs `dashpot` with the arguments `map`, the file's absolute path with `:` and the
+   line, and `--goto`; and
+3. shows what it printed if it did not exit with 0.
+
+Open a map beside the editor first: `--goto` opens none. This is the whole of it for
+Emacs, as an example:
+
+```elisp
+(defun dashpot-map-here ()
+  "Show what is at point in the map that is open on its checkout."
+  (interactive)
+  (save-buffer)
+  (let ((place (format "%s:%d" (expand-file-name buffer-file-name)
+                       (line-number-at-pos nil t))))
+    (with-temp-buffer
+      (unless (eq 0 (call-process "dashpot" nil t nil "map" place "--goto"))
+        (message "%s" (string-trim (buffer-string)))))))
+```
+
+With a running Emacs server, the way out is
+`editor_command = ['emacsclient', '--no-wait', '+{line}', '{path}']`.
+
+Both commands have to run as the same user on the same machine. They meet in
+`$XDG_RUNTIME_DIR`, or where that is not set in `/run/user/<your user ID>` or `/tmp`, in a
+directory that only you can use. Where one of them runs with another
+`XDG_RUNTIME_DIR`, `--goto` finds no map
+([ADR 0301](adr/0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md)).
+
+### Print the map of a function
+
+Name a file and any line of the function, class or value. `--print` prints its
+map as text:
 
 ```sh
 dashpot map src/app.py:42 --print
@@ -988,37 +1407,11 @@ says which kinds of link were looked for (`linkKinds`), what is not shown
 searched (`suffixes`), and what got in the way; `notListed` counts what the Focus
 uses and no link tells of.
 
-### Draw the map
-
-`--draw` prints the map as a picture, with what uses the function on the left and
-what it uses on the right:
+`--draw` prints the [picture](#move-over-the-map-of-a-function) instead:
 
 ```sh
 dashpot map src/shop/app.py:42 --draw
 ```
-
-```text
-CALLERS       FOCUS          CALLEES
-
-     main ─┐
-app.py:88  ├─ send_order ─── read_rows
-           │  app.py:40      rows.py:7
- ▸ 1 test ─┘                 + 3 calls outside what is read
-                             + 1 call not resolved
-
-not shown: uses that do not write its name in code; imports, exports and code that only names or replaces it; classes it
-names only as types or to reach into; fields it gives by keyword; files not ending in .py
-```
-
-The line number of a user is that of its first call, or else of where it first
-sets, reads or names the function or value, in that order. Any other is where the
-name is defined. Users in the function's own file come
-first, and what it uses is in the order that `--print` lists it. `▸` marks a group: the
-tests, the values it uses and the possible users each have one, and where a side
-has more than 12 entries the rest are grouped by file or directory. `↺` marks the
-function itself, where it uses itself. A dashed line is for what is named, possible, an
-override or a value that is used, rather than called. Paths leave off the
-`src/<package>/` they share.
 
 The picture fits the terminal, or 120 by 40 where the output is not a terminal.
 `--size WIDTH HEIGHT` sets another size. When space is short, paths shrink to file
@@ -1028,157 +1421,83 @@ one without wrapping it. What could not be followed or read, and what was not lo
 for, is always said, even where that makes the picture taller than the terminal.
 Colour is used only in a terminal, and not when `NO_COLOR` is set.
 
-### Move over the map
+### Draw the imports of a checkout
 
-Given a place and no other option, `dashpot map` opens the picture that `--draw`
-prints, to move over from one function to the next:
-
-```sh
-dashpot map src/shop/app.py:42
-```
-
-The selected name is in brackets, as in `[read_rows]`, and the line under the
-picture says what it is and where. Under that is its code.
-
-| Key | What it does |
-| --- | --- |
-| Arrows | Select the next entry that way. On an entry at the outer edge, the arrow outwards opens what is past it, beside the map as it is |
-| `Enter` | Go into the selected entry: it becomes the Focus. On the Focus, read the map again, as `r` does |
-| `Backspace` | Go back to the map before, with the same entry selected. While an entry is being read, stop waiting for it instead |
-| `r` | Read the map again after an edit. The selected entry, and the entries and groups opened, stay so where they still exist |
-| `Space` | Open or close the selected group. On any other entry, open what is past it, or close all that was opened there |
-| `/` | Filter by name or path. `Enter` keeps the filter and returns to the map, and `Esc` clears it |
-| `o` | List what the function uses by file, with the nearest first, or again in the order it uses them |
-| `c` | Hide the code, or show it |
-| `i`, `m` | Show the function's file among [the imports](#move-over-the-imports), or all imports. `Backspace` comes back to the map as it was |
-| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
-| `PageDown`, `PageUp` | Scroll the code |
-| `q` | Quit |
-
-The arrows, `PageDown`, `PageUp` and `Esc` stay as they are, and the other keys
-can be [changed](#change-the-dashboards-keys).
-
-Many callers in one file, all tests, values and possible uses are each folded into
-a group, which says how many it holds. `Enter` opens and closes one as `Space`
-does, and so does the arrow outwards, which then goes into it.
-
-A filter shows only the entries with its text in their name or path, in any case,
-and opens every group so that none hides a match. Under each side it says how many
-it hides. It stays on as you go in and back, until you clear it.
-
-The code of the selected entry is under the map, over its whole width. Over it are
-the file and lines, and where the link is: `→` marks the lines of a caller that use
-the function and `?` those that only may, and for what a function uses,
-`used at app.py:12` names the line. The
-code is read from the file as it now is, and the line over it says so if files
-changed since the map was read. Hiding the code moves nothing but what has to
-scroll, and a terminal too short for both shows the map alone. Of a very long
-function only the 1,000 lines on either side of the link are shown, and of a very
-long line the first 500 columns.
-
-`›` or `‹` beside an entry says that it leads further. Up to 40 entries of a map
-are looked at before you ask, and one that was not says `not read past yet` when
-it is selected, rather than that it leads nowhere. `↺` marks an entry that is
-already on the way to where it stands, which the arrows do not open again.
-
-A picture larger than the terminal scrolls with the selection.
-
-One language server answers for as long as the map is open, and is stopped when it
-closes, also where the terminal is closed or the command is told to stop. Where it
-stops or does not answer in time, the map says so and stays as it was; the next key
-that needs an answer starts one again.
-
-Files may change while the map is open. Anything read after a change is read from
-the files as they then are, with a new server. A map already on the screen stays as it
-was until you ask, and no more of it opens: once a change has been noticed, the
-last line says `files changed since this was read`, and `r` reads
-it again. A change is noticed when something is read, or when the file of the
-selected entry is the one that changed.
-
-### Open a place in your editor
-
-`v` opens the selected entry in your editor: a caller at the line where it uses the
-function, and anything else where it is defined. Which editor that is, only you say,
-and nothing in a checkout can. Name it in your
-[settings](#machine-local-settings) as an argument array:
-
-```toml
-editor_command = ['my-editor', '+{line}', '{path}']
-```
-
-`{path}` stands for the file's absolute path, and `{line}` for the line. At least one
-argument has to be `{path}` or `{path}:{line}`, with nothing else in it. `{line}` can
-be anywhere after the program. Dashpot runs the command without a shell, so a file may
-have any name. Name no shell or remote login in it, which would read that name as code.
-
-The command gets no terminal, so that it cannot take over the map's. Use one that
-opens a window of its own, or that hands the file to an editor already running. One
-that fails within ten seconds is told of over the map. One that runs for longer is
-left alone, and stays open when the map closes.
-
-Without `editor_command`, in tmux, `v` opens `$VISUAL`, or else `$EDITOR`, in a new
-tmux window, as `$EDITOR +12 /path/to/app.py`. That suits an editor that runs in a
-terminal, and the map is there again when you leave it. Outside tmux, or for an editor
-that does not take a line as `+12`, set `editor_command`. Outside tmux, `v` starts
-nothing until then, and says so.
-
-The line is the one it was when the map was read. Where files changed since, the map
-says so, and `r` finds the lines anew.
-
-An editor that is the project's own is passed over on `PATH`, as
-[a language server is](#trust-a-repository-to-run-its-own-code), also where you trust the
-Repository. Your editor itself is not held back: what it runs for a file it
-opens, such as a project's own editor settings, is between you and it.
-
-### Move an open map from your editor
-
-`--goto` has the map that is open on a checkout go to another function, class or value:
+`dashpot map --draw` prints [the picture of the imports](#move-over-the-imports). Name a
+directory to have lines drawn from it to what it imports and what imports it:
 
 ```sh
-dashpot map /path/to/checkout/src/app.py:42 --goto
+dashpot map --draw
+dashpot map src/shop/reports --draw
 ```
 
-It needs no terminal, so an editor can run it. The map then has that as its Focus, and
-`Backspace` goes back to what it showed before, with any filter it had. Where several
-maps are open on the checkout, the one used last answers: opened, sent a place, or
-pressed a key or clicked in.
+The directory you name is in brackets where it is a box of its own.
+The picture fits the terminal, or 120 columns by 40 rows where the output is none.
+`--size WIDTH HEIGHT` changes that. A checkout with more layers than fit is drawn
+taller.
 
-| Exit status | What it means |
-| --- | --- |
-| 0 | The map has the place, and reads it. If that fails, the map says so, and stays as it was |
-| 3 | No map is open on the checkout |
-| 2 | Anything else, such as a line in no function, class or value. The reason is on standard error |
+Tests are left out, and the picture says how many, unless you name a directory
+that holds nothing else. A file is a test by its name, by a `tests` directory
+around it, or by pytest's `testpaths`.
 
-To have a key for it in your editor, bind one to a command that:
+#### What the picture can have wrong
 
-1. saves the file, since the map reads it from disk;
-2. runs `dashpot` with the arguments `map`, the file's absolute path with `:` and the
-   line, and `--goto`; and
-3. shows what it printed if it did not exit with 0.
+A project does not say where its imports start, so Dashpot guesses: in the
+checkout's root, in `src`, in each directory that holds a package or a script,
+and where pytest's `pythonpath` says. Then:
 
-Open a map beside the editor first: `--goto` opens none. This is the whole of it for
-Emacs, as an example:
+- An import can be missing where a project finds its modules some other way, such
+  as a `PYTHONPATH`, a path set for a type checker, an import hook, or a package
+  that is installed under another name.
+- Where several directories hold a module of the same name, the import is drawn to
+  the one Python would most likely find first, which can be the wrong one. Where
+  that one lacks a part that another has, the import of that part can be missing.
+- A module in a directory without an `__init__.py` can be missing where another
+  directory has a file or package of that directory's name.
+- The checkout's root and `src` count for every file, since a program can be run
+  from either. So a `requests.py` or a `docker/` directory there is taken for what
+  `import requests` or `import docker` means, even if that is a library.
+- A package or a directory of modules, as in `import tools.load`, is also found by
+  the files below the directory that holds it, or that has it in a `src`, since a
+  program may be run from there. Of several with the name, the nearest counts. And a
+  file that mentions `sys.path` may find any module. Such an import is wrong if the
+  program is never run that way, so the picture names what it drew on that ground.
+- Failing that, a package, with its `__init__.py`, that lies beside a
+  `pyproject.toml`, `setup.py` or `setup.cfg`, or in a `src` beside one, is found by
+  every file, since it can be installed. That is wrong if a library of the name is
+  installed instead, so the picture names these too. Where several projects have a
+  package of the name, none is drawn.
+- A loose script anywhere else, in a directory that is no package, is found only
+  by the files beside it, by tests below a `conftest.py` beside it, and by files
+  that mention `sys.path`.
+- Any other import of the name of a script or package in the checkout is taken for a
+  library, and the picture names the file it passed over. So an import is missing
+  where a project keeps its package in a directory such as `lib/` that only its
+  build settings name.
+- Of each of these lists the picture has the first 20, and says how many more there
+  are.
+- A name of the standard library is taken for the standard library, unless a file
+  of that name is where the importing file itself, or pytest for a test, would look first.
+- A relative import is missing in a directory whose name is no Python name, such as
+  `my-tool`.
+- Only import statements are read. A module imported by a name made up as the
+  program runs is not seen.
 
-```elisp
-(defun dashpot-map-here ()
-  "Show what is at point in the map that is open on its checkout."
-  (interactive)
-  (save-buffer)
-  (let ((place (format "%s:%d" (expand-file-name buffer-file-name)
-                       (line-number-at-pos nil t))))
-    (with-temp-buffer
-      (unless (eq 0 (call-process "dashpot" nil t nil "map" place "--goto"))
-        (message "%s" (string-trim (buffer-string)))))))
-```
+A file that could not be read or parsed is marked `?` and named under the picture,
+and is never said to import nothing. So is a file that is imported but that Git
+ignores, or of a kind that the Code Map does not read, such as a `.pyi` stub with
+no module beside it. What ruff or Git complains of is shown as well.
 
-With a running Emacs server, the way out is
-`editor_command = ['emacsclient', '--no-wait', '+{line}', '{path}']`.
-
-Both commands have to run as the same user on the same machine. They meet in
-`$XDG_RUNTIME_DIR`, or where that is not set in `/run/user/<your user ID>` or `/tmp`, in a
-directory that only you can use. Where one of them runs with another
-`XDG_RUNTIME_DIR`, `--goto` finds no map
-([ADR 0301](adr/0301-open-a-place-in-the-persons-editor-and-let-it-move-an-open-map.md)).
+ruff is run with settings of Dashpot's own, kept in a temporary directory outside
+the checkout, so the project's ruff settings change nothing
+([ADR 0303](adr/0303-have-ruff-resolve-imports-under-dashpots-own-settings.md)).
+That ruff is always your own, and you are never asked to
+[trust](#trust-a-repository-to-run-its-own-code) the Repository. Where the project
+has a ruff of its own, on `PATH` or in its `.venv`, the picture says that it was
+passed over. A directory that pytest's `pythonpath` names outside the checkout is not
+looked in. Each run of ruff and each Git command has 30 seconds, which `--timeout`
+changes. A large checkout takes several runs, and with tens of thousands of files the
+whole can take a minute.
 
 ### What is read
 
@@ -1237,319 +1556,6 @@ Repository that has been moved, copied or cloned again has no answer. An environ
 outside the checkout counts as the project's where `UV_PROJECT_ENVIRONMENT` names it or
 where the project is installed in it from its directory. Dashpot cannot tell any other
 from your own, so keep one that you do not trust off `PATH`.
-
-## Move over the imports
-
-With a directory or nothing, `dashpot map` opens a map of every import between the
-Python files of a checkout. From it you go into a file, then into a function of it,
-and back:
-
-```sh
-dashpot map
-dashpot map src/shop
-dashpot map src/shop/app.py
-```
-
-A file without a line opens at the list of what it defines, and `Backspace` then goes to
-the file among the imports.
-
-The map needs [ruff](#draw-the-imports-of-a-checkout), and the picture is the one that is
-described there, with the selected box in brackets and the lines of its own imports.
-`←` marks what imports it and `→` what it imports. No language server is needed until
-you go into a function.
-
-| Key | What it does |
-| --- | --- |
-| `Left`, `Right` | Select the box before or after, through all of them |
-| `Up`, `Down` | Select the nearest box of the next row, and past the last, read what is said under the map |
-| `Enter` | Open a directory, or go into a file: a list of what it defines |
-| `Backspace` | Close the directory around the selected box, or go back to the map before. After `i` or `m` that leaves the directories alone that were open from the start |
-| `/` | [Search](#search-the-imports) for a file or directory by any part of its path |
-| `Space` | Open the selected directory, or close the one around the selected box |
-| `a` | Mark all that the selected box leads to, and all that leads to it, or again only its own imports |
-| `f` | Show only what is marked, or everything |
-| `t` | Show or hide the tests |
-| `c` | List what the selected box imports and what imports it, by file, or hide that list |
-| `PageDown`, `PageUp` | Scroll that list, or where it is hidden the map |
-| `r` | Read the imports again after an edit. What is opened and selected stays so where it still exists |
-| `Tab` | With the list shown, go to it, to [select an import](#see-where-an-import-is) |
-| `v` | [Open the selected file in your editor](#open-a-place-in-your-editor), or the line of the import selected in the list |
-| `q` | Quit |
-
-Everything that the map leaves out or is unsure of is said without that list: under
-the map, or in the two lines at the bottom, which say how much there is to read and
-where. `c` has the doubts about the selected box in full, up to 20 of them: open a
-directory to have those of each file. The list is beside the map in a wide terminal and under
-it in any other. A short pane keeps two rows of the map over it, with the selected
-box, and the arrows still move.
-
-With `a`, what a box leads to is followed from file to file. So a directory is marked
-only if one of its files is on the way, not because some other file in it is.
-
-The list of a file has its functions, classes and values in the order of the file,
-each class's own under it, and says what it leaves out. `Enter` goes into
-[the map of the selected one](#move-over-the-map). In both, `i` goes the other way:
-to the file among the imports.
-
-The colours are those of your Dashpot theme, made darker or lighter where a word could
-not be read in them. They say nothing that the words and marks do not.
-
-### Search the imports
-
-`/` asks for part of a path, in any case, such as `view`, `ui/` or `.py`. What has it is
-selected as you type, and every directory around it is opened. `Up` and `Down` go
-through all that match, which are counted at the bottom. A file or directory with that
-very name comes first, then those whose name starts with it. `Enter` stays at what
-you found, and `Escape` goes back to what was opened and selected before.
-
-It looks at the paths of files and directories, not at the names of functions: go into a
-file for those. A test that is left out of the map, or an imported file that is not drawn,
-cannot be selected, but if its path matches the line at the bottom says so. `t` shows
-the tests. If Git gave a warning while it listed the files, such as of a directory it could
-not look in, a search that finds nothing says so.
-
-### See where an import is
-
-The list that `c` shows names the line of each import's statement, in the file that has
-it: `at app.py:3, 41` is two statements. `Tab` goes to the list, where `Up` and `Down`
-select an import, marked `▸`, and a click does too. `v` then opens its first line
-in your editor, and `Enter` goes into the file at the other end of it. `Escape` or
-`Backspace` goes back to the map.
-
-Lines are read as you select a box, from the files as they are then. After an edit, select
-it again to have them anew. If files changed since
-the imports were read, an import that is gone is `on no line that was found`; `r` reads
-the imports again. An import that Python may not find, as where it is only found if the
-program is run from a certain directory, is `only supposed`, and the bottom line says
-on what supposition.
-
-### When the imports are read
-
-The imports are read once, when the map of them is first shown, and again only when you
-press `r`. `--goto` [works from here too](#move-an-open-map-from-your-editor), and
-`Backspace` then comes back.
-
-## Explore the code in the dashboard
-
-Press `3` in the dashboard, or click `Code Map` in its status bar, for the same map of
-the imports. It is experimental, as `dashpot map` is. It shows the checkout that you
-started `dashpot` in, and names it at the top. With `--workspace` that is still the
-directory you started it in.
-
-It needs [ruff](#draw-the-imports-of-a-checkout) on `PATH`, and for the map of a function
-ty or basedpyright, as `dashpot map` does. The imports are read when you first show the
-Code Map, so the dashboard starts as fast as without it. `1`, `2` and `3` go between
-the screens, and the map stays as you left it.
-
-The [keys of the map](#move-over-the-imports) work here as in the terminal:
-
-- `Enter` opens a directory, goes into a file to a list of what it defines, and
-  goes into one of those to its map. The dashboard asks you nothing: where only the
-  project's own language server could answer, it shows the `dashpot trust add` command
-  to [trust the Repository](#trust-a-repository-to-run-its-own-code). Run that in a
-  terminal, and press `Enter` again.
-- `r` reads the map again and refreshes nothing else of the dashboard. A refresh of
-  the dashboard, by itself or from another screen, never changes the map. To refresh
-  from here too, [give `map.read-again` another key](#change-the-dashboards-keys).
-- `/` finds a file or directory, and takes every character you type, `1` and `q`
-  among them, until `Enter` or `Escape`.
-- `v` opens what is selected [in your editor](#open-a-place-in-your-editor).
-  [`--goto`](#move-an-open-map-from-your-editor) moves this map too, once you have
-  shown it, and switches to it from the other two screens. While something else is open
-  over them, such as a Cleanup to confirm, `--goto` is refused and says so.
-
-In a narrow terminal the last row leaves out the least used keys. They work all the
-same, and `?` lists every one.
-
-The language server starts when you first go into a function, and there is never more
-than one. It can hold hundreds of megabytes, so it is stopped when nothing was asked of
-it for ten minutes. The map stays as it is, and the next question starts a server again,
-which can take a few seconds. It also ends when you quit Dashpot, and before a Cleanup
-in the dashboard removes the Worktree it is in. A Cleanup in another terminal, such as
-`dashpot worktree remove`, names it as a process inside the Worktree. You can end it
-with `kill` and its process ID, or quit the dashboard.
-
-Where there is no map to show, such as outside a Git checkout, the screen says why,
-and `r` tries again. If the checkout is removed, the map stays as it was last read,
-and says that when you come back to it.
-
-### See what changed in a Worktree
-
-`m` on a row of the Sessions or Worktrees pane shows what changed in its Worktree, as
-functions, classes and values under the file they are in. It compares with the same
-commit as [`d`](#review-a-worktrees-changes) does, so what is not committed and files
-that Git does not track are included. It needs neither ruff nor a language server, and
-runs nothing of the project's.
-
-```text
-what changed in 42-faster-orders since origin/main
-3 new or changed in 2 files outside tests, and 9 new or changed in 1 file of tests
-
-▾ src/shop/orders.py  1 changed, 1 new, 1 deleted, code outside
-    load_order        changed function :40
-    _cached           new function :61
-▾ src/shop/rows.py    1 changed
-    read_rows         changed function :7
-▸ tests               1 file, 9 new or changed
-
-not listed: 1 deleted function, class or value: 1 in src/shop/orders.py
-"code outside" is code in no function, class or value, such as an import, which has no entry
-of its own
-compared by name within each file: what was renamed is new and deleted, and what only moved
-within its file is not listed
-```
-
-The files with the most in them come first, and the tests are last, in one group that
-is closed. Of a large change not every file is open. Files that the Code Map does not
-read, and any that could not be compared, are named under the list.
-
-| Key | What it does |
-| --- | --- |
-| `Up`, `Down`, `PageUp`, `PageDown` | Select another row, and past the last, read what is said under the list |
-| `Enter` | Go into the selected function, or into a file: the list of all it defines |
-| `Space` | Open or close the selected file, the file around the selected function, or the tests |
-| `v` | [Open what is selected in your editor](#open-a-place-in-your-editor) |
-| `i`, `m` | Show the file among [the imports](#move-over-the-imports), or all imports |
-| `Backspace` | Go back. From anything you went to from the list, it comes back to the list, which is then read again |
-| `r` | Read again what changed |
-
-`m` on the row of a Worktree that the Code Map has already keeps what you opened there:
-the changes as they now are come on top, and `Backspace` goes back. On a row of another
-Worktree the Code Map goes to that one, and starts anew.
-
-Where nothing changed, or that could not be told, the map of the imports is shown
-instead, and the line under it says why.
-
-## Draw the imports of a checkout
-
-`dashpot map --draw` draws every import between the Python files of a checkout.
-It is experimental, as all of `dashpot map` is, and may change in any release.
-
-It needs [ruff](https://docs.astral.sh/ruff/) 0.8 or newer on `PATH`, which
-Dashpot does not install:
-
-```sh
-uv tool install ruff
-```
-
-```sh
-dashpot map --draw
-```
-
-Each box is above everything it imports, so what the rest builds on is at the
-bottom. Files that import each other in a loop share a layer. A column holds the
-boxes of one directory. A name that ends in `/` is a closed directory, with how
-many files are in it. Directories are opened at first only as far as the whole
-can still be taken in.
-
-Name a directory to have lines drawn from it to what it imports and what imports
-it:
-
-```sh
-dashpot map src/shop/reports --draw
-```
-
-```text
-imports point down, loops aside · side by side, neither imports the other · ◆ nothing here
-imports it
-
-    ./                 src/shop/
-
-
-    ┌──────────────┐   ┌────────────┐
-    │   tools/ 2 ◆ │   │ ← cli.py ◆ │
-    └──────────────┘   └────────────┘
-                             └────────────────┐
-                                              │
-                       ┌─────────────┐ ┌──────────────┐
-                       │   orders.py │ │  [reports/ 3]│
-                       └─────────────┘ └──────────────┘
-                                              │
-                             ┌────────────────┘
-                       ┌───────────┐
-                       │ → rows.py │
-                       └───────────┘
-
-
-these import nothing else here
-
-no imports to or from the rest
-                       ┌───────────────┐
-                       │   __init__.py │
-                       └───────────────┘
-
-left out: 2 test files, and what they import
-where imports start is guessed from where the files are, so an import can be missing or
-lead to the wrong file; only import statements were read
-```
-
-The directory you name is in brackets where it is a box of its own.
-The picture fits the terminal, or 120 columns by 40 rows where the output is none.
-`--size WIDTH HEIGHT` changes that. A checkout with more layers than fit is drawn
-taller.
-
-Tests are left out, and the picture says how many, unless you name a directory
-that holds nothing else. A file is a test by its name, by a `tests` directory
-around it, or by pytest's `testpaths`.
-
-### What the picture can have wrong
-
-A project does not say where its imports start, so Dashpot guesses: in the
-checkout's root, in `src`, in each directory that holds a package or a script,
-and where pytest's `pythonpath` says. Then:
-
-- An import can be missing where a project finds its modules some other way, such
-  as a `PYTHONPATH`, a path set for a type checker, an import hook, or a package
-  that is installed under another name.
-- Where several directories hold a module of the same name, the import is drawn to
-  the one Python would most likely find first, which can be the wrong one. Where
-  that one lacks a part that another has, the import of that part can be missing.
-- A module in a directory without an `__init__.py` can be missing where another
-  directory has a file or package of that directory's name.
-- The checkout's root and `src` count for every file, since a program can be run
-  from either. So a `requests.py` or a `docker/` directory there is taken for what
-  `import requests` or `import docker` means, even if that is a library.
-- A package or a directory of modules, as in `import tools.load`, is also found by
-  the files below the directory that holds it, or that has it in a `src`, since a
-  program may be run from there. Of several with the name, the nearest counts. And a
-  file that mentions `sys.path` may find any module. Such an import is wrong if the
-  program is never run that way, so the picture names what it drew on that ground.
-- Failing that, a package, with its `__init__.py`, that lies beside a
-  `pyproject.toml`, `setup.py` or `setup.cfg`, or in a `src` beside one, is found by
-  every file, since it can be installed. That is wrong if a library of the name is
-  installed instead, so the picture names these too. Where several projects have a
-  package of the name, none is drawn.
-- A loose script anywhere else, in a directory that is no package, is found only
-  by the files beside it, by tests below a `conftest.py` beside it, and by files
-  that mention `sys.path`.
-- Any other import of the name of a script or package in the checkout is taken for a
-  library, and the picture names the file it passed over. So an import is missing
-  where a project keeps its package in a directory such as `lib/` that only its
-  build settings name.
-- Of each of these lists the picture has the first 20, and says how many more there
-  are.
-- A name of the standard library is taken for the standard library, unless a file
-  of that name is where the importing file itself, or pytest for a test, would look first.
-- A relative import is missing in a directory whose name is no Python name, such as
-  `my-tool`.
-- Only import statements are read. A module imported by a name made up as the
-  program runs is not seen.
-
-A file that could not be read or parsed is marked `?` and named under the picture,
-and is never said to import nothing. So is a file that is imported but that Git
-ignores, or of a kind that the Code Map does not read, such as a `.pyi` stub with
-no module beside it. What ruff or Git complains of is shown as well.
-
-ruff is run with settings of Dashpot's own, kept in a temporary directory outside
-the checkout, so the project's ruff settings change nothing
-([ADR 0303](adr/0303-have-ruff-resolve-imports-under-dashpots-own-settings.md)).
-That ruff is always your own, and you are never asked to
-[trust](#trust-a-repository-to-run-its-own-code) the Repository. Where the project
-has a ruff of its own, on `PATH` or in its `.venv`, the picture says that it was
-passed over. A directory that pytest's `pythonpath` names outside the checkout is not
-looked in. Each run of ruff and each Git command has 30 seconds, which `--timeout`
-changes. A large checkout takes several runs, and with tens of thousands of files the
-whole can take a minute.
 
 ## Open Worktrees and copy paths
 

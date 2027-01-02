@@ -14,8 +14,8 @@ mutates: the view, every refresh, and `dashpot --json` never assign or edit
 Issues, change the Git Repository, or control agent sessions. Dashpot's named
 management commands — `init`, `integrate`, `work start`, `work relocate`,
 `work stop`, `work forget-subagents`, `work assign`, `work unassign`,
-`branch delete`, `worktree create`, `worktree remove`, and
-`events remove` — and its three mutating keys — `f`, which fetches Git remotes, `x`, which deletes a Branch or
+`branch delete`, `worktree create`, `worktree remove`,
+`events remove`, `trust add`, and `trust remove` — and its three mutating keys — `f`, which fetches Git remotes, `x`, which deletes a Branch or
 removes a Worktree, and `X`, which removes a Project's finished Worktrees — mutate only what their name says, on explicit invocation,
 and report what they changed
 ([ADR 0008](docs/adr/0008-let-management-commands-mutate-on-explicit-invocation.md),
@@ -46,7 +46,9 @@ work has landed.
   OpenCode's through an opt-in plugin
 - source freshness, failures, and last-good state
 - durable Agent Run bindings through opaque Issue Identity
-- which functions of a checkout's Python code call each other, on request
+- how a checkout's Python code fits together, when asked: which file imports which, what
+  uses a function and what it uses, and which functions a Worktree changed. This
+  [Code Map](docs/installation.md#explore-a-checkouts-code) is experimental
 
 Each source remains independent in the read model. A failed Pull Request
 refresh, for example, retains its last good collection without degrading a
@@ -195,14 +197,15 @@ startup error, or a refused operation — is a one-line `dashpot: ...`
 diagnostic on stderr and exit code 2, with no traceback. Beside observation,
 the management commands `init`, `integrate`, `work start` / `relocate` /
 `stop` / `forget-subagents` / `assign` / `unassign`, `worktree create` /
-`remove`, `branch delete`, and `events remove`, and the read-only commands
-`work show`, `issue show`, `worktree check`, `events`, and `map`, are documented in
+`remove`, `branch delete`, `events remove`, and `trust add` / `remove`, and the
+read-only commands `work show`, `issue show`, `worktree check`, `events`, `trust list`,
+and `map`, are documented in
 [Project configuration](#project-configuration),
 [Agent session observation](docs/agent-sessions.md#agent-session-observation),
 [Issue work opt-in](docs/agent-sessions.md#issue-work-opt-in),
 [Issue Worktrees](#issue-worktrees),
 [the Event Log](docs/installation.md#read-the-event-log), and
-[Map the calls of a function](docs/installation.md#map-the-calls-of-a-function).
+[Explore a checkout's code](docs/installation.md#explore-a-checkouts-code).
 
 ### Keys
 
@@ -213,14 +216,15 @@ the Footer and the Legend always show the keys in effect, and
 
 | Key | Action |
 |---|---|
-| `1` / `2` | Switch directly between Dashboard and Issues & Pull Requests; the complete labels in the top status bar are clickable too |
+| `1` / `2` / `3` | Switch directly between Dashboard, Issues & Pull Requests and the experimental [Code Map](docs/installation.md#explore-the-code-in-the-dashboard), which has [keys of its own](docs/installation.md#move-over-the-imports); the complete labels in the top status bar are clickable too |
 | `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | Move to the previous or next Peer Screen, wrapping at either end; these global shortcuts remain active while editing a query |
-| `r` | Restart both submitted queries from page one, refresh Project Totals, relevant Issue identities and local observations |
+| `r` | Restart both submitted queries from page one, refresh Project Totals, relevant Issue identities and local observations. On Code Map, read only the map again |
 | `Enter` in Worktrees | Open the selected Worktree in a new tmux pane or through the configured launcher |
 | `y` in Worktrees | Send the full Worktree path to the terminal clipboard |
 | `Enter` in Sessions | Show the tmux pane running the selected session, or say why it cannot be shown ([what it needs](docs/installation.md#show-a-sessions-tmux-pane)) |
 | `y` in Sessions | On an Orphaned Agent Run, send the command that resumes its session to the terminal clipboard |
 | `d` in Sessions or Worktrees | Review everything changed on the row's Worktree since it left the Integration Branch, in [hunk](https://hunk.dev) in a new tmux window or through the configured command ([what it needs](docs/installation.md#review-a-worktrees-changes)) |
+| `m` in Sessions or Worktrees | Show what changed in the row's Worktree since it left the Integration Branch, as functions by file, on Code Map ([what it lists](docs/installation.md#see-what-changed-in-a-worktree)) |
 | `f` on Dashboard | Fetch and prune the Git remotes of the Repository Anchor behind the Branches pane; also available inside both Cleanup dialogs |
 | `x` on Dashboard | Preview removing the highlighted Worktree or deleting the highlighted Branch, then confirm; `Escape` cancels. Optional additional targets start unchecked ([ADR 0036](docs/adr/0036-keep-cleanup-subjects-fixed-and-fetch-in-previews.md)) |
 | `X` in Worktrees | List the finished Worktrees of the row's Project, all ticked, and remove those left ticked after one confirmation ([below](#remove-finished-worktrees-together)) |
@@ -245,7 +249,8 @@ submitted queries and unsubmitted search text while the other is active; a
 pane's first entry starts at its first row. Passive refreshes preserve selected
 row identity. Issue Detail, Legend, Runtime and Cleanup cover their
 originating peer, and `Escape` returns there; all Peer Screen keys, `e` and `s`
-included, are inactive on those temporary screens. `1` and `2` insert text normally while an editable input has focus;
+included, are inactive on those temporary screens. Code Map, the third peer, keeps the
+map as it was left, and no refresh changes it. `1`, `2` and `3` insert text normally while an editable input has focus;
 `Ctrl+Shift+Left` and `Ctrl+Shift+Right` remain global screen navigation there
 rather than selecting query text by words.
 
