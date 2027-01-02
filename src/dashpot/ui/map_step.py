@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rich.text import Text
+from textual import events, on
 from textual.containers import Vertical
 from textual.message import Message
 from textual.widget import Widget
@@ -57,6 +58,28 @@ class MapStep(Vertical):
         super().__init__()
         # What is read for another step that will take this one's place.
         self.awaited = ""
+        self._is_told = False
+
+    @on(events.Mount)
+    def make_sure_it_is_told(self) -> None:
+        """Be told of being shown and of the size, even where Textual tells neither.
+
+        It is silent to what comes into view just as it rebuilds its layout after
+        something has scrolled. A step reads on the one and draws on the other, so it
+        would stay empty. This is to be asked for as a step comes into view.
+        """
+        self._is_told = False
+        self.call_after_refresh(self._tell_if_shown)
+
+    @on(events.Show)
+    def _was_told(self) -> None:
+        self._is_told = True
+
+    def _tell_if_shown(self) -> None:
+        # What is in something hidden is not laid out, and has no size.
+        if self.size and not self._is_told:
+            self.post_message(events.Resize(self.outer_size, self.virtual_size))
+            self.post_message(events.Show())
 
     @property
     @abstractmethod

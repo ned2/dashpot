@@ -74,6 +74,9 @@ class CodeMapView(Vertical):
             # The imports are not read before they are gone back to.
             first.display = False
             self._steps.append(FileFunctionsView(root, start))
+        # The step that was left last. A key can still be on its way through it, and
+        # would be lost with it, so it goes only when another is left.
+        self._left: MapStep | None = None
         # A function's map that takes the place of the last step once it is read.
         self._coming: FunctionMapView | None = None
 
@@ -201,11 +204,12 @@ class CodeMapView(Vertical):
             self._steps.pop(0).remove()
 
     def _swap(self, before: MapStep, after: MapStep) -> None:
-        has_focus = before.has_focus_within
         after.display = True
+        if before.has_focus_within:
+            # At once, as ``focus`` would let a key come between that is for nobody.
+            self.screen.set_focus(after.keys)
         before.display = False
-        if has_focus:
-            after.keys.focus()
+        after.make_sure_it_is_told()
         self.refresh_bindings()
 
     def on_map_step_left(self, message: MapStep.Left) -> None:
@@ -220,7 +224,9 @@ class CodeMapView(Vertical):
             return
         left = self._steps.pop()
         self._swap(left, self.step)
-        left.remove()
+        if self._left is not None:
+            self._left.remove()
+        self._left = left
         self.step.come_back()
 
     # --- Keys ---------------------------------------------------------------

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, override
 
 import pytest
+from textual import events
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.pilot import Pilot
@@ -519,6 +520,56 @@ async def test_a_key_pressed_twice_at_once_is_for_what_is_then_shown(
         function.action_go_back()
         function.action_go_back()
         await shown.until(lambda: shown.step is imports)
+
+
+@pytest.mark.asyncio
+async def test_no_key_is_lost_as_one_step_takes_the_place_of_another(
+    server: CodeServer, reads: Reads
+) -> None:
+    def key(name: str) -> None:
+        shown.app.post_message(events.Key(name, None))
+
+    async with opened(server, reads, "app.py") as shown:
+        await shown.at(ImportMapView)
+        imports = shown.step
+        # The second key comes at each moment of what the first one starts.
+        for turns in range(12):
+            for kind, name in ((FileFunctionsView, "enter"), (ImportMapView, "m")):
+                key(name)
+                await wait_until(lambda kind=kind: type(shown.step) is kind, 10)
+            await shown.pilot.pause()
+            for _ in range(2):
+                key("backspace")
+                for _ in range(turns):
+                    await asyncio.sleep(0)
+                    # Or a key that comes now would be for nobody.
+                    assert shown.app.focused is not None
+            await wait_until(lambda: shown.step is imports, 10)
+            assert shown.app.focused is imports.keys
+        # Of all that were left, one at most is kept.
+        await shown.until(lambda: len(shown.whole.query(MapStep)) <= 2)
+
+
+@pytest.mark.asyncio
+async def test_a_step_that_textual_tells_nothing_of_its_layout_is_still_read(
+    server: CodeServer, reads: Reads, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    swap = CodeMapView._swap
+
+    def swap_during_a_scroll(whole: CodeMapView, *steps: MapStep) -> None:
+        swap(whole, *steps)
+        # What Textual does as something scrolls. It then takes the step for one
+        # that was there before, and sends it neither Resize nor Show.
+        layout = whole.screen._compositor
+        layout.reflow_visible(whole.screen, whole.screen.size)
+        assert steps[-1] in layout.full_map
+
+    monkeypatch.setattr(CodeMapView, "_swap", swap_during_a_scroll)
+    async with opened(server, reads, "app.py", opens_file=True) as shown:
+        await shown.at(FileFunctionsView)
+        await shown.press("backspace")
+        await shown.at(ImportMapView)
+        assert shown.selected == "app.py"
 
 
 @pytest.mark.asyncio
